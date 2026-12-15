@@ -69,13 +69,13 @@ func TestRule6DetectsViolations(t *testing.T) {
 
 func TestIsShell(t *testing.T) {
 	for _, s := range []string{"sh", "/bin/sh", "/usr/bin/bash", " dash ", "busybox", "zsh -c x"} {
-		if !isShell(s) {
-			t.Errorf("isShell(%q) = false", s)
+		if !IsShell(s) {
+			t.Errorf("IsShell(%q) = false", s)
 		}
 	}
 	for _, s := range []string{"", "-c", "shell", "/usr/sbin/zpool", "smartctl", "share"} {
-		if isShell(s) {
-			t.Errorf("isShell(%q) = true", s)
+		if IsShell(s) {
+			t.Errorf("IsShell(%q) = true", s)
 		}
 	}
 }

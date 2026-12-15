@@ -1,0 +1,172 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// Session ist eine Anmeldung (Regel 7). Das Token selbst kennt nur der
+// Browser; hier liegt sein SHA-256.
+type Session struct {
+	ID        int64
+	UserID    int64
+	CSRFToken string
+	IP        string
+	UserAgent string
+	IdleSecs  int64
+	CreatedAt int64
+	LastSeen  int64
+	ExpiresAt int64
+	User      User
+}
+
+// touchEvery: last_seen wird höchstens so oft aktualisiert (spart Schreibzugriffe).
+const touchEvery = 60
+
+// CreateSession legt eine Sitzung an. idleSecs = Ablauf bei Inaktivität,
+// maxSecs = Höchstdauer ab Anmeldung.
+func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, userID int64,
+	csrf, ip, userAgent string, idleSecs, maxSecs int64) (Session, error) {
+	if len(tokenHash) != 32 || csrf == "" || idleSecs <= 0 || maxSecs <= 0 {
+		return Session{}, errors.New("store: ungültige Sitzungsdaten")
+	}
+	if len(userAgent) > 512 {
+		userAgent = userAgent[:512]
+	}
+	var sess Session
+	err := s.db.QueryRowContext(ctx, `INSERT INTO sessions
+		(token_hash, user_id, csrf_token, ip, user_agent, idle_secs, created_at, last_seen, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, unixepoch(), unixepoch(), unixepoch() + ?)
+		RETURNING id, created_at, last_seen, expires_at`,
+		tokenHash, userID, csrf, ip, userAgent, idleSecs, maxSecs).
+		Scan(&sess.ID, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt)
+	if err != nil {
+		if isUnique(err) {
+			return Session{}, ErrExists
+		}
+		return Session{}, err
+	}
+	sess.UserID, sess.CSRFToken, sess.IP, sess.UserAgent, sess.IdleSecs = userID, csrf, ip, userAgent, idleSecs
+	u, err := s.UserByID(ctx, userID)
+	sess.User = u
+	return sess, err
+}
+
+// SessionByToken liefert eine gültige Sitzung samt Konto und frischt
+// last_seen auf. Abgelaufene Sitzungen und gesperrte Konten → ErrNotFound.
+func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, error) {
+	var sess Session
+	var u User
+	err := s.db.QueryRowContext(ctx, `SELECT s.id, s.user_id, s.csrf_token, s.ip, s.user_agent,
+			s.idle_secs, s.created_at, s.last_seen, s.expires_at,
+			u.id, u.name, u.password_hash, u.role, u.lang, u.disabled, u.created_at
+		FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.token_hash = ?
+		  AND s.expires_at > unixepoch()
+		  AND s.last_seen + s.idle_secs > unixepoch()
+		  AND u.disabled = 0`, tokenHash).
+		Scan(&sess.ID, &sess.UserID, &sess.CSRFToken, &sess.IP, &sess.UserAgent,
+			&sess.IdleSecs, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt,
+			&u.ID, &u.Name, &u.PasswordHash, &u.Role, &u.Lang, &u.Disabled, &u.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Session{}, ErrNotFound
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	sess.User = u
+	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen = unixepoch()
+		WHERE id = ? AND last_seen < unixepoch() - ?`, sess.ID, touchEvery); err != nil {
+		return Session{}, err
+	}
+	return sess, nil
+}
+
+// DeleteSession meldet ab (serverseitig).
+func (s *Store) DeleteSession(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", id)
+	return err
+}
+
+// DeleteUserSessions meldet alle Sitzungen eines Kontos ab.
+func (s *Store) DeleteUserSessions(ctx context.Context, userID int64) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID)
+	return err
+}
+
+// --- Rate-Limit (login_attempts) --------------------------------------------
+
+// BlockPolicy bestimmt aus der Zahl der Fehlversuche die Wartezeit in
+// Sekunden (0 = noch keine Sperre).
+type BlockPolicy func(failures int) int64
+
+// failureMemory: Fehlversuche, die länger als 24 h zurückliegen, verfallen.
+const failureMemory = 24 * 3600
+
+// LoginBlockedFor liefert die längste verbleibende Sperre (Sekunden) über
+// alle Schlüssel, 0 = nicht gesperrt.
+func (s *Store) LoginBlockedFor(ctx context.Context, keys ...string) (int64, error) {
+	var longest int64
+	for _, k := range keys {
+		var left int64
+		err := s.db.QueryRowContext(ctx,
+			"SELECT blocked_until - unixepoch() FROM login_attempts WHERE key = ?", k).Scan(&left)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if left > longest {
+			longest = left
+		}
+	}
+	return longest, nil
+}
+
+// LoginFailed zählt einen Fehlversuch für key und liefert die neue Sperre.
+func (s *Store) LoginFailed(ctx context.Context, key string, policy BlockPolicy) (int64, error) {
+	var block int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var failures int
+		err := tx.QueryRowContext(ctx, `SELECT CASE WHEN last_failure < unixepoch() - ? THEN 0 ELSE failures END
+			FROM login_attempts WHERE key = ?`, failureMemory, key).Scan(&failures)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		failures++
+		block = policy(failures)
+		_, err = tx.ExecContext(ctx, `INSERT INTO login_attempts(key, failures, last_failure, blocked_until)
+			VALUES (?, ?, unixepoch(), unixepoch() + ?)
+			ON CONFLICT(key) DO UPDATE SET failures = excluded.failures,
+				last_failure = excluded.last_failure, blocked_until = excluded.blocked_until`,
+			key, failures, block)
+		return err
+	})
+	return block, err
+}
+
+// LoginSucceeded setzt den Zähler für key zurück.
+func (s *Store) LoginSucceeded(ctx context.Context, key string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM login_attempts WHERE key = ?", key)
+	return err
+}
+
+// Purge entfernt Abgelaufenes: Sitzungen, alte Fehlversuche, alte Pläne
+// (nicht laufende, älter als 7 Tage). Das Audit-Log bleibt unberührt.
+func (s *Store) Purge(ctx context.Context) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		stmts := []string{
+			"DELETE FROM sessions WHERE expires_at <= unixepoch() OR last_seen + idle_secs <= unixepoch()",
+			"DELETE FROM login_attempts WHERE last_failure < unixepoch() - 86400 AND blocked_until <= unixepoch()",
+			"DELETE FROM plans WHERE state <> 'running' AND created_at < unixepoch() - 7*86400",
+		}
+		for _, q := range stmts {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

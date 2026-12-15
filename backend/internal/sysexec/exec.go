@@ -1,0 +1,208 @@
+package sysexec
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"syscall"
+	"time"
+)
+
+// Fehler der Ausführung.
+var (
+	ErrNoPermit       = errors.New("verändernder Befehl ohne Freigabe")
+	ErrTimeout        = errors.New("Zeitlimit überschritten")
+	ErrOutputLimit    = errors.New("Ausgabe zu groß")
+	ErrProgramMissing = errors.New("Programm nicht installiert")
+	ErrUnsafeProgram  = errors.New("Programmdatei ist nicht sicher")
+)
+
+// ExitError meldet einen Exit-Code ungleich 0. Das Result ist trotzdem gefüllt.
+type ExitError struct {
+	Cmd    string
+	Code   int
+	Stderr string
+}
+
+func (e *ExitError) Error() string {
+	msg := e.Stderr
+	if len(msg) > 500 {
+		msg = msg[:500] + "…"
+	}
+	return fmt.Sprintf("%s endete mit Code %d: %s", e.Cmd, e.Code, bytes.TrimSpace([]byte(msg)))
+}
+
+// Result ist das Ergebnis eines Befehls.
+type Result struct {
+	Stdout   []byte
+	Stderr   []byte
+	ExitCode int
+	Duration time.Duration
+}
+
+// Runner führt Befehle aus. Echte Ausführung: Exec; Tests: sysexectest.Fake.
+type Runner interface {
+	Run(ctx context.Context, c Cmd) (Result, error)
+}
+
+// Permit gibt verändernde Befehle für genau einen Plan frei. Check läuft
+// unmittelbar vor jedem verändernden Befehl und prüft Regel 1 und 4 erneut
+// (Systemplatte, Seriennummer, Größe). Ohne Check wird nichts ausgeführt.
+type Permit struct {
+	PlanID string
+	Check  func(ctx context.Context, c Cmd) error
+}
+
+type permitKey struct{}
+
+// WithPermit hängt eine Freigabe an den Kontext.
+func WithPermit(ctx context.Context, p Permit) context.Context {
+	return context.WithValue(ctx, permitKey{}, p)
+}
+
+// Authorize prüft, ob c im Kontext ausgeführt werden darf. Lesende Befehle
+// brauchen nichts; verändernde brauchen eine Freigabe mit Plan-ID und Check.
+func Authorize(ctx context.Context, c Cmd) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	if !c.Destructive() {
+		return nil
+	}
+	p, ok := ctx.Value(permitKey{}).(Permit)
+	if !ok || p.PlanID == "" || p.Check == nil {
+		return fmt.Errorf("%w: %s", ErrNoPermit, c)
+	}
+	if err := p.Check(ctx, c); err != nil {
+		return fmt.Errorf("Prüfung vor %q fehlgeschlagen: %w", c.String(), err)
+	}
+	return nil
+}
+
+// Ausgabegrenzen.
+const (
+	maxStdout = 32 << 20
+	maxStderr = 256 << 10
+)
+
+// Exec ist der echte Runner.
+type Exec struct {
+	log *slog.Logger
+	// statFn ist für Tests austauschbar.
+	statFn func(string) (os.FileInfo, error)
+}
+
+// NewExec erzeugt den echten Runner.
+func NewExec(log *slog.Logger) *Exec {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Exec{log: log, statFn: os.Stat}
+}
+
+var execEnv = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+
+// Run führt c aus: fester Pfad, keine Shell, feste Umgebung, Zeitlimit,
+// begrenzte Ausgabe, eigene Prozessgruppe (wird beim Abbruch ganz beendet).
+func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
+	if err := Authorize(ctx, c); err != nil {
+		return Result{}, err
+	}
+	path := programs[c.prog]
+	if err := e.checkBinary(path); err != nil {
+		return Result{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, path, c.args...)
+	cmd.Env = execEnv
+	cmd.Dir = "/"
+	stdout := &capBuffer{limit: maxStdout}
+	stderr := &capBuffer{limit: maxStderr}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	cmd.WaitDelay = 5 * time.Second
+
+	start := time.Now()
+	err := cmd.Run()
+	res := Result{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes(), Duration: time.Since(start)}
+	if cmd.ProcessState != nil {
+		res.ExitCode = cmd.ProcessState.ExitCode()
+	}
+	level := slog.LevelDebug
+	if c.Destructive() {
+		level = slog.LevelInfo
+	}
+	e.log.Log(ctx, level, "Systembefehl", "cmd", c.String(), "exit", res.ExitCode,
+		"ms", res.Duration.Milliseconds(), "destructive", c.Destructive())
+
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return res, fmt.Errorf("%s: %w (%s)", c.prog, ErrTimeout, c.timeout)
+	case ctx.Err() != nil:
+		return res, ctx.Err()
+	case stdout.over || stderr.over:
+		return res, fmt.Errorf("%s: %w", c.prog, ErrOutputLimit)
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return res, &ExitError{Cmd: string(c.prog), Code: res.ExitCode, Stderr: string(res.Stderr)}
+	}
+	if err != nil {
+		return res, fmt.Errorf("%s: %w", c.prog, err)
+	}
+	return res, nil
+}
+
+// checkBinary stellt sicher, dass die Programmdatei existiert, eine normale
+// Datei ist, root gehört und für Gruppe/andere nicht beschreibbar ist.
+func (e *Exec) checkBinary(path string) error {
+	fi, err := e.statFn(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: %s", ErrProgramMissing, path)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%w: %s", ErrUnsafeProgram, path)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
+		return fmt.Errorf("%w: %s gehört nicht root", ErrUnsafeProgram, path)
+	}
+	return nil
+}
+
+// capBuffer sammelt höchstens limit Bytes und verwirft den Rest. Der Prozess
+// läuft weiter (kein Blockieren an einer vollen Pipe), das Ergebnis wird
+// danach als Fehler gemeldet.
+type capBuffer struct {
+	buf   bytes.Buffer
+	limit int
+	over  bool
+}
+
+func (b *capBuffer) Write(p []byte) (int, error) {
+	if room := b.limit - b.buf.Len(); room > 0 {
+		if len(p) > room {
+			b.buf.Write(p[:room])
+			b.over = true
+		} else {
+			b.buf.Write(p)
+		}
+	} else if len(p) > 0 {
+		b.over = true
+	}
+	return len(p), nil
+}

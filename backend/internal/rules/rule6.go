@@ -175,7 +175,7 @@ func checkFile(fset *token.FileSet, f *ast.File, rel string, inSysexec, inRules 
 			if inRules {
 				return true
 			}
-			if s, ok := foldString(x); ok && isShell(s) {
+			if s, ok := foldString(x); ok && IsShell(s) {
 				add(x.Pos(), "shell", fmt.Sprintf("Shell %q (zusammengesetzt) ist verboten – Befehle immer direkt als Argumentliste", s))
 				return false // Teile nicht noch einmal einzeln melden
 			}
@@ -189,7 +189,7 @@ func checkFile(fset *token.FileSet, f *ast.File, rel string, inSysexec, inRules 
 			if err != nil {
 				return true
 			}
-			if isShell(s) {
+			if IsShell(s) {
 				add(x.Pos(), "shell", fmt.Sprintf("Shell %q ist verboten – Befehle immer direkt als Argumentliste", s))
 			}
 		}
@@ -224,9 +224,11 @@ func foldString(e ast.Expr) (string, bool) {
 	return "", false
 }
 
-// isShell erkennt "sh", "/bin/sh", "/usr/bin/bash" usw. – auch mit Leerzeichen
-// davor/dahinter oder als erstes Wort ("sh -c").
-func isShell(s string) bool {
+// IsShell erkennt "sh", "/bin/sh", "/usr/bin/bash" usw. – auch mit Leerzeichen
+// davor/dahinter oder als erstes Wort ("sh -c"). Exportiert, damit die
+// Laufzeit-Whitelist in sysexec dieselbe Liste prüfen kann, ohne selbst
+// Shell-Namen als Literal zu enthalten.
+func IsShell(s string) bool {
 	fields := strings.Fields(s)
 	if len(fields) == 0 {
 		return false

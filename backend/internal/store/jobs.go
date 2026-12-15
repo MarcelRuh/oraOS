@@ -1,0 +1,142 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+// Auftragszustände (§7).
+const (
+	JobQueued  = "queued"
+	JobRunning = "running"
+	JobDone    = "done"
+	JobFailed  = "failed"
+)
+
+// Job ist ein Auftrag (alles, was länger als ~1 s dauert).
+type Job struct {
+	ID         string          `json:"id"`
+	Kind       string          `json:"kind"`
+	State      string          `json:"state"`
+	Progress   float64         `json:"progress"`
+	Message    string          `json:"message"`
+	PlanID     string          `json:"planId,omitempty"`
+	UserID     int64           `json:"-"`
+	Result     json.RawMessage `json:"result,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	CreatedAt  int64           `json:"createdAt"`
+	StartedAt  int64           `json:"startedAt,omitempty"`
+	FinishedAt int64           `json:"finishedAt,omitempty"`
+}
+
+const jobCols = `id, kind, state, progress, message, COALESCE(plan_id, ''), COALESCE(user_id, 0),
+	result, error, created_at, COALESCE(started_at, 0), COALESCE(finished_at, 0)`
+
+func scanJob(row interface{ Scan(...any) error }) (Job, error) {
+	var j Job
+	var result string
+	err := row.Scan(&j.ID, &j.Kind, &j.State, &j.Progress, &j.Message, &j.PlanID, &j.UserID,
+		&result, &j.Error, &j.CreatedAt, &j.StartedAt, &j.FinishedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if result != "" {
+		j.Result = json.RawMessage(result)
+	}
+	return j, err
+}
+
+func nullable[T comparable](v T) any {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return v
+}
+
+// CreateJob legt einen Auftrag im Zustand "queued" an.
+func (s *Store) CreateJob(ctx context.Context, kind, planID string, userID int64) (Job, error) {
+	if kind == "" {
+		return Job{}, errors.New("store: Auftrag ohne Art")
+	}
+	return scanJob(s.db.QueryRowContext(ctx, `INSERT INTO jobs(id, kind, state, plan_id, user_id, created_at)
+		VALUES (?, ?, 'queued', ?, ?, unixepoch()) RETURNING `+jobCols,
+		NewID(), kind, nullable(planID), nullable(userID)))
+}
+
+// JobByID liest einen Auftrag.
+func (s *Store) JobByID(ctx context.Context, id string) (Job, error) {
+	return scanJob(s.db.QueryRowContext(ctx, "SELECT "+jobCols+" FROM jobs WHERE id = ?", id))
+}
+
+// ListJobs liefert die neuesten Aufträge.
+func (s *Store) ListJobs(ctx context.Context, limit int) ([]Job, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+jobCols+" FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Job{}
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// StartJob setzt queued → running.
+func (s *Store) StartJob(ctx context.Context, id string) error {
+	return s.jobUpdate(ctx, `UPDATE jobs SET state = 'running', started_at = unixepoch()
+		WHERE id = ? AND state = 'queued'`, id)
+}
+
+// JobProgress aktualisiert Fortschritt (0..1) und Meldung eines laufenden Auftrags.
+func (s *Store) JobProgress(ctx context.Context, id string, progress float64, msg string) error {
+	if progress < 0 {
+		progress = 0
+	}
+	if progress > 1 {
+		progress = 1
+	}
+	return s.jobUpdate(ctx, `UPDATE jobs SET progress = ?, message = ? WHERE id = ? AND state = 'running'`,
+		progress, msg, id)
+}
+
+// FinishJob beendet einen laufenden Auftrag.
+func (s *Store) FinishJob(ctx context.Context, id string, ok bool, result json.RawMessage, errText string) error {
+	state, progress := JobDone, 1.0
+	if !ok {
+		state, progress = JobFailed, -1
+	}
+	res := ""
+	if len(result) > 0 {
+		if !json.Valid(result) {
+			return errors.New("store: Auftragsergebnis ist kein gültiges JSON")
+		}
+		res = string(result)
+	}
+	// Bei Fehlern bleibt der letzte Fortschritt stehen (progress = -1 → unverändert).
+	return s.jobUpdate(ctx, `UPDATE jobs SET state = ?, result = ?, error = ?, finished_at = unixepoch(),
+		progress = CASE WHEN ? < 0 THEN progress ELSE ? END
+		WHERE id = ? AND state IN ('queued', 'running')`, state, res, errText, progress, progress, id)
+}
+
+func (s *Store) jobUpdate(ctx context.Context, q string, args ...any) error {
+	res, err := s.db.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return fmt.Errorf("store: Auftrag %v nicht im passenden Zustand", args[len(args)-1])
+	}
+	return nil
+}

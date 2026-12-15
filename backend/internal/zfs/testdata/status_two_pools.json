@@ -1,0 +1,65 @@
+{
+  "output_version": {"command": "zpool status", "vers_major": 0, "vers_minor": 1},
+  "pools": {
+    "tank": {
+      "name": "tank",
+      "state": "ONLINE",
+      "pool_guid": 13579246801357924680,
+      "txg": 1234,
+      "spa_version": 5000,
+      "zpl_version": 5,
+      "error_count": 0,
+      "vdevs": {
+        "tank": {
+          "name": "tank", "vdev_type": "root", "guid": 1, "class": "normal", "state": "ONLINE",
+          "read_errors": 0, "write_errors": 0, "checksum_errors": 0,
+          "vdevs": {
+            "mirror-0": {
+              "name": "mirror-0", "vdev_type": "mirror", "guid": 2, "class": "normal", "state": "ONLINE",
+              "read_errors": 0, "write_errors": 0, "checksum_errors": 0,
+              "vdevs": {
+                "/dev/disk/by-id/ata-WDC_WD40EFRX_WD-AAA111-part1": {
+                  "name": "/dev/disk/by-id/ata-WDC_WD40EFRX_WD-AAA111-part1", "vdev_type": "disk", "guid": 3,
+                  "path": "/dev/disk/by-id/ata-WDC_WD40EFRX_WD-AAA111-part1", "devid": "ata-WDC_WD40EFRX_WD-AAA111-part1",
+                  "state": "ONLINE", "rep_dev_size": 4000000000000, "phys_space": 4000787030016,
+                  "read_errors": 0, "write_errors": 0, "checksum_errors": 0
+                },
+                "/dev/disk/by-id/ata-WDC_WD40EFRX_WD-BBB222-part1": {
+                  "name": "/dev/disk/by-id/ata-WDC_WD40EFRX_WD-BBB222-part1", "vdev_type": "disk", "guid": 4,
+                  "path": "/dev/disk/by-id/ata-WDC_WD40EFRX_WD-BBB222-part1",
+                  "state": "ONLINE", "read_errors": 3, "write_errors": 0, "checksum_errors": 7
+                }
+              }
+            }
+          }
+        }
+      },
+      "logs": {
+        "/dev/disk/by-id/nvme-Samsung_SSD_980_S1LOG-part1": {
+          "name": "/dev/disk/by-id/nvme-Samsung_SSD_980_S1LOG-part1", "vdev_type": "disk", "guid": 5,
+          "path": "/dev/disk/by-id/nvme-Samsung_SSD_980_S1LOG-part1", "state": "ONLINE",
+          "read_errors": 0, "write_errors": 0, "checksum_errors": 0
+        }
+      }
+    },
+    "rpool": {
+      "name": "rpool",
+      "state": "DEGRADED",
+      "pool_guid": "42",
+      "status": "One or more devices could not be used.",
+      "action": "Attach the missing device.",
+      "error_count": "0",
+      "vdevs": {
+        "rpool": {
+          "name": "rpool", "vdev_type": "root", "state": "DEGRADED",
+          "vdevs": {
+            "/dev/sda3": {
+              "name": "/dev/sda3", "vdev_type": "disk", "path": "/dev/sda3", "state": "ONLINE",
+              "read_errors": "0", "write_errors": "-", "checksum_errors": null
+            }
+          }
+        }
+      }
+    }
+  }
+}
