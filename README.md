@@ -96,4 +96,10 @@ ARCHITECTURE.md, Regel 3). Alle Schritte stehen in
 
 ## Lizenz
 
-**Noch offen** (MIT oder GPLv3) – siehe [LICENSE](LICENSE).
+oraOS steht unter der **GNU General Public License, Version 3**
+(SPDX: `GPL-3.0-only`) – vollständiger Text in [LICENSE](LICENSE).
+
+Copyright © 2026 die oraOS-Mitwirkenden.
+
+Die Apps im Katalog (Jellyfin, Nextcloud usw.) sind eigenständige Programme
+mit ihren eigenen Lizenzen; oraOS startet nur ihre offiziellen Container-Images.

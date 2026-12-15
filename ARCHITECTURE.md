@@ -711,7 +711,7 @@ pro App snapshotten.
 oraos/
 ├── ARCHITECTURE.md        dieses Dokument
 ├── README.md
-├── LICENSE                (Lizenz noch offen)
+├── LICENSE                (GNU GPLv3)
 ├── Makefile               Build, Tests, Prüfungen, Test-VM, (später) ISO
 ├── backend/
 │   ├── go.mod
@@ -780,7 +780,7 @@ ohne OK des Projektinhabers umgesetzt.**
 
 | # | Thema | Vorschlag | Begründung |
 |---|---|---|---|
-| 1 | Lizenz | MIT oder GPLv3 – **muss festgelegt werden** | Platzhalter in `LICENSE` |
+| 1 | Lizenz | **GNU GPLv3** (`GPL-3.0-only`) – entschieden am 15.12.2026 | Copyleft: veränderte Weitergaben müssen offen bleiben; orad ruft die ZFS-Werkzeuge nur als Programme auf, daher kein Konflikt mit der CDDL von OpenZFS |
 | 2 | Schutz des Einrichtungsassistenten | 8-stelliger Einrichtungs-Code auf dem Server-Bildschirm/Journal (≈ 40 Bit, Rate-Limit) | Sonst kann jedes Gerät im Heimnetz als Erstes den Admin anlegen |
 | 3 | Docker-Quelle | Debian-Pakete `docker.io` + `docker-compose` statt Docker-eigenem Repository | Sicherheitsupdates über Debian, kein Fremd-Repository, signiert; dafür etwas ältere Versionen |
 | 4 | SQLite-Treiber | `modernc.org/sqlite` (reines Go) | Statisches Programm ohne cgo, einfacher Cross-Build |
