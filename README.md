@@ -31,7 +31,7 @@ Hintergrunddienst `orad` (lauscht auf `127.0.0.1:8080`); Platten werden
 **nicht** angefasst, ZFS und Docker werden noch nicht installiert.
 
 ```sh
-curl -fsSL https://github.com/@ORAOS_REPO@/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh | sudo bash
 ```
 
 Das Skript prüft System und Architektur, lädt das Paket aus dem neuesten
@@ -40,7 +40,7 @@ Wer das Skript vorher lesen möchte: erst herunterladen, ansehen, dann mit
 `sudo bash install.sh` starten.
 
 **Manuell** (ohne Skript): `oraos_X.Y.Z_amd64.deb` und `SHA256SUMS` von der
-[Release-Seite](https://github.com/@ORAOS_REPO@/releases/latest) laden, dann
+[Release-Seite](https://github.com/MarcelRuh/oraOS/releases/latest) laden, dann
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
