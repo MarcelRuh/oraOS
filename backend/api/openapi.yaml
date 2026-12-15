@@ -1,0 +1,70 @@
+openapi: 3.1.0
+info:
+  title: oraOS API
+  version: 0.0.0-dev
+  description: |
+    Schnittstelle von orad. Die Weboberfläche nutzt ausschließlich diese API.
+    Stand Phase 0: nur Gesundheitsprüfung und Version.
+    Fehler haben immer die Form {"error": {"code": "...", "message": "..."}}.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Läuft der Dienst?
+      security: []
+      responses:
+        "200":
+          description: Dienst läuft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /version:
+    get:
+      operationId: getVersion
+      summary: Version von orad
+      security: []
+      responses:
+        "200":
+          description: Versionsangaben
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status, uptimeSeconds]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        uptimeSeconds:
+          type: integer
+          minimum: 0
+    Version:
+      type: object
+      required: [version, commit, buildDate, goVersion]
+      properties:
+        version: { type: string, examples: ["0.1.0"] }
+        commit: { type: string }
+        buildDate: { type: string }
+        goVersion: { type: string }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stabiler, maschinenlesbarer Fehlercode
+              examples: [not_found]
+            message:
+              type: string
+              description: Verständliche Meldung in der Sprache des Kontos

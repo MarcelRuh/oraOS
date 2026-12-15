@@ -1,0 +1,74 @@
+# oraOS-Verwaltungsdienst
+#
+# ENTWURF (Phase 0) – wird in Phase 1 in der Test-VM feinjustiert.
+# orad läuft als root, weil er Pools anlegt, Platten liest, Samba-Konten pflegt
+# und Docker steuert. Die Absicherung erfolgt über
+#   1. die Befehls-Whitelist in orad (keine Shell, nur feste Befehle),
+#   2. die Härtung unten.
+#
+# WICHTIG – kein eigener Mount-Namensraum:
+#   orad hängt Pools und Datasets ein (zpool import/create, zfs create/mount).
+#   Läuft orad in einem eigenen Mount-Namensraum, sind diese Einhängungen nur
+#   für orad sichtbar, nicht für Samba, NFS oder Docker. Die würden dann in den
+#   leeren Ordner auf der SYSTEMPLATTE schreiben. Deshalb ist jede Option
+#   verboten, die einen Mount-Namensraum anlegt, und jede Option, die über
+#   DeviceAllow= den Zugriff auf Geräte einschränkt.
+#   Zusätzlich prüft orad vor dem Freigeben/Starten, ob das Ziel wirklich
+#   eingehängt ist (findmnt bzw. zfs get mounted) – siehe ARCHITECTURE.md §8.
+#
+# Bewusst NICHT gesetzt:
+#   PrivateTmp, PrivateMounts, ProtectHome, ProtectSystem,
+#   ProtectKernelTunables, ProtectKernelLogs, ProtectControlGroups,
+#   ReadOnlyPaths/ReadWritePaths/InaccessiblePaths, TemporaryFileSystem
+#                         – legen einen eigenen Mount-Namensraum an (siehe oben)
+#   ProtectClock          – setzt DeviceAllow=char-rtc r und sperrt damit
+#                           /dev/zfs und alle Blockgeräte
+#   PrivateDevices, DevicePolicy, DeviceAllow
+#                         – orad braucht /dev/zfs und die Blockgeräte
+#   ProtectKernelModules  – zpool lädt ggf. das ZFS-Modul nach
+#   PrivateNetwork/IPAddressDeny – Benachrichtigungen, Updates, Docker
+#
+# Kindprozesse erben die Einschränkungen unten (Seccomp, Adressfamilien).
+# Paket-Updates laufen deshalb NICHT als Kindprozess von orad, sondern in einer
+# eigenen Unit (oraos-update.service, Phase 5), die orad nur über systemd startet.
+
+[Unit]
+Description=oraOS Verwaltungsdienst (orad)
+Documentation=file:///usr/share/doc/oraos/ARCHITECTURE.md
+After=network-online.target zfs.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/orad
+Restart=on-failure
+RestartSec=3s
+
+# Laufzeit- und Datenordner (/run/oraos, /var/lib/oraos), von systemd angelegt.
+RuntimeDirectory=oraos
+RuntimeDirectoryMode=0750
+StateDirectory=oraos
+StateDirectoryMode=0700
+UMask=0077
+
+# Umgebung: feste Sprache für Befehlsausgaben, Einstellungen über ORAD_*.
+Environment=LC_ALL=C
+EnvironmentFile=-/etc/default/orad
+
+# --- Härtung (nur Optionen OHNE eigenen Mount-Namensraum) -------------------
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# CapabilityBoundingSet wird in Phase 1 anhand der tatsächlich genutzten
+# Befehle eingeengt und in der Test-VM geprüft (Pool anlegen → Samba sieht
+# die Dateien, `findmnt` im Host zeigt die Einhängung).
+
+# Großzügige Zeit zum Beenden: laufende Aufträge werden sauber abgeschlossen.
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=multi-user.target

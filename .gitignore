@@ -1,0 +1,27 @@
+# Build-Ergebnisse
+/build/
+/dist/
+*.iso
+
+# Frontend (ab Phase 2)
+/web/node_modules/
+/web/dist/
+
+# Test-VM (liegt standardmäßig außerhalb des Repos, aber sicher ist sicher)
+*.qcow2
+*.vhdx
+*.img
+
+# Editor/OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Lokale Laufzeitdaten
+*.db
+*.db-journal
+*.log
+
+# Lokaler Code-Wissensgraph (Werkzeug, nicht Teil des Projekts)
+/graphify-out/

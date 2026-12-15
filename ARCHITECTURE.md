@@ -1,0 +1,792 @@
+# oraOS – Architektur
+
+Stand: Phase 0 · Dieses Dokument beschreibt, **wie** oraOS gebaut wird und
+**warum**. Was sich im Lauf der Phasen ändert, wird hier nachgezogen; größere
+Entscheidungen bekommen zusätzlich eine Datei in `docs/adr/`.
+
+Inhalt
+
+1. Ziele und Grenzen
+2. Überblick
+3. Bausteine
+4. Sicherheitsmodell (die 7 Pflichtregeln)
+5. Rechte von `orad`
+6. Datenhaltung
+7. Aufträge, Live-Status, Ereignisse
+8. Speicher: ZFS und mdadm
+9. Freigaben und Benutzer
+10. App-Store
+11. Netzwerk, HTTPS, Erreichbarkeit
+12. Benachrichtigungen
+13. Updates und Installation
+14. API
+15. Repository-Aufbau
+16. Entwicklung und Tests
+17. Phasenplan
+18. Offene Entscheidungen und Vorschläge
+
+---
+
+## 1. Ziele und Grenzen
+
+**Ziele**
+
+- Menschen ohne IT-Kenntnisse können einen Heimserver einrichten und betreiben –
+  jede Funktion ist ohne Terminal bedienbar.
+- Daten sind sicher: bewährte Technik (OpenZFS, optional mdadm), und die
+  Oberfläche macht es **schwer, versehentlich etwas zu löschen**.
+- Alles läuft lokal. Keine Telemetrie, kein Herstellerkonto.
+
+**Nicht-Ziele**
+
+- Kein eigener Kernel, kein eigenes Dateisystem, keine eigene Paketverwaltung.
+  oraOS ist eine Debian-Distribution mit einem Verwaltungsdienst und einer
+  Weboberfläche.
+- Kein Mehrbenutzer-Rechenzentrum: ein Haushalt, ein Server, wenige Konten.
+- Keine Hochverfügbarkeit / Cluster.
+
+**Leitlinie für Entscheidungen:** Die Quelle der Wahrheit ist immer das System
+selbst (ZFS, mdadm, Docker, Samba). `orad` liest den Zustand live aus und
+speichert nur, was das System nicht selbst weiß (Benutzer der Weboberfläche,
+Zeitpläne, App-Zuordnungen, Audit-Log).
+
+---
+
+## 2. Überblick
+
+```
+ Browser (Handy, PC, Mac)
+   │  HTTPS :443  (HTTP :80 leitet nur weiter)
+   ▼
+┌───────────────────────────── orad (Go, ein Programm, systemd) ─────────────────────────────┐
+│  Weboberfläche (eingebettet)   REST /api/v1/…   WebSocket /api/v1/ws   OpenAPI              │
+│  ────────────────────────────────────────────────────────────────────────────────────────  │
+│  auth (Sitzungen, CSRF, Rate-Limit, Argon2id)    audit (Audit-Log)    notify (E-Mail/ntfy/  │
+│  disks (Inventar, Systemplatte, Identität)       plan  (Trockenlauf → Bestätigung)  Telegram)│
+│  storage/zfs · storage/mdadm   smart   shares   users   apps   catalog   system   jobs      │
+│  ────────────────────────────────────────────────────────────────────────────────────────  │
+│  sysexec: Whitelist fester Befehle, Argumente als Liste, nie über eine Shell               │
+│  store: SQLite (/var/lib/oraos/oraos.db)                                                    │
+└───────────┬───────────────┬──────────────┬──────────────┬──────────────┬─────────────────────┘
+            │               │              │              │              │
+       zpool / zfs      mdadm / mkfs    smartctl      smbpasswd …    docker compose
+            │                                                             │
+     ZFS-Kernelmodul (zfs-dkms) ── ZED ──► Zedlet ──► /run/oraos/events.sock (zurück an orad)
+```
+
+Weitere Systemdienste, die oraOS einrichtet, aber nicht selbst ersetzt:
+`zfs-zed`, `smbd`/`nmbd`, `avahi-daemon`, `docker`, optional `nfs-server`,
+`tailscaled`/`wg-quick`.
+
+---
+
+## 3. Bausteine
+
+### 3.1 `orad` (Backend)
+
+Ein statisch gebautes Go-Programm (`CGO_ENABLED=0`), das als systemd-Dienst
+läuft. Es liefert Oberfläche und API aus und ist das **einzige** Programm, das
+im Auftrag der Weboberfläche etwas am System ändert.
+
+Geplante Pakete unter `backend/internal/` (Phase 0 enthält nur `api`,
+`config`, `version`):
+
+| Paket        | Aufgabe |
+|--------------|---------|
+| `api`        | HTTP-Routen, Middleware (Sicherheits-Header, Logging, Panics), JSON-Fehlerformat |
+| `auth`       | Anmeldung, Sitzungen, CSRF, Rate-Limit, Argon2id, Einrichtungs-Code |
+| `store`      | SQLite, Migrationen (eingebettete SQL-Dateien) |
+| `sysexec`    | **Einziger** Weg zu Systembefehlen: Whitelist, Validierung, Zeitlimits |
+| `disks`      | Platten-Inventar (`lsblk --json`), `/dev/disk/by-id`, Systemplatte, „enthält Daten“, Identitätsprüfung |
+| `smart`      | `smartctl --json`, Kurztests, Bewertung „in Ordnung / beobachten / tauschen“ |
+| `storage/zfs`| Pools, vdevs, Datasets, Snapshots, Scrub, Ersetzen, Erweitern |
+| `storage/mdadm` | RAID 1/5/6/10 + ext4/XFS (für Nutzer ohne ZFS) |
+| `layout`     | Reine Logik: Empfehlung, nutzbarer Platz, Paarbildung (ohne Systemzugriff, voll unit-getestet) |
+| `plan`       | Trockenlauf-Pläne, Bestätigung, Ausführung, Audit-Eintrag |
+| `jobs`       | Lang laufende Aufträge mit Fortschritt, Zeitpläne (Scrub, SMART, Snapshots) |
+| `events`     | WebSocket-Verteiler, ZED-Empfänger |
+| `shares`     | Samba-Konfiguration (eigene Include-Datei), Time Machine, optional NFS |
+| `users`      | Konten und Gruppen = Linux-Konten + Samba-Konten |
+| `apps`, `catalog` | App-Katalog laden, Apps installieren/aktualisieren/entfernen über Docker Compose |
+| `notify`     | E-Mail (SMTP), ntfy, Telegram; Entprellung |
+| `system`     | Hostname, Zeitzone, Sprache, Dashboard-Werte, Updates, Konfig-Backup |
+| `audit`      | Audit-Log schreiben und lesen |
+
+Abhängigkeiten werden bewusst klein gehalten. Geplant sind nur:
+`modernc.org/sqlite` (SQLite ohne cgo), `golang.org/x/crypto` (Argon2id) und
+eine WebSocket-Bibliothek (`github.com/coder/websocket`). Alles andere kommt
+aus der Go-Standardbibliothek.
+
+### 3.2 Weboberfläche (`web/`)
+
+React + TypeScript + Vite + Tailwind. Wird mit `make web` gebaut und per
+`embed` in `orad` eingebettet – ein Programm, keine zweite Installation.
+Hell/dunkel, große Kacheln, deutsche Texte ohne Fachbegriffe (Fachbegriff
+höchstens klein darunter, z. B. „Eine Platte darf ausfallen · RAIDZ1“).
+API-Typen werden aus der OpenAPI-Datei erzeugt (`openapi-typescript`), damit
+Frontend und Backend nicht auseinanderlaufen.
+
+### 3.3 App-Katalog (`catalog/`)
+
+Eigenes Git-Repository (vorerst Unterordner hier). Pro App ein Ordner mit
+`app.yaml` (Metadaten) und `compose.yaml` (gewöhnliche Compose-Datei). Details
+in Abschnitt 10.
+
+---
+
+## 4. Sicherheitsmodell – die 7 Pflichtregeln
+
+Jede Regel wird **im Backend** durchgesetzt. Die Oberfläche zeigt sie nur an –
+eine manipulierte Anfrage an die API kommt an den Prüfungen nicht vorbei.
+
+### Regel 1 – Die Systemplatte ist gesperrt
+
+- `disks` ermittelt beim Start und bei jeder Inventur alle Geräte, auf denen
+  `/`, `/boot`, `/boot/efi`, `/var` sowie aktiver Swap liegen. Dazu wird der
+  Gerätebaum von `lsblk` **nach oben** verfolgt (Partition → Platte, auch über
+  LVM, LUKS und mdadm hinweg). Liegt `/` auf ZFS (`findmnt -no SOURCE,FSTYPE /`
+  liefert `zfs`), wird der Root-Pool über `zpool status -j` bis zu seinen
+  physischen Geräten aufgelöst. Jede so gefundene Platte bekommt
+  `role = "system"`.
+- **Im Zweifel gesperrt (fail closed):** Lässt sich für ein Gerät nicht
+  eindeutig klären, ob es zum System gehört (unbekannter Gerätetyp,
+  Befehl schlägt fehl, Ausgabe nicht lesbar), gilt es als gesperrt – nie
+  umgekehrt.
+- Zusätzlich gesperrt (`role = "in_use"`): Platten mit eingehängten
+  Dateisystemen, Mitglieder eines aktiven md-Arrays und Platten in **irgendeinem**
+  importierten Pool – auch im gerade bearbeiteten. Solche Platten sind nie Ziel
+  von Formatieren, Pool anlegen oder als *neue* Platte beim Ersetzen/Erweitern.
+  Einzige Ausnahme: Beim Ersetzen bzw. `zpool attach` darf ein vorhandenes
+  Mitglied ausdrücklich als *alte* Platte (Quelle) angegeben werden.
+- Die Prüfung sitzt **im Plan-Baustein**: Ein Plan, der eine gesperrte Platte
+  enthält, wird gar nicht erst erzeugt. Zusätzlich prüft `sysexec` vor jedem
+  zerstörerischen Befehl erneut (zweite Sicherung).
+- Unit-Test-Pflicht: Fixtures (aufgezeichnete `lsblk`-, `findmnt`- und
+  `zpool status -j`-Ausgaben) für einfache Installation, LVM, LUKS,
+  mdadm-Systemplatte, NVMe, Root-auf-ZFS und „Ausgabe kaputt“ (→ alles gesperrt).
+
+### Regel 2 – Zerstörerische Aktionen: Trockenlauf → Bestätigung → Audit
+
+Zerstörerisch sind u. a.: Pool anlegen / löschen / erweitern, Platte
+formatieren oder ersetzen, Snapshot zurückrollen, Dataset löschen, md-Array
+anlegen / auflösen.
+
+Ablauf (identisch für alle):
+
+```
+1. POST /api/v1/plans            { "action": "pool.create", "params": {…} }
+   → orad prüft alles, baut die exakten Befehle, speichert den Plan
+   ← { "id", "summary" (Alltagssprache), "commands": [["/usr/sbin/zpool","create",…]],
+       "confirmText": "tank", "disks": [ {byId, serial, sizeBytes} ], "expiresAt" }
+2. Oberfläche zeigt Vorschau + exakte Befehle; Nutzer tippt "tank" (bzw. Seriennummer)
+3. POST /api/v1/plans/{id}/execute { "confirm": "tank" }
+   → orad prüft: Admin-Rolle (wie schon bei 1.), gehört zu dieser Sitzung,
+     Bestätigungstext stimmt exakt
+   → Plan atomar übernehmen (nur einmal ausführbar, auch bei zwei
+     gleichzeitigen Klicks; Zeit aus SQLite selbst, expires_at in
+     Unix-Sekunden):
+       UPDATE plans SET state='running'
+        WHERE id=? AND state='ready' AND expires_at > unixepoch()
+     genau 1 geänderte Zeile, sonst Abbruch (abgelaufen, schon gestartet)
+   → Sperre je betroffener Platte/Pool holen (kein zweiter Plan parallel daran)
+   → ERST UNTER DIESER SPERRE erneut prüfen: Platten noch dieselben
+     (Regel 4), Systemplatte nicht dabei (Regel 1), Pool-/Dataset-Zustand wie
+     bei der Vorschau (z. B. Name noch frei, Pool noch vorhanden). Sonst
+     Abbruch, Plan → "failed", Audit-Eintrag
+   → Audit-Eintrag "gestartet" → Befehle ausführen → Audit-Eintrag "Ergebnis"
+```
+
+- Ausgeführt werden **genau die Befehle aus der Vorschau** – der Plan wird
+  beim Ausführen nicht neu berechnet, sondern nur erneut geprüft. Ändert sich
+  etwas (Platte getauscht, Pool-Name inzwischen vergeben), wird abgebrochen und
+  ein neuer Plan verlangt.
+- Bestätigungstext: **Pool-Name** bei allen Pool-Aktionen (anlegen, löschen,
+  erweitern, Platte im Pool ersetzen), **Seriennummer** bei Aktionen an einer
+  einzelnen Platte außerhalb eines Pools (formatieren). Auch bei Dataset- und
+  Snapshot-Aktionen (Rücksetzen/Löschen) wird der **Pool-Name** eingetippt
+  (wie in der Vorgabe); Dataset bzw. Snapshot stehen dabei groß und
+  unverwechselbar in der Vorschau („Ordner ‚Fotos‘ auf den Stand vom
+  14.12., 03:00 zurücksetzen – alles danach geht verloren“).
+- Audit-Log: eigene Tabelle, nur Anhängen (kein Update/Delete über die API),
+  mit Zeit, Benutzer, IP, Aktion, Plan-ID, Befehlen, Exit-Codes, gekürzter
+  Ausgabe. Jeder Eintrag enthält den Hash des vorherigen (Hash-Kette), damit
+  nachträgliches Ändern auffällt. Zusätzlich geht jeder Eintrag ins Journal.
+
+### Regel 3 – Platten nur über `/dev/disk/by-id/`
+
+- Für jede Platte wählt `disks` **einen** stabilen by-id-Namen nach fester
+  Reihenfolge: `ata-…`/`nvme-…`/`scsi-…`/`virtio-…` mit Seriennummer im Namen,
+  danach `wwn-…`, danach `nvme-eui.…`. Partitionen (`-partN`) werden nie
+  gewählt.
+- Platten **ohne** by-id-Namen oder **ohne Hersteller-Seriennummer** (manche
+  USB-Gehäuse, Hypervisor) werden angezeigt, sind aber gesperrt – mit
+  Erklärung. Regel 2 und 4 verlangen die Seriennummer.
+- Ausnahme nur im **Entwicklungsmodus** (`dev_mode` in `orad.toml`, nie im
+  ISO aktiv): Hyper-V meldet für virtuelle Platten oft keine Seriennummer,
+  aber eine WWN (`wwn-0x…`). Dort dient die WWN als Ersatz für Identität
+  (Regel 4) und Bestätigungstext; die Oberfläche zeigt dabei einen
+  Entwicklungsmodus-Hinweis. Siehe Abschnitt 18.
+- Validierung in `sysexec`: Gerätepfade müssen auf
+  `^/dev/disk/by-id/[A-Za-z0-9._:+-]+$` passen und ein existierender Symlink auf
+  ein ganzes Blockgerät sein. `/dev/sdX`, `/dev/nvme…` direkt werden abgelehnt.
+- ZFS speichert die by-id-Pfade im Pool; beim Import wird `-d /dev/disk/by-id`
+  verwendet.
+
+### Regel 4 – Ist es noch dieselbe Platte?
+
+- Jede Platte im Plan trägt ihren Fingerabdruck:
+  `{byId, serial, sizeBytes, wwn?}`.
+- Direkt vor dem ersten Befehl (und vor jedem weiteren Befehl, der eine Platte
+  betrifft) liest `disks` die Werte frisch (`lsblk -b --json` + udev) und
+  vergleicht. Abweichung → sofortiger Abbruch, Audit-Eintrag, Meldung
+  „Die Platte wurde in der Zwischenzeit getauscht oder abgezogen.“
+
+### Regel 5 – „enthält Daten“ deutlich markieren
+
+Eine Platte gilt als „enthält Daten“, wenn eines davon zutrifft:
+Partitionstabelle vorhanden, Kinder-Geräte, Dateisystem- oder RAID-Signatur
+(`lsblk` FSTYPE, `wipefs --no-act`), ZFS-Label (`zpool import` listet einen
+Pool darauf). Die Oberfläche zeigt dann ein rotes Schild „enthält Daten“ mit
+Details (z. B. „NTFS, 1,8 TB, Bezeichnung ‚Fotos‘“ oder „gehörte zum Pool
+‚alt‘ – kann importiert werden“). Solche Platten sind auswählbar, aber die
+Vorschau listet sie unter „**Diese Platten werden gelöscht**“ und der Plan
+enthält ausdrücklich den Löschschritt.
+
+### Regel 6 – Systembefehle nur über eine Whitelist
+
+`sysexec` ist das einzige Paket, das Prozesse starten darf, und kein Code ruft
+eine Shell auf. Zwei Schutzschichten:
+
+1. **Maßgeblich – Laufzeit-Whitelist in `sysexec` (Phase 1):** eine feste
+   Tabelle Programm-ID → absoluter Pfad (`/usr/sbin/zpool` …). `Run` nimmt nur
+   einen Programm-ID-Typ an, keinen freien Pfad-Text; andere Programme lassen
+   sich gar nicht starten. Ein Unit-Test prüft, dass kein Tabelleneintrag eine
+   Shell ist.
+2. **Sicherheitsnetz – Prüfung im Syntaxbaum** (`backend/internal/rules`, bei
+   jedem `make test`, nicht per grep): `os/exec`, `os.StartProcess`,
+   `syscall.Exec`/`ForkExec`, execve-Syscalls und cgo außerhalb des
+   Paketordners `internal/sysexec` (Unterpakete zählen nicht dazu) sowie
+   Shell-Namen als Zeichenkette – auch zusammengesetzt wie `"ba" + "sh"` –
+   irgendwo im Code sind Fehler. Werte, die erst zur Laufzeit entstehen,
+   kann diese Prüfung nicht sehen; dafür ist Schicht 1 da.
+
+```go
+// Skizze – jeder erlaubte Befehl ist fest beschrieben.
+type Spec struct {
+    Name        string        // z. B. "zpool.create"
+    Path        string        // absoluter Pfad, z. B. "/usr/sbin/zpool"
+    Destructive bool          // nur über einen bestätigten Plan ausführbar
+    Timeout     time.Duration
+}
+// Argumente werden NICHT als freier Text übergeben, sondern aus geprüften,
+// typisierten Werten gebaut:
+func ZpoolCreate(p PoolName, layout Layout, opts PoolOptions) (Cmd, error)
+```
+
+- Typisierte Werte (`PoolName`, `DatasetName`, `ByIDPath`, `SnapshotName`,
+  `Username`, `ShareName`, `AppID`, …) lassen sich nur über Prüf-Funktionen
+  erzeugen. Beispiel Pool-Name: `^[a-z][a-z0-9_-]{0,31}$`, nicht `mirror`,
+  `raidz*`, `draid*`, `spare`, `log`, `cache`, `special`, `dedup` und nicht
+  wie ein vorhandener Ordner unter `/` (z. B. `home`, `srv`).
+- Ausführung mit `exec.CommandContext(path, args...)`, leerer Umgebung bis auf
+  `PATH` und `LC_ALL=C`, Zeitlimit, Begrenzung der gespeicherten Ausgabe.
+- Lesende Befehle (`zpool status -j`, `lsblk`, `smartctl -a`) laufen ohne Plan,
+  aber ebenfalls nur über die Whitelist.
+
+### Regel 7 – Anmeldung, Sitzungen, CSRF, Rate-Limit, Argon2id
+
+- **Passwörter:** Argon2id, Format PHC-String
+  (`$argon2id$v=19$m=65536,t=3,p=2$…`). Parameter stehen im Hash und können
+  später erhöht werden (Neuberechnung beim nächsten Login). Mindestlänge
+  10 Zeichen, keine Zusammensetzungsregeln.
+- **Sitzungen:** 256-Bit-Zufallstoken im Cookie `__Host-oraos_session`
+  (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`). In der Datenbank liegt
+  nur der SHA-256 des Tokens. Ablauf nach 12 h Inaktivität bzw. 30 Tagen
+  („angemeldet bleiben“). Abmelden löscht die Sitzung serverseitig.
+- **CSRF:** Für jede ändernde Anfrage (POST/PUT/PATCH/DELETE) Pflicht-Header
+  `X-CSRF-Token` (pro Sitzung, beim Login ausgegeben) **und** Prüfung von
+  `Origin` bzw. `Sec-Fetch-Site`. Der WebSocket prüft `Origin` beim Aufbau.
+  Auch Login und Einrichtungs-Assistent (noch ohne Sitzung) sind geschützt:
+  `GET /api/v1/auth/csrf` setzt ein kurzlebiges Vor-Login-Token als Cookie und
+  liefert es zurück; die POST-Anfrage muss es als Header mitschicken
+  (Double-Submit) – zusätzlich zur `Origin`-Prüfung.
+- **Rate-Limit:** Login pro IP und pro Benutzername (z. B. 5 Fehlversuche →
+  wachsende Wartezeit bis 15 min), allgemeines Limit pro Sitzung/IP für die
+  API, eigenes Limit für Plan-Ausführung.
+- **Einrichtung:** Solange kein Admin existiert, ist nur der Assistent
+  erreichbar. Vorschlag (siehe Abschnitt 18): ein **Einrichtungs-Code**
+  (8 Zeichen aus einem verwechslungsarmen Alphabet, ≈ 40 Bit), der auf dem
+  Bildschirm des Servers und im Journal steht, damit nicht jemand anderes im
+  Heimnetz zuerst den Admin anlegt. Der Code läuft nach 60 Minuten ab (dann
+  steht ein neuer auf dem Bildschirm), Fehlversuche fallen unter das
+  Login-Rate-Limit, nach 10 Fehlversuchen wird ein neuer Code erzeugt. Code
+  verbrauchen und ersten Admin anlegen geschehen in **derselben
+  Datenbank-Transaktion** – zwei gleichzeitige Versuche können nicht beide
+  einen Admin anlegen.
+
+---
+
+## 5. Rechte von `orad`
+
+`orad` muss Pools anlegen, Platten prüfen, Samba-Konten pflegen und Docker
+steuern – das geht nur als **root**. Absicherung:
+
+- **Kein Shell-Zugang über die API**, nur Whitelist (Regel 6).
+- **systemd-Härtung** in `packaging/systemd/orad.service`: nur Optionen, die
+  **keinen eigenen Mount-Namensraum** erzeugen – `NoNewPrivileges`,
+  `RestrictSUIDSGID`, `RestrictRealtime`, `LockPersonality`,
+  `MemoryDenyWriteExecute`, `SystemCallArchitectures=native`,
+  `RestrictAddressFamilies`. Bewusst **nicht** gesetzt: `PrivateTmp`,
+  `PrivateMounts`, `ProtectHome`, `ProtectSystem`, `ProtectKernel*`,
+  `ProtectControlGroups`, `ReadOnlyPaths`/`InaccessiblePaths` u. Ä. – jede davon
+  gibt `orad` einen eigenen Mount-Namensraum. ZFS-Datasets, die `orad` dann
+  einhängt, wären für Samba, NFS und Docker unsichtbar, und Daten landeten
+  unbemerkt auf der Systemplatte. Ebenso nicht `ProtectClock`/`PrivateDevices`
+  (sperren `/dev/zfs` und Blockgeräte). `CapabilityBoundingSet` folgt in
+  Phase 1 nach Tests in der VM.
+- **Einhänge-Prüfung:** Bevor eine Freigabe aktiviert oder eine App gestartet
+  wird, prüft `orad`, dass das Dataset wirklich eingehängt ist
+  (`zfs get -H -o value mounted,mountpoint` und `findmnt` im Namensraum des
+  Hosts). Ist es nicht eingehängt, bricht die Aktion mit einer klaren Meldung
+  ab, statt ins leere Verzeichnis auf der Systemplatte zu schreiben.
+- **System-Updates** laufen nicht im Prozess von `orad`, sondern als eigener
+  systemd-Dienst (`oraos-update.service`), den `orad` nur startet. So kann ein
+  Update `orad` selbst neu starten, ohne sich den Ast abzusägen.
+- **Später möglich:** Aufteilung in einen unprivilegierten Web-Prozess und einen
+  kleinen privilegierten Helfer (über Unix-Socket). `sysexec` ist so
+  geschnitten, dass er ohne Umbau der übrigen Pakete in so einen Helfer
+  wandern kann. Für Phase 1 nicht nötig – erst wenn der Funktionsumfang steht.
+
+---
+
+## 6. Datenhaltung
+
+- **Ort:** `/var/lib/oraos/oraos.db` (SQLite, WAL-Modus, `foreign_keys=on`).
+  Liegt auf der Systemplatte, damit `orad` auch ohne importierten Pool startet.
+- **Treiber:** `modernc.org/sqlite` – reines Go, damit `orad` ohne cgo statisch
+  gebaut werden kann (Vorschlag, siehe Abschnitt 18).
+- **Migrationen:** nummerierte SQL-Dateien, per `embed` eingebaut, beim Start
+  automatisch angewendet, Versionsnummer in `schema_migrations`.
+
+Tabellen (Entwurf):
+
+| Tabelle | Inhalt |
+|---|---|
+| `settings` | Schlüssel/Wert: Hostname, Sprache, Zeitzone, Einrichtung abgeschlossen, Scrub-/SMART-Plan … |
+| `users`, `groups`, `group_members` | Konten (Rolle `admin` / `user`), Argon2id-Hash, Sprache. Linux-/Samba-Konto wird daraus erzeugt |
+| `sessions` | Token-Hash, Benutzer, CSRF-Token, IP, User-Agent, Ablauf |
+| `login_attempts` | für Rate-Limit |
+| `plans` | Trockenlauf-Pläne (Befehle, Fingerabdrücke, Bestätigungstext, Ablauf, Status) |
+| `jobs` | Aufträge: Typ, Status, Fortschritt, Start/Ende, Ergebnis |
+| `audit_log` | nur Anhängen, Hash-Kette |
+| `disks_seen` | bekannte Platten (Serien-Nr., Modell, erste/letzte Sichtung) – für „neue Platte erkannt“ und Verlauf |
+| `smart_results` | Ergebnisse der Kurztests und wichtige Werte im Zeitverlauf |
+| `snapshot_policies` | Dataset, Intervall, Aufbewahrung |
+| `shares`, `share_access` | Freigaben und Rechte pro Benutzer/Gruppe (lesen/schreiben) |
+| `apps` | installierte Apps: Katalog-ID, Version, Dataset, Ports, Status |
+| `notify_channels`, `notify_log` | Kanäle (Zugangsdaten verschlüsselt) und gesendete Meldungen |
+
+ZFS-eigene Informationen werden **nicht** in SQLite gespiegelt. Wo oraOS sich
+etwas an einem Dataset merken muss, nutzt es ZFS-Benutzereigenschaften, z. B.
+`org.oraos:managed=yes`, `org.oraos:app=jellyfin`. So bleibt die Zuordnung
+erhalten, auch wenn der Pool in ein neues oraOS umzieht.
+
+**Konfig-Backup:** Export als eine Datei (`oraos-backup-<datum>.tar.gz`, mit
+Passwort verschlüsselt): Datenbank-Abzug, Samba-Konfiguration, App-Compose-
+und `.env`-Dateien. Import im Einrichtungsassistenten („Ich habe ein Backup“).
+
+---
+
+## 7. Aufträge, Live-Status, Ereignisse
+
+- **Aufträge (`jobs`)**: Alles, was länger als ~1 s dauert (Pool anlegen,
+  Scrub, Resilver beobachten, App installieren, Images laden, Update), ist ein
+  Auftrag mit ID, Status und Fortschritt. Die API antwortet sofort mit der
+  Auftrags-ID (`202 Accepted`).
+- **WebSocket `/api/v1/ws`**: ein Kanal pro Browser-Tab; Nachrichten
+  `{"type":"job.progress","data":{…}}`, `pool.changed`, `disk.added`,
+  `disk.removed`, `smart.warning`, `notification`, `log.line` (App-Logs, nur
+  wenn abonniert). Nach Verbindungsabbruch lädt die Oberfläche den Stand per
+  REST neu – der WebSocket ist nur Beschleuniger, nie die einzige Quelle.
+- **ZED**: Ein Zedlet (`/etc/zfs/zed.d/all-oraos.sh`) ruft
+  `orad zed-hook` auf; das schickt die `ZEVENT_*`-Werte über
+  `/run/oraos/events.sock` an den laufenden Dienst (Pool degradiert, Platte
+  fehlerhaft, Scrub/Resilver fertig). Läuft `orad` gerade nicht, landet das
+  Ereignis trotzdem im Journal und wird beim nächsten Start über `zpool status`
+  erkannt.
+- **Fortschritt Scrub/Resilver**: Solange einer läuft, liest `orad` alle 2 s
+  `zpool status -j`, sonst alle 60 s.
+- **Platten an/ab**: Abfrage `lsblk` alle 5 s (einfach und robust); bei Bedarf
+  später udev-Netlink.
+- **Zeitpläne** (eigener Planer in `jobs`, mit Nachholen nach Ausfallzeit):
+  Scrub monatlich (Standard: erster Sonntag, 02:00), SMART-Kurztest wöchentlich,
+  Snapshots nach Richtlinie mit Aufbewahrung. Debian bringt in
+  `zfsutils-linux` eigene Cron-Jobs für Scrub und Trim mit; oraOS übernimmt die
+  Planung selbst und schaltet den Debian-Scrub ab, damit nicht doppelt
+  gescrubbt wird (genauer Mechanismus wird in Phase 1 in der VM geprüft).
+
+---
+
+## 8. Speicher: ZFS und mdadm
+
+### 8.1 Pools anlegen
+
+Begriffe in der Oberfläche → Technik:
+
+| Oberfläche | ZFS | Mindestanzahl | Nutzbarer Platz (k = kleinste Platte) | Darf ausfallen |
+|---|---|---|---|---|
+| Spiegeln | `mirror` (alle Platten in einem Spiegel) | 2 | k | alle bis auf eine |
+| Eine Platte darf ausfallen | `raidz1` | 3 | (n − 1) · k | 1 |
+| Zwei Platten dürfen ausfallen | `raidz2` | 4 | (n − 2) · k | 2 |
+| Paare | mehrere `mirror` à 2 (RAID 10) | 4, gerade | Summe der kleineren Platte je Paar | 1 je Paar |
+| Einzelne Platte (nur mit Warnung) | ohne Redundanz | 1 | k bzw. Summe | 0 |
+
+- Angezeigt wird der Platz „**ca.**“ in TB (so wie auf der Packung), mit
+  Abzug für ZFS-Verwaltungsdaten und Reserve. Die Größenordnung (~3–5 %) ist
+  vorerst eine **Schätzung**; bei RAIDZ hängt der echte Wert zusätzlich von
+  Plattenzahl, `ashift` und Blockgrößen ab (Padding). Die Formel im Paket
+  `layout` wird in Phase 1 gegen echte `zpool list`/`zfs list`-Werte aus der
+  Test-VM abgeglichen und ist unit-getestet. Die Oberfläche rundet eher ab.
+- **Paarbildung**: Platten nach Größe sortieren und Nachbarn paaren – so geht
+  am wenigsten Platz verloren. Die Vorschau zeigt die Paare.
+- **Pool-Optionen (fest)**: `ashift=12`, `autotrim=on` bei SSDs,
+  `compression=lz4`, `xattr=sa`, `acltype=posixacl`, `atime=off` (bzw.
+  `relatime=on`), Einhängepunkt `/mnt/<pool>`.
+
+### 8.2 Empfehlung (Startwert, in `layout` unit-getestet)
+
+„Gleich groß“ heißt: größte ≤ 1,05 × kleinste Platte.
+
+| Platten | gleich groß, je ≤ 8 TB | gleich groß, je > 8 TB | verschieden groß |
+|---|---|---|---|
+| 1 | Einzelne Platte + Warnung | Einzelne Platte + Warnung | – |
+| 2 | Spiegeln | Spiegeln | Spiegeln (Hinweis: Platz der kleineren) |
+| 3 | Eine Platte darf ausfallen | Eine Platte darf ausfallen + Hinweis „lange Wiederherstellung“ | Spiegeln mit 2 Platten, 1 bleibt frei – oder Hinweis |
+| 4–5 | Eine Platte darf ausfallen | Zwei Platten dürfen ausfallen | Paare (bei ungerader Zahl bleibt eine frei) |
+| ≥ 6 | Zwei Platten dürfen ausfallen | Zwei Platten dürfen ausfallen | Paare (bei ungerader Zahl bleibt eine frei) |
+
+Begründung für > 8 TB → RAIDZ2: Das Wiederherstellen (Resilver) großer Platten
+dauert lange; währenddessen darf bei RAIDZ1 keine weitere Platte ausfallen.
+
+### 8.3 Laufender Betrieb
+
+- **Status** aus `zpool status -j` / `zpool list -j` / `zfs list -j`
+  (JSON-Ausgabe, OpenZFS ≥ 2.3 – Debian 13 liefert 2.3.x). Kein Parsen von
+  Text-Tabellen.
+- **Platte tauschen (geführt)**: defekte Platte erkennen → Seriennummer und
+  Modell groß anzeigen („Bitte die Platte mit der Seriennummer … ausbauen“) →
+  neue Platte erkannt (nicht in irgendeinem Pool, nicht Systemplatte) → Plan
+  `zpool replace <pool> <alt> <neu>` mit Bestätigung (Pool-Name) →
+  Resilver-Fortschritt live.
+  - **Vorher prüft der Assistent** zwei Dinge: Gibt es einen freien Anschluss
+    (dann der erste Weg unten)? Und wie viel Redundanz bleibt, wenn die alte
+    Platte herausgenommen wird? Er nimmt **nie die letzte lesbare Kopie**
+    offline und gibt sie nie zum Ausbau frei – in dem Fall bleibt nur der
+    Weg mit freiem Anschluss, sonst erklärt er, warum es gerade nicht geht.
+  - **Freier Anschluss vorhanden** (empfohlen, wenn die alte Platte noch läuft):
+    neue Platte zusätzlich einbauen und direkt `zpool replace` ausführen. Die
+    alte Platte bleibt bis zum Ende des Resilvers im Pool und liefert weiter
+    Daten – die Redundanz sinkt währenddessen nicht. Erst danach wird sie
+    ausgebaut.
+  - **Kein freier Anschluss** (nur wenn danach noch Redundanz bleibt): alte
+    Platte `offline` nehmen, tauschen, dann `zpool replace`.
+  - **Alte Platte fehlt schon**: Sie hat keinen Gerätepfad mehr und wird über
+    ihre **vdev-GUID** aus `zpool status -j` angesprochen; die neue Platte
+    wie immer über by-id-Pfad mit Seriennummer und Größe (Regel 3/4).
+- **Erweitern**: RAIDZ um eine einzelne Platte mit
+  `zpool attach <pool> raidz1-0 <neu>` (bzw. `raidz2-0`; Feature
+  `raidz_expansion`, OpenZFS ≥ 2.3 – vorher prüfen, ob es aktiv bzw.
+  aktivierbar ist). Spiegel/Paare um ein weiteres Paar
+  (`zpool add <pool> mirror <a> <b>`). Hinweise in der Oberfläche:
+  - Bereits gespeicherte Daten behalten ihr altes Verhältnis von Daten zu
+    Parität; deshalb wird **weniger freier Platz angezeigt**, als die
+    Rechnung „(n − 1) · k“ erwarten lässt. Neu geschriebene Daten nutzen das
+    neue Verhältnis; die Anzeige kann aber auch danach unter dem
+    Rechenwert bleiben (ZFS rechnet den freien Platz weiter mit dem alten
+    Verhältnis). Die Oberfläche sagt das, statt einen Fehler zu vermuten.
+  - Die Erweiterung läuft im Hintergrund (Fortschritt live) und **pausiert**,
+    wenn währenddessen eine Platte ausfällt; sie setzt fort, sobald der
+    vdev wieder vollständig ist (also nach Tausch **und** Resilver).
+  - Es kann immer nur eine Platte gleichzeitig hinzugefügt werden.
+- **„Ordner“ (Datasets)**: `zfs create -o compression=lz4 <pool>/<name>`;
+  Quota optional.
+- **Snapshots**: manuell und nach Zeitplan (stündlich/täglich/wöchentlich mit
+  Aufbewahrung), Namen `oraos-<plan>-<UTC-Zeit>`. Wiederherstellen:
+  einzelne Dateien über `.zfs/snapshot` (ungefährlich) oder ganzes Dataset per
+  `zfs rollback` (zerstörerisch → Regel 2).
+- **SMART**: `smartctl --json -a` (mit `-n standby`, damit schlafende Platten
+  nicht geweckt werden), Kurztest wöchentlich, Ampel pro Platte.
+
+### 8.4 mdadm (Alternative ohne ZFS)
+
+Nur im Bereich „Erweitert“. RAID 1/5/6/10 mit ext4 oder XFS, gleiche
+Sicherheitsregeln und gleicher Plan-Ablauf. `mdadm.conf` und initramfs werden
+aktualisiert, Überwachung über `mdadm --monitor` mit `PROGRAM`-Hook an `orad`.
+Kein Mischbetrieb ZFS/mdadm auf denselben Platten.
+
+---
+
+## 9. Freigaben und Benutzer
+
+- **Konten**: Jedes oraOS-Konto ist ein Linux-Konto (ohne Login-Shell,
+  `/usr/sbin/nologin`) plus Samba-Konto (`smbpasswd`/`pdbedit`). Das
+  Web-Passwort wird mit Argon2id gespeichert; das Samba-Passwort setzt `orad`
+  beim Anlegen/Ändern (Samba braucht seinen eigenen NT-Hash – das ist eine
+  Eigenschaft von SMB, kein oraOS-Entscheid).
+- **Admin** = Rolle in oraOS, nicht `sudo` auf dem System.
+- **Freigaben**: `orad` schreibt nur `/etc/samba/oraos-shares.conf`, eingebunden
+  per `include` in `smb.conf`; danach `smbcontrol smbd reload-config`. Rechte
+  „lesen“ / „lesen und schreiben“ pro Benutzer/Gruppe → `read list` /
+  `write list` / `valid users` + passende POSIX-ACLs auf dem Dataset.
+- **Time Machine**: Freigabe mit `vfs objects = catia fruit streams_xattr`,
+  `fruit:time machine = yes`, optional Größenlimit; Avahi meldet `_adisk._tcp`.
+- **NFS** (optional, später): `/etc/exports.d/oraos.exports`.
+
+---
+
+## 10. App-Store
+
+### 10.1 Katalog-Format
+
+```
+catalog/
+  schema/app.schema.json       JSON-Schema für app.yaml
+  apps/jellyfin/
+    app.yaml                    Metadaten
+    compose.yaml                gewöhnliche Compose-Datei mit ${ORAOS_…}-Variablen
+    icon.svg
+```
+
+`app.yaml` (Auszug):
+
+```yaml
+id: jellyfin
+name: Jellyfin
+version: "10.10.0-1"          # Katalog-Version (App-Version + eigene Revision)
+category: [media]
+description: { de: "Filme, Serien und Musik streamen", en: "Stream movies, shows and music" }
+web: { port: web, path: "/" }   # Link „Öffnen“ in der Oberfläche
+ports:
+  - { name: web, container: 8096, default: 8096, protocol: tcp }
+volumes:                        # werden zu Ordnern im App-Dataset
+  - { name: config, description: { de: "Einstellungen", en: "Settings" } }
+  - { name: media, shared: true, description: { de: "Medien (bestehende Freigabe wählbar)", en: "Media (pick an existing share)" } }
+env:
+  - { name: TZ, value: "{{system.timezone}}" }
+requirements: { memoryMB: 1024 }
+```
+
+- `compose.yaml` bleibt eine **normale** Compose-Datei; Werte kommen über eine
+  `.env`-Datei, die `orad` schreibt (`ORAOS_PORT_WEB=8096`,
+  `ORAOS_VOL_CONFIG=/mnt/tank/apps/jellyfin/config`, generierte Passwörter …).
+  Kein eigener Template-Mechanismus nötig, Compose übernimmt die Ersetzung.
+- Images werden mit fester Version (Tag, möglichst Digest) angegeben.
+
+### 10.2 Installation
+
+1. Prüfen: Pool vorhanden, genug RAM, Ports frei (eigene Apps aus der
+   Datenbank + tatsächlich belegte Ports des Systems) – bei Konflikt wird ein
+   freier Port vorgeschlagen.
+2. Dataset `<pool>/apps/<id>` anlegen (mit `org.oraos:app=<id>`), Unterordner
+   für die Volumes.
+3. `compose.yaml` und `.env` nach `/var/lib/oraos/apps/<id>/` schreiben.
+4. `docker compose -p oraos-<id> up -d`, Fortschritt (Image-Download) als
+   Auftrag.
+5. Starten/Stoppen/Aktualisieren/Entfernen ebenso über `docker compose`;
+   Entfernen fragt, ob das Dataset bleiben soll (Löschen = Regel 2).
+
+**Prüfung jeder Compose-Datei** (Katalog-Apps beim Katalog-Update, eigene
+Compose-Dateien beim Hochladen): `orad` lässt `docker compose config` die
+endgültige Form erzeugen (Variablen ersetzt, `extends`/`include` aufgelöst)
+und prüft **diese** – und zwar noch einmal **unmittelbar vor jedem
+`docker compose up`** (Installation, Update, Neustart nach Änderung), damit
+eine zwischendurch geänderte `.env` nichts durchschmuggelt. Folgendes wird **hart abgelehnt** – keine Warnung, die
+man wegklicken kann:
+
+- `privileged: true`, `pid: host`, `ipc: host`, `userns_mode: host`,
+  `cgroup: host`, `security_opt` mit `unconfined`;
+- `devices`, die auf Blockgeräte zeigen (`/dev/sd*`, `/dev/nvme*`, `/dev/zd*`,
+  `/dev/disk/*`, `/dev/md*`, `/dev/mapper/*`, `/dev/zfs`);
+- Einhängen des Docker-Sockets (`/var/run/docker.sock`, `/run/docker.sock`)
+  oder von Systempfaden (`/`, `/etc`, `/boot`, `/dev`, `/proc`, `/sys`, `/root`,
+  `/var/lib/oraos`, `/var/lib/docker` …);
+- Host-Einhängungen außerhalb des eigenen App-Datasets bzw. der Freigaben,
+  die der Nutzer der App ausdrücklich zugewiesen hat – das gilt auch für
+  benannte Volumes, die per `driver_opts` (`type: none`, `o: bind`,
+  `device: <Host-Pfad>`) einen Host-Ordner einhängen, und für andere
+  Volume-Treiber als `local`;
+- gefährliche `cap_add` (u. a. `SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO`,
+  `SYS_PTRACE`, `NET_ADMIN`, `DAC_READ_SEARCH`, `ALL`).
+
+`network_mode: host` ist nur für Apps auf einer festen Erlaubnisliste im
+Katalog zulässig (derzeit Home Assistant – Geräteerkennung per mDNS/SSDP),
+sonst ebenfalls abgelehnt. Eigene Compose-Dateien bleiben im Bereich
+„Erweitert“ und brauchen zusätzlich eine ausdrückliche Bestätigung.
+
+**Docker-Daten**: Images und Container liegen unter `/var/lib/docker` auf der
+Systemplatte, **App-Daten** im App-Dataset auf dem Pool. So hängt der Start von
+Docker nicht davon ab, dass der Pool importiert ist, und App-Daten lassen sich
+pro App snapshotten.
+
+---
+
+## 11. Netzwerk, HTTPS, Erreichbarkeit
+
+- **Avahi**: Hostname `oraos` → `oraos.local`; Dienste `_https._tcp`,
+  `_http._tcp`, `_smb._tcp`, `_adisk._tcp` (Time Machine).
+- **HTTPS**: Beim ersten Start erzeugt `orad` ein selbstsigniertes Zertifikat
+  (ECDSA P-256, 10 Jahre, SAN: `oraos.local`, Hostname, aktuelle IPs) unter
+  `/var/lib/oraos/tls/`. Der Fingerabdruck steht auf dem Bildschirm des Servers,
+  damit man die Browser-Warnung prüfen kann.
+- **HTTP :80** leitet auf HTTPS um. `http://oraos.local` funktioniert also als
+  Einstieg.
+- **Fernzugriff** (optional, Phase 5+): Tailscale oder WireGuard; standardmäßig
+  aus. Die Oberfläche ist nie direkt aus dem Internet erreichbar, es sei denn,
+  der Nutzer richtet das selbst ein.
+
+---
+
+## 12. Benachrichtigungen
+
+- Kanäle: **E-Mail** (SMTP mit STARTTLS/TLS), **ntfy** (HTTP-POST an eigenen
+  oder öffentlichen Server), **Telegram** (Bot-Token + Chat-ID).
+- Anlässe: Pool degradiert/fehlerhaft, Platte ausgefallen, SMART-Warnung,
+  Scrub mit Fehlern, Resilver fertig, Speicher > 80 % / > 90 %, App abgestürzt,
+  Update verfügbar.
+- Entprellung: gleiche Meldung höchstens einmal pro Stunde, Entwarnung wird
+  gemeldet. „Test senden“-Knopf pro Kanal.
+- Nichts wird ohne Einrichtung durch den Nutzer nach außen geschickt.
+
+---
+
+## 13. Updates und Installation
+
+- **Pakete**: `oraos` (enthält `orad` mit eingebetteter Oberfläche,
+  systemd-Unit, Zedlet, Standard-Konfiguration, Abhängigkeiten auf
+  `zfs-dkms`, `zfsutils-linux`, `samba`, `avahi-daemon`, `smartmontools`,
+  `docker.io`, `docker-compose`, …).
+- **Eigenes APT-Repository** (signiert), eingetragen als
+  `/etc/apt/sources.list.d/oraos.sources` mit `Signed-By`.
+- **Debian-Sicherheitsupdates**: über `unattended-upgrades` (nur Security), in
+  der Oberfläche ein-/ausschaltbar; oraOS-Updates per Knopf mit Änderungsliste.
+- **Update-Ablauf**: Konfig-Backup → `oraos-update.service` (apt) → bei
+  Kernel-/ZFS-Update Hinweis „Neustart nötig“. Vor einem Kernel-Update wird
+  geprüft, dass das ZFS-Modul per DKMS für den neuen Kernel gebaut wurde.
+- **Installation (Phase 5)**: zuerst ein Installationsskript für ein
+  vorhandenes Debian 13 (Download mit Prüfsumme, keine stille
+  Paketinstallation ohne Anzeige), danach eine ISO mit live-build und
+  grafischem Installer.
+- **Secure Boot**: Debian-DKMS signiert selbst gebaute Module mit einem
+  eigenen Maschinen-Schlüssel (`/var/lib/dkms/mok.key`, `/var/lib/dkms/mok.pub`;
+  erzeugen mit `dkms generate_mok`, falls nicht vorhanden). Damit der Kernel ihn
+  akzeptiert, muss er einmalig in die UEFI-MOK-Liste: `mokutil --import
+  /var/lib/dkms/mok.pub` (fragt ein Einmal-Passwort ab) → Neustart → im blauen
+  MOK-Manager „Enroll MOK“ bestätigen. Der Installer (Phase 5) führt durch
+  diesen Schritt; ohne Secure Boot entfällt er. Die Test-VM läuft vorerst ohne
+  Secure Boot (siehe Abschnitt 18).
+
+---
+
+## 14. API
+
+- REST unter `/api/v1`, JSON, Zeitangaben RFC 3339 (UTC), Größen in Bytes
+  (Formatierung macht die Oberfläche).
+- Einheitliches Fehlerformat:
+  `{"error":{"code":"pool_name_taken","message":"Diesen Namen gibt es schon."}}`.
+  `code` ist stabil (für Programme und Übersetzungen), `message` ist für
+  Menschen und folgt der Sprache des Kontos.
+- **OpenAPI 3.1** in `backend/api/openapi.yaml` ist die Vertragsquelle.
+  *Geplant (Phase 1):* Auslieferung unter `/api/v1/openapi.yaml` und ein Test,
+  der die registrierten Routen mit der Spezifikation vergleicht. In Phase 0
+  gibt es beides noch nicht.
+- Lang laufende Aktionen: `202 Accepted` + Auftrags-ID, Fortschritt per
+  WebSocket bzw. `GET /api/v1/jobs/{id}`.
+- Bereits vorhanden (Phase 0): `GET /api/v1/health`, `GET /api/v1/version`.
+
+---
+
+## 15. Repository-Aufbau
+
+```
+oraos/
+├── ARCHITECTURE.md        dieses Dokument
+├── README.md
+├── LICENSE                (Lizenz noch offen)
+├── Makefile               Build, Tests, Prüfungen, Test-VM, (später) ISO
+├── backend/
+│   ├── go.mod
+│   ├── api/openapi.yaml   API-Vertrag
+│   ├── cmd/orad/          Einstiegspunkt
+│   └── internal/          Pakete aus Abschnitt 3.1
+├── web/                   React-Oberfläche (Phase 2)
+├── catalog/
+│   ├── schema/app.schema.json
+│   └── apps/<id>/         app.yaml, compose.yaml, icon.svg (Phase 4)
+├── packaging/
+│   ├── systemd/orad.service
+│   └── debian/            Debian-Paket (Phase 5)
+├── installer/
+│   ├── netinstall/        Installationsskript für vorhandenes Debian (Phase 5)
+│   └── live-build/        ISO (Phase 5)
+├── scripts/vm/            Test-VM (QEMU/KVM und Hyper-V)
+├── tests/integration/     Integrationstests (laufen in der VM, als root)
+└── docs/adr/              Architektur-Entscheidungen
+```
+
+---
+
+## 16. Entwicklung und Tests
+
+**Grundsatz: Nie auf echten Platten mit Daten.** Alles, was Platten anfasst,
+läuft in der Test-VM (1 Systemplatte + 5 Datenplatten, siehe
+`scripts/vm/README.md`).
+
+| Ebene | Was | Wo | Befehl |
+|---|---|---|---|
+| Unit-Tests | Platz-Berechnung, Empfehlung, Paarbildung, Validierung, Befehlsaufbau, Parser (mit aufgezeichneten JSON-Ausgaben), Auth | überall (auch ohne ZFS) | `make test` |
+| Integrationstests | echte ZFS-Befehle auf Image-Dateien (`truncate` + `zpool create`), Plan-Ablauf, Ausfall (`zpool offline`), Tausch, Erweiterung | nur in der VM, als root, Build-Tag `integration` | `make test-integration` (Phase 1) |
+| Ausfall-Szenarien | virtuelle Platte im laufenden Betrieb entfernen/ersetzen | VM | `make vm-fail-disk DISK=3`, `make vm-replace-disk DISK=3` |
+| Oberfläche | Komponenten-Tests, später Playwright gegen die VM | Entwickler-PC | ab Phase 2 |
+
+- **Datei-vdevs** sind nur im Integrationstest erlaubt (Build-Tag
+  `integration`); das normale `orad` lehnt alles außer `/dev/disk/by-id/…` ab.
+- **Fake-Executor**: Für Unit-Tests ersetzt ein Fake den echten `sysexec` und
+  zeichnet auf, welche Befehle gebaut wurden – so wird Regel 6 ohne
+  Systemzugriff getestet.
+- **Prüfungen**: `gofmt`, `go vet`, `shellcheck`; später `eslint`/`tsc`.
+- **Hinweis Entwicklungs-Server:** Der Projekt-Server ist ein LXC-Container
+  ohne KVM und ohne ZFS-Modul. Dort laufen Build und Unit-Tests; die Test-VM
+  und die Integrationstests laufen auf einem Rechner mit KVM oder Hyper-V.
+
+---
+
+## 17. Phasenplan
+
+| Phase | Inhalt | Ergebnis |
+|---|---|---|
+| **0 – Grundlage** | Repo-Struktur, dieses Dokument, Test-VM-Skripte, `orad`-Grundgerüst | `make build`, `make test`, `make vm-create` |
+| **1 – Backend-Kern** | Plattenerkennung, Systemplatte, SMART, ZFS-Pools anlegen/anzeigen mit Trockenlauf + Sicherheitsregeln, `sysexec`, Auth-Grundlage, SQLite, REST-API + OpenAPI, Unit- und Integrationstests | Pool in der VM per API anlegen |
+| **2 – Weboberfläche** | Login, Einrichtungsassistent, Dashboard, Speicherverwaltung | Einrichtung komplett im Browser |
+| **3 – Freigaben, Benutzer, Snapshots, Benachrichtigungen** | Samba, Time Machine, Konten, Snapshot-Zeitpläne, E-Mail/ntfy/Telegram | Netzlaufwerk am PC/Mac nutzbar |
+| **4 – App-Store** | Katalog-Repository, die ersten 8 Apps, eigene Compose-Datei | Jellyfin & Co. per Klick |
+| **5 – Installation** | Installationsskript für vorhandenes Debian, ISO mit live-build, Update-Mechanismus | oraOS auf echter Hardware |
+
+---
+
+## 18. Offene Entscheidungen und Vorschläge
+
+Diese Punkte weichen von der Vorgabe ab oder ergänzen sie. **Nichts davon wird
+ohne OK des Projektinhabers umgesetzt.**
+
+| # | Thema | Vorschlag | Begründung |
+|---|---|---|---|
+| 1 | Lizenz | MIT oder GPLv3 – **muss festgelegt werden** | Platzhalter in `LICENSE` |
+| 2 | Schutz des Einrichtungsassistenten | 8-stelliger Einrichtungs-Code auf dem Server-Bildschirm/Journal (≈ 40 Bit, Rate-Limit) | Sonst kann jedes Gerät im Heimnetz als Erstes den Admin anlegen |
+| 3 | Docker-Quelle | Debian-Pakete `docker.io` + `docker-compose` statt Docker-eigenem Repository | Sicherheitsupdates über Debian, kein Fremd-Repository, signiert; dafür etwas ältere Versionen |
+| 4 | SQLite-Treiber | `modernc.org/sqlite` (reines Go) | Statisches Programm ohne cgo, einfacher Cross-Build |
+| 5 | Secure Boot (ISO) | Installer prüft den MOK von DKMS (`/var/lib/dkms/mok.key`/`.pub`, sonst `dkms generate_mok`), meldet ihn per `mokutil --import` an und führt durch „Enroll MOK“ beim Neustart | DKMS signiert `zfs-dkms` mit diesem Schlüssel; solange er nicht in der Firmware eingetragen ist, lädt das Modul bei aktivem Secure Boot nicht |
+| 10 | Platten ohne Seriennummer | Gesperrt; WWN als Ersatz nur im Entwicklungsmodus (Hyper-V-Test-VM) | Regel 2/4 verlangen die Seriennummer; Hyper-V liefert oft nur eine WWN |
+| 6 | Einzelne Platte | Pool aus 1 Platte erlauben, aber mit deutlicher Warnung | Vorgabe nennt es nicht; viele fangen mit einer Platte an |
+| 7 | Katalog-Ort | Vorerst Ordner `catalog/` in diesem Repo, später eigenes Git-Repository (signierte Tags) | Einfacher am Anfang, Trennung sobald Apps unabhängig aktualisiert werden |
+| 8 | Go-Modulpfad | `oraos` als Platzhalter, später z. B. `github.com/<org>/oraos` | Hängt davon ab, wo das Repository öffentlich liegt |
+| 9 | Privilegien-Trennung | Phase 1–4: `orad` als root mit Whitelist + systemd-Härtung; danach prüfen, ob ein separater privilegierter Helfer lohnt | Gleiches Sicherheitsziel, weniger Komplexität am Anfang |

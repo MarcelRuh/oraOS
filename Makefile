@@ -1,0 +1,128 @@
+# oraOS – zentrale Befehle für Build, Tests, Test-VM und (später) ISO.
+# `make` ohne Ziel zeigt die Hilfe.
+
+SHELL        := /bin/bash
+.SHELLFLAGS  := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+# --- Versionen -----------------------------------------------------------------
+VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
+COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+
+# --- Pfade -----------------------------------------------------------------------
+BUILD_DIR  := build
+BACKEND    := backend
+VM_SCRIPT  := scripts/vm/oraos-testvm.sh
+
+# orad wird immer als statisches Linux-amd64-Binary gebaut (Zielsystem: Debian 13).
+GO         ?= go
+GOFLAGS    := -trimpath
+LDFLAGS    := -s -w \
+	-X oraos/internal/version.Version=$(VERSION) \
+	-X oraos/internal/version.Commit=$(COMMIT) \
+	-X oraos/internal/version.BuildDate=$(BUILD_DATE)
+
+DISK       ?=
+
+# Race-Detector braucht cgo, den von Go konfigurierten C-Compiler (go env CC)
+# und eine unterstützte Plattform; sonst laufen die Tests ohne ihn.
+# (Die öffnende Klammer im case-Muster hält die Klammern für make im Gleichgewicht.)
+RACE       := $(shell cc="$$($(GO) env CC 2>/dev/null)"; \
+	[ "$$($(GO) env CGO_ENABLED 2>/dev/null)" = 1 ] && command -v "$${cc%% *}" >/dev/null 2>&1 && \
+	case "$$($(GO) env GOOS)/$$($(GO) env GOARCH)" in \
+	(linux/amd64|linux/arm64|linux/ppc64le|linux/s390x|darwin/amd64|darwin/arm64|freebsd/amd64|netbsd/amd64|windows/amd64) echo -race;; \
+	esac)
+
+.PHONY: help
+help: ## Diese Hilfe anzeigen
+	@echo "oraOS – verfügbare Befehle:"
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@echo
+	@echo "Beispiele:  make build   |   make test   |   make vm-create && make vm-start"
+
+# --- Backend ---------------------------------------------------------------------
+.PHONY: build
+build: check-go ## orad bauen (build/orad, linux/amd64, statisch)
+	@mkdir -p $(BUILD_DIR)
+	cd $(BACKEND) && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+		$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BUILD_DIR)/orad ./cmd/orad
+	@echo "→ $(BUILD_DIR)/orad ($(VERSION))"
+
+.PHONY: run
+run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
+	@mkdir -p $(BUILD_DIR)/dev-data
+	cd $(BACKEND) && $(GO) run ./cmd/orad -dev -listen 127.0.0.1:8080 \
+		-data-dir "$(CURDIR)/$(BUILD_DIR)/dev-data" -log-level debug
+
+# --- Tests & Prüfungen -------------------------------------------------------------
+.PHONY: test
+test: test-go lint ## Alle Tests und Prüfungen ausführen
+
+.PHONY: test-go
+test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)
+	cd $(BACKEND) && $(GO) test $(RACE) -count=1 ./...
+
+.PHONY: lint
+lint: lint-go lint-shell ## Code-Prüfungen (gofmt, go vet, Regel 6, shellcheck)
+
+.PHONY: lint-go
+lint-go: check-go
+	@cd $(BACKEND) && unformatted="$$(gofmt -l .)"; \
+		if [ -n "$$unformatted" ]; then echo "Nicht formatiert (gofmt -w):"; echo "$$unformatted"; exit 1; fi
+	cd $(BACKEND) && $(GO) vet ./...
+	@# Sicherheitsregel 6 (Syntaxbaum-Prüfung, siehe internal/rules/rule6.go):
+	@# Prozesse startet nur internal/sysexec, und nirgends wird eine Shell aufgerufen.
+	cd $(BACKEND) && $(GO) test -count=1 -run Rule6 ./internal/rules/
+
+.PHONY: lint-shell
+lint-shell: ## Shell-Skripte mit shellcheck prüfen
+	@if ! command -v shellcheck >/dev/null; then \
+		echo "Hinweis: shellcheck fehlt (sudo apt-get install shellcheck) – Prüfung übersprungen."; exit 0; fi; \
+	files="$$(find scripts installer packaging tests -type f -name '*.sh' 2>/dev/null)"; \
+	if [ -n "$$files" ]; then echo "shellcheck: $$(echo $$files | wc -w) Datei(en)"; shellcheck -x $$files; fi
+
+.PHONY: fmt
+fmt: check-go ## Go-Code formatieren
+	cd $(BACKEND) && gofmt -w .
+
+# --- Test-VM (QEMU/KVM, Linux-Host) ------------------------------------------------
+# Windows/Hyper-V: scripts/vm/oraos-testvm.ps1 (siehe scripts/vm/README.md).
+.PHONY: vm-create vm-start vm-stop vm-status vm-ssh vm-destroy vm-reset-disks vm-fail-disk vm-replace-disk
+vm-create: ## Test-VM anlegen (1 Systemplatte + 5 Datenplatten)
+	$(VM_SCRIPT) create
+vm-start: ## Test-VM starten
+	$(VM_SCRIPT) start
+vm-stop: ## Test-VM herunterfahren
+	$(VM_SCRIPT) stop
+vm-status: ## Zustand der Test-VM anzeigen
+	$(VM_SCRIPT) status
+vm-ssh: ## Per SSH in die Test-VM
+	$(VM_SCRIPT) ssh
+vm-destroy: ## Test-VM komplett löschen (mit Rückfrage)
+	$(VM_SCRIPT) destroy
+vm-reset-disks: ## Alle Datenplatten leer neu anlegen (VM muss aus sein)
+	$(VM_SCRIPT) reset-disks
+vm-fail-disk: ## Plattenausfall simulieren: make vm-fail-disk DISK=3
+	@test -n "$(DISK)" || { echo "Bitte DISK=<1-5> angeben, z. B. make vm-fail-disk DISK=3"; exit 2; }
+	$(VM_SCRIPT) fail-disk $(DISK)
+vm-replace-disk: ## Neue leere Platte einstecken: make vm-replace-disk DISK=3
+	@test -n "$(DISK)" || { echo "Bitte DISK=<1-5> angeben, z. B. make vm-replace-disk DISK=3"; exit 2; }
+	$(VM_SCRIPT) replace-disk $(DISK)
+
+# --- Später ------------------------------------------------------------------------
+.PHONY: web iso
+web: ## Weboberfläche bauen (kommt in Phase 2)
+	@echo "Die Weboberfläche entsteht in Phase 2 (web/)."; exit 1
+iso: ## Bootfähige ISO bauen (kommt in Phase 5)
+	@echo "Der ISO-Bau mit live-build entsteht in Phase 5 (installer/live-build/)."; exit 1
+
+# --- Sonstiges ---------------------------------------------------------------------
+.PHONY: clean
+clean: ## Build-Ergebnisse löschen
+	rm -rf $(BUILD_DIR)
+
+.PHONY: check-go
+check-go:
+	@command -v $(GO) >/dev/null || { echo "Go fehlt. Debian: sudo apt-get install golang-go (≥ 1.24)"; exit 1; }
