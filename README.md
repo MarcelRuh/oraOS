@@ -34,6 +34,12 @@ Hintergrunddienst `orad` (lauscht auf `127.0.0.1:8080`); Platten werden
 curl -fsSL https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh | sudo bash
 ```
 
+Frisches Debian ohne `curl`/`sudo`? Dann als root (`su -`):
+
+```sh
+wget -qO- https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh | bash
+```
+
 Das Skript prüft System und Architektur, lädt das Paket aus dem neuesten
 Release, vergleicht die SHA-256-Prüfsumme und installiert es mit `apt`.
 Wer das Skript vorher lesen möchte: erst herunterladen, ansehen, dann mit
