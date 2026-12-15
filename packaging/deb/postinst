@@ -1,0 +1,30 @@
+#!/bin/sh
+# postinst – läuft nach dem Entpacken des Pakets „oraos“.
+# orad ist der Kern von oraOS und soll immer laufen: Der Dienst wird bei jeder
+# Installation/Aktualisierung aktiviert und (neu) gestartet.
+set -e
+
+case "$1" in
+configure)
+	# Aktivieren klappt auch ohne laufendes systemd (z. B. im Container).
+	systemctl enable orad.service >/dev/null 2>&1 ||
+		echo "oraos: Hinweis – orad.service konnte nicht aktiviert werden." >&2
+
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload
+		# Ein Startfehler soll die Installation nicht abbrechen – die Ursache
+		# steht im Journal, und apt bleibt in einem sauberen Zustand.
+		if ! systemctl restart orad.service; then
+			echo "oraos: WARNUNG – orad startet nicht. Ursache anzeigen mit:" >&2
+			echo "       journalctl -u orad --no-pager -n 50" >&2
+		fi
+	fi
+	;;
+abort-upgrade | abort-remove | abort-deconfigure) ;;
+*)
+	echo "postinst: unbekanntes Argument '$1'" >&2
+	exit 1
+	;;
+esac
+
+exit 0

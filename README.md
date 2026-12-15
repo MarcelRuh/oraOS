@@ -4,8 +4,8 @@
 Debian 13 „Trixie“ (amd64) mit OpenZFS, Docker-App-Store und einer
 Weboberfläche, die ohne Fachwissen bedienbar ist.
 
-> **Status: Phase 0 (Grundgerüst).** Noch nicht für echte Daten geeignet.
-> Bitte nur in der Test-VM ausprobieren.
+> **Status: Phase 0 (Grundgerüst) – Vorschauversion.** Noch nicht für echte
+> Daten geeignet. Bitte nur in einer Test-VM ausprobieren.
 
 ## Was oraOS werden soll
 
@@ -23,6 +23,36 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 Die vollständige Planung steht in [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Installation (Vorschau)
+
+Voraussetzung: ein frisch installiertes **Debian 13 „Trixie“ (amd64)** mit
+systemd – am besten in einer VM. Die Vorschau installiert bisher nur den
+Hintergrunddienst `orad` (lauscht auf `127.0.0.1:8080`); Platten werden
+**nicht** angefasst, ZFS und Docker werden noch nicht installiert.
+
+```sh
+curl -fsSL https://github.com/@ORAOS_REPO@/releases/latest/download/install.sh | sudo bash
+```
+
+Das Skript prüft System und Architektur, lädt das Paket aus dem neuesten
+Release, vergleicht die SHA-256-Prüfsumme und installiert es mit `apt`.
+Wer das Skript vorher lesen möchte: erst herunterladen, ansehen, dann mit
+`sudo bash install.sh` starten.
+
+**Manuell** (ohne Skript): `oraos_X.Y.Z_amd64.deb` und `SHA256SUMS` von der
+[Release-Seite](https://github.com/@ORAOS_REPO@/releases/latest) laden, dann
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+sudo apt install ./oraos_X.Y.Z_amd64.deb
+```
+
+**Prüfen:** `orad -version`, `systemctl status orad`,
+`curl http://127.0.0.1:8080/api/v1/health`
+**Aktualisieren:** das Installationsskript erneut ausführen.
+**Entfernen:** `sudo apt remove oraos` (bzw. `purge` inkl. `/etc/default/orad`;
+`/var/lib/oraos` bleibt erhalten).
+
 ## Aufbau des Repositorys
 
 | Ordner                 | Inhalt                                                    |
@@ -30,8 +60,9 @@ Die vollständige Planung steht in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `backend/`             | Go-Backend `orad` (ein einzelnes Programm, systemd-Dienst) |
 | `web/`                 | Weboberfläche (React + TypeScript + Vite + Tailwind) – ab Phase 2 |
 | `catalog/`             | App-Katalog: Compose-Vorlagen + Metadaten, Schema         |
-| `packaging/`           | systemd-Unit, Debian-Paket (`oraos`)                      |
-| `installer/`           | live-build-Konfiguration für die ISO – ab Phase 5         |
+| `packaging/`           | systemd-Unit, Debian-Paket (`oraos`, `make deb`)          |
+| `installer/`           | Installationsskript für Debian 13; ISO (live-build) ab Phase 5 |
+| `.github/workflows/`   | CI und Release (Tag `vX.Y.Z` → GitHub-Release)            |
 | `scripts/vm/`          | Test-VM: 1 Systemplatte + 5 virtuelle Datenplatten        |
 | `tests/integration/`   | Integrationstests (ZFS mit Datei-vdevs, nur in der VM)    |
 | `docs/adr/`            | Architektur-Entscheidungen (eine Datei pro Entscheidung)  |
@@ -46,7 +77,13 @@ make build     # baut build/orad (statisch, linux/amd64)
 make test      # Unit-Tests + Prüfungen
 make run       # startet orad lokal auf http://127.0.0.1:8080
 curl http://127.0.0.1:8080/api/v1/health
+make deb VERSION=0.1.0                 # dist/oraos_0.1.0_amd64.deb + SHA256SUMS
+make install-script REPO=konto/oraos   # dist/install.sh für ein Release
 ```
+
+**Release veröffentlichen:** Tag setzen und pushen (`git tag v0.1.0 && git push
+origin v0.1.0`). Der Workflow `release.yml` testet, baut Paket und
+Installationsskript und legt das GitHub-Release an.
 
 ### Test-VM
 

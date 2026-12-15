@@ -1,0 +1,58 @@
+# oraOS – Prüfungen bei jedem Push auf main und jedem Pull-Request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests, Lint, Debian-Paket
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Quellcode holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Go einrichten
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - name: Werkzeuge installieren
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -q shellcheck
+
+      - name: Tests und Lint
+        run: make test
+
+      - name: Debian-Paket bauen
+        run: |
+          set -euo pipefail
+          make deb VERSION=0.0.0~ci
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+          (cd dist && sha256sum -c SHA256SUMS)
+
+      - name: Installationsskript rendern
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          make install-script REPO="$REPO"
+          bash -n dist/install.sh
+          (cd dist && sha256sum -c SHA256SUMS)

@@ -12,6 +12,7 @@ BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # --- Pfade -----------------------------------------------------------------------
 BUILD_DIR  := build
+DIST_DIR   := dist
 BACKEND    := backend
 VM_SCRIPT  := scripts/vm/oraos-testvm.sh
 
@@ -24,6 +25,7 @@ LDFLAGS    := -s -w \
 	-X oraos/internal/version.BuildDate=$(BUILD_DATE)
 
 DISK       ?=
+REPO       ?=
 
 # Race-Detector braucht cgo, den von Go konfigurierten C-Compiler (go env CC)
 # und eine unterstützte Plattform; sonst laufen die Tests ohne ihn.
@@ -80,7 +82,8 @@ lint-go: check-go
 lint-shell: ## Shell-Skripte mit shellcheck prüfen
 	@if ! command -v shellcheck >/dev/null; then \
 		echo "Hinweis: shellcheck fehlt (sudo apt-get install shellcheck) – Prüfung übersprungen."; exit 0; fi; \
-	files="$$(find scripts installer packaging tests -type f -name '*.sh' 2>/dev/null)"; \
+	files="$$(find scripts installer packaging tests -type f -name '*.sh' 2>/dev/null) \
+		packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm"; \
 	if [ -n "$$files" ]; then echo "shellcheck: $$(echo $$files | wc -w) Datei(en)"; shellcheck -x $$files; fi
 
 .PHONY: fmt
@@ -111,6 +114,16 @@ vm-replace-disk: ## Neue leere Platte einstecken: make vm-replace-disk DISK=3
 	@test -n "$(DISK)" || { echo "Bitte DISK=<1-5> angeben, z. B. make vm-replace-disk DISK=3"; exit 2; }
 	$(VM_SCRIPT) replace-disk $(DISK)
 
+# --- Paket & Release ---------------------------------------------------------------
+.PHONY: deb
+deb: build ## Debian-Paket bauen: make deb VERSION=0.1.0 → dist/oraos_0.1.0_amd64.deb
+	packaging/deb/build-deb.sh "$(VERSION)" "$(BUILD_DIR)/orad" "$(DIST_DIR)"
+
+.PHONY: install-script
+install-script: ## Installationsskript für ein Release: make install-script REPO=owner/name
+	@test -n "$(REPO)" || { echo "Bitte REPO=<owner/name> angeben, z. B. make install-script REPO=beispiel/oraos"; exit 2; }
+	installer/netinstall/render.sh "$(REPO)" "$(DIST_DIR)"
+
 # --- Später ------------------------------------------------------------------------
 .PHONY: web iso
 web: ## Weboberfläche bauen (kommt in Phase 2)
@@ -121,7 +134,7 @@ iso: ## Bootfähige ISO bauen (kommt in Phase 5)
 # --- Sonstiges ---------------------------------------------------------------------
 .PHONY: clean
 clean: ## Build-Ergebnisse löschen
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) $(DIST_DIR)
 
 .PHONY: check-go
 check-go:

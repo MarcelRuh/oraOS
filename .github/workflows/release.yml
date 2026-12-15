@@ -1,0 +1,96 @@
+# oraOS – Release bauen und veröffentlichen, sobald ein Tag vX.Y.Z gepusht wird.
+# Ergebnis: GitHub-Release mit oraos_X.Y.Z_amd64.deb, install.sh und SHA256SUMS.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release veröffentlichen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Tag prüfen
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' hat nicht die Form vX.Y.Z – kein Release."
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Quellcode holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Go einrichten
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - name: Werkzeuge installieren
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -q shellcheck
+
+      - name: Tests und Lint
+        run: make test
+
+      - name: Paket und Installationsskript bauen
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          make deb VERSION="$VERSION"
+          make install-script REPO="$REPO"
+          (cd dist && sha256sum -c SHA256SUMS)
+          ls -l dist
+
+      - name: GitHub-Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<NOTES
+          **Vorschauversion – noch nicht für echte Daten.**
+
+          Dieses Release enthält nur das Grundgerüst des Systemdienstes \`orad\`
+          (Health-Endpunkt, Logging, systemd-Dienst). Pools, Freigaben, Apps und
+          Web-Oberfläche folgen in späteren Phasen. Festplatten werden nicht angefasst.
+
+          ### Installation auf Debian 13 (Trixie, amd64)
+
+          \`\`\`
+          curl -fsSL https://github.com/${REPO}/releases/latest/download/install.sh | sudo bash
+          \`\`\`
+
+          Oder manuell: \`oraos_${VERSION}_amd64.deb\` und \`SHA256SUMS\` laden,
+          \`sha256sum -c --ignore-missing SHA256SUMS\` prüfen, dann
+          \`sudo apt install ./oraos_${VERSION}_amd64.deb\`.
+
+          Entfernen: \`sudo apt remove oraos\`
+          NOTES
+          gh release create "$TAG" \
+            --repo "$REPO" \
+            --title "oraOS $TAG (Vorschau)" \
+            --notes-file release-notes.md \
+            dist/oraos_*_amd64.deb dist/install.sh dist/SHA256SUMS

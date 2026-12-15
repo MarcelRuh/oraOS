@@ -1,0 +1,10 @@
+# Einstellungen für orad, den Verwaltungsdienst von oraOS.
+# Nach einer Änderung:  sudo systemctl restart orad
+#
+# Adresse des Webservers. Standard: nur auf diesem Rechner erreichbar
+# (127.0.0.1:8080), weil orad noch kein HTTPS spricht – das kommt zusammen mit
+# der Weboberfläche. Bitte bis dahin NICHT im Heimnetz freigeben.
+#ORAD_LISTEN=127.0.0.1:8080
+
+# Ausführlichkeit der Protokolle (journalctl -u orad): debug, info, warn, error
+#ORAD_LOG_LEVEL=info

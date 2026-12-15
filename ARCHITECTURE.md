@@ -676,6 +676,13 @@ pro App snapshotten.
   vorhandenes Debian 13 (Download mit Prüfsumme, keine stille
   Paketinstallation ohne Anzeige), danach eine ISO mit live-build und
   grafischem Installer.
+- **Vorschau-Releases (seit 0.0.1)**: Schon vor Phase 5 gibt es auf GitHub
+  Releases mit `oraos_X.Y.Z_amd64.deb`, `install.sh` und `SHA256SUMS`, gebaut
+  von `.github/workflows/release.yml` bei jedem Tag `vX.Y.Z`. `install.sh`
+  prüft Debian 13/amd64 und die Prüfsumme und installiert dann nur das lokale
+  Paket per `apt` (keine Platten, kein ZFS, kein Docker). Aktualisieren =
+  Skript erneut ausführen. Die Echtheit stützt sich vorerst nur auf HTTPS und
+  GitHub; signierte Releases kommen mit dem APT-Repository (Phase 5).
 - **Secure Boot**: Debian-DKMS signiert selbst gebaute Module mit einem
   eigenen Maschinen-Schlüssel (`/var/lib/dkms/mok.key`, `/var/lib/dkms/mok.pub`;
   erzeugen mit `dkms generate_mok`, falls nicht vorhanden). Damit der Kernel ihn
@@ -724,10 +731,11 @@ oraos/
 │   └── apps/<id>/         app.yaml, compose.yaml, icon.svg (Phase 4)
 ├── packaging/
 │   ├── systemd/orad.service
-│   └── debian/            Debian-Paket (Phase 5)
+│   └── deb/               Debian-Paket `oraos` (make deb), ab Phase 5 mit allen Abhängigkeiten
 ├── installer/
-│   ├── netinstall/        Installationsskript für vorhandenes Debian (Phase 5)
+│   ├── netinstall/        Installationsskript für vorhandenes Debian 13 (Vorschau seit 0.0.1)
 │   └── live-build/        ISO (Phase 5)
+├── .github/workflows/     CI (Tests, Paket) und Release (Tag vX.Y.Z → GitHub-Release)
 ├── scripts/vm/            Test-VM (QEMU/KVM und Hyper-V)
 ├── tests/integration/     Integrationstests (laufen in der VM, als root)
 └── docs/adr/              Architektur-Entscheidungen
@@ -790,3 +798,4 @@ ohne OK des Projektinhabers umgesetzt.**
 | 7 | Katalog-Ort | Vorerst Ordner `catalog/` in diesem Repo, später eigenes Git-Repository (signierte Tags) | Einfacher am Anfang, Trennung sobald Apps unabhängig aktualisiert werden |
 | 8 | Go-Modulpfad | `oraos` als Platzhalter, später z. B. `github.com/<org>/oraos` | Hängt davon ab, wo das Repository öffentlich liegt |
 | 9 | Privilegien-Trennung | Phase 1–4: `orad` als root mit Whitelist + systemd-Härtung; danach prüfen, ob ein separater privilegierter Helfer lohnt | Gleiches Sicherheitsziel, weniger Komplexität am Anfang |
+| 11 | Frühe Veröffentlichung | Vorschau-Releases auf GitHub schon ab Phase 0 (`.deb` + `install.sh` + `SHA256SUMS`), deutlich als Vorschau markiert – gewünscht am 15.12.2026 | Früh installierbar und testbar; Risiko gering, weil das Paket bisher keine Platten anfasst. Offen: Signatur der Releases (minisign/GPG) |

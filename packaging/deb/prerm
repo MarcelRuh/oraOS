@@ -1,0 +1,21 @@
+#!/bin/sh
+# prerm – läuft vor dem Entfernen bzw. Aktualisieren des Pakets „oraos“.
+# Beim Entfernen wird orad gestoppt und deaktiviert. Bei einem Update bleibt
+# er aktiv; postinst startet ihn danach mit der neuen Version neu.
+set -e
+
+case "$1" in
+remove | deconfigure)
+	if [ -d /run/systemd/system ]; then
+		systemctl stop orad.service || true
+	fi
+	systemctl disable orad.service >/dev/null 2>&1 || true
+	;;
+upgrade | failed-upgrade) ;;
+*)
+	echo "prerm: unbekanntes Argument '$1'" >&2
+	exit 1
+	;;
+esac
+
+exit 0

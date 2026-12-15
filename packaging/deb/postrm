@@ -1,0 +1,25 @@
+#!/bin/sh
+# postrm – läuft nach dem Entfernen des Pakets „oraos“.
+#
+# WICHTIG: Pools, Datasets und Platten werden NIE angefasst – auch nicht bei
+# „apt purge“. Die Verwaltungsdaten unter /var/lib/oraos bleiben ebenfalls
+# liegen (Datenbank, Audit-Log); wer sie wirklich löschen will, tut das von Hand.
+set -e
+
+case "$1" in
+remove | purge)
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+	fi
+	if [ "$1" = purge ] && [ -d /var/lib/oraos ]; then
+		echo "oraos: Die Verwaltungsdaten unter /var/lib/oraos bleiben erhalten." >&2
+	fi
+	;;
+upgrade | failed-upgrade | abort-install | abort-upgrade | disappear) ;;
+*)
+	echo "postrm: unbekanntes Argument '$1'" >&2
+	exit 1
+	;;
+esac
+
+exit 0
