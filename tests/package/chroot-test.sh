@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Paket- und Installer-Test in einem frischen Debian-13-Chroot (mmdebstrap).
+#
+#   sudo tests/package/chroot-test.sh dist/oraos_<VERSION>_amd64.deb [ARBEITSORDNER]
+#   (normalerweise über:  make test-package)
+#
+# Prüft ohne VM und ohne echte Platten:
+#   - install.sh (mit lokaler Quelle, ohne ZFS-Modulbau) installiert das Paket
+#     samt Samba, Avahi, Docker-Client und automatischen Updates
+#   - postinst: Benutzer oraos-share, Samba-Einbindung (genau einmal, gültig)
+#   - erneute Installation verdoppelt nichts
+#   - oraos-update installiert ein bereitgestelltes Paket und meldet „done“
+#   - contrib-Freischaltung macht ZFS-Pakete verfügbar
+#   - remove/purge räumen auf, smb.conf bleibt gültig
+set -euo pipefail
+
+die() { echo "chroot-test: $*" >&2; exit 1; }
+
+[[ $(id -u) -eq 0 ]] || die "bitte mit sudo starten"
+[[ $# -ge 1 ]] || die "Aufruf: $0 <oraos_…_amd64.deb> [ARBEITSORDNER]"
+deb=$(readlink -f "$1")
+[[ -f $deb ]] || die "Paket fehlt: $1"
+command -v mmdebstrap >/dev/null || die "mmdebstrap fehlt (apt-get install mmdebstrap)"
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+work=${2:-$(mktemp -d /var/tmp/oraos-chroot-XXXXXX)}
+mkdir -p "$work"
+root="$work/root"
+src="$work/src"
+rm -rf "$root" "$src"
+mkdir -p "$src"
+
+# Lokale „Release“-Quelle wie auf GitHub: Paket, SHA256SUMS, install.sh.
+cp "$deb" "$src/"
+(cd "$src" && sha256sum ./*.deb | sed 's|  \./|  |' >SHA256SUMS)
+cp "$repo/installer/netinstall/install.sh" "$src/install.sh"
+cp "$here/inner.sh" "$src/inner.sh"
+chmod -R a+rX "$src"
+
+echo "→ Chroot in $root (Debian 13, minbase)"
+# shellcheck disable=SC2016  # $1 in den Hooks setzt mmdebstrap ein (Chroot-Pfad)
+mmdebstrap --variant=minbase --include=ca-certificates,curl,procps trixie "$root" \
+	--customize-hook="mkdir -p \"\$1/tmp/oraos\" && cp -a \"$src/.\" \"\$1/tmp/oraos/\"" \
+	--customize-hook='chroot "$1" bash /tmp/oraos/inner.sh' \
+	--skip=cleanup/tmp
+
+echo "→ Chroot-Test bestanden ($work)"
