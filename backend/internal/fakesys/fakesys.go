@@ -67,6 +67,9 @@ type System struct {
 	power     string
 	projects  map[string]string // Compose-Projekt → Zustand
 	clock     int64
+
+	// Clock ersetzt optional die Uhr für Erstellzeiten (Tests mit fester Zeit).
+	Clock func() time.Time
 }
 
 // Size4TB ist die Größe der simulierten Datenplatten.

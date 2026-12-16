@@ -14,12 +14,14 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"oraos/internal/auth"
 	"oraos/internal/disks"
 	"oraos/internal/plans"
 	"oraos/internal/smart"
+	"oraos/internal/storage"
 	"oraos/internal/store"
 	"oraos/internal/sysexec"
 	"oraos/internal/version"
@@ -40,6 +42,8 @@ type Deps struct {
 	Disks DiskScanner
 	SMART *smart.Service
 	Run   sysexec.Runner // nur lesende Befehle (zpool list/status)
+	// Storage: Ordner, Sicherungspunkte, Zeitpläne, Scrub, Plattentests.
+	Storage *storage.Service
 	// Spec ist die OpenAPI-Beschreibung (ausgeliefert unter /api/v1/openapi.yaml).
 	Spec []byte
 	// Now ist austauschbar für Tests.
@@ -79,8 +83,10 @@ func New(d Deps) *Server {
 	return s
 }
 
+// handle registriert eine Route. Platzhalter wie {name...} (Rest des Pfads)
+// erscheinen in Routes() als {name} – so steht es in der Spezifikation.
 func (s *Server) handle(pattern string, h http.HandlerFunc) {
-	s.routes = append(s.routes, pattern)
+	s.routes = append(s.routes, strings.ReplaceAll(pattern, "...}", "}"))
 	s.mux.HandleFunc(pattern, h)
 }
 
@@ -111,6 +117,18 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/jobs/{id}", s.admin(s.handleJob))
 	s.handle("GET /api/v1/audit", s.admin(s.handleAudit))
 	s.handle("GET /api/v1/audit/verify", s.admin(s.handleAuditVerify))
+	s.handle("POST /api/v1/disks/{id}/smart/test", s.admin(s.handleSmartTest))
+	s.handle("POST /api/v1/pools/{name}/scrub", s.admin(s.handleStartScrub))
+	s.handle("DELETE /api/v1/pools/{name}/scrub", s.admin(s.handleStopScrub))
+	s.handle("GET /api/v1/datasets", s.admin(s.handleDatasets))
+	s.handle("POST /api/v1/datasets", s.admin(s.handleCreateDataset))
+	s.handle("PATCH /api/v1/datasets/{name...}", s.admin(s.handleUpdateDataset))
+	s.handle("GET /api/v1/snapshots", s.admin(s.handleSnapshots))
+	s.handle("POST /api/v1/snapshots", s.admin(s.handleCreateSnapshot))
+	s.handle("GET /api/v1/snapshot-policies", s.admin(s.handlePolicies))
+	s.handle("PUT /api/v1/snapshot-policies", s.admin(s.handleSetPolicy))
+	s.handle("GET /api/v1/schedules", s.admin(s.handleSchedules))
+	s.handle("PUT /api/v1/schedules", s.admin(s.handleSetSchedules))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 }

@@ -144,6 +144,9 @@ func (s *System) scanStats(p *pool) map[string]any {
 // now liefert eine streng steigende Zeit (Schnappschüsse sollen sich ordnen lassen).
 func (s *System) now() int64 {
 	t := time.Now().Unix()
+	if s.Clock != nil {
+		t = s.Clock().Unix()
+	}
 	if t <= s.clock {
 		t = s.clock + 1
 	}

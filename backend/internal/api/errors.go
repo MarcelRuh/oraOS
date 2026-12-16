@@ -9,6 +9,7 @@ import (
 	"oraos/internal/auth"
 	"oraos/internal/plans"
 	"oraos/internal/store"
+	"oraos/internal/svc"
 	"oraos/internal/sysexec"
 )
 
@@ -32,9 +33,15 @@ const msgInternal = "Da ist intern etwas schiefgelaufen. Details stehen im Syste
 func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var pe *plans.Error
 	var ae *auth.Error
+	var se *svc.Error
 	switch {
 	case err == nil:
 		return
+	case errors.As(err, &se):
+		if se.Status >= 500 {
+			s.log.Error("Anfrage fehlgeschlagen", "path", r.URL.Path, "code", se.Code, "err", se.Err)
+		}
+		writeError(w, se.Status, se.Code, se.Message)
 	case errors.As(err, &pe):
 		if pe.Status >= 500 {
 			s.log.Error("Anfrage fehlgeschlagen", "path", r.URL.Path, "code", pe.Code, "err", pe.Err)
