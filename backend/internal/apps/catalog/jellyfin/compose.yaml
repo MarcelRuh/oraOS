@@ -1,0 +1,12 @@
+services:
+  app:
+    image: jellyfin/jellyfin:12.4
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "${ORAOS_PORT_WEB}:8096"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config
+      - ${ORAOS_VOL_CACHE}:/cache
+      - ${ORAOS_VOL_MEDIA}:/media:ro

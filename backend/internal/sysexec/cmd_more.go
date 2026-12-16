@@ -355,6 +355,11 @@ func ComposeAction(p ComposeProject, action string) (Cmd, error) {
 	return composeCmd(p, 10*time.Minute, action)
 }
 
+// ComposeConfig liefert die aufgelöste Compose-Datei als JSON (nur lesend).
+func ComposeConfig(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, time.Minute, "config", "--format", "json")
+}
+
 // ComposePs liefert den Zustand der Container als JSON (eine Zeile je Container).
 func ComposePs(p ComposeProject) (Cmd, error) {
 	return composeCmd(p, time.Minute, "ps", "--all", "--format", "json")

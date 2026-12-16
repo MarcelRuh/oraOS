@@ -1,0 +1,26 @@
+id: immich
+name: Immich
+version: v3.4.2-1
+category: [photos]
+description:
+  de: Fotos und Videos vom Handy automatisch sichern und schön durchstöbern.
+  en: Back up photos and videos from your phone automatically and browse them nicely.
+website: https://immich.app
+web: {port: web}
+ports:
+  - name: web
+    container: 2283
+    default: 2283
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: photos
+    shared: true
+    description: {de: Ordner für Fotos und Videos, en: Folder for photos and videos}
+  - name: db
+  - name: models
+requirements:
+  memoryMB: 4096
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen legst du das Administrator-Konto an. Die Handy-App findest du im App Store bzw. bei Google Play.
+  en: On first start create the administrator account. Get the phone app from the App Store or Google Play.

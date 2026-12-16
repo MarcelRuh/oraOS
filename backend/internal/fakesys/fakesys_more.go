@@ -4,11 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"oraos/internal/sysexec"
 )
@@ -592,9 +597,57 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 		b, _ := json.Marshal(map[string]any{"Name": name + "-app-1", "Service": "app", "State": st,
 			"Status": status, "Health": "", "ExitCode": 0})
 		return sysexec.Result{Stdout: append(b, '\n')}, nil
+	case "config":
+		return composeConfig(name, args[4])
 	case "logs":
 		ts := time.Now().UTC().Format(time.RFC3339)
 		return okText("app-1  | " + ts + " Container gestartet (Simulation)\napp-1  | " + ts + " Bereit.\n")
 	}
 	return fail(1, "docker compose: unbekannter Befehl "+sub[0])
+}
+
+var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+
+// composeConfig ahmt "docker compose config --format json" nach: Variablen
+// aus .env einsetzen, YAML lesen, als JSON ausgeben.
+func composeConfig(name, dir string) (sysexec.Result, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
+	if err != nil {
+		return fail(1, "open compose.yaml: no such file or directory")
+	}
+	env := map[string]string{}
+	if b, err := os.ReadFile(filepath.Join(dir, ".env")); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+			if ok && k != "" && !strings.HasPrefix(k, "#") {
+				env[k] = strings.Trim(v, `"'`)
+			}
+		}
+	}
+	text := strings.ReplaceAll(string(raw), "$$", "\x00")
+	text = envRef.ReplaceAllStringFunc(text, func(m string) string {
+		g := envRef.FindStringSubmatch(m)
+		key, def := g[1], g[2]
+		if key == "" {
+			key = g[3]
+		}
+		if v, ok := env[key]; ok && v != "" {
+			return v
+		}
+		return def
+	})
+	text = strings.ReplaceAll(text, "\x00", "$")
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		return fail(15, "yaml: "+err.Error())
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+	doc["name"] = name
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return fail(15, "json: "+err.Error())
+	}
+	return sysexec.Result{Stdout: b}, nil
 }

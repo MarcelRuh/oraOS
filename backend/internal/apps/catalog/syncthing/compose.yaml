@@ -1,0 +1,16 @@
+services:
+  app:
+    image: syncthing/syncthing:2.2.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "${ORAOS_PORT_WEB}:8384"
+      - "${ORAOS_PORT_SYNC}:22000/tcp"
+      - "${ORAOS_PORT_SYNC_UDP}:22000/udp"
+      - "${ORAOS_PORT_DISCOVERY}:21027/udp"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/var/syncthing
+      - ${ORAOS_VOL_SYNC}:/var/syncthing/Sync

@@ -1,0 +1,12 @@
+services:
+  app:
+    image: vaultwarden/server:1.37.5
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      ROCKET_TLS: '{certs="/ssl/cert.pem",key="/ssl/key.pem"}'
+    ports:
+      - "${ORAOS_PORT_WEB}:80"
+    volumes:
+      - ${ORAOS_VOL_DATA}:/data
+      - ${ORAOS_VOL_SSL}:/ssl:ro

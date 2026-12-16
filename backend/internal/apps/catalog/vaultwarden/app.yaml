@@ -1,0 +1,24 @@
+id: vaultwarden
+name: Vaultwarden
+version: 1.37.5-1
+category: [security]
+description:
+  de: Passwort-Tresor für die ganze Familie – funktioniert mit den Bitwarden-Apps.
+  en: Password vault for the whole family – works with the Bitwarden apps.
+website: https://github.com/dani-garcia/vaultwarden
+web: {port: web, https: true}
+ports:
+  - name: web
+    container: 80
+    default: 8443
+    description: {de: Weboberfläche (HTTPS), en: Web interface (HTTPS)}
+volumes:
+  - name: data
+  - name: ssl
+    certificate: true
+requirements:
+  memoryMB: 128
+  arch: [amd64, arm64]
+notes:
+  de: Der Tresor nutzt das Zertifikat von oraOS. Beim ersten Öffnen fragt der Browser einmal nach – das ist normal.
+  en: The vault uses the oraOS certificate. Your browser asks once on first visit – that is expected.

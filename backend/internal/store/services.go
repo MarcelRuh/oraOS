@@ -427,6 +427,22 @@ func (s *Store) SetAppVersion(ctx context.Context, id, version string) error {
 	return err
 }
 
+// UpdateAppPorts speichert die Ports einer App.
+func (s *Store) UpdateAppPorts(ctx context.Context, id string, ports map[string]int) error {
+	raw, err := json.Marshal(ports)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE apps SET ports = ?, updated_at = unixepoch() WHERE id = ?", string(raw), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteApp entfernt den Eintrag einer App.
 func (s *Store) DeleteApp(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM apps WHERE id = ?", id)

@@ -19,7 +19,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,6 +30,7 @@ import (
 	apispec "oraos/api"
 	"oraos/internal/accounts"
 	"oraos/internal/api"
+	"oraos/internal/apps"
 	"oraos/internal/auth"
 	"oraos/internal/config"
 	"oraos/internal/disks"
@@ -184,6 +187,45 @@ func run(args []string) int {
 		shareSvc.Prepare = func(string) error { return nil }
 	}
 	storageSvc.ShareNames = shareSvc.SharesByDataset
+
+	// App-Store.
+	appsSvc := &apps.Service{
+		Store: st, Run: runner, Storage: storageSvc, Log: log, Events: hub,
+		OnJob:    func(j store.Job) { hub.Publish("job", j) },
+		Dir:      filepath.Join(cfg.DataDir, "apps"),
+		CertDir:  filepath.Join(cfg.DataDir, "tls"),
+		Hostname: hostname,
+		Timezone: sysSvc.Timezone,
+		Reserved: reservedPorts(cfg),
+	}
+	if cfg.Dev {
+		devfs := filepath.Join(cfg.DataDir, "devfs")
+		appsSvc.HostPath = func(p string) string { return filepath.Join(devfs, p) }
+		appsSvc.Prepare = func(string) error { return nil }
+		appsSvc.DeviceExists = func(string) bool { return false }
+	} else {
+		appsSvc.Listening = apps.ListeningPorts
+		appsSvc.Addresses = func() []string { return ipStrings(tlsutil.LocalIPs()) }
+		appsSvc.Prepare = shares.PrepareDir
+		appsSvc.ShareIDs = shareIDs
+	}
+	planSvc.AppInfo = appsSvc.AppRef
+	planSvc.InUse = func(ctx context.Context, target string) []string {
+		var out []string
+		for ds, names := range shareSvc.SharesByDataset(ctx) {
+			if ds == target || strings.HasPrefix(ds, target+"/") {
+				for _, n := range names {
+					out = append(out, fmt.Sprintf("Freigabe „%s“", n))
+				}
+			}
+		}
+		sort.Strings(out)
+		return append(out, appsSvc.InUse(ctx, target)...)
+	}
+	planSvc.AfterSuccess = appsSvc.AfterRemovePlan
+	if err := appsSvc.Recover(ctx); err != nil {
+		log.Warn("Unterbrochene App-Aufträge konnten nicht aufgeräumt werden", "err", err)
+	}
 	accountSvc := &accounts.Service{Store: st, Run: runner, Log: log, Events: hub,
 		OnChange: func(ctx context.Context) {
 			if err := shareSvc.Apply(ctx); err != nil {
@@ -241,6 +283,7 @@ func run(args []string) int {
 		Accounts: accountSvc,
 		Shares:   shareSvc,
 		Notify:   notifySvc,
+		Apps:     appsSvc,
 		System:   sysSvc,
 		Sampler:  sampler,
 		Updater:  updater,
@@ -319,6 +362,10 @@ func run(args []string) int {
 	defer cancelWait()
 	if err := planSvc.Wait(waitCtx); err != nil {
 		log.Error("Laufende Aufträge nicht rechtzeitig fertig – Zustand nach dem Neustart prüfen", "err", err)
+		code = 1
+	}
+	if err := appsSvc.Wait(waitCtx); err != nil {
+		log.Error("Laufende App-Aufträge nicht rechtzeitig fertig – Zustand nach dem Neustart prüfen", "err", err)
 		code = 1
 	}
 	log.Info("orad beendet")
@@ -400,4 +447,38 @@ func purgeLoop(ctx context.Context, st *store.Store, log *slog.Logger, every tim
 		case <-t.C:
 		}
 	}
+}
+
+// reservedPorts sind die Ports, die orad selbst und die Grunddienste
+// (SSH, Samba, Avahi) belegen – Apps dürfen sie nicht nehmen.
+func reservedPorts(cfg config.Config) []apps.PortUse {
+	out := []apps.PortUse{
+		{Port: 22, Proto: "tcp"}, {Port: 139, Proto: "tcp"}, {Port: 445, Proto: "tcp"},
+		{Port: 137, Proto: "udp"}, {Port: 138, Proto: "udp"}, {Port: 5353, Proto: "udp"},
+	}
+	for _, addr := range []string{cfg.Listen, cfg.Redirect} {
+		if p := listenPort(addr); p > 0 {
+			out = append(out, apps.PortUse{Port: p, Proto: "tcp"})
+		}
+	}
+	return out
+}
+
+// ipStrings wandelt IP-Adressen in Text um.
+func ipStrings(ips []net.IP) []string {
+	out := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		out = append(out, ip.String())
+	}
+	return out
+}
+
+// shareIDs liefert UID und GID des Samba-Kontos (für Apps, die in
+// Freigabe-Ordner schreiben). Leer, wenn das Konto fehlt.
+func shareIDs() (string, string) {
+	u, err := user.Lookup(shares.ShareUser)
+	if err != nil {
+		return "", ""
+	}
+	return u.Uid, u.Gid
 }

@@ -1,0 +1,1694 @@
+package apps
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"oraos/internal/plans"
+	"oraos/internal/storage"
+	"oraos/internal/store"
+	"oraos/internal/svc"
+	"oraos/internal/sysexec"
+	"oraos/internal/tlsutil"
+)
+
+// App-Zustände.
+const (
+	StateInstalling = "installing"
+	StateRunning    = "running"
+	StateStopped    = "stopped"
+	StatePartial    = "partial"
+	StateError      = "error"
+	StateRemoving   = "removing"
+	StateUpdating   = "updating"
+)
+
+// Auftragsarten.
+const (
+	JobInstall = "app.install"
+	JobAction  = "app.action"
+	JobRemove  = "app.remove"
+)
+
+// EventChanged meldet der Oberfläche geänderte Apps.
+const EventChanged = "apps.changed"
+
+// jobTimeout begrenzt einen App-Auftrag (Herunterladen kann dauern).
+const jobTimeout = 90 * time.Minute
+
+// customNameRe prüft den Namen einer eigenen App.
+var customNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
+
+// Service verwaltet die Apps (Docker Compose).
+type Service struct {
+	Store   *store.Store
+	Run     sysexec.Runner
+	Storage *storage.Service
+	Log     *slog.Logger
+	Events  svc.Publisher
+	// OnJob wird nach jeder Änderung eines Auftrags aufgerufen (optional).
+	OnJob func(store.Job)
+	// Cat ist der Katalog (nil = eingebauter Katalog).
+	Cat *Catalog
+
+	// Dir ist der Ordner mit den Compose-Projekten (DataDir/apps).
+	Dir string
+	// CertDir enthält cert.pem und key.pem von oraOS (für Apps mit HTTPS).
+	CertDir string
+	// HostPath wandelt einen Einhängepunkt in einen Ordner auf dem Rechner um
+	// (Entwicklungsmodus: unter DataDir). nil = unverändert.
+	HostPath func(string) string
+	// Prepare richtet einen geteilten Ordner ein (Besitzer, Rechte).
+	Prepare func(dir string) error
+	// Timezone liefert die Zeitzone (z. B. Europe/Berlin).
+	Timezone func(ctx context.Context) string
+	// Hostname liefert den Rechnernamen.
+	Hostname func() string
+	// Addresses liefert die IP-Adressen des Rechners.
+	Addresses func() []string
+	// ShareIDs liefert UID und GID des Freigabe-Benutzers.
+	ShareIDs func() (uid, gid string)
+	// Reserved sind Ports, die orad selbst nutzt.
+	Reserved []PortUse
+	// Listening liefert die gerade belegten Ports (nil = keine).
+	Listening func() map[PortUse]bool
+	// DeviceExists prüft, ob ein Gerät vorhanden ist (nil = Dateisystem).
+	DeviceExists func(string) bool
+	Now          func() time.Time
+
+	once    sync.Once
+	catErr  error
+	mu      sync.Mutex
+	busy    map[string]string
+	wg      sync.WaitGroup
+	closing bool
+}
+
+// --- Ausgaben für die API ---------------------------------------------------
+
+// CatalogPort ist ein Port im Katalog.
+type CatalogPort struct {
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	TitleEn   string `json:"titleEn"`
+	Container int    `json:"container"`
+	Default   int    `json:"default"`
+	Suggested int    `json:"suggested"`
+	TakenBy   string `json:"takenBy,omitempty"`
+	Protocol  string `json:"protocol"`
+	Web       bool   `json:"web"`
+	Fixed     bool   `json:"fixed"`
+	Link      bool   `json:"link"`
+}
+
+// CatalogSetting ist eine Einstellung im Katalog.
+type CatalogSetting struct {
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	TitleEn  string `json:"titleEn"`
+	Type     string `json:"type"`
+	Default  string `json:"default"`
+	Generate bool   `json:"generate"`
+	Required bool   `json:"required"`
+}
+
+// CatalogApp ist eine App im Katalog.
+type CatalogApp struct {
+	ID            string           `json:"id"`
+	Name          string           `json:"name"`
+	Description   string           `json:"description"`
+	DescriptionEn string           `json:"descriptionEn"`
+	Category      []string         `json:"category"`
+	Version       string           `json:"version"`
+	Website       string           `json:"website,omitempty"`
+	Ports         []CatalogPort    `json:"ports"`
+	Settings      []CatalogSetting `json:"settings"`
+	Notes         string           `json:"notes,omitempty"`
+	NotesEn       string           `json:"notesEn,omitempty"`
+	MemoryMB      int              `json:"memoryMB"`
+	Supported     bool             `json:"supported"`
+	Installed     bool             `json:"installed"`
+}
+
+// Link ist eine Adresse, unter der die App erreichbar ist.
+type Link struct {
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	TitleEn string `json:"titleEn"`
+	URL     string `json:"url"`
+}
+
+// Container ist ein Container einer App.
+type Container struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Health string `json:"health"`
+	Image  string `json:"image"`
+}
+
+// App ist eine installierte App für die Oberfläche.
+type App struct {
+	ID              string         `json:"id"`
+	CatalogID       string         `json:"catalogId,omitempty"`
+	Name            string         `json:"name"`
+	Custom          bool           `json:"custom"`
+	State           string         `json:"state"`
+	Pool            string         `json:"pool"`
+	Dataset         string         `json:"dataset"`
+	Version         string         `json:"version"`
+	LatestVersion   string         `json:"latestVersion,omitempty"`
+	UpdateAvailable bool           `json:"updateAvailable"`
+	Ports           map[string]int `json:"ports"`
+	WebURL          string         `json:"webUrl,omitempty"`
+	Links           []Link         `json:"links"`
+	Containers      []Container    `json:"containers"`
+	Message         string         `json:"message,omitempty"`
+	Busy            bool           `json:"busy"`
+	CreatedAt       time.Time      `json:"createdAt"`
+}
+
+// InstallInput ist die Eingabe für eine App aus dem Katalog.
+type InstallInput struct {
+	CatalogID string            `json:"catalogId"`
+	Pool      string            `json:"pool"`
+	Ports     map[string]int    `json:"ports"`
+	Settings  map[string]string `json:"settings"`
+}
+
+// CustomInput ist die Eingabe für eine eigene App.
+type CustomInput struct {
+	Name    string `json:"name"`
+	Compose string `json:"compose"`
+	Pool    string `json:"pool"`
+}
+
+// --- Hilfen -----------------------------------------------------------------
+
+func (s *Service) log() *slog.Logger {
+	if s.Log == nil {
+		return slog.Default()
+	}
+	return s.Log
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Service) catalog() (*Catalog, error) {
+	s.once.Do(func() {
+		if s.Cat == nil {
+			s.Cat, s.catErr = LoadCatalog()
+		}
+	})
+	if s.catErr != nil {
+		return nil, svc.Internal("", s.catErr)
+	}
+	return s.Cat, nil
+}
+
+func (s *Service) hostPath(p string) string {
+	if s.HostPath != nil {
+		return s.HostPath(p)
+	}
+	return p
+}
+
+func (s *Service) project(id string) (sysexec.ComposeProject, error) {
+	return sysexec.ParseComposeProject("oraos-"+id, filepath.Join(s.Dir, id))
+}
+
+func (s *Service) ready() error {
+	if s.Store == nil || s.Run == nil || s.Storage == nil || s.Dir == "" {
+		return svc.Unavailable("unavailable", "Der App-Bereich ist gerade nicht verfügbar.", nil)
+	}
+	return nil
+}
+
+func (s *Service) publish(id string) {
+	svc.Publish(s.Events, EventChanged, map[string]string{"id": id})
+}
+
+func (s *Service) audit(ctx context.Context, a plans.Actor, action, event string, detail any) {
+	_ = svc.Audit(ctx, s.Store, s.log(), a, action, event, detail)
+}
+
+// userErr wandelt Paket-Fehler in verständliche API-Fehler um.
+func userErr(err error) error {
+	var ie *InputError
+	var ce *ConflictError
+	var ke *ComposeError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ie):
+		return svc.Bad("invalid_input", ie.Msg)
+	case errors.As(err, &ce):
+		return svc.Conflict("app_conflict", ce.Msg)
+	case errors.As(err, &ke):
+		return svc.Bad("compose_invalid", ke.Msg)
+	case errors.Is(err, sysexec.ErrProgramMissing):
+		return svc.Unavailable("docker_missing", "Docker ist nicht installiert. Bitte oraOS aktualisieren oder neu installieren.", err)
+	}
+	return err
+}
+
+// message liefert eine verständliche Meldung für Aufträge.
+func message(err error, fallback string) string {
+	var pe *pullError
+	var ue *upError
+	switch {
+	case errors.As(err, &pe):
+		return "Die App konnte nicht heruntergeladen werden. Bitte die Internetverbindung prüfen und es erneut versuchen."
+	case errors.As(err, &ue):
+		return "Die App konnte nicht gestartet werden. Oft ist ein Port doch belegt – die Protokolle der App zeigen mehr."
+	}
+	var se *svc.Error
+	if errors.As(userErr(err), &se) && se.Status < 500 {
+		return se.Message
+	}
+	if errors.As(userErr(err), &se) && se.Code == "docker_missing" {
+		return se.Message
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "Das hat zu lange gedauert und wurde abgebrochen. Bitte später noch einmal versuchen."
+	}
+	return fallback
+}
+
+func (s *Service) acquire(id, op string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return svc.Unavailable("shutting_down", "oraOS fährt gerade herunter.", nil)
+	}
+	if s.busy == nil {
+		s.busy = map[string]string{}
+	}
+	if _, ok := s.busy[id]; ok {
+		return svc.Conflict("app_busy", "Mit dieser App passiert gerade schon etwas. Bitte warte, bis es fertig ist.")
+	}
+	s.busy[id] = op
+	return nil
+}
+
+func (s *Service) release(id string) {
+	s.mu.Lock()
+	delete(s.busy, id)
+	s.mu.Unlock()
+}
+
+func (s *Service) isBusy(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.busy[id]
+	return ok
+}
+
+func (s *Service) notifyJob(id string) {
+	if s.OnJob == nil {
+		return
+	}
+	if j, err := s.Store.JobByID(context.Background(), id); err == nil {
+		s.OnJob(j)
+	}
+}
+
+// progressFn meldet den Fortschritt eines Auftrags.
+type progressFn func(p float64, msg string)
+
+// startJob legt einen Auftrag an und führt fn im Hintergrund aus. Die App
+// muss vorher mit acquire belegt sein; startJob gibt sie am Ende frei.
+func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
+	fn func(ctx context.Context, progress progressFn) (any, error), failMsg string) (store.Job, error) {
+	job, err := s.Store.CreateJob(ctx, kind, "", a.UserID)
+	if err != nil {
+		s.release(id)
+		return store.Job{}, err
+	}
+	jobID := job.ID // die Goroutine darf job nicht teilen
+	s.mu.Lock()
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		defer s.release(id)
+		jctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+		defer cancel()
+		_ = s.Store.StartJob(jctx, jobID)
+		s.notifyJob(jobID)
+		progress := func(p float64, msg string) {
+			_ = s.Store.JobProgress(jctx, jobID, p, msg)
+			s.notifyJob(jobID)
+		}
+		res, err := fn(jctx, progress)
+		fctx, fcancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer fcancel()
+		if err != nil {
+			msg := message(err, failMsg)
+			s.log().Error("App-Auftrag fehlgeschlagen", "job", jobID, "kind", kind, "app", id, "err", err)
+			_ = s.Store.FinishJob(fctx, jobID, false, nil, msg)
+			s.audit(fctx, a, kind, "failed", map[string]any{"id": id, "error": msg})
+		} else {
+			var raw json.RawMessage
+			if res != nil {
+				raw, _ = json.Marshal(res)
+			}
+			_ = s.Store.FinishJob(fctx, jobID, true, raw, "")
+			s.audit(fctx, a, kind, "done", map[string]any{"id": id})
+		}
+		s.notifyJob(jobID)
+		s.publish(id)
+	}()
+	if j, err := s.Store.JobByID(ctx, job.ID); err == nil {
+		job = j
+	}
+	return job, nil
+}
+
+// Wait wartet auf laufende Aufträge (beim Herunterfahren).
+func (s *Service) Wait(ctx context.Context) error {
+	s.mu.Lock()
+	s.closing = true
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Recover setzt nach einem Neustart unterbrochene Apps auf "error".
+func (s *Service) Recover(ctx context.Context) error {
+	if s.Store == nil {
+		return nil
+	}
+	all, err := s.Store.ListApps(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range all {
+		switch a.State {
+		case StateInstalling, StateUpdating, StateRemoving:
+			s.log().Warn("Unterbrochene App auf error gesetzt", "app", a.ID, "state", a.State)
+			if err := s.Store.SetAppState(ctx, a.ID, StateError,
+				"Der letzte Vorgang wurde unterbrochen, weil oraOS neu gestartet ist. Bitte „Aktualisieren“ wählen oder die App entfernen."); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// --- Katalog ----------------------------------------------------------------
+
+func localized(l *Localized) (string, string) {
+	if l == nil {
+		return "", ""
+	}
+	return l.De, l.En
+}
+
+func archSupported(m *Manifest) bool {
+	for _, a := range m.Requirements.Arch {
+		if a == runtime.GOARCH {
+			return true
+		}
+	}
+	return false
+}
+
+// Catalog liefert den Katalog mit Port-Vorschlägen.
+func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	cat, err := s.catalog()
+	if err != nil {
+		return nil, err
+	}
+	pp, err := s.usedPorts(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	installed := map[string]bool{}
+	all, err := s.Store.ListApps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range all {
+		installed[a.ID] = true
+	}
+	out := []CatalogApp{}
+	for _, m := range cat.Apps() {
+		ca := CatalogApp{
+			ID: m.ID, Name: m.Name, Description: m.Description.De, DescriptionEn: m.Description.En,
+			Category: m.Category, Version: m.Version, Website: m.Website, MemoryMB: m.Requirements.MemoryMB,
+			Supported: archSupported(m), Installed: installed[m.ID],
+			Ports: []CatalogPort{}, Settings: []CatalogSetting{},
+		}
+		ca.Notes, ca.NotesEn = localized(m.Notes)
+		// Vorschläge innerhalb einer App dürfen sich nicht überschneiden.
+		local := &portPlan{used: map[PortUse]string{}}
+		for k, v := range pp.used {
+			local.used[k] = v
+		}
+		for _, p := range m.Ports {
+			cp := CatalogPort{Name: p.Name, Container: p.Container, Default: p.Default, Protocol: p.Protocol,
+				Fixed: p.Fixed, Link: p.Link, Web: m.Web != nil && m.Web.Port == p.Name}
+			cp.Title, cp.TitleEn = localized(p.Description)
+			if cp.Title == "" {
+				cp.Title, cp.TitleEn = "Port "+p.Name, "Port "+p.Name
+			}
+			pu := PortUse{p.Default, p.Protocol}
+			if p.Fixed {
+				cp.Suggested = p.Default
+				if who, taken := local.used[pu]; taken {
+					cp.TakenBy = who
+				}
+			} else {
+				cp.Suggested = local.suggest(p.Default, p.Protocol)
+			}
+			if cp.Suggested > 0 {
+				local.take(PortUse{cp.Suggested, p.Protocol}, m.Name)
+			}
+			ca.Ports = append(ca.Ports, cp)
+		}
+		for _, v := range m.Volumes {
+			if !v.Shared {
+				continue
+			}
+			t, te := localized(v.Description)
+			if t == "" {
+				t, te = "Ordner „"+v.Name+"“", "Folder “"+v.Name+"”"
+			}
+			ca.Settings = append(ca.Settings, CatalogSetting{Key: FolderKey(v.Name), Title: t, TitleEn: te, Type: "folder"})
+		}
+		for _, st := range m.Settings {
+			ca.Settings = append(ca.Settings, CatalogSetting{Key: st.Key, Title: st.Title.De, TitleEn: st.Title.En,
+				Type: st.Type, Default: st.Default, Generate: st.Generate, Required: st.Required})
+		}
+		out = append(out, ca)
+	}
+	return out, nil
+}
+
+// Icon liefert das Symbol einer App (SVG).
+func (s *Service) Icon(id string) ([]byte, error) {
+	cat, err := s.catalog()
+	if err != nil {
+		return nil, err
+	}
+	m, ok := cat.Get(id)
+	if !ok {
+		return nil, svc.NotFound("app_not_found", "Diese App gibt es nicht im Katalog.")
+	}
+	return m.IconData, nil
+}
+
+// --- Liste und Details ------------------------------------------------------
+
+// List liefert alle installierten Apps. host ist der Rechnername aus der
+// Anfrage (für Links).
+func (s *Service) List(ctx context.Context, host string) ([]App, error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	all, err := s.Store.ListApps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]App, 0, len(all))
+	for _, a := range all {
+		out = append(out, s.view(ctx, a, host))
+	}
+	return out, nil
+}
+
+// Get liefert eine installierte App.
+func (s *Service) Get(ctx context.Context, id, host string) (App, error) {
+	if err := s.ready(); err != nil {
+		return App{}, err
+	}
+	a, err := s.appByID(ctx, id)
+	if err != nil {
+		return App{}, err
+	}
+	return s.view(ctx, a, host), nil
+}
+
+func (s *Service) appByID(ctx context.Context, id string) (store.App, error) {
+	a, err := s.Store.AppByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.App{}, svc.NotFound("app_not_found", "Diese App ist nicht installiert.")
+	}
+	return a, err
+}
+
+// containers fragt Docker nach den Containern einer App.
+func (s *Service) containers(ctx context.Context, id string) ([]Container, error) {
+	p, err := s.project(id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(p.File()); err != nil {
+		return nil, err
+	}
+	c, err := sysexec.ComposePs(p)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.Run.Run(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return parsePs(res.Stdout)
+}
+
+type psEntry struct {
+	Name    string `json:"Name"`
+	Service string `json:"Service"`
+	State   string `json:"State"`
+	Health  string `json:"Health"`
+	Image   string `json:"Image"`
+}
+
+// parsePs liest die Ausgabe von "docker compose ps --format json" (je
+// nach Version eine Liste oder eine Zeile je Container).
+func parsePs(out []byte) ([]Container, error) {
+	out = bytes.TrimSpace(out)
+	var list []psEntry
+	if len(out) > 0 && out[0] == '[' {
+		if err := json.Unmarshal(out, &list); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, line := range bytes.Split(out, []byte("\n")) {
+			line = bytes.TrimSpace(line)
+			if len(line) == 0 {
+				continue
+			}
+			var e psEntry
+			if err := json.Unmarshal(line, &e); err != nil {
+				return nil, err
+			}
+			list = append(list, e)
+		}
+	}
+	cs := make([]Container, 0, len(list))
+	for _, e := range list {
+		cs = append(cs, Container{Name: e.Name, State: strings.ToLower(e.State), Health: e.Health, Image: e.Image})
+	}
+	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
+	return cs, nil
+}
+
+// deriveState leitet den Zustand aus den Containern ab.
+func deriveState(stored string, cs []Container, known bool) string {
+	switch stored {
+	case StateInstalling, StateRemoving, StateUpdating:
+		return stored
+	}
+	if !known {
+		return stored
+	}
+	if len(cs) == 0 {
+		if stored == StateError {
+			return StateError
+		}
+		return StateStopped
+	}
+	running := 0
+	for _, c := range cs {
+		if c.State == "running" || c.State == "restarting" {
+			running++
+		}
+	}
+	switch {
+	case running == len(cs):
+		return StateRunning
+	case running == 0:
+		if stored == StateError {
+			return StateError
+		}
+		return StateStopped
+	}
+	return StatePartial
+}
+
+func (s *Service) view(ctx context.Context, a store.App, host string) App {
+	v := App{
+		ID: a.ID, CatalogID: a.CatalogID, Name: a.Name, Custom: a.Custom, Pool: a.Pool, Dataset: a.Dataset,
+		Version: a.Version, Ports: map[string]int{}, Links: []Link{}, Containers: []Container{},
+		Message: a.Message, Busy: s.isBusy(a.ID), CreatedAt: time.Unix(a.CreatedAt, 0).UTC(),
+	}
+	for k, p := range a.Ports {
+		v.Ports[k] = p
+	}
+	cs, err := s.containers(ctx, a.ID)
+	if err == nil {
+		v.Containers = cs
+	} else if !errors.Is(err, os.ErrNotExist) {
+		s.log().Debug("Container-Abfrage fehlgeschlagen", "app", a.ID, "err", err)
+	}
+	v.State = deriveState(a.State, cs, err == nil)
+	if v.State == StateRunning && a.State == StateError {
+		v.Message = ""
+	}
+	h := linkHost(host, s.hostname())
+	var m *Manifest
+	if !a.Custom {
+		if cat, err := s.catalog(); err == nil {
+			m, _ = cat.Get(a.CatalogID)
+		}
+	}
+	if m != nil {
+		v.LatestVersion = m.Version
+		v.UpdateAvailable = m.Version != a.Version && a.Version != ""
+		for _, p := range m.Ports {
+			port, ok := a.Ports[portKey(p)]
+			if !ok || p.Protocol != "tcp" {
+				continue
+			}
+			isWeb := m.Web != nil && m.Web.Port == p.Name
+			if !isWeb && !p.Link {
+				continue
+			}
+			scheme, path := "http", "/"
+			if isWeb {
+				path = m.Web.Path
+				if m.Web.HTTPS {
+					scheme = "https"
+				}
+			}
+			u := scheme + "://" + net.JoinHostPort(h, strconv.Itoa(port)) + path
+			t, te := localized(p.Description)
+			if t == "" {
+				t, te = "Öffnen", "Open"
+			}
+			if isWeb {
+				v.WebURL = u
+			}
+			v.Links = append(v.Links, Link{Name: p.Name, Title: t, TitleEn: te, URL: u})
+		}
+	} else {
+		keys := sortedKeys(a.Ports)
+		for _, k := range keys {
+			if protoOf(k) != "tcp" {
+				continue
+			}
+			p := a.Ports[k]
+			u := "http://" + net.JoinHostPort(h, strconv.Itoa(p)) + "/"
+			if v.WebURL == "" {
+				v.WebURL = u
+			}
+			v.Links = append(v.Links, Link{Name: k, Title: "Port " + strconv.Itoa(p), TitleEn: "Port " + strconv.Itoa(p), URL: u})
+		}
+	}
+	return v
+}
+
+func (s *Service) hostname() string {
+	if s.Hostname != nil {
+		if h := s.Hostname(); h != "" {
+			return h
+		}
+	}
+	return "oraos"
+}
+
+// linkHost bereinigt den Rechnernamen aus der Anfrage. Ungültige Namen
+// werden durch name.local ersetzt.
+func linkHost(host, fallback string) string {
+	h := host
+	if hh, _, err := net.SplitHostPort(host); err == nil {
+		h = hh
+	}
+	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.String()
+	}
+	if h == "" || len(h) > 253 {
+		return fallback + ".local"
+	}
+	for _, r := range h {
+		if !(r == '.' || r == '-' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) {
+			return fallback + ".local"
+		}
+	}
+	return h
+}
+
+// Logs liefert die letzten Zeilen der App-Protokolle.
+func (s *Service) Logs(ctx context.Context, id string, lines int) ([]string, error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if _, err := s.appByID(ctx, id); err != nil {
+		return nil, err
+	}
+	if lines < 1 || lines > 2000 {
+		return nil, svc.Bad("invalid_lines", "Es lassen sich 1 bis 2000 Zeilen anzeigen.")
+	}
+	p, err := s.project(id)
+	if err != nil {
+		return nil, svc.Internal("", err)
+	}
+	if _, err := os.Stat(p.File()); err != nil {
+		return []string{}, nil
+	}
+	c, err := sysexec.ComposeLogs(p, lines)
+	if err != nil {
+		return nil, svc.Internal("", err)
+	}
+	res, err := s.Run.Run(ctx, c)
+	if err != nil {
+		return nil, userErr(svc.Failed("Die Protokolle konnten nicht gelesen werden.", err))
+	}
+	out := []string{}
+	for _, l := range strings.Split(strings.TrimRight(string(res.Stdout), "\n"), "\n") {
+		if l != "" {
+			out = append(out, strings.ToValidUTF8(l, "?"))
+		}
+	}
+	if len(out) > lines {
+		out = out[len(out)-lines:]
+	}
+	return out, nil
+}
+
+// --- Installation -----------------------------------------------------------
+
+func (s *Service) checkPool(ctx context.Context, pool string) error {
+	if pool == "" {
+		return svc.Bad("invalid_pool", "Bitte einen Speicherbereich wählen.")
+	}
+	ds, err := s.Storage.Dataset(ctx, pool)
+	if err != nil {
+		var se *svc.Error
+		if errors.As(err, &se) && se.Status == 404 {
+			return svc.NotFound("pool_not_found", "Diesen Speicherbereich gibt es nicht.")
+		}
+		return err
+	}
+	if ds.Kind != "pool" {
+		return svc.Bad("invalid_pool", "Bitte einen Speicherbereich (Pool) wählen.")
+	}
+	return nil
+}
+
+// folderPath prüft einen gewählten Ordner (Dataset der Art folder).
+func (s *Service) folderPath(ctx context.Context, name string) (string, error) {
+	ds, err := s.Storage.Dataset(ctx, name)
+	if err != nil || ds.Kind != "folder" || !filepath.IsAbs(ds.Mountpoint) {
+		return "", &InputError{Msg: "Den gewählten Ordner gibt es nicht (mehr). Bitte einen anderen wählen."}
+	}
+	return s.hostPath(ds.Mountpoint), nil
+}
+
+// checkSettings prüft die Einstellungen und ergänzt Standardwerte.
+func (s *Service) checkSettings(ctx context.Context, m *Manifest, in map[string]string) (map[string]string, error) {
+	known := map[string]bool{}
+	out := map[string]string{}
+	for _, v := range m.Volumes {
+		if !v.Shared {
+			continue
+		}
+		k := FolderKey(v.Name)
+		known[k] = true
+		if val := strings.TrimSpace(in[k]); val != "" {
+			if _, err := s.folderPath(ctx, val); err != nil {
+				return nil, err
+			}
+			out[k] = val
+		}
+	}
+	for _, st := range m.Settings {
+		known[st.Key] = true
+		val, ok := in[st.Key]
+		if st.Type != "password" {
+			val = strings.TrimSpace(val)
+		}
+		if !ok || val == "" {
+			val = st.Default
+		}
+		if val == "" && st.Generate {
+			g, err := RandomSecret(20)
+			if err != nil {
+				return nil, err
+			}
+			val = g
+		}
+		if val == "" {
+			if st.Required {
+				return nil, &InputError{Msg: fmt.Sprintf("Bitte „%s“ ausfüllen.", st.Title.De)}
+			}
+			continue
+		}
+		if err := checkSettingValue(st, val); err != nil {
+			hint := ""
+			switch st.Type {
+			case "password":
+				hint = " Passwörter brauchen 8 bis 128 Zeichen, ohne Hochkomma (')."
+			case "number":
+				hint = " Bitte eine Zahl eingeben."
+			default:
+				hint = " Erlaubt sind bis zu 200 Zeichen, ohne Hochkomma (')."
+			}
+			return nil, &InputError{Msg: fmt.Sprintf("„%s“ ist ungültig.%s", st.Title.De, hint)}
+		}
+		out[st.Key] = val
+	}
+	for k := range in {
+		if !known[k] {
+			return nil, &InputError{Msg: fmt.Sprintf("Die App kennt die Einstellung „%s“ nicht.", safeName(k))}
+		}
+	}
+	return out, nil
+}
+
+// Install installiert eine App aus dem Katalog (Auftrag im Hintergrund).
+func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (store.Job, error) {
+	if !a.Admin {
+		return store.Job{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	if err := s.ready(); err != nil {
+		return store.Job{}, err
+	}
+	cat, err := s.catalog()
+	if err != nil {
+		return store.Job{}, err
+	}
+	m, ok := cat.Get(in.CatalogID)
+	if !ok {
+		return store.Job{}, svc.NotFound("app_not_found", "Diese App gibt es nicht im Katalog.")
+	}
+	if !archSupported(m) {
+		return store.Job{}, svc.Bad("unsupported", "Diese App läuft auf diesem Gerät leider nicht.")
+	}
+	if err := s.checkPool(ctx, in.Pool); err != nil {
+		return store.Job{}, err
+	}
+	if err := s.acquire(m.ID, "install"); err != nil {
+		return store.Job{}, err
+	}
+	app, err := s.prepareInstall(ctx, m, in)
+	if err != nil {
+		s.release(m.ID)
+		return store.Job{}, userErr(err)
+	}
+	s.audit(ctx, a, JobInstall, "started", map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports})
+	s.publish(app.ID)
+	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
+		return nil, s.runInstall(ctx, a, m, app, progress)
+	}, "Die Installation hat nicht geklappt. Details stehen im Systemprotokoll.")
+}
+
+func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInput) (store.App, error) {
+	if _, err := s.Store.AppByID(ctx, m.ID); err == nil {
+		return store.App{}, svc.Conflict("app_installed", "Diese App ist schon installiert.")
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.App{}, err
+	}
+	settings, err := s.checkSettings(ctx, m, in.Settings)
+	if err != nil {
+		return store.App{}, err
+	}
+	pp, err := s.usedPorts(ctx, m.ID)
+	if err != nil {
+		return store.App{}, err
+	}
+	if in.Ports == nil {
+		in.Ports = map[string]int{}
+	}
+	ports, err := pp.assign(m, in.Ports)
+	if err != nil {
+		return store.App{}, err
+	}
+	app, err := s.Store.CreateApp(ctx, store.App{
+		ID: m.ID, CatalogID: m.ID, Name: m.Name, Pool: in.Pool, Dataset: in.Pool + "/apps/" + m.ID,
+		Ports: ports, Settings: settings, State: StateInstalling,
+	})
+	if errors.Is(err, store.ErrExists) {
+		return store.App{}, svc.Conflict("app_installed", "Diese App ist schon installiert.")
+	}
+	return app, err
+}
+
+// abortInstall entfernt eine nicht gestartete Installation wieder. Die
+// Daten (Dataset) bleiben erhalten.
+func (s *Service) abortInstall(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.Store.DeleteApp(ctx, id); err != nil {
+		s.log().Error("App-Eintrag konnte nicht entfernt werden", "app", id, "err", err)
+	}
+	if err := os.RemoveAll(filepath.Join(s.Dir, id)); err != nil {
+		s.log().Error("App-Ordner konnte nicht entfernt werden", "app", id, "err", err)
+	}
+}
+
+func (s *Service) failApp(id, msg string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.Store.SetAppState(ctx, id, StateError, msg); err != nil {
+		s.log().Error("App-Zustand konnte nicht gesetzt werden", "app", id, "err", err)
+	}
+}
+
+func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, progress progressFn) error {
+	progress(0.05, "Speicherplatz wird vorbereitet …")
+	ds, err := s.Storage.CreateDatasetKind(ctx, a, app.Dataset, 0, "app")
+	if err != nil {
+		s.abortInstall(app.ID)
+		return err
+	}
+	if !filepath.IsAbs(ds.Mountpoint) {
+		s.abortInstall(app.ID)
+		return svc.Internal("", fmt.Errorf("Dataset %s ohne Einhängepunkt", app.Dataset))
+	}
+	progress(0.15, "Einstellungen werden geschrieben …")
+	pol, err := s.renderCatalog(ctx, m, app, ds.Mountpoint)
+	if err == nil {
+		err = s.verify(ctx, app.ID, pol, app.Ports)
+	}
+	if err != nil {
+		s.abortInstall(app.ID)
+		return err
+	}
+	if err := s.deploy(ctx, app.ID, JobInstall, progress); err != nil {
+		s.failApp(app.ID, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
+		return err
+	}
+	if err := s.Store.SetAppVersion(ctx, app.ID, m.Version); err != nil {
+		return err
+	}
+	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+}
+
+// deploy lädt die Images und startet die App.
+func (s *Service) deploy(ctx context.Context, id, op string, progress progressFn) error {
+	p, err := s.project(id)
+	if err != nil {
+		return err
+	}
+	progress(0.25, "App wird heruntergeladen – das kann einige Minuten dauern …")
+	pull, err := sysexec.ComposePull(p)
+	if err != nil {
+		return err
+	}
+	if _, err := svc.Do(ctx, s.Run, op, pull); err != nil {
+		if errors.Is(err, sysexec.ErrProgramMissing) {
+			return err
+		}
+		return &pullError{err}
+	}
+	progress(0.85, "App wird gestartet …")
+	up, err := sysexec.ComposeUp(p)
+	if err != nil {
+		return err
+	}
+	if _, err := svc.Do(ctx, s.Run, op, up); err != nil {
+		if errors.Is(err, sysexec.ErrProgramMissing) {
+			return err
+		}
+		return &upError{err}
+	}
+	progress(0.98, "Fast fertig …")
+	return nil
+}
+
+type pullError struct{ err error }
+
+func (e *pullError) Error() string { return "pull: " + e.err.Error() }
+func (e *pullError) Unwrap() error { return e.err }
+
+type upError struct{ err error }
+
+func (e *upError) Error() string { return "up: " + e.err.Error() }
+func (e *upError) Unwrap() error { return e.err }
+
+// system liefert die {{system.…}}-Werte.
+func (s *Service) system(ctx context.Context) map[string]string {
+	host := s.hostname()
+	addrs := []string{host + ".local", host}
+	if s.Addresses != nil {
+		addrs = append(addrs, s.Addresses()...)
+	}
+	uid, gid := "1000", "1000"
+	if s.ShareIDs != nil {
+		if u, g := s.ShareIDs(); u != "" && g != "" {
+			uid, gid = u, g
+		}
+	}
+	return map[string]string{
+		"system.timezone":  s.timezone(ctx),
+		"system.hostname":  host,
+		"system.addresses": strings.Join(addrs, " "),
+		"system.shareUid":  uid,
+		"system.shareGid":  gid,
+	}
+}
+
+func (s *Service) timezone(ctx context.Context) string {
+	if s.Timezone != nil {
+		if tz := s.Timezone(ctx); tz != "" && !strings.ContainsAny(tz, "' \n") {
+			return tz
+		}
+	}
+	return "Etc/UTC"
+}
+
+// renderCatalog legt die Ordner an und schreibt compose.yaml und .env.
+func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App, mount string) (Policy, error) {
+	hostMount := s.hostPath(mount)
+	if err := ensureDir(hostMount, 0o755); err != nil {
+		return Policy{}, err
+	}
+	vars := map[string]string{"TZ": s.timezone(ctx)}
+	roots := []string{hostMount}
+	for _, v := range m.Volumes {
+		key := "ORAOS_VOL_" + strings.ToUpper(v.Name)
+		if v.Shared {
+			if sel := app.Settings[FolderKey(v.Name)]; sel != "" {
+				p, err := s.folderPath(ctx, sel)
+				if err != nil {
+					return Policy{}, err
+				}
+				vars[key] = p
+				roots = append(roots, p)
+				continue
+			}
+		}
+		dir := filepath.Join(hostMount, v.Name)
+		if err := ensureDir(dir, 0o755); err != nil {
+			return Policy{}, err
+		}
+		if v.Shared && s.Prepare != nil {
+			if err := s.Prepare(dir); err != nil {
+				return Policy{}, err
+			}
+		}
+		if v.Certificate {
+			if err := s.writeCertificate(dir); err != nil {
+				return Policy{}, err
+			}
+		}
+		vars[key] = dir
+	}
+	for _, p := range m.Ports {
+		port, ok := app.Ports[portKey(p)]
+		if !ok {
+			return Policy{}, fmt.Errorf("Port %s nicht zugewiesen", p.Name)
+		}
+		vars["ORAOS_PORT_"+strings.ToUpper(p.Name)] = strconv.Itoa(port)
+	}
+	secrets, err := loadSecrets(hostMount, m.Secrets())
+	if err != nil {
+		return Policy{}, err
+	}
+	for k, v := range secrets {
+		vars["ORAOS_SECRET_"+strings.ToUpper(k)] = v
+	}
+	sys := s.system(ctx)
+	for _, e := range m.Env {
+		v, err := expand(e.Value, app.Settings, secrets, sys)
+		if err != nil {
+			return Policy{}, err
+		}
+		vars[e.Name] = v
+	}
+	exists := s.DeviceExists
+	if exists == nil {
+		exists = deviceExists
+	}
+	devices := presentDevices(m.Requirements.Devices, exists)
+	compose := m.Compose
+	if len(devices) > 0 {
+		if compose, err = addDevices(compose, devices); err != nil {
+			return Policy{}, err
+		}
+	}
+	if err := s.writeProject(app.ID, compose, vars); err != nil {
+		return Policy{}, err
+	}
+	return Policy{Project: "oraos-" + app.ID, Dir: filepath.Join(s.Dir, app.ID), Roots: roots,
+		Devices: devices, HostNetwork: m.Requirements.HostNetwork}, nil
+}
+
+func (s *Service) writeProject(id string, compose []byte, vars map[string]string) error {
+	env, err := envFile(vars)
+	if err != nil {
+		return err
+	}
+	if err := ensureDir(s.Dir, 0o700); err != nil {
+		return err
+	}
+	dir := filepath.Join(s.Dir, id)
+	if err := ensureDir(dir, 0o700); err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(dir, ".env"), env, 0o600); err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(dir, "compose.yaml"), compose, 0o600)
+}
+
+// writeCertificate legt das Zertifikat von oraOS in den Ordner.
+func (s *Service) writeCertificate(dir string) error {
+	var certPEM, keyPEM []byte
+	if s.CertDir != "" {
+		c, err1 := os.ReadFile(filepath.Join(s.CertDir, tlsutil.CertFile))
+		k, err2 := os.ReadFile(filepath.Join(s.CertDir, tlsutil.KeyFile))
+		if err1 == nil && err2 == nil {
+			certPEM, keyPEM = c, k
+		}
+	}
+	if certPEM == nil {
+		host := s.hostname()
+		var ips []net.IP
+		if s.Addresses != nil {
+			for _, a := range s.Addresses() {
+				if ip := net.ParseIP(a); ip != nil {
+					ips = append(ips, ip)
+				}
+			}
+		}
+		c, k, err := tlsutil.Generate([]string{host, host + ".local", "localhost"}, ips, s.now())
+		if err != nil {
+			return err
+		}
+		certPEM, keyPEM = c, k
+	}
+	if err := writeFileAtomic(filepath.Join(dir, tlsutil.CertFile), certPEM, 0o644); err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(dir, tlsutil.KeyFile), keyPEM, 0o600)
+}
+
+// verify lässt Docker die Compose-Datei auflösen und prüft das Ergebnis.
+func (s *Service) verify(ctx context.Context, id string, pol Policy, ports map[string]int) error {
+	_, err := s.checkProject(ctx, id, pol, ports, false)
+	return err
+}
+
+func (s *Service) checkProject(ctx context.Context, id string, pol Policy, ports map[string]int, anyPorts bool) (Checked, error) {
+	p, err := s.project(id)
+	if err != nil {
+		return Checked{}, err
+	}
+	c, err := sysexec.ComposeConfig(p)
+	if err != nil {
+		return Checked{}, err
+	}
+	res, err := s.Run.Run(ctx, c)
+	if err != nil {
+		if errors.Is(err, sysexec.ErrProgramMissing) {
+			return Checked{}, err
+		}
+		msg := strings.TrimSpace(string(res.Stderr))
+		s.log().Warn("docker compose config fehlgeschlagen", "app", id, "stderr", msg, "err", err)
+		return Checked{}, &ComposeError{Msg: "Die Compose-Datei ist fehlerhaft: " + shortLine(msg)}
+	}
+	chk, err := CheckConfig(res.Stdout, pol)
+	if err != nil {
+		return Checked{}, err
+	}
+	if anyPorts {
+		return chk, nil
+	}
+	want := map[PortUse]bool{}
+	if !pol.HostNetwork {
+		for k, port := range ports {
+			want[PortUse{port, protoOf(k)}] = true
+		}
+	}
+	got := map[PortUse]bool{}
+	for _, pu := range chk.Ports {
+		got[pu] = true
+		if !want[pu] {
+			return Checked{}, &ComposeError{Msg: fmt.Sprintf("Die App will den Port %s nutzen, der ihr nicht zugeteilt ist.", pu)}
+		}
+	}
+	for pu := range want {
+		if !got[pu] {
+			return Checked{}, &ComposeError{Msg: fmt.Sprintf("Der Port %s wird von der App nicht genutzt.", pu)}
+		}
+	}
+	return chk, nil
+}
+
+func shortLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	s = strings.ToValidUTF8(s, "?")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + " …"
+	}
+	if s == "" {
+		return "unbekannter Fehler."
+	}
+	return s
+}
+
+// --- Eigene Apps ------------------------------------------------------------
+
+// InstallCustom installiert eine eigene Compose-Datei.
+func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInput) (store.Job, error) {
+	if !a.Admin {
+		return store.Job{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	if err := s.ready(); err != nil {
+		return store.Job{}, err
+	}
+	if !customNameRe.MatchString(in.Name) {
+		return store.Job{}, svc.Bad("invalid_name", "Der Name ist ungültig: 2 bis 31 Zeichen, nur Kleinbuchstaben, Ziffern und -, am Anfang ein Buchstabe.")
+	}
+	cat, err := s.catalog()
+	if err != nil {
+		return store.Job{}, err
+	}
+	if _, ok := cat.Get(in.Name); ok {
+		return store.Job{}, svc.Conflict("name_taken", "Diesen Namen hat schon eine App aus dem Katalog. Bitte einen anderen wählen.")
+	}
+	if err := Precheck([]byte(in.Compose)); err != nil {
+		return store.Job{}, userErr(err)
+	}
+	if err := s.checkPool(ctx, in.Pool); err != nil {
+		return store.Job{}, err
+	}
+	if err := s.acquire(in.Name, "install"); err != nil {
+		return store.Job{}, err
+	}
+	app, err := s.Store.CreateApp(ctx, store.App{
+		ID: in.Name, Name: in.Name, Custom: true, Pool: in.Pool, Dataset: in.Pool + "/apps/" + in.Name,
+		Ports: map[string]int{}, Settings: map[string]string{}, Version: "custom", State: StateInstalling,
+	})
+	if err != nil {
+		s.release(in.Name)
+		if errors.Is(err, store.ErrExists) {
+			return store.Job{}, svc.Conflict("name_taken", "Es gibt schon eine App mit diesem Namen.")
+		}
+		return store.Job{}, err
+	}
+	s.audit(ctx, a, JobInstall, "started", map[string]any{"id": app.ID, "pool": app.Pool, "custom": true})
+	s.publish(app.ID)
+	compose := []byte(in.Compose)
+	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
+		return nil, s.runCustom(ctx, a, app, compose, progress)
+	}, "Die Installation hat nicht geklappt. Details stehen im Systemprotokoll.")
+}
+
+func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, progress progressFn) error {
+	progress(0.05, "Speicherplatz wird vorbereitet …")
+	ds, err := s.Storage.CreateDatasetKind(ctx, a, app.Dataset, 0, "app")
+	if err != nil {
+		s.abortInstall(app.ID)
+		return err
+	}
+	if !filepath.IsAbs(ds.Mountpoint) {
+		s.abortInstall(app.ID)
+		return svc.Internal("", fmt.Errorf("Dataset %s ohne Einhängepunkt", app.Dataset))
+	}
+	progress(0.15, "Compose-Datei wird geprüft …")
+	ports, err := s.renderCustom(ctx, app, compose, s.hostPath(ds.Mountpoint))
+	if err != nil {
+		s.abortInstall(app.ID)
+		return err
+	}
+	if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
+		s.abortInstall(app.ID)
+		return err
+	}
+	if err := s.deploy(ctx, app.ID, JobInstall, progress); err != nil {
+		s.failApp(app.ID, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
+		return err
+	}
+	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+}
+
+// renderCustom schreibt die eigene Compose-Datei, prüft sie und liefert die
+// veröffentlichten Ports.
+func (s *Service) renderCustom(ctx context.Context, app store.App, compose []byte, hostMount string) (map[string]int, error) {
+	if err := ensureDir(hostMount, 0o755); err != nil {
+		return nil, err
+	}
+	if err := s.writeProject(app.ID, compose, map[string]string{"TZ": s.timezone(ctx), "ORAOS_DATA": hostMount}); err != nil {
+		return nil, err
+	}
+	roots := []string{hostMount}
+	if all, err := s.Storage.Datasets(ctx); err == nil {
+		for _, d := range all {
+			if d.Kind == "folder" && filepath.IsAbs(d.Mountpoint) {
+				roots = append(roots, s.hostPath(d.Mountpoint))
+			}
+		}
+	}
+	pol := Policy{Project: "oraos-" + app.ID, Dir: filepath.Join(s.Dir, app.ID), Roots: roots}
+	chk, err := s.checkProject(ctx, app.ID, pol, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	pp, err := s.usedPorts(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	ports := map[string]int{}
+	for _, pu := range chk.Ports {
+		if who, taken := pp.used[pu]; taken {
+			return nil, &ConflictError{Msg: fmt.Sprintf("Port %d ist schon belegt (%s). Bitte in der Compose-Datei einen anderen wählen.", pu.Port, who)}
+		}
+		key := "p" + strconv.Itoa(pu.Port)
+		if pu.Proto == "udp" {
+			key += "/udp"
+		}
+		ports[key] = pu.Port
+		pp.take(pu, app.Name)
+	}
+	return ports, nil
+}
+
+// --- Aktionen ---------------------------------------------------------------
+
+// Action startet, stoppt, startet neu oder aktualisiert eine App.
+func (s *Service) Action(ctx context.Context, a plans.Actor, id, action string) (store.Job, error) {
+	if !a.Admin {
+		return store.Job{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	if err := s.ready(); err != nil {
+		return store.Job{}, err
+	}
+	switch action {
+	case "start", "stop", "restart", "update":
+	default:
+		return store.Job{}, svc.Bad("invalid_action", "Unbekannte Aktion.")
+	}
+	app, err := s.appByID(ctx, id)
+	if err != nil {
+		return store.Job{}, err
+	}
+	if app.State == StateInstalling || app.State == StateRemoving {
+		return store.Job{}, svc.Conflict("app_busy", "Mit dieser App passiert gerade schon etwas. Bitte warte, bis es fertig ist.")
+	}
+	if err := s.acquire(id, action); err != nil {
+		return store.Job{}, err
+	}
+	s.audit(ctx, a, JobAction, "started", map[string]any{"id": id, "action": action})
+	fail := map[string]string{
+		"start":   "Die App konnte nicht gestartet werden. Die Protokolle der App zeigen mehr.",
+		"stop":    "Die App konnte nicht angehalten werden. Details stehen im Systemprotokoll.",
+		"restart": "Die App konnte nicht neu gestartet werden. Die Protokolle der App zeigen mehr.",
+		"update":  "Das Update hat nicht geklappt. Details stehen im Systemprotokoll.",
+	}[action]
+	return s.startJob(ctx, a, JobAction, id, func(ctx context.Context, progress progressFn) (any, error) {
+		if action == "update" {
+			return nil, s.runUpdate(ctx, a, app, progress)
+		}
+		return nil, s.runSimple(ctx, app, action, progress)
+	}, fail)
+}
+
+func (s *Service) runSimple(ctx context.Context, app store.App, action string, progress progressFn) error {
+	p, err := s.project(app.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(p.File()); err != nil {
+		return svc.Conflict("app_files_missing", "Die Dateien der App fehlen. Bitte „Aktualisieren“ wählen.")
+	}
+	progress(0.2, map[string]string{"start": "App wird gestartet …", "stop": "App wird angehalten …", "restart": "App wird neu gestartet …"}[action])
+	var c sysexec.Cmd
+	if action == "start" && app.State == StateError {
+		// Nach einem Fehler fehlen evtl. die Container: up statt start.
+		c, err = sysexec.ComposeUp(p)
+	} else {
+		c, err = sysexec.ComposeAction(p, action)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := svc.Do(ctx, s.Run, "app."+action, c); err != nil {
+		return err
+	}
+	state := StateRunning
+	if action == "stop" {
+		state = StateStopped
+	}
+	return s.Store.SetAppState(ctx, app.ID, state, "")
+}
+
+func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, progress progressFn) error {
+	prev := app.State
+	if err := s.Store.SetAppState(ctx, app.ID, StateUpdating, ""); err != nil {
+		return err
+	}
+	s.publish(app.ID)
+	restore := func(err error) error {
+		state, msg := prev, app.Message
+		var pe *pullError
+		if !errors.As(err, &pe) {
+			state, msg = StateError, message(err, "Das Update hat nicht geklappt. Details stehen im Systemprotokoll.")
+		}
+		if state == StateUpdating || state == StateInstalling {
+			state = StateError
+		}
+		_ = s.Store.SetAppState(context.Background(), app.ID, state, msg)
+		return err
+	}
+	progress(0.05, "Speicherplatz wird geprüft …")
+	ds, err := s.Storage.CreateDatasetKind(ctx, a, app.Dataset, 0, "app")
+	if err != nil {
+		return restore(err)
+	}
+	if !filepath.IsAbs(ds.Mountpoint) {
+		return restore(svc.Internal("", fmt.Errorf("Dataset %s ohne Einhängepunkt", app.Dataset)))
+	}
+	version := app.Version
+	progress(0.15, "Einstellungen werden geschrieben …")
+	if app.Custom {
+		p, err := s.project(app.ID)
+		if err != nil {
+			return restore(err)
+		}
+		raw, err := os.ReadFile(p.File())
+		if err != nil {
+			return restore(svc.Conflict("app_files_missing", "Die Compose-Datei dieser App fehlt. Bitte die App entfernen und neu einrichten."))
+		}
+		ports, err := s.renderCustom(ctx, app, raw, s.hostPath(ds.Mountpoint))
+		if err != nil {
+			return restore(err)
+		}
+		if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
+			return restore(err)
+		}
+	} else {
+		cat, err := s.catalog()
+		if err != nil {
+			return restore(err)
+		}
+		m, ok := cat.Get(app.CatalogID)
+		if !ok {
+			return restore(svc.Conflict("app_not_in_catalog", "Diese App gibt es nicht mehr im Katalog."))
+		}
+		// Neue Ports aus einer neueren Katalog-Version ergänzen.
+		ports, err := s.updatePorts(ctx, m, app)
+		if err != nil {
+			return restore(err)
+		}
+		app.Ports = ports
+		if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
+			return restore(err)
+		}
+		pol, err := s.renderCatalog(ctx, m, app, ds.Mountpoint)
+		if err == nil {
+			err = s.verify(ctx, app.ID, pol, ports)
+		}
+		if err != nil {
+			return restore(err)
+		}
+		version = m.Version
+	}
+	if err := s.deploy(ctx, app.ID, "app.update", progress); err != nil {
+		return restore(err)
+	}
+	if err := s.Store.SetAppVersion(ctx, app.ID, version); err != nil {
+		return err
+	}
+	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+}
+
+// updatePorts behält die bisherigen Ports und verteilt neue.
+func (s *Service) updatePorts(ctx context.Context, m *Manifest, app store.App) (map[string]int, error) {
+	pp, err := s.usedPorts(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	wanted := map[string]int{}
+	for _, p := range m.Ports {
+		if v, ok := app.Ports[portKey(p)]; ok && !p.Fixed {
+			wanted[p.Name] = v
+		}
+	}
+	return pp.assign(m, wanted)
+}
+
+// --- Entfernen --------------------------------------------------------------
+
+// Remove entfernt eine App. Die Daten bleiben erhalten.
+func (s *Service) Remove(ctx context.Context, a plans.Actor, id string) (store.Job, error) {
+	if !a.Admin {
+		return store.Job{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	if err := s.ready(); err != nil {
+		return store.Job{}, err
+	}
+	app, err := s.appByID(ctx, id)
+	if err != nil {
+		return store.Job{}, err
+	}
+	if err := s.acquire(id, "remove"); err != nil {
+		return store.Job{}, err
+	}
+	prev := app.State
+	if err := s.Store.SetAppState(ctx, id, StateRemoving, ""); err != nil {
+		s.release(id)
+		return store.Job{}, err
+	}
+	s.audit(ctx, a, JobRemove, "started", map[string]any{"id": id, "deleteData": false})
+	s.publish(id)
+	return s.startJob(ctx, a, JobRemove, id, func(ctx context.Context, progress progressFn) (any, error) {
+		progress(0.2, "App wird angehalten und entfernt …")
+		if err := s.composeDown(ctx, id); err != nil {
+			st := prev
+			if st == StateInstalling || st == StateUpdating || st == StateRemoving {
+				st = StateError
+			}
+			_ = s.Store.SetAppState(context.Background(), id, st, "Die App konnte nicht entfernt werden. Bitte später noch einmal versuchen.")
+			return nil, err
+		}
+		progress(0.8, "Aufräumen …")
+		return nil, s.forget(ctx, id)
+	}, "Die App konnte nicht entfernt werden. Details stehen im Systemprotokoll.")
+}
+
+// composeDown hält die Container an und entfernt sie. Fehlen die Dateien
+// oder gibt es keine Container mehr, gilt die App als entfernt.
+func (s *Service) composeDown(ctx context.Context, id string) error {
+	p, err := s.project(id)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(p.File()); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	c, err := sysexec.ComposeDown(p)
+	if err != nil {
+		return err
+	}
+	_, derr := svc.Do(ctx, s.Run, "app.remove", c)
+	if derr == nil {
+		return nil
+	}
+	if cs, err := s.containers(ctx, id); err == nil && len(cs) == 0 {
+		s.log().Warn("compose down fehlgeschlagen, aber keine Container mehr", "app", id, "err", derr)
+		return nil
+	}
+	return derr
+}
+
+// forget löscht Eintrag und Projektordner einer App.
+func (s *Service) forget(ctx context.Context, id string) error {
+	if err := s.Store.DeleteApp(ctx, id); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(s.Dir, id)); err != nil {
+		s.log().Error("App-Ordner konnte nicht entfernt werden", "app", id, "err", err)
+	}
+	s.publish(id)
+	return nil
+}
+
+// AfterRemovePlan räumt nach einem erfolgreichen Plan app.remove auf.
+func (s *Service) AfterRemovePlan(ctx context.Context, p store.Plan) error {
+	if p.Action != plans.ActionAppRemove {
+		return nil
+	}
+	var params plans.AppPlanParams
+	if err := json.Unmarshal(p.Params, &params); err != nil {
+		return err
+	}
+	if params.ID == "" {
+		return nil
+	}
+	return s.forget(ctx, params.ID)
+}
+
+// AppRef liefert die Daten einer App für Pläne (app.remove).
+func (s *Service) AppRef(ctx context.Context, id string) (plans.AppRef, error) {
+	if s.Store == nil {
+		return plans.AppRef{}, store.ErrNotFound
+	}
+	app, err := s.Store.AppByID(ctx, id)
+	if err != nil {
+		return plans.AppRef{}, err
+	}
+	if s.isBusy(id) || app.State == StateInstalling || app.State == StateRemoving || app.State == StateUpdating {
+		return plans.AppRef{}, svc.Conflict("app_busy", "Mit dieser App passiert gerade schon etwas.")
+	}
+	p, err := s.project(id)
+	if err != nil {
+		return plans.AppRef{}, err
+	}
+	return plans.AppRef{ID: app.ID, Name: app.Name, Pool: app.Pool, Dataset: app.Dataset, Project: p}, nil
+}
+
+// InUse nennt die Apps, die einen Pool, ein Dataset oder einen Ordner nutzen
+// (kurz, z. B. „App „Jellyfin““ – der Plan baut daraus einen Satz).
+func (s *Service) InUse(ctx context.Context, target string) []string {
+	if s.Store == nil || target == "" {
+		return nil
+	}
+	all, err := s.Store.ListApps(ctx)
+	if err != nil {
+		return []string{"Apps (konnten nicht geprüft werden)"}
+	}
+	under := func(ds string) bool { return ds == target || strings.HasPrefix(ds, target+"/") }
+	var out []string
+	for _, a := range all {
+		used := under(a.Dataset) || a.Pool == target
+		for k, v := range a.Settings {
+			if strings.HasPrefix(k, "folder_") && v != "" && under(v) {
+				used = true
+			}
+		}
+		if used {
+			out = append(out, fmt.Sprintf("App „%s“", a.Name))
+		}
+	}
+	return out
+}

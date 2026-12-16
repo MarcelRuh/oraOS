@@ -1,0 +1,25 @@
+id: homeassistant
+name: Home Assistant
+version: 2026.12.2-1
+category: [smarthome]
+description:
+  de: Lampen, Heizung und Steckdosen im ganzen Haus an einem Ort steuern und automatisieren.
+  en: Control and automate lights, heating and plugs in your whole home from one place.
+website: https://www.home-assistant.io
+web: {port: web}
+ports:
+  - name: web
+    container: 8123
+    default: 8123
+    fixed: true
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]
+  devices: [/dev/ttyUSB0, /dev/ttyACM0]
+  hostNetwork: true
+notes:
+  de: Home Assistant nutzt das Heimnetz direkt, damit Geräte gefunden werden. Ein eingesteckter Zigbee-Stick wird bei der Installation automatisch übergeben.
+  en: Home Assistant uses the home network directly so devices can be discovered. A plugged-in Zigbee stick is passed through automatically during installation.

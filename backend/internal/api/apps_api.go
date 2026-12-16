@@ -1,0 +1,151 @@
+package api
+
+import (
+	"net/http"
+
+	"oraos/internal/apps"
+	"oraos/internal/store"
+)
+
+// Handler für den App-Store (Phase 4). Die Fachlogik – Katalog, Prüfung der
+// Compose-Dateien, Ports, Aufträge und Audit – steckt in internal/apps.
+
+// maxCustomBody begrenzt POST /apps/custom (Compose-Datei bis 64 KiB, als
+// JSON-Zeichenkette maskiert mitunter deutlich länger).
+const maxCustomBody = 256 << 10
+
+func (s *Server) appsReady(w http.ResponseWriter) bool {
+	if s.Apps == nil {
+		unavailable(w)
+		return false
+	}
+	return true
+}
+
+// jobAccepted beantwortet einen gestarteten Auftrag mit 202 (wie
+// POST /plans/{id}/execute): {jobId, job} und Location auf /jobs/{id}.
+func (s *Server) jobAccepted(w http.ResponseWriter, r *http.Request) func(store.Job, error) {
+	return func(job store.Job, err error) {
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+		writeJSON(w, http.StatusAccepted, executeResponse{JobID: job.ID, Job: toJob(job)})
+	}
+}
+
+// GET /apps/catalog
+func (s *Server) handleAppCatalog(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	list, err := s.Apps.Catalog(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"apps": list})
+}
+
+// GET /apps/catalog/{id}/icon – SVG aus dem eingebauten Katalog. Die strenge
+// CSP verhindert, dass Skripte im Bild ausgeführt würden (der Katalogtest
+// schließt <script> zusätzlich aus).
+func (s *Server) handleAppIcon(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	data, err := s.Apps.Icon(r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+// GET /apps
+func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	list, err := s.Apps.List(r.Context(), r.Host)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"apps": list})
+}
+
+// GET /apps/{id}
+func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	a, err := s.Apps.Get(r.Context(), r.PathValue("id"), r.Host)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+// POST /apps
+func (s *Server) handleInstallApp(w http.ResponseWriter, r *http.Request) {
+	var in apps.InstallInput
+	if !s.appsReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	s.jobAccepted(w, r)(s.Apps.Install(r.Context(), actorOf(r), in))
+}
+
+// POST /apps/custom
+func (s *Server) handleInstallCustom(w http.ResponseWriter, r *http.Request) {
+	var in apps.CustomInput
+	if !s.appsReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	s.jobAccepted(w, r)(s.Apps.InstallCustom(r.Context(), actorOf(r), in))
+}
+
+type appActionRequest struct {
+	Action string `json:"action"`
+}
+
+// POST /apps/{id}/actions
+func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
+	var in appActionRequest
+	if !s.appsReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	s.jobAccepted(w, r)(s.Apps.Action(r.Context(), actorOf(r), r.PathValue("id"), in.Action))
+}
+
+// DELETE /apps/{id} – Daten bleiben erhalten (Ordner apps/<id> im Pool).
+func (s *Server) handleRemoveApp(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	s.jobAccepted(w, r)(s.Apps.Remove(r.Context(), actorOf(r), r.PathValue("id")))
+}
+
+// GET /apps/{id}/logs?lines=
+func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	n, ok := queryInt(r, "lines", 200)
+	if !ok || n < 1 || n > 2000 {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "lines muss zwischen 1 und 2000 liegen.")
+		return
+	}
+	lines, err := s.Apps.Logs(r.Context(), r.PathValue("id"), int(n))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lines": lines})
+}

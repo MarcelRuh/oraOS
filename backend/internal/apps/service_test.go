@@ -1,0 +1,558 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"oraos/internal/fakesys"
+	"oraos/internal/plans"
+	"oraos/internal/storage"
+	"oraos/internal/store"
+	"oraos/internal/svc"
+	"oraos/internal/sysexec"
+)
+
+var (
+	admin = plans.Actor{UserID: 1, UserName: "anna", IP: "127.0.0.1", Admin: true}
+	user  = plans.Actor{UserID: 2, UserName: "ben", IP: "127.0.0.1"}
+)
+
+// failRunner lässt ausgewählte docker-compose-Befehle scheitern.
+type failRunner struct {
+	fs   *fakesys.System
+	mu   sync.Mutex
+	fail map[string]bool // z. B. "pull", "up"
+}
+
+func (r *failRunner) set(sub string, on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fail[sub] = on
+}
+
+func (r *failRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	args := c.Args()
+	if c.Program() == sysexec.Docker && len(args) > 7 {
+		r.mu.Lock()
+		f := r.fail[args[7]]
+		r.mu.Unlock()
+		if f {
+			if err := sysexec.Authorize(ctx, c); err != nil {
+				return sysexec.Result{}, err
+			}
+			return sysexec.Result{ExitCode: 1, Stderr: []byte("simulated failure")},
+				&sysexec.ExitError{Cmd: "docker", Code: 1, Stderr: "simulated failure"}
+		}
+	}
+	return r.fs.Run(ctx, c)
+}
+
+type env struct {
+	s    *Service
+	st   *store.Store
+	fs   *fakesys.System
+	run  *failRunner
+	stor *storage.Service
+	tmp  string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	tmp := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(tmp, "db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.CreateUser(ctx, "anna", "x", store.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateUser(ctx, "ben", "x", store.RoleUser); err != nil {
+		t.Fatal(err)
+	}
+	fs := fakesys.New()
+	run := &failRunner{fs: fs, fail: map[string]bool{}}
+	stor := &storage.Service{Store: st, Run: run, Disks: fs.Scanner(false)}
+	b, _ := sysexec.ParseByID(fs.Disk("/dev/sdb").ByID())
+	c, _ := sysexec.ParseByID(fs.Disk("/dev/sdc").ByID())
+	cmd, err := sysexec.ZpoolCreate("tank", []sysexec.Vdev{{Kind: sysexec.VdevMirror, Disks: []sysexec.ByID{b, c}}}, sysexec.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pctx := sysexec.WithPermit(ctx, sysexec.Permit{PlanID: "test", Op: "pool.create",
+		Check: func(context.Context, sysexec.Cmd) error { return nil }})
+	if _, err := fs.Run(pctx, cmd); err != nil {
+		t.Fatal(err)
+	}
+	cert := filepath.Join(tmp, "cert")
+	if err := os.MkdirAll(cert, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(cert, "cert.pem"), []byte("CERT"), 0o600)
+	_ = os.WriteFile(filepath.Join(cert, "key.pem"), []byte("KEY"), 0o600)
+	s := &Service{
+		Store: st, Run: run, Storage: stor,
+		Dir:          filepath.Join(tmp, "apps"),
+		CertDir:      cert,
+		HostPath:     func(p string) string { return filepath.Join(tmp, "host", p) },
+		Hostname:     func() string { return "oraos" },
+		Addresses:    func() []string { return []string{"192.168.1.10"} },
+		DeviceExists: func(string) bool { return false },
+		Reserved:     []PortUse{{443, "tcp"}},
+	}
+	t.Cleanup(func() {
+		_ = s.Wait(context.Background())
+		if _, err := st.VerifyAudit(context.Background()); err != nil {
+			t.Errorf("Audit-Kette: %v", err)
+		}
+	})
+	return &env{s: s, st: st, fs: fs, run: run, stor: stor, tmp: tmp}
+}
+
+// finish wartet, bis der Auftrag fertig ist, und liefert ihn.
+func (e *env) finish(t *testing.T) func(store.Job, error) store.Job {
+	return func(j store.Job, err error) store.Job { return e.finishJob(t, j, err) }
+}
+
+func (e *env) finishJob(t *testing.T, j store.Job, err error) store.Job {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("Auftrag nicht gestartet: %v", err)
+	}
+	e.s.wg.Wait()
+	got, err := e.st.JobByID(context.Background(), j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func (e *env) mustDone(t *testing.T) func(store.Job, error) {
+	return func(j store.Job, err error) { e.mustDoneJob(t, j, err) }
+}
+
+func (e *env) mustDoneJob(t *testing.T, j store.Job, err error) {
+	t.Helper()
+	got := e.finishJob(t, j, err)
+	if got.State != store.JobDone {
+		t.Fatalf("Auftrag %s: %s (%s)", got.Kind, got.State, got.Error)
+	}
+}
+
+func (e *env) app(t *testing.T, id string) App {
+	t.Helper()
+	a, err := e.s.Get(context.Background(), id, "oraos.local:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func status(err error) int {
+	var se *svc.Error
+	if errors.As(err, &se) {
+		return se.Status
+	}
+	return 0
+}
+
+var settingsFor = map[string]map[string]string{
+	"nextcloud":     {"admin_password": "geheim12345"},
+	"paperless-ngx": {"admin_password": "geheim12345"},
+}
+
+func TestInstallAllCatalogApps(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cat, err := e.s.Catalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat) != 8 {
+		t.Fatalf("Katalog hat %d Apps", len(cat))
+	}
+	for _, c := range cat {
+		if !c.Supported {
+			t.Errorf("%s: nicht unterstützt", c.ID)
+		}
+		e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: c.ID, Pool: "tank", Settings: settingsFor[c.ID]}))
+		a := e.app(t, c.ID)
+		if a.State != StateRunning || a.Version != c.Version || a.UpdateAvailable {
+			t.Errorf("%s: Zustand %s Version %s (%s)", c.ID, a.State, a.Version, a.Message)
+		}
+		if a.WebURL == "" || !strings.Contains(a.WebURL, "oraos.local:") {
+			t.Errorf("%s: WebURL = %q", c.ID, a.WebURL)
+		}
+		if e.fs.Project("oraos-"+c.ID) != "running" {
+			t.Errorf("%s: Projekt läuft nicht", c.ID)
+		}
+		env, err := os.ReadFile(filepath.Join(e.s.Dir, c.ID, ".env"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(env), "TZ='Etc/UTC'") {
+			t.Errorf("%s: .env ohne TZ", c.ID)
+		}
+	}
+	// Alle Ports sind verschieden (außer gleicher Port mit anderem Protokoll).
+	seen := map[string]string{}
+	apps, err := e.s.List(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range apps {
+		for k, p := range a.Ports {
+			key := protoOf(k) + ":" + strconv.Itoa(p)
+			if other, dup := seen[key]; dup {
+				t.Errorf("Port %s doppelt: %s und %s", key, other, a.ID)
+			}
+			seen[key] = a.ID
+		}
+	}
+	// Im Katalog gelten jetzt alle als installiert.
+	cat, _ = e.s.Catalog(ctx)
+	for _, c := range cat {
+		if !c.Installed {
+			t.Errorf("%s: nicht als installiert markiert", c.ID)
+		}
+	}
+	// Vaultwarden bekommt das Zertifikat.
+	vw := e.app(t, "vaultwarden")
+	if !strings.HasPrefix(vw.WebURL, "https://") {
+		t.Errorf("vaultwarden WebURL = %q", vw.WebURL)
+	}
+	ds, _ := e.stor.Dataset(ctx, vw.Dataset)
+	if b, err := os.ReadFile(filepath.Join(e.s.hostPath(ds.Mountpoint), "ssl", "cert.pem")); err != nil || string(b) != "CERT" {
+		t.Errorf("Zertifikat fehlt: %v", err)
+	}
+	// Geheimnis von Nextcloud landet in .env und bleibt bei Updates gleich.
+	nc, _ := os.ReadFile(filepath.Join(e.s.Dir, "nextcloud", ".env"))
+	if !strings.Contains(string(nc), "ORAOS_SECRET_DB='") || !strings.Contains(string(nc), "192.168.1.10") {
+		t.Errorf("nextcloud .env unvollständig:\n%s", nc)
+	}
+	e.mustDone(t)(e.s.Action(ctx, admin, "nextcloud", "update"))
+	nc2, _ := os.ReadFile(filepath.Join(e.s.Dir, "nextcloud", ".env"))
+	if string(nc) != string(nc2) {
+		t.Error("Update hat die Einstellungen verändert")
+	}
+}
+
+func TestInstallErrors(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if _, err := e.s.Install(ctx, user, InstallInput{CatalogID: "jellyfin", Pool: "tank"}); status(err) != 403 {
+		t.Errorf("Nicht-Admin: %v", err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "gibtsnicht", Pool: "tank"}); status(err) != 404 {
+		t.Errorf("unbekannte App: %v", err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: ""}); status(err) != 400 {
+		t.Errorf("ohne Pool: %v", err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "nope"}); status(err) != 404 {
+		t.Errorf("unbekannter Pool: %v", err)
+	}
+	if _, err := e.stor.CreateDataset(ctx, admin, "tank", "filme", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank/filme"}); status(err) != 400 {
+		t.Errorf("Ordner statt Pool: %v", err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "nextcloud", Pool: "tank"}); status(err) != 400 ||
+		!strings.Contains(err.Error()+userMsg(err), "ausfüllen") {
+		t.Errorf("Pflichtfeld: %v", err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank", Settings: map[string]string{"x": "1"}}); status(err) != 400 {
+		t.Errorf("unbekannte Einstellung: %v", err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank", Settings: map[string]string{"folder_media": "tank/gibtsnicht"}}); status(err) != 400 {
+		t.Errorf("unbekannter Ordner: %v", err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank", Ports: map[string]int{"web": 443}}); status(err) != 409 {
+		t.Errorf("reservierter Port: %v", err)
+	}
+	// Erfolgreich mit gewähltem Ordner, danach doppelt.
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank", Settings: map[string]string{"folder_media": "tank/filme"}}))
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank"}); status(err) != 409 {
+		t.Errorf("doppelt: %v", err)
+	}
+	envFile, _ := os.ReadFile(filepath.Join(e.s.Dir, "jellyfin", ".env"))
+	if !strings.Contains(string(envFile), filepath.Join(e.tmp, "host", sysexec.MountRoot, "tank/filme")) {
+		t.Errorf("gewählter Ordner fehlt in .env:\n%s", envFile)
+	}
+	// Ordner wird von der App genutzt.
+	if got := e.s.InUse(ctx, "tank/filme"); len(got) != 1 {
+		t.Errorf("InUse(tank/filme) = %v", got)
+	}
+	if got := e.s.InUse(ctx, "tank"); len(got) != 1 {
+		t.Errorf("InUse(tank) = %v", got)
+	}
+	if got := e.s.InUse(ctx, "tank/anderes"); len(got) != 0 {
+		t.Errorf("InUse(tank/anderes) = %v", got)
+	}
+}
+
+func userMsg(err error) string {
+	var se *svc.Error
+	if errors.As(err, &se) {
+		return se.Message
+	}
+	return ""
+}
+
+func TestPullFailureCleansUp(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.run.set("pull", true)
+	j := e.finish(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "syncthing", Pool: "tank"}))
+	if j.State != store.JobFailed || !strings.Contains(j.Error, "heruntergeladen") {
+		t.Fatalf("Auftrag = %s %q", j.State, j.Error)
+	}
+	a := e.app(t, "syncthing")
+	if a.State != StateError || a.Message == "" {
+		t.Fatalf("App = %s %q", a.State, a.Message)
+	}
+	// Nach Behebung hilft "Aktualisieren".
+	e.run.set("pull", false)
+	e.mustDone(t)(e.s.Action(ctx, admin, "syncthing", "update"))
+	if a := e.app(t, "syncthing"); a.State != StateRunning || a.Version == "" {
+		t.Fatalf("nach Update: %s %q", a.State, a.Version)
+	}
+}
+
+func TestUpdatePullFailureKeepsState(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank"}))
+	e.run.set("pull", true)
+	j := e.finish(t)(e.s.Action(ctx, admin, "jellyfin", "update"))
+	if j.State != store.JobFailed {
+		t.Fatalf("Update sollte scheitern")
+	}
+	if a := e.app(t, "jellyfin"); a.State != StateRunning {
+		t.Fatalf("nach gescheitertem Download: %s", a.State)
+	}
+	e.run.set("pull", false)
+	e.run.set("up", true)
+	j = e.finish(t)(e.s.Action(ctx, admin, "jellyfin", "update"))
+	if j.State != store.JobFailed || !strings.Contains(j.Error, "Port") {
+		t.Fatalf("Update = %s %q", j.State, j.Error)
+	}
+}
+
+func TestActionsAndLogs(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank"}))
+	e.mustDone(t)(e.s.Action(ctx, admin, "jellyfin", "stop"))
+	if a := e.app(t, "jellyfin"); a.State != StateStopped {
+		t.Fatalf("nach stop: %s", a.State)
+	}
+	e.mustDone(t)(e.s.Action(ctx, admin, "jellyfin", "start"))
+	if a := e.app(t, "jellyfin"); a.State != StateRunning || len(a.Containers) != 1 {
+		t.Fatalf("nach start: %s %v", a.State, a.Containers)
+	}
+	e.mustDone(t)(e.s.Action(ctx, admin, "jellyfin", "restart"))
+	if _, err := e.s.Action(ctx, admin, "jellyfin", "explode"); status(err) != 400 {
+		t.Errorf("unbekannte Aktion: %v", err)
+	}
+	if _, err := e.s.Action(ctx, user, "jellyfin", "stop"); status(err) != 403 {
+		t.Errorf("Nicht-Admin: %v", err)
+	}
+	if _, err := e.s.Action(ctx, admin, "nope", "stop"); status(err) != 404 {
+		t.Errorf("unbekannte App: %v", err)
+	}
+	lines, err := e.s.Logs(ctx, "jellyfin", 200)
+	if err != nil || len(lines) == 0 {
+		t.Fatalf("Logs = %v, %v", lines, err)
+	}
+	if lines, _ := e.s.Logs(ctx, "jellyfin", 1); len(lines) != 1 {
+		t.Errorf("Logs(1) = %v", lines)
+	}
+	if _, err := e.s.Logs(ctx, "jellyfin", 0); status(err) != 400 {
+		t.Errorf("Logs(0): %v", err)
+	}
+	// Belegt: zweite Aktion während der ersten.
+	if err := e.s.acquire("jellyfin", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Action(ctx, admin, "jellyfin", "stop"); status(err) != 409 {
+		t.Errorf("belegt: %v", err)
+	}
+	if !e.app(t, "jellyfin").Busy {
+		t.Error("Busy nicht gesetzt")
+	}
+	if _, err := e.s.AppRef(ctx, "jellyfin"); status(err) != 409 {
+		t.Errorf("AppRef belegt: %v", err)
+	}
+	e.s.release("jellyfin")
+	ref, err := e.s.AppRef(ctx, "jellyfin")
+	if err != nil || ref.Dataset != "tank/apps/jellyfin" || ref.Project.File() == "" {
+		t.Errorf("AppRef = %+v, %v", ref, err)
+	}
+}
+
+func TestRemoveKeepsData(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "nextcloud", Pool: "tank", Settings: settingsFor["nextcloud"]}))
+	ds, err := e.stor.Dataset(ctx, "tank/apps/nextcloud")
+	if err != nil || ds.Kind != "app" {
+		t.Fatalf("Dataset = %+v, %v", ds, err)
+	}
+	secrets, _ := os.ReadFile(filepath.Join(e.s.hostPath(ds.Mountpoint), secretsFile))
+	if _, err := e.s.Remove(ctx, user, "nextcloud"); status(err) != 403 {
+		t.Errorf("Nicht-Admin: %v", err)
+	}
+	e.mustDone(t)(e.s.Remove(ctx, admin, "nextcloud"))
+	if _, err := e.s.Get(ctx, "nextcloud", ""); status(err) != 404 {
+		t.Errorf("nach Entfernen: %v", err)
+	}
+	if e.fs.Project("oraos-nextcloud") != "" {
+		t.Error("Container noch vorhanden")
+	}
+	if _, err := os.Stat(filepath.Join(e.s.Dir, "nextcloud")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("Projektordner noch vorhanden")
+	}
+	if _, err := e.stor.Dataset(ctx, "tank/apps/nextcloud"); err != nil {
+		t.Error("Daten wurden gelöscht")
+	}
+	// Neu installieren nutzt dieselben Geheimnisse (Datenbank passt weiter).
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "nextcloud", Pool: "tank", Settings: settingsFor["nextcloud"]}))
+	again, _ := os.ReadFile(filepath.Join(e.s.hostPath(ds.Mountpoint), secretsFile))
+	if string(secrets) != string(again) || len(secrets) == 0 {
+		t.Error("Geheimnisse haben sich geändert")
+	}
+	if _, err := e.s.Remove(ctx, admin, "nope"); status(err) != 404 {
+		t.Errorf("unbekannte App: %v", err)
+	}
+}
+
+const customCompose = `services:
+  web:
+    image: nginx:1.27
+    ports: ["8099:80"]
+    volumes: ["${ORAOS_DATA}/html:/usr/share/nginx/html:ro"]
+`
+
+func TestCustomApp(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.mustDone(t)(e.s.InstallCustom(ctx, admin, CustomInput{Name: "meine-seite", Compose: customCompose, Pool: "tank"}))
+	a := e.app(t, "meine-seite")
+	if !a.Custom || a.State != StateRunning || a.Ports["p8099"] != 8099 || a.WebURL != "http://oraos.local:8099/" {
+		t.Fatalf("App = %+v", a)
+	}
+	e.mustDone(t)(e.s.Action(ctx, admin, "meine-seite", "update"))
+
+	for name, c := range map[string]CustomInput{
+		"name":      {Name: "Meine Seite", Compose: customCompose, Pool: "tank"},
+		"katalog":   {Name: "jellyfin", Compose: customCompose, Pool: "tank"},
+		"build":     {Name: "zwei", Compose: "services:\n  a:\n    build: .\n    image: x:1\n", Pool: "tank"},
+		"ohne pool": {Name: "drei", Compose: customCompose},
+	} {
+		if _, err := e.s.InstallCustom(ctx, admin, c); status(err) < 400 || status(err) >= 500 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := e.s.InstallCustom(ctx, admin, CustomInput{Name: "meine-seite", Compose: customCompose, Pool: "tank"}); status(err) != 409 {
+		t.Errorf("doppelt: %v", err)
+	}
+
+	bad := map[string]string{
+		"privileged": "services:\n  a:\n    image: x:1\n    privileged: true\n",
+		"socket":     "services:\n  a:\n    image: x:1\n    volumes: [\"/var/run/docker.sock:/s\"]\n",
+		"etc":        "services:\n  a:\n    image: x:1\n    volumes: [\"/etc:/h\"]\n",
+		"port":       "services:\n  a:\n    image: x:1\n    ports: [\"8099:80\"]\n",
+		"system":     "services:\n  a:\n    image: x:1\n    ports: [\"445:445\"]\n",
+	}
+	for name, compose := range bad {
+		t.Run(name, func(t *testing.T) {
+			j := e.finish(t)(e.s.InstallCustom(ctx, admin, CustomInput{Name: "boese-" + name, Compose: compose, Pool: "tank"}))
+			if j.State != store.JobFailed || j.Error == "" {
+				t.Fatalf("Auftrag = %s %q", j.State, j.Error)
+			}
+			if _, err := e.s.Get(ctx, "boese-"+name, ""); status(err) != 404 {
+				t.Errorf("abgelehnte App ist noch eingetragen: %v", err)
+			}
+			if e.fs.Project("oraos-boese-"+name) != "" {
+				t.Error("abgelehnte App wurde gestartet")
+			}
+		})
+	}
+}
+
+func TestRecover(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, id := range []string{"a1", "a2", "a3", "a4"} {
+		if _, err := e.st.CreateApp(ctx, store.App{ID: id, Name: id, Pool: "tank", Dataset: "tank/apps/" + id,
+			Ports: map[string]int{}, Settings: map[string]string{}, State: StateRunning}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = e.st.SetAppState(ctx, "a1", StateInstalling, "")
+	_ = e.st.SetAppState(ctx, "a2", StateUpdating, "")
+	_ = e.st.SetAppState(ctx, "a3", StateRemoving, "")
+	if err := e.s.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"a1": StateError, "a2": StateError, "a3": StateError, "a4": StateRunning} {
+		a, _ := e.st.AppByID(ctx, id)
+		if a.State != want {
+			t.Errorf("%s: %s, erwartet %s", id, a.State, want)
+		}
+	}
+}
+
+func TestShutdownRejectsNewJobs(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.s.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank"}); status(err) != 503 {
+		t.Errorf("beim Herunterfahren: %v", err)
+	}
+}
+
+func TestUnavailable(t *testing.T) {
+	s := &Service{}
+	if _, err := s.List(context.Background(), ""); status(err) != 503 {
+		t.Errorf("ohne Abhängigkeiten: %v", err)
+	}
+	if s.InUse(context.Background(), "tank") != nil {
+		t.Error("InUse ohne Store")
+	}
+}
+
+func TestPortsOfInstalledAppsAreTaken(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "adguardhome", Pool: "tank"}))
+	cat, err := e.s.Catalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(cat, func(c CatalogApp) bool { return c.ID == "jellyfin" })
+	if i < 0 {
+		t.Fatal("jellyfin fehlt")
+	}
+	web := cat[i].Ports[0]
+	if web.Suggested == 0 {
+		t.Fatalf("kein Vorschlag: %+v", web)
+	}
+	ag := e.app(t, "adguardhome")
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank", Ports: map[string]int{"web": ag.Ports["web"]}}); status(err) != 409 ||
+		!strings.Contains(userMsg(err), "AdGuard") {
+		t.Errorf("Port einer anderen App: %v (%s)", err, userMsg(err))
+	}
+}

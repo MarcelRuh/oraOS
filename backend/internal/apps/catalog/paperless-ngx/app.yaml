@@ -1,0 +1,44 @@
+id: paperless-ngx
+name: Paperless-ngx
+version: 3.6.1-1
+category: [documents]
+description:
+  de: Papierkram einscannen, automatisch erkennen lassen und blitzschnell wiederfinden.
+  en: Scan your paperwork, let it be recognized automatically and find it in seconds.
+website: https://docs.paperless-ngx.com
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: data
+  - name: media
+  - name: db
+  - name: broker
+  - name: consume
+    shared: true
+    description: {de: Eingangsordner für neue Dokumente, en: Inbox folder for new documents}
+  - name: export
+settings:
+  - key: admin_user
+    title: {de: Name des Administrators, en: Administrator name}
+    type: text
+    default: admin
+    required: true
+  - key: admin_password
+    title: {de: Passwort des Administrators, en: Administrator password}
+    type: password
+    required: true
+env:
+  - {name: ADMIN_USER, value: "{{setting:admin_user}}"}
+  - {name: ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: USERMAP_UID, value: "{{system.shareUid}}"}
+  - {name: USERMAP_GID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 2048
+  arch: [amd64, arm64]
+notes:
+  de: Dokumente, die du in den Eingangsordner legst (z. B. vom Scanner über die Freigabe), werden automatisch übernommen.
+  en: Documents placed in the inbox folder (e.g. from your scanner via the share) are imported automatically.

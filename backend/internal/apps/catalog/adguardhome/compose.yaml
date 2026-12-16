@@ -1,0 +1,14 @@
+services:
+  app:
+    image: adguard/adguardhome:v1.0.2
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "${ORAOS_PORT_WEB}:80/tcp"
+      - "${ORAOS_PORT_SETUP}:3000/tcp"
+      - "${ORAOS_PORT_DNS}:53/tcp"
+      - "${ORAOS_PORT_DNS_UDP}:53/udp"
+    volumes:
+      - ${ORAOS_VOL_WORK}:/opt/adguardhome/work
+      - ${ORAOS_VOL_CONF}:/opt/adguardhome/conf

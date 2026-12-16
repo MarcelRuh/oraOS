@@ -104,6 +104,9 @@ func (s *Server) checkOrigin(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/restore" {
 			limit = maxRestoreBody
 		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/apps/custom" {
+			limit = maxCustomBody
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if !safeMethod(r.Method) {
 			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {

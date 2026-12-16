@@ -1719,44 +1719,55 @@ components:
         source: { type: string, examples: [zfs, smart, apps, system] }
     CatalogApp:
       type: object
-      required: [id, name, description, category, version, ports, settings]
+      required: [id, name, description, descriptionEn, category, version, ports, settings, memoryMB, supported, installed]
       properties:
         id: { type: string, examples: [jellyfin] }
         name: { type: string }
         description: { type: string }
         descriptionEn: { type: string }
-        category: { type: string }
+        category: { type: array, items: { type: string, enum: [media, photos, files, security, smarthome, network, documents, sync, productivity, development, other] } }
         version: { type: string }
         website: { type: string }
         ports:
           type: array
-          items:
-            type: object
-            required: [name, container, default, protocol]
-            properties:
-              name: { type: string }
-              title: { type: string }
-              container: { type: integer }
-              default: { type: integer }
-              protocol: { type: string, enum: [tcp, udp] }
-              web: { type: boolean, description: Weboberfläche der App }
+          items: { $ref: "#/components/schemas/CatalogPort" }
         settings:
           type: array
-          items:
-            type: object
-            required: [key, title, type]
-            properties:
-              key: { type: string }
-              title: { type: string }
-              type: { type: string, enum: [text, password, number] }
-              default: { type: string }
-              generate: { type: boolean, description: Wird automatisch erzeugt, wenn leer }
-              required: { type: boolean }
+          items: { $ref: "#/components/schemas/CatalogSetting" }
         notes: { type: string }
+        notesEn: { type: string }
+        memoryMB: { type: integer, description: Empfohlener Arbeitsspeicher in MB (0 = keine Angabe) }
+        supported: { type: boolean, description: Läuft auf diesem Gerät (Prozessor-Architektur) }
         installed: { type: boolean }
+    CatalogPort:
+      type: object
+      required: [name, title, titleEn, container, default, suggested, protocol, web, fixed, link]
+      properties:
+        name: { type: string }
+        title: { type: string }
+        titleEn: { type: string }
+        container: { type: integer }
+        default: { type: integer }
+        suggested: { type: integer, description: Freier Port-Vorschlag für dieses Gerät }
+        takenBy: { type: string, description: Wer den Standard-Port schon belegt (leer = frei) }
+        protocol: { type: string, enum: [tcp, udp] }
+        web: { type: boolean, description: Weboberfläche der App }
+        fixed: { type: boolean, description: Port kann nicht geändert werden }
+        link: { type: boolean, description: Wird in der Oberfläche als Link gezeigt }
+    CatalogSetting:
+      type: object
+      required: [key, title, titleEn, type, default, generate, required]
+      properties:
+        key: { type: string }
+        title: { type: string }
+        titleEn: { type: string }
+        type: { type: string, enum: [text, password, number] }
+        default: { type: string }
+        generate: { type: boolean, description: Bleibt das Feld leer, erzeugt oraOS ein sicheres Passwort }
+        required: { type: boolean }
     App:
       type: object
-      required: [id, name, custom, state, pool, dataset, ports, createdAt]
+      required: [id, name, custom, state, pool, dataset, version, updateAvailable, ports, links, containers, busy, createdAt]
       properties:
         id: { type: string }
         catalogId: { type: string }
@@ -1764,17 +1775,26 @@ components:
         custom: { type: boolean }
         state: { type: string, enum: [installing, running, stopped, partial, error, removing, updating] }
         version: { type: string }
+        latestVersion: { type: string, description: Version im App-Store, wenn neuer }
+        updateAvailable: { type: boolean }
         pool: { type: string }
         dataset: { type: string }
         ports: { type: object, additionalProperties: { type: integer } }
         webUrl: { type: string, description: Adresse der Weboberfläche der App }
+        links:
+          type: array
+          items:
+            type: object
+            required: [name, title, titleEn, url]
+            properties: { name: { type: string }, title: { type: string }, titleEn: { type: string }, url: { type: string } }
         containers:
           type: array
           items:
             type: object
-            required: [name, state]
+            required: [name, state, health, image]
             properties: { name: { type: string }, state: { type: string }, health: { type: string }, image: { type: string } }
         message: { type: string }
+        busy: { type: boolean, description: Ein Auftrag für diese App läuft gerade }
         createdAt: { type: string, format: date-time }
     AppInstall:
       type: object
@@ -1795,9 +1815,10 @@ components:
         pool: { type: string }
     JobStarted:
       type: object
-      required: [jobId]
+      required: [jobId, job]
       properties:
         jobId: { type: string }
+        job: { $ref: "#/components/schemas/Job" }
     PoolTargetParams:
       type: object
       required: [pool]

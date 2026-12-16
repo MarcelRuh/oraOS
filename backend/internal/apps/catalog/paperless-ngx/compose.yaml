@@ -1,0 +1,39 @@
+services:
+  broker:
+    image: valkey/valkey:9.2.2-alpine
+    restart: unless-stopped
+    volumes:
+      - ${ORAOS_VOL_BROKER}:/data
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_DB}
+    volumes:
+      - ${ORAOS_VOL_DB}:/var/lib/postgresql/data
+  app:
+    image: paperlessngx/paperless-ngx:3.6.1
+    restart: unless-stopped
+    depends_on: [db, broker]
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_DBPASS: ${ORAOS_SECRET_DB}
+      PAPERLESS_SECRET_KEY: ${ORAOS_SECRET_KEY}
+      PAPERLESS_TIME_ZONE: ${TZ}
+      PAPERLESS_OCR_LANGUAGE: deu+eng
+      PAPERLESS_ADMIN_USER: ${ADMIN_USER}
+      PAPERLESS_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      USERMAP_UID: ${USERMAP_UID}
+      USERMAP_GID: ${USERMAP_GID}
+    ports:
+      - "${ORAOS_PORT_WEB}:8000"
+    volumes:
+      - ${ORAOS_VOL_DATA}:/usr/src/paperless/data
+      - ${ORAOS_VOL_MEDIA}:/usr/src/paperless/media
+      - ${ORAOS_VOL_CONSUME}:/usr/src/paperless/consume
+      - ${ORAOS_VOL_EXPORT}:/usr/src/paperless/export

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"oraos/internal/accounts"
+	"oraos/internal/apps"
 	"oraos/internal/auth"
 	"oraos/internal/disks"
 	"oraos/internal/events"
@@ -54,6 +55,8 @@ type Deps struct {
 	Shares   *shares.Service
 	// Notify: Benachrichtigungswege und Meldungsverlauf.
 	Notify *notify.Service
+	// Apps: App-Store (Katalog, Installation, Start/Stopp, Updates).
+	Apps *apps.Service
 	// System: Geräteangaben und Einstellungen; Sampler: Auslastung;
 	// Updater: neue Versionen; Backups: Sicherung der Einstellungen.
 	System  *system.Service
@@ -178,6 +181,15 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/system/update", s.admin(s.limited(s.planLimit, s.handleStartUpdate)))
 	s.handle("POST /api/v1/system/backup", s.admin(s.limited(s.execLimit, s.handleBackup)))
 	s.handle("POST /api/v1/system/restore", s.admin(s.limited(s.execLimit, s.handleRestore)))
+	s.handle("GET /api/v1/apps/catalog", s.admin(s.handleAppCatalog))
+	s.handle("GET /api/v1/apps/catalog/{id}/icon", s.admin(s.handleAppIcon))
+	s.handle("GET /api/v1/apps", s.admin(s.handleApps))
+	s.handle("POST /api/v1/apps", s.admin(s.limited(s.execLimit, s.handleInstallApp)))
+	s.handle("POST /api/v1/apps/custom", s.admin(s.limited(s.execLimit, s.handleInstallCustom)))
+	s.handle("GET /api/v1/apps/{id}", s.admin(s.handleApp))
+	s.handle("DELETE /api/v1/apps/{id}", s.admin(s.limited(s.execLimit, s.handleRemoveApp)))
+	s.handle("POST /api/v1/apps/{id}/actions", s.admin(s.limited(s.execLimit, s.handleAppAction)))
+	s.handle("GET /api/v1/apps/{id}/logs", s.admin(s.handleAppLogs))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 

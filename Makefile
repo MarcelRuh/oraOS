@@ -77,7 +77,7 @@ itest-clean: ## Arbeitsordner des Integrationstests löschen
 	scripts/vm/oraos-itest.sh clean
 
 .PHONY: lint
-lint: lint-go lint-shell ## Code-Prüfungen (gofmt, go vet, Regel 6, shellcheck)
+lint: lint-go lint-shell lint-catalog ## Code-Prüfungen (gofmt, go vet, Regel 6, shellcheck, Katalog)
 
 .PHONY: lint-go
 lint-go: check-go
@@ -87,6 +87,10 @@ lint-go: check-go
 	@# Sicherheitsregel 6 (Syntaxbaum-Prüfung, siehe internal/rules/rule6.go):
 	@# Prozesse startet nur internal/sysexec, und nirgends wird eine Shell aufgerufen.
 	cd $(BACKEND) && $(GO) test -count=1 -run Rule6 ./internal/rules/
+
+.PHONY: lint-catalog
+lint-catalog: ## App-Katalog gegen catalog/schema/app.schema.json prüfen
+	python3 -I scripts/dev/check-catalog.py
 
 .PHONY: lint-shell
 lint-shell: ## Shell-Skripte mit shellcheck prüfen

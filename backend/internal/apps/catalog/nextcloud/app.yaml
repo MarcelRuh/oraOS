@@ -1,0 +1,38 @@
+id: nextcloud
+name: Nextcloud
+version: 35.0.4-1
+category: [files, productivity]
+description:
+  de: Eigene Cloud für Dateien, Kalender und Kontakte – mit Apps für Handy und PC.
+  en: Your own cloud for files, calendars and contacts – with apps for phone and PC.
+website: https://nextcloud.com
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8081
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: html
+  - name: db
+settings:
+  - key: admin_user
+    title: {de: Name des Administrators, en: Administrator name}
+    type: text
+    default: admin
+    required: true
+  - key: admin_password
+    title: {de: Passwort des Administrators, en: Administrator password}
+    type: password
+    required: true
+env:
+  - {name: ADMIN_USER, value: "{{setting:admin_user}}"}
+  - {name: ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: TRUSTED_DOMAINS, value: "{{system.addresses}}"}
+  - {name: DB_PASSWORD, value: "{{secret:db}}"}
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]
+notes:
+  de: Die erste Einrichtung dauert nach dem Start einige Minuten. Danach mit dem gewählten Administrator anmelden.
+  en: The first setup takes a few minutes after start. Then log in with the chosen administrator.

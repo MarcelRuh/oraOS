@@ -1,0 +1,28 @@
+id: jellyfin
+name: Jellyfin
+version: 12.4-1
+category: [media]
+description:
+  de: Eigene Filme, Serien und Musik auf Fernseher, Handy und Computer abspielen.
+  en: Play your own movies, shows and music on TV, phone and computer.
+website: https://jellyfin.org
+web: {port: web}
+ports:
+  - name: web
+    container: 8096
+    default: 8096
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+  - name: cache
+  - name: media
+    shared: true
+    readOnly: true
+    description: {de: "Ordner mit Filmen, Serien und Musik", en: "Folder with movies, shows and music"}
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]
+  devices: [/dev/dri]
+notes:
+  de: Beim ersten Öffnen legst du ein Konto an und wählst als Medienordner „/media“.
+  en: On first start create an account and add “/media” as media folder.

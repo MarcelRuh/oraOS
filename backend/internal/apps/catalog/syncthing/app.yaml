@@ -1,0 +1,42 @@
+id: syncthing
+name: Syncthing
+version: 2.2.0-1
+category: [sync, files]
+description:
+  de: Ordner zwischen Computern und Handys direkt synchronisieren – ohne Cloud.
+  en: Sync folders directly between computers and phones – no cloud needed.
+website: https://syncthing.net
+web: {port: web}
+ports:
+  - name: web
+    container: 8384
+    default: 8384
+    description: {de: Weboberfläche, en: Web interface}
+  - name: sync
+    container: 22000
+    default: 22000
+    description: {de: Synchronisation, en: Sync}
+  - name: sync_udp
+    container: 22000
+    default: 22000
+    protocol: udp
+    description: {de: Synchronisation, en: Sync}
+  - name: discovery
+    container: 21027
+    default: 21027
+    protocol: udp
+    description: {de: Geräte im Heimnetz finden, en: Local discovery}
+volumes:
+  - name: config
+  - name: sync
+    shared: true
+    description: {de: Ordner zum Synchronisieren, en: Folder to sync}
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: Lege beim ersten Öffnen unter „Einstellungen → GUI“ ein Passwort fest. Synchronisierte Dateien liegen unter „/var/syncthing/Sync“.
+  en: Set a password under “Settings → GUI” on first start. Synced files live under “/var/syncthing/Sync”.

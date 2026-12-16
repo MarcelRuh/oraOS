@@ -1,0 +1,39 @@
+id: adguardhome
+name: AdGuard Home
+version: v1.0.2-1
+category: [network, security]
+description:
+  de: Blockiert Werbung und Tracker für alle Geräte im Heimnetz.
+  en: Blocks ads and trackers for every device in your home network.
+website: https://adguard.com/adguard-home/overview.html
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8083
+    description: {de: Weboberfläche, en: Web interface}
+  - name: setup
+    container: 3000
+    default: 3000
+    link: true
+    description: {de: Ersteinrichtung, en: First-time setup}
+  - name: dns
+    container: 53
+    default: 53
+    fixed: true
+    description: {de: Namensauflösung (DNS), en: Name resolution (DNS)}
+  - name: dns_udp
+    container: 53
+    default: 53
+    protocol: udp
+    fixed: true
+    description: {de: Namensauflösung (DNS), en: Name resolution (DNS)}
+volumes:
+  - name: work
+  - name: conf
+requirements:
+  memoryMB: 128
+  arch: [amd64, arm64]
+notes:
+  de: Öffne zuerst den Link „Ersteinrichtung“. Lass dort den Port der Weboberfläche auf 80 stehen. Danach im Router diesen Server als DNS-Server eintragen.
+  en: Open the “First-time setup” link first and keep the web interface port at 80. Then set this server as DNS server in your router.

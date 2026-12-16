@@ -1,0 +1,9 @@
+services:
+  app:
+    image: homeassistant/home-assistant:2026.12.2
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config
