@@ -89,9 +89,29 @@ export function Loading({ label }: { label?: string }) {
   )
 }
 
-export function Card({ children, className, title, actions, icon }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode; icon?: IconName }) {
+export function Card({
+  children,
+  className,
+  title,
+  actions,
+  icon,
+  glass,
+}: {
+  children: ReactNode
+  className?: string
+  title?: ReactNode
+  actions?: ReactNode
+  icon?: IconName
+  glass?: boolean
+}) {
   return (
-    <section className={cx('rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200 sm:p-6 dark:bg-stone-900 dark:ring-stone-800', className)}>
+    <section
+      className={cx(
+        'rounded-3xl p-5 sm:p-6',
+        glass ? 'glass' : 'bg-white shadow-sm ring-1 ring-stone-900/5 dark:bg-stone-900 dark:ring-white/5',
+        className,
+      )}
+    >
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           {title && (

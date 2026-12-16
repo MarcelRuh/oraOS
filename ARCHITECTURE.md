@@ -128,6 +128,17 @@ API-Typen werden aus der OpenAPI-Datei erzeugt (`npm run gen:api` mit
 Technische Einzelheiten zu Fehlern stehen nur im Protokoll (Journal), die
 Oberfläche zeigt verständliche Meldungen.
 
+Die Oberfläche ist wie ein kleines Betriebssystem im Browser aufgebaut
+(`components/Shell.tsx`): oben eine Leiste mit Startknopf, Mitteilungen,
+Kontrollzentrum (Hell/Dunkel, Sprache, Hintergrund, Abmelden) und Uhr; unten
+ein Dock mit allen Programmen; jeder Bereich öffnet sich als Fenster
+(minimieren, maximieren, schließen – Adresse bleibt die URL, Zurück im
+Browser funktioniert). `Strg+K` öffnet das Startmenü mit Suche. Auf dem Handy
+füllen Fenster den Bildschirm und der Schreibtisch zeigt ein App-Raster statt
+des Docks. Hintergründe und Glas-Effekte sind reines CSS (keine Bilder, keine
+Inline-Styles – die strenge CSP bleibt). Schrift: Manrope (SIL OFL 1.1),
+lokal mitgeliefert, nichts wird von fremden Servern geladen.
+
 ### 3.3 App-Katalog (`backend/internal/apps/catalog/`)
 
 In `orad` eingebettet (`go:embed`), damit Programm und Katalog bei Updates

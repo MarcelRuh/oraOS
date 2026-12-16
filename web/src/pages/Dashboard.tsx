@@ -1,4 +1,4 @@
-// Übersicht: Speicher, Live-Werte, Apps, Meldungen, Updates.
+// Schreibtisch: Begrüßung, Programme (am Handy) und Widgets für Speicher, Live-Werte, Apps und Meldungen.
 import { useState } from 'react'
 import type { S } from '../api/client'
 import { useApi } from '../lib/useApi'
@@ -8,7 +8,9 @@ import { useSession } from '../lib/session'
 import { Link } from '../lib/router'
 import { bytes, dateTime, duration, percent, rate } from '../lib/format'
 import { appState, levelTone, poolHealth } from '../lib/labels'
-import { Alert, Badge, Bar, Card, Empty, PageHeader } from '../components/ui'
+import { longDate, useNow } from '../lib/useNow'
+import { Alert, Badge, Bar, Card, Empty } from '../components/ui'
+import { HomeGrid } from '../components/AppIcon'
 import { Icon } from '../components/icons'
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -21,17 +23,22 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   )
 }
 
-export function LiveStats() {
+export function LiveStats({ glass }: { glass?: boolean }) {
   const { t, lang } = usePrefs()
   const initial = useApi<S['SystemStats']>('/system/stats')
   const [live, setLive] = useState<S['SystemStats']>()
   useEvents(['stats'], (m) => setLive(m.data as S['SystemStats']))
   const s = live ?? initial.data
-  if (!s) return <Card title={t('System', 'System')} icon="cpu">{initial.error || '…'}</Card>
+  if (!s)
+    return (
+      <Card title={t('System live', 'System live')} icon="cpu" glass={glass}>
+        {initial.error || '…'}
+      </Card>
+    )
   const memPct = s.memTotalBytes > 0 ? (s.memUsedBytes / s.memTotalBytes) * 100 : 0
   const nets = s.net.filter((n) => n.name !== 'lo')
   return (
-    <Card title={t('System live', 'System live')} icon="cpu">
+    <Card title={t('System live', 'System live')} icon="cpu" glass={glass}>
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
         <div className="space-y-2">
           <Stat label={t('Prozessor', 'CPU')} value={percent(s.cpuPercent, lang)} />
@@ -53,7 +60,7 @@ export function LiveStats() {
         )}
       </div>
       {nets.length > 0 && (
-        <ul className="mt-5 divide-y divide-stone-200 border-t border-stone-200 text-sm dark:divide-stone-800 dark:border-stone-800">
+        <ul className="mt-5 divide-y divide-stone-900/10 border-t border-stone-900/10 text-sm dark:divide-white/10 dark:border-white/10">
           {nets.map((n) => (
             <li key={n.name} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <span className="font-medium">
@@ -77,7 +84,7 @@ function PoolsTile() {
   useEvents(['pool.changed'], () => void pools.reload())
   const list = pools.data?.pools ?? []
   return (
-    <Card title={t('Speicher', 'Storage')} icon="storage" actions={<Link to="/storage" className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">{t('Verwalten', 'Manage')}</Link>}>
+    <Card glass title={t('Speicher', 'Storage')} icon="storage" actions={<Link to="/storage" className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">{t('Verwalten', 'Manage')}</Link>}>
       {pools.error && <Alert tone="crit">{pools.error}</Alert>}
       {pools.data && list.length === 0 && (
         <Empty icon="storage" title={t('Noch kein Speicher', 'No storage yet')}>
@@ -114,14 +121,14 @@ function AppsTile() {
   useEvents(['apps.changed'], () => void apps.reload())
   const list = apps.data?.apps ?? []
   return (
-    <Card title={t('Apps', 'Apps')} icon="apps" actions={<Link to="/apps" className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">{t('Alle Apps', 'All apps')}</Link>}>
+    <Card glass title={t('Apps', 'Apps')} icon="apps" actions={<Link to="/apps" className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">{t('Alle Apps', 'All apps')}</Link>}>
       {apps.error && <Alert tone="crit">{apps.error}</Alert>}
       {apps.data && list.length === 0 && <p className="text-stone-600 dark:text-stone-400">{t('Noch keine Apps installiert.', 'No apps installed yet.')}</p>}
       <ul className="grid gap-2 sm:grid-cols-2">
         {list.map((a) => {
           const st = appState(a.state, t)
           return (
-            <li key={a.id} className="flex items-center justify-between gap-2 rounded-xl bg-stone-50 px-3 py-2.5 dark:bg-stone-950">
+            <li key={a.id} className="flex items-center justify-between gap-2 rounded-2xl bg-white/60 px-3 py-2.5 dark:bg-white/5">
               <span className="flex min-w-0 items-center gap-2">
                 {a.catalogId ? <img src={`/api/v1/apps/catalog/${a.catalogId}/icon`} alt="" className="size-6 rounded" /> : <Icon name="apps" className="size-6" />}
                 <span className="truncate font-medium">{a.name}</span>
@@ -147,7 +154,7 @@ function NotificationsTile() {
   useEvents(['notification'], () => void log.reload())
   const list = log.data?.notifications ?? []
   return (
-    <Card title={t('Letzte Meldungen', 'Recent messages')} icon="bell" actions={<Link to="/notifications" className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">{t('Alle', 'All')}</Link>}>
+    <Card glass title={t('Letzte Meldungen', 'Recent messages')} icon="bell" actions={<Link to="/notifications" className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">{t('Alle', 'All')}</Link>}>
       {log.data && list.length === 0 && <p className="text-stone-600 dark:text-stone-400">{t('Alles ruhig – keine Meldungen.', 'All quiet – no messages.')}</p>}
       <ul className="space-y-3">
         {list.map((n) => (
@@ -155,7 +162,7 @@ function NotificationsTile() {
             <Icon name={levelTone(n.level) === 'info' ? 'info' : 'alert'} className={`mt-0.5 size-5 shrink-0 ${levelTone(n.level) === 'crit' ? 'text-red-600' : levelTone(n.level) === 'warn' ? 'text-amber-600' : 'text-sky-600'}`} />
             <div className="min-w-0">
               <p className="font-medium">{n.title}</p>
-              <p className="text-sm text-stone-600 dark:text-stone-400">{n.message}</p>
+              <p className="line-clamp-3 text-sm text-stone-600 dark:text-stone-400">{n.message}</p>
               <p className="text-xs text-stone-500">{dateTime(n.at, lang)}</p>
             </div>
           </li>
@@ -184,12 +191,12 @@ function MyShares() {
   const shares = useApi<{ shares: S['Share'][] }>('/shares')
   const list = shares.data?.shares ?? []
   return (
-    <Card title={t('Meine Freigaben', 'My shares')} icon="share">
+    <Card glass title={t('Meine Freigaben', 'My shares')} icon="share">
       {shares.error && <Alert tone="crit">{shares.error}</Alert>}
       {shares.data && list.length === 0 && <p className="text-stone-600 dark:text-stone-400">{t('Dir wurden noch keine Ordner freigegeben.', 'No folders have been shared with you yet.')}</p>}
       <ul className="space-y-2">
         {list.map((s) => (
-          <li key={s.id} className="rounded-xl bg-stone-50 px-4 py-3 dark:bg-stone-950">
+          <li key={s.id} className="rounded-2xl bg-white/60 px-4 py-3 dark:bg-white/5">
             <p className="font-semibold">{s.name}</p>
             <p className="font-mono text-sm text-stone-600 dark:text-stone-400">{s.windowsPath || s.url}</p>
           </li>
@@ -199,16 +206,34 @@ function MyShares() {
   )
 }
 
+function greeting(h: number, t: (de: string, en: string) => string): string {
+  if (h >= 5 && h < 11) return t('Guten Morgen', 'Good morning')
+  if (h >= 11 && h < 18) return t('Hallo', 'Hello')
+  return t('Guten Abend', 'Good evening')
+}
+
 export function DashboardPage() {
-  const { t } = usePrefs()
+  const { t, lang } = usePrefs()
   const { user, isAdmin } = useSession()
+  const now = useNow()
   return (
     <>
-      <PageHeader title={t(`Hallo ${user.name}!`, `Hello ${user.name}!`)} subtitle={t('Hier siehst du auf einen Blick, wie es deinem Server geht.', 'See at a glance how your server is doing.')} />
+      <header className="mb-6 md:mb-10">
+        <p className="text-sm font-semibold text-stone-700 dark:text-stone-300">{longDate(now, lang)}</p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight text-balance sm:text-4xl md:text-5xl">
+          {greeting(now.getHours(), t)}, {user.name}
+        </h1>
+        <p className="mt-2 max-w-xl text-stone-700 dark:text-stone-300">
+          {isAdmin
+            ? t('Hier siehst du auf einen Blick, wie es deinem Server geht.', 'See at a glance how your server is doing.')
+            : t('Hier findest du deine Ordner und dein Konto.', 'Here you find your folders and your account.')}
+        </p>
+      </header>
+      <HomeGrid className="glass mb-6 rounded-3xl px-2 py-5 md:hidden" />
       {isAdmin && <UpdateBanner />}
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         {isAdmin ? <PoolsTile /> : <MyShares />}
-        <LiveStats />
+        <LiveStats glass />
         {isAdmin && <AppsTile />}
         {isAdmin && <NotificationsTile />}
       </div>

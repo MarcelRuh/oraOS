@@ -1,9 +1,11 @@
 @import "tailwindcss";
+/* Schrift wird mitgeliefert (SIL OFL 1.1) – nichts wird aus dem Internet geladen. */
+@import "@fontsource-variable/manrope/wght.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --color-brand-50: #effcf9;
   --color-brand-100: #c9f5ec;
@@ -16,14 +18,49 @@
   --color-brand-800: #114f4b;
   --color-brand-900: #12423f;
   --color-brand-950: #032625;
+  --color-ink: #07110f;
+
+  --animate-window-in: window-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-fade-in: fade-in 260ms ease-out;
+  --animate-boot: boot 1.4s ease-in-out infinite;
+
+  @keyframes window-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes boot {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(250%);
+    }
+  }
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    font-feature-settings: "cv11", "ss01";
   }
   body {
-    @apply bg-stone-100 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100;
+    @apply bg-stone-100 text-stone-900 antialiased dark:bg-ink dark:text-stone-100;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand-500;
@@ -33,14 +70,205 @@
   }
 }
 
+/* ---------- Hintergrundbilder (nur CSS, keine Dateien) ---------- */
+.wallpaper {
+  isolation: isolate;
+  background-color: var(--wp-base);
+  background-image: var(--wp-image);
+  background-size: cover;
+}
+/* feines Korn, damit die Verläufe nicht „digital“ wirken */
+.wallpaper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.wp-aurora {
+  --wp-base: #e4eee9;
+  --wp-image:
+    radial-gradient(70rem 46rem at 8% 0%, #8fe5d5 0%, transparent 58%),
+    radial-gradient(56rem 40rem at 92% 12%, #f6c6a0 0%, transparent 60%),
+    radial-gradient(64rem 44rem at 72% 108%, #c6c0f0 0%, transparent 62%),
+    radial-gradient(40rem 30rem at 20% 95%, #b7e9c9 0%, transparent 60%);
+}
+.dark .wp-aurora {
+  --wp-base: #06100f;
+  --wp-image:
+    radial-gradient(70rem 46rem at 8% 0%, #0f5f58 0%, transparent 60%),
+    radial-gradient(56rem 40rem at 95% 10%, #3b2752 0%, transparent 62%),
+    radial-gradient(64rem 44rem at 70% 110%, #0b5d56 0%, transparent 62%),
+    radial-gradient(40rem 30rem at 15% 100%, #1d2f4f 0%, transparent 60%);
+}
+
+.wp-dune {
+  --wp-base: #f2e7dc;
+  --wp-image:
+    radial-gradient(70rem 50rem at 100% 0%, #f5b88c 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 0% 30%, #f7dcb4 0%, transparent 60%),
+    radial-gradient(70rem 40rem at 50% 115%, #e39f87 0%, transparent 60%);
+}
+.dark .wp-dune {
+  --wp-base: #140c0a;
+  --wp-image:
+    radial-gradient(70rem 50rem at 100% 0%, #6b3420 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 0% 30%, #3d2614 0%, transparent 60%),
+    radial-gradient(70rem 40rem at 50% 115%, #5a2a2a 0%, transparent 60%);
+}
+
+.wp-ocean {
+  --wp-base: #dde9f3;
+  --wp-image:
+    radial-gradient(70rem 46rem at 0% 0%, #9ccdf0 0%, transparent 60%),
+    radial-gradient(60rem 44rem at 100% 40%, #8fe0d6 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 30% 115%, #b3c3f5 0%, transparent 60%);
+}
+.dark .wp-ocean {
+  --wp-base: #050c16;
+  --wp-image:
+    radial-gradient(70rem 46rem at 0% 0%, #0f3a66 0%, transparent 60%),
+    radial-gradient(60rem 44rem at 100% 40%, #0a4c4c 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 30% 115%, #23285e 0%, transparent 60%);
+}
+
+.wp-graphite {
+  --wp-base: #e7e5e4;
+  --wp-image:
+    radial-gradient(70rem 50rem at 15% 0%, #f5f5f4 0%, transparent 60%),
+    radial-gradient(60rem 44rem at 100% 100%, #c7c3bf 0%, transparent 60%);
+}
+.dark .wp-graphite {
+  --wp-base: #0c0a09;
+  --wp-image:
+    radial-gradient(70rem 50rem at 15% 0%, #292524 0%, transparent 60%),
+    radial-gradient(60rem 44rem at 100% 100%, #1c1917 0%, transparent 60%);
+}
+
+/* Vorschau-Kreise in den Schnelleinstellungen */
+.swatch-aurora {
+  background-image: linear-gradient(135deg, #8fe5d5, #c6c0f0 60%, #f6c6a0);
+}
+.swatch-dune {
+  background-image: linear-gradient(135deg, #f7dcb4, #f5b88c 55%, #e39f87);
+}
+.swatch-ocean {
+  background-image: linear-gradient(135deg, #9ccdf0, #8fe0d6 55%, #b3c3f5);
+}
+.swatch-graphite {
+  background-image: linear-gradient(135deg, #f5f5f4, #a8a29e 60%, #44403c);
+}
+
+/* ---------- Glas-Flächen (Leiste, Dock, Widgets, Menüs) ---------- */
+@utility glass {
+  background-color: rgb(255 255 255 / 0.62);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.55),
+    0 12px 32px -14px rgb(12 10 9 / 0.28);
+  &:where(.dark, .dark *) {
+    background-color: rgb(24 22 21 / 0.58);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.08),
+      0 16px 40px -16px rgb(0 0 0 / 0.7);
+  }
+}
+
+@utility glass-strong {
+  background-color: rgb(250 250 249 / 0.86);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  backdrop-filter: blur(30px) saturate(1.6);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.6),
+    0 24px 60px -20px rgb(12 10 9 / 0.4);
+  &:where(.dark, .dark *) {
+    background-color: rgb(28 25 23 / 0.84);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.09),
+      0 24px 60px -20px rgb(0 0 0 / 0.8);
+  }
+}
+
+/* App-Kachel: farbiger Verlauf + leichter Glanz */
+@utility app-tile {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12),
+    0 6px 14px -6px rgb(12 10 9 / 0.45);
+}
+
+/* ---------- Ausklapp-Menüs (Popover-API, kein JavaScript-Layout) ---------- */
+.menu-panel {
+  inset: auto;
+  top: 3.25rem;
+  right: 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  max-height: calc(100dvh - 4.5rem);
+  width: min(24rem, calc(100vw - 1.5rem));
+  overflow-y: auto;
+  border-radius: 1.5rem;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 160ms ease-out,
+    transform 160ms ease-out,
+    overlay 160ms allow-discrete,
+    display 160ms allow-discrete;
+}
+.menu-panel:not(:popover-open) {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+}
+@starting-style {
+  .menu-panel:popover-open {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+/* ---------- Startmenü (Vollbild-Dialog) ---------- */
+dialog.launcher {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+dialog.launcher::backdrop {
+  background: rgb(245 245 244 / 0.55);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+}
+.dark dialog.launcher::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
 /* Fortschrittsbalken ohne Inline-Styles (strenge CSP) */
 progress.bar {
-  @apply h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800;
+  @apply h-2 w-full overflow-hidden rounded-full bg-stone-900/10 dark:bg-white/10;
   appearance: none;
   border: 0;
 }
 progress.bar::-webkit-progress-bar {
-  @apply rounded-full bg-stone-200 dark:bg-stone-800;
+  @apply rounded-full bg-stone-900/10 dark:bg-white/10;
 }
 progress.bar::-webkit-progress-value {
   @apply rounded-full bg-brand-500 transition-all;
@@ -61,9 +289,16 @@ progress.bar.crit::-moz-progress-bar {
   @apply bg-red-500;
 }
 
-dialog::backdrop {
-  background: rgb(12 10 9 / 0.55);
-  backdrop-filter: blur(2px);
+dialog:not(.launcher)::backdrop {
+  background: rgb(12 10 9 / 0.45);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* dünne, unaufdringliche Bildlaufleisten in Fenstern */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(120 113 108 / 0.45) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -72,5 +307,6 @@ dialog::backdrop {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

@@ -1,37 +1,54 @@
-// Erste Einrichtung und Anmeldung.
+// Erste Einrichtung und Anmeldung (Sperrbildschirm).
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { usePrefs } from '../lib/prefs'
 import { Alert, Button, ErrorText, TextField, Toggle } from '../components/ui'
 import { Icon } from '../components/icons'
+import { Logo, Wallpaper } from '../components/Screen'
+import { clock, longDate, useNow } from '../lib/useNow'
 
-function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+// Sperrbildschirm-Rahmen: Hintergrundbild, große Uhr und eine Glas-Karte für das Formular.
+function AuthFrame({ title, subtitle, children, showClock }: { title: string; subtitle: string; children: ReactNode; showClock?: boolean }) {
   const { t, lang, setLang } = usePrefs()
+  const now = useNow()
   return (
-    <div className="flex min-h-dvh items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-2xl font-bold tracking-tight">
-            <img src="/favicon.svg" alt="" className="size-10" />
-            oraOS
-          </div>
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'de' ? 'en' : 'de')}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-stone-600 hover:bg-stone-200 dark:text-stone-300 dark:hover:bg-stone-800"
-            aria-label={t('Sprache wechseln', 'Change language')}
-          >
-            <Icon name="globe" className="size-4" />
-            {lang === 'de' ? 'English' : 'Deutsch'}
-          </button>
+    <Wallpaper className="flex flex-col">
+      <header className="flex items-center justify-between gap-3 p-4 sm:p-6">
+        <div className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
+          <Logo className="size-9" />
+          oraOS
         </div>
-        <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-200 sm:p-8 dark:bg-stone-900 dark:ring-stone-800">
-          <h1 className="text-2xl font-bold">{title}</h1>
-          <p className="mt-1 mb-6 text-stone-600 dark:text-stone-400">{subtitle}</p>
+        <button
+          type="button"
+          onClick={() => setLang(lang === 'de' ? 'en' : 'de')}
+          className="glass inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold"
+          aria-label={t('Sprache wechseln – English', 'Change language – Deutsch')}
+        >
+          <Icon name="globe" className="size-4" />
+          {lang === 'de' ? 'English' : 'Deutsch'}
+        </button>
+      </header>
+      <main className="flex flex-1 flex-col items-center justify-center px-4 pb-12">
+        {showClock && (
+          <time dateTime={now.toISOString()} className="mb-8 flex animate-fade-in flex-col items-center text-center">
+            <span className="text-7xl font-extralight tracking-tight tabular-nums sm:text-8xl">{clock(now, lang)}</span>
+            <span className="mt-1 text-lg font-semibold text-stone-700 dark:text-stone-200">{longDate(now, lang)}</span>
+          </time>
+        )}
+        <div className="glass-strong w-full max-w-md animate-window-in rounded-[1.75rem] p-6 sm:p-8">
+          <div className="mb-6 flex items-center gap-4">
+            <span aria-hidden="true" className="app-tile size-12 shrink-0 rounded-2xl bg-linear-to-br from-brand-400 to-brand-700">
+              <Icon name="lock" className="size-6" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+              <p className="text-stone-600 dark:text-stone-400">{subtitle}</p>
+            </div>
+          </div>
           {children}
         </div>
-      </div>
-    </div>
+      </main>
+    </Wallpaper>
   )
 }
 
@@ -133,7 +150,7 @@ export function LoginPage({ onDone }: { onDone: (s: S['Session']) => void }) {
   }
 
   return (
-    <AuthFrame title={t('Anmelden', 'Sign in')} subtitle={t('Melde dich mit deinem oraOS-Konto an.', 'Sign in with your oraOS account.')}>
+    <AuthFrame showClock title={t('Anmelden', 'Sign in')} subtitle={t('Melde dich mit deinem oraOS-Konto an.', 'Sign in with your oraOS account.')}>
       <form onSubmit={submit} className="space-y-4">
         <TextField label={t('Benutzername', 'User name')} value={name} onChange={(e) => setName(e.target.value)} autoComplete="username" required autoFocus />
         <TextField label={t('Passwort', 'Password')} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required />

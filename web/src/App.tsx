@@ -1,12 +1,13 @@
-// Einstieg: Ersteinrichtung → Anmeldung → Oberfläche mit Seiten.
+// Einstieg: Ersteinrichtung → Anmeldung → Desktop-Oberfläche mit Fenstern.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, setCsrf, setUnauthorizedHandler, type S } from './api/client'
 import { startEvents, stopEvents } from './lib/events'
 import { usePrefs } from './lib/prefs'
-import { navigate, usePath, Link } from './lib/router'
+import { navigate, Link } from './lib/router'
 import { SessionContext, type SessionCtx } from './lib/session'
-import { Layout } from './components/Layout'
-import { Button, Empty, Loading } from './components/ui'
+import { Shell } from './components/Shell'
+import { BootScreen, MessageScreen } from './components/Screen'
+import { Button, Empty } from './components/ui'
 import { LoginPage, SetupPage } from './pages/Auth'
 import { WelcomePage } from './pages/Welcome'
 import { DashboardPage } from './pages/Dashboard'
@@ -86,16 +87,19 @@ export function App() {
   const session = boot.kind === 'ready' ? boot.session : null
   const ctx = useMemo<SessionCtx | null>(() => (session ? { user: session.user, isAdmin: session.user.role === 'admin', logout } : null), [session, logout])
 
-  if (boot.kind === 'loading') return <Loading />
+  if (boot.kind === 'loading') return <BootScreen />
   if (boot.kind === 'offline')
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-        <Empty icon="alert" title={t('oraOS ist gerade nicht erreichbar', 'oraOS is not reachable right now')} />
-        <p className="max-w-md text-stone-600 dark:text-stone-400">{t('Vielleicht startet das Gerät gerade neu. Warte einen Moment und versuche es erneut.', 'The device may be restarting. Wait a moment and try again.')}</p>
-        <Button variant="primary" icon="refresh" onClick={() => void load()}>
-          {t('Erneut versuchen', 'Try again')}
-        </Button>
-      </div>
+      <MessageScreen
+        title={t('oraOS ist gerade nicht erreichbar', 'oraOS is not reachable right now')}
+        actions={
+          <Button variant="primary" icon="refresh" onClick={() => void load()}>
+            {t('Erneut versuchen', 'Try again')}
+          </Button>
+        }
+      >
+        {t('Vielleicht startet das Gerät gerade neu. Warte einen Moment und versuche es erneut.', 'The device may be restarting. Wait a moment and try again.')}
+      </MessageScreen>
     )
   if (boot.kind === 'setup') return <SetupPage onDone={enter} />
   if (boot.kind === 'login' || !ctx) return <LoginPage onDone={enter} />
@@ -105,16 +109,14 @@ export function App() {
       {welcome ? (
         <WelcomePage info={welcome} onDone={() => setWelcome(null)} />
       ) : (
-        <Layout>
-          <Routes isAdmin={ctx.isAdmin} />
-        </Layout>
+        <Shell render={(p) => pageFor(p, ctx.isAdmin)} />
       )}
     </SessionContext.Provider>
   )
 }
 
-function Routes({ isAdmin }: { isAdmin: boolean }) {
-  const path = usePath()
+// Liefert die Seite zu einem Pfad. Jede Seite läuft in ihrem eigenen Fenster.
+function pageFor(path: string, isAdmin: boolean) {
   const p = path.replace(/\/+$/, '') || '/'
   switch (p) {
     case '/':
@@ -149,7 +151,7 @@ function NotFound() {
     <div className="flex flex-col items-center gap-4 py-16 text-center">
       <Empty icon="info" title={t('Diese Seite gibt es nicht', 'This page does not exist')} />
       <Link to="/" className="font-medium text-brand-700 underline dark:text-brand-400">
-        {t('Zur Übersicht', 'Back to overview')}
+        {t('Zum Schreibtisch', 'Back to desktop')}
       </Link>
     </div>
   )

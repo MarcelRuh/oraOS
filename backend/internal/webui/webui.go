@@ -7,6 +7,7 @@ package webui
 import (
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -14,6 +15,12 @@ import (
 
 //go:embed all:dist
 var embedded embed.FS
+
+func init() {
+	// Schriften der Oberfläche; fehlt in Gos eingebauter Liste und nicht
+	// auf jedem System in /etc/mime.types.
+	_ = mime.AddExtensionType(".woff2", "font/woff2")
+}
 
 // FS liefert die eingebetteten Dateien (Wurzel = dist).
 func FS() fs.FS {

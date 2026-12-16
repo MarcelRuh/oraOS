@@ -4,8 +4,11 @@ import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { navigate } from '../lib/router'
-import { Button, Card, ErrorText, Field, Loading, PageHeader, Select, TextField } from '../components/ui'
-import { Icon, type IconName } from '../components/icons'
+import { appForPath } from '../lib/apps'
+import { Button, ErrorText, Field, Loading, Select, TextField, cx } from '../components/ui'
+import { AppTile } from '../components/AppIcon'
+import { Icon } from '../components/icons'
+import { Logo, Wallpaper } from '../components/Screen'
 
 export function WelcomePage({ info, onDone }: { info: S['SystemInfo']; onDone: () => void }) {
   const { t } = usePrefs()
@@ -40,90 +43,118 @@ export function WelcomePage({ info, onDone }: { info: S['SystemInfo']; onDone: (
     navigate(to)
   }
 
-  const next: { icon: IconName; title: string; text: string; to: string }[] = [
+  const next: { title: string; text: string; to: string }[] = [
     {
-      icon: 'storage',
       title: t('Speicher anlegen', 'Create storage'),
       text: t('Festplatten zu einem sicheren Speicher zusammenfassen.', 'Combine disks into safe storage.'),
       to: '/storage',
     },
     {
-      icon: 'share',
       title: t('Ordner freigeben', 'Share a folder'),
       text: t('Ordner für Windows, Mac und Handy erreichbar machen.', 'Make folders reachable from Windows, Mac and phones.'),
       to: '/shares',
     },
-    { icon: 'apps', title: t('Apps installieren', 'Install apps'), text: t('Fotos, Filme, Passwörter und mehr.', 'Photos, movies, passwords and more.'), to: '/apps' },
-    { icon: 'users', title: t('Benutzer einladen', 'Add people'), text: t('Eigene Konten für die Familie anlegen.', 'Create accounts for your family.'), to: '/accounts' },
+    { title: t('Apps installieren', 'Install apps'), text: t('Fotos, Filme, Passwörter und mehr.', 'Photos, movies, passwords and more.'), to: '/apps' },
+    { title: t('Benutzer einladen', 'Add people'), text: t('Eigene Konten für die Familie anlegen.', 'Create accounts for your family.'), to: '/accounts' },
   ]
 
+  const steps = [t('Grundeinstellungen', 'Basics'), t('Loslegen', 'Get started')]
+
   return (
-    <div className="mx-auto max-w-3xl">
-      <PageHeader
-        title={t('Fast geschafft!', 'Almost done!')}
-        subtitle={step === 1 ? t('Noch zwei kurze Angaben, dann ist dein Server bereit.', 'Two quick settings and your server is ready.') : t('Dein Server ist bereit. Womit möchtest du anfangen?', 'Your server is ready. Where do you want to start?')}
-      />
-      {step === 1 ? (
-        <Card>
-          <form onSubmit={save} className="space-y-5">
-            <TextField
-              label={t('Name des Servers', 'Server name')}
-              value={hostname}
-              onChange={(e) => setHostname(e.target.value.toLowerCase())}
-              hint={t(`So erscheint er im Netzwerk, z. B. ${hostname || 'oraos'}.local`, `This is how it appears on the network, e.g. ${hostname || 'oraos'}.local`)}
-              pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
-              title={t('Kleinbuchstaben, Ziffern und Bindestriche', 'Lowercase letters, digits and hyphens')}
-              required
-            />
-            <Field label={t('Zeitzone', 'Time zone')} htmlFor="tz">
-              {tz.loading ? (
-                <Loading />
-              ) : (
-                <Select id="tz" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
-                  {(tz.data?.timezones ?? [timezone]).map((z) => (
-                    <option key={z} value={z}>
-                      {z.replaceAll('_', ' ')}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-            <ErrorText error={error} />
-            <div className="flex flex-wrap justify-between gap-2">
-              <Button variant="ghost" onClick={() => void finish('/')}>
-                {t('Später', 'Later')}
-              </Button>
-              <Button type="submit" variant="primary" busy={busy}>
-                {t('Weiter', 'Continue')}
-              </Button>
+    <Wallpaper className="flex flex-col items-center justify-center p-3 sm:p-6">
+      <main
+        aria-labelledby="welcome-title"
+        className="glass-strong flex w-full max-w-3xl animate-window-in flex-col overflow-hidden rounded-[1.75rem]"
+      >
+        <header className="flex h-13 items-center gap-3 border-b border-stone-900/5 px-4 select-none dark:border-white/5">
+          <Logo className="size-6" />
+          <p className="flex-1 truncate font-semibold">{t('oraOS einrichten', 'Set up oraOS')}</p>
+          <ol className="flex items-center gap-1.5" aria-label={t('Fortschritt', 'Progress')}>
+            {steps.map((label, i) => (
+              <li key={label} className="flex items-center gap-1.5 text-xs font-semibold">
+                <span
+                  aria-current={step === i + 1 ? 'step' : undefined}
+                  className={cx(
+                    'grid size-6 place-items-center rounded-full',
+                    step > i + 1 ? 'bg-brand-600 text-white' : step === i + 1 ? 'bg-stone-900 text-white dark:bg-white dark:text-stone-900' : 'bg-stone-900/10 dark:bg-white/10',
+                  )}
+                >
+                  {step > i + 1 ? <Icon name="check" className="size-3.5" /> : i + 1}
+                </span>
+                <span className="hidden sm:inline">{label}</span>
+              </li>
+            ))}
+          </ol>
+        </header>
+        <div className="bg-stone-100/70 p-5 sm:p-8 dark:bg-stone-950/50">
+          <h1 id="welcome-title" className="text-2xl font-bold tracking-tight sm:text-3xl">
+            {step === 1 ? t('Fast geschafft!', 'Almost done!') : t('Dein Server ist bereit', 'Your server is ready')}
+          </h1>
+          <p className="mt-1 mb-6 text-stone-600 dark:text-stone-400">
+            {step === 1 ? t('Noch zwei kurze Angaben, dann ist dein Server bereit.', 'Two quick settings and your server is ready.') : t('Womit möchtest du anfangen?', 'Where do you want to start?')}
+          </p>
+          {step === 1 ? (
+            <form onSubmit={save} className="space-y-5">
+              <TextField
+                label={t('Name des Servers', 'Server name')}
+                value={hostname}
+                onChange={(e) => setHostname(e.target.value.toLowerCase())}
+                hint={t(`So erscheint er im Netzwerk, z. B. ${hostname || 'oraos'}.local`, `This is how it appears on the network, e.g. ${hostname || 'oraos'}.local`)}
+                pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
+                title={t('Kleinbuchstaben, Ziffern und Bindestriche', 'Lowercase letters, digits and hyphens')}
+                required
+              />
+              <Field label={t('Zeitzone', 'Time zone')} htmlFor="tz">
+                {tz.loading ? (
+                  <Loading />
+                ) : (
+                  <Select id="tz" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                    {(tz.data?.timezones ?? [timezone]).map((z) => (
+                      <option key={z} value={z}>
+                        {z.replaceAll('_', ' ')}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <ErrorText error={error} />
+              <div className="flex flex-wrap justify-between gap-2 pt-2">
+                <Button variant="ghost" onClick={() => void finish('/')}>
+                  {t('Später', 'Later')}
+                </Button>
+                <Button type="submit" variant="primary" busy={busy}>
+                  {t('Weiter', 'Continue')}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {next.map((n) => {
+                const app = appForPath(n.to, true)
+                return (
+                  <button
+                    key={n.to}
+                    type="button"
+                    onClick={() => void finish(n.to)}
+                    className="flex items-center gap-4 rounded-2xl bg-white/70 p-4 text-left shadow-sm ring-1 ring-stone-900/5 transition hover:ring-brand-500 dark:bg-white/5 dark:ring-white/5"
+                  >
+                    {app && <AppTile app={app} />}
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{n.title}</span>
+                      <span className="text-sm text-stone-600 dark:text-stone-400">{n.text}</span>
+                    </span>
+                  </button>
+                )
+              })}
+              <div className="flex justify-end pt-2 sm:col-span-2">
+                <Button variant="secondary" onClick={() => void finish('/')}>
+                  {t('Zum Schreibtisch', 'Go to desktop')}
+                </Button>
+              </div>
             </div>
-          </form>
-        </Card>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {next.map((n) => (
-            <button
-              key={n.to}
-              type="button"
-              onClick={() => void finish(n.to)}
-              className="flex items-start gap-4 rounded-2xl bg-white p-6 text-left shadow-sm ring-1 ring-stone-200 transition hover:ring-brand-500 dark:bg-stone-900 dark:ring-stone-800"
-            >
-              <span className="rounded-xl bg-brand-50 p-3 text-brand-700 dark:bg-brand-950 dark:text-brand-300">
-                <Icon name={n.icon} className="size-6" />
-              </span>
-              <span>
-                <span className="block text-lg font-semibold">{n.title}</span>
-                <span className="text-stone-600 dark:text-stone-400">{n.text}</span>
-              </span>
-            </button>
-          ))}
-          <div className="sm:col-span-2">
-            <Button variant="ghost" onClick={() => void finish('/')}>
-              {t('Zur Übersicht', 'Go to overview')}
-            </Button>
-          </div>
+          )}
         </div>
-      )}
-    </div>
+      </main>
+    </Wallpaper>
   )
 }

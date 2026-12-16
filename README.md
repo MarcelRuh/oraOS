@@ -27,8 +27,12 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 - **Updates & Sicherung** – oraOS-Updates per Knopf (mit Prüfsumme),
   Debian-Sicherheitsupdates automatisch, Sicherung der Einstellungen zum
   Herunterladen.
-- **Alles lokal** – keine Telemetrie, keine Cloud-Pflicht. Hell/dunkel,
-  große Kacheln, bedienbar am PC und am Handy.
+- **Fühlt sich an wie ein eigenes System** – Schreibtisch mit Dock,
+  Fenstern, Startmenü (`Strg+K`), Mitteilungen und Kontrollzentrum direkt im
+  Browser; hell/dunkel, mehrere Hintergründe, große Kacheln, am PC wie am
+  Handy bedienbar.
+- **Alles lokal** – keine Telemetrie, keine Cloud-Pflicht, keine Schriften
+  oder Skripte von fremden Servern.
 
 Wie das alles gebaut ist, steht in [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -184,3 +188,6 @@ Copyright © 2026 die oraOS-Mitwirkenden.
 
 Die Apps im Katalog (Jellyfin, Nextcloud usw.) sind eigenständige Programme
 mit ihren eigenen Lizenzen; oraOS startet nur ihre offiziellen Container-Images.
+
+Die Oberfläche liefert die Schrift [Manrope](https://github.com/googlefonts/manrope)
+mit (SIL Open Font License 1.1, über `@fontsource-variable/manrope`).

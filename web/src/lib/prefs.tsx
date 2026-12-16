@@ -1,8 +1,10 @@
-// Sprache und Farbschema – lokal im Browser gespeichert, keine Telemetrie.
+// Sprache, Farbschema und Hintergrund – lokal im Browser gespeichert, keine Telemetrie.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 export type Lang = 'de' | 'en'
 export type Theme = 'light' | 'dark' | 'system'
+export const wallpapers = ['aurora', 'dune', 'ocean', 'graphite'] as const
+export type Wallpaper = (typeof wallpapers)[number]
 
 function read<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -27,6 +29,8 @@ type Prefs = {
   setLang: (l: Lang) => void
   theme: Theme
   setTheme: (t: Theme) => void
+  wallpaper: Wallpaper
+  setWallpaper: (w: Wallpaper) => void
   t: (de: string, en: string) => string
 }
 
@@ -35,6 +39,7 @@ const Ctx = createContext<Prefs | null>(null)
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => read('oraos.lang', ['de', 'en'] as const, 'de'))
   const [theme, setThemeState] = useState<Theme>(() => read('oraos.theme', ['light', 'dark', 'system'] as const, 'system'))
+  const [wallpaper, setWallpaperState] = useState<Wallpaper>(() => read('oraos.wallpaper', wallpapers, 'aurora'))
 
   useEffect(() => {
     document.documentElement.lang = lang
@@ -59,9 +64,16 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     write('oraos.theme', t)
     setThemeState(t)
   }, [])
+  const setWallpaper = useCallback((w: Wallpaper) => {
+    write('oraos.wallpaper', w)
+    setWallpaperState(w)
+  }, [])
   const t = useCallback((de: string, en: string) => (lang === 'en' ? en : de), [lang])
 
-  const value = useMemo(() => ({ lang, setLang, theme, setTheme, t }), [lang, setLang, theme, setTheme, t])
+  const value = useMemo(
+    () => ({ lang, setLang, theme, setTheme, wallpaper, setWallpaper, t }),
+    [lang, setLang, theme, setTheme, wallpaper, setWallpaper, t],
+  )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
