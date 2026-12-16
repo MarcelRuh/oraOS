@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"oraos/internal/disks"
 	"oraos/internal/smart"
@@ -80,6 +81,36 @@ type poolDTO struct {
 	Spares     []*zfs.Vdev `json:"spares,omitempty"`
 	Special    []*zfs.Vdev `json:"special,omitempty"`
 	Dedup      []*zfs.Vdev `json:"dedup,omitempty"`
+	Scan       *scanDTO    `json:"scan,omitempty"`
+}
+
+// scanDTO ist die letzte oder laufende Datenprüfung (scrub) bzw. Wiederherstellung.
+type scanDTO struct {
+	Function      string     `json:"function"`
+	State         string     `json:"state"`
+	Progress      float64    `json:"progress"`
+	ExaminedBytes uint64     `json:"examinedBytes"`
+	TotalBytes    uint64     `json:"totalBytes"`
+	Errors        uint64     `json:"errors"`
+	StartedAt     *time.Time `json:"startedAt,omitempty"`
+	EndedAt       *time.Time `json:"endedAt,omitempty"`
+}
+
+func toScan(sc *zfs.Scan) *scanDTO {
+	if sc == nil {
+		return nil
+	}
+	d := &scanDTO{Function: sc.Function, State: sc.State, Progress: sc.Progress,
+		ExaminedBytes: sc.Examined, TotalBytes: sc.ToExamine, Errors: sc.Errors}
+	if sc.StartUnix > 0 {
+		t := time.Unix(sc.StartUnix, 0).UTC()
+		d.StartedAt = &t
+	}
+	if sc.EndUnix > 0 {
+		t := time.Unix(sc.EndUnix, 0).UTC()
+		d.EndedAt = &t
+	}
+	return d
 }
 
 type poolsResponse struct {
@@ -123,6 +154,7 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 				p.Vdevs = t.Vdevs
 			}
 			p.Logs, p.Cache, p.Spares, p.Special, p.Dedup = t.Logs, t.Cache, t.Spares, t.Special, t.Dedup
+			p.Scan = toScan(t.Scan)
 		}
 		out.Pools = append(out.Pools, p)
 	}

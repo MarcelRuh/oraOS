@@ -1277,6 +1277,7 @@ components:
       properties:
         name: { type: string }
         type: { type: string, examples: [mirror, raidz, disk] }
+        guid: { type: string, description: Eindeutige Kennung des Geräts im Pool }
         path: { type: string }
         state: { type: string, examples: [ONLINE, DEGRADED] }
         readErrors: { type: integer }
@@ -1797,7 +1798,7 @@ components:
       additionalProperties: false
       properties:
         pool: { type: string }
-        old: { type: string, description: "Name der alten Platte wie in vdevs[].path bzw. vdevs[].name" }
+        old: { type: string, description: "GUID des Geräts (vdevs[].guid)" }
         new: { $ref: "#/components/schemas/ByID" }
     PoolExpandParams:
       type: object

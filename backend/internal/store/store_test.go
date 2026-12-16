@@ -60,7 +60,7 @@ func TestOpenAndMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := s.SchemaVersion(ctx)
-	if err != nil || v != 1 {
+	if err != nil || v != 2 {
 		t.Fatalf("Schemaversion = %d, %v", v, err)
 	}
 	var mode string
@@ -89,7 +89,7 @@ func TestOpenAndMigrate(t *testing.T) {
 	}
 	var n int
 	s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&n)
-	if n != 1 {
+	if n != 2 {
 		t.Errorf("schema_migrations = %d Zeilen", n)
 	}
 }

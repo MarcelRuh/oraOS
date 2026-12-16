@@ -17,8 +17,20 @@ import (
 // Jeder Schritt landet im Audit-Log.
 
 type createPlanRequest struct {
-	Action string                  `json:"action"`
-	Pool   *plans.PoolCreateParams `json:"pool,omitempty"`
+	Action           string                   `json:"action"`
+	Pool             *plans.PoolCreateParams  `json:"pool,omitempty"`
+	PoolDestroy      *plans.PoolTargetParams  `json:"poolDestroy,omitempty"`
+	PoolReplace      *plans.PoolReplaceParams `json:"poolReplace,omitempty"`
+	PoolExpand       *plans.PoolExpandParams  `json:"poolExpand,omitempty"`
+	DatasetDestroy   *plans.NameParams        `json:"datasetDestroy,omitempty"`
+	SnapshotRollback *plans.NameParams        `json:"snapshotRollback,omitempty"`
+	SnapshotDestroy  *plans.NameParams        `json:"snapshotDestroy,omitempty"`
+	AppRemove        *plans.AppRemoveParams   `json:"appRemove,omitempty"`
+}
+
+// missingField meldet ein fehlendes Parameter-Objekt verständlich.
+func missingField(w http.ResponseWriter, field string) {
+	writeError(w, http.StatusBadRequest, codeBadRequest, "Angaben zur Aktion fehlen (Feld „"+field+"“).")
 }
 
 // POST /plans
@@ -38,6 +50,48 @@ func (s *Server) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p, err = s.Plans.PreviewPoolCreate(r.Context(), actorOf(r), *req.Pool)
+	case plans.ActionPoolDestroy:
+		if req.PoolDestroy == nil {
+			missingField(w, "poolDestroy")
+			return
+		}
+		p, err = s.Plans.PreviewPoolDestroy(r.Context(), actorOf(r), *req.PoolDestroy)
+	case plans.ActionPoolReplace:
+		if req.PoolReplace == nil {
+			missingField(w, "poolReplace")
+			return
+		}
+		p, err = s.Plans.PreviewPoolReplace(r.Context(), actorOf(r), *req.PoolReplace)
+	case plans.ActionPoolExpand:
+		if req.PoolExpand == nil {
+			missingField(w, "poolExpand")
+			return
+		}
+		p, err = s.Plans.PreviewPoolExpand(r.Context(), actorOf(r), *req.PoolExpand)
+	case plans.ActionDatasetDestroy:
+		if req.DatasetDestroy == nil {
+			missingField(w, "datasetDestroy")
+			return
+		}
+		p, err = s.Plans.PreviewDatasetDestroy(r.Context(), actorOf(r), *req.DatasetDestroy)
+	case plans.ActionSnapshotRollback:
+		if req.SnapshotRollback == nil {
+			missingField(w, "snapshotRollback")
+			return
+		}
+		p, err = s.Plans.PreviewSnapshotRollback(r.Context(), actorOf(r), *req.SnapshotRollback)
+	case plans.ActionSnapshotDestroy:
+		if req.SnapshotDestroy == nil {
+			missingField(w, "snapshotDestroy")
+			return
+		}
+		p, err = s.Plans.PreviewSnapshotDestroy(r.Context(), actorOf(r), *req.SnapshotDestroy)
+	case plans.ActionAppRemove:
+		if req.AppRemove == nil {
+			missingField(w, "appRemove")
+			return
+		}
+		p, err = s.Plans.PreviewAppRemove(r.Context(), actorOf(r), *req.AppRemove)
 	default:
 		writeError(w, http.StatusBadRequest, "unknown_action", "Unbekannte Aktion.")
 		return
