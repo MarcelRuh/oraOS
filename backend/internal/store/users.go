@@ -100,6 +100,25 @@ func (s *Store) SetPasswordHash(ctx context.Context, userID int64, hash string) 
 	return nil
 }
 
+// SetUserDisabled sperrt ein Konto (oder hebt die Sperre auf). Beim Sperren
+// werden alle Sitzungen in derselben Transaktion beendet.
+func (s *Store) SetUserDisabled(ctx context.Context, userID int64, disabled bool) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			"UPDATE users SET disabled = ?, updated_at = unixepoch() WHERE id = ?", disabled, userID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return ErrNotFound
+		}
+		if disabled {
+			_, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID)
+		}
+		return err
+	})
+}
+
 // --- Einrichtungs-Code (Regel 7, §18) --------------------------------------
 
 // Fehler rund um den Einrichtungs-Code.

@@ -8,7 +8,10 @@
 //	(a) Paketgrenze: Prozesse starten (os/exec, os.StartProcess,
 //	    syscall.Exec/ForkExec/StartProcess, unix.Exec, execve-Syscalls, cgo)
 //	    darf ausschließlich der Paketordner internal/sysexec selbst –
-//	    Unterpakete (internal/sysexec/xyz) zählen nicht dazu.
+//	    Unterpakete (internal/sysexec/xyz) zählen nicht dazu. Einzige
+//	    Ausnahme: die VM-Integrationstests (internal/itest/*_test.go mit
+//	    Build-Tag integration). Sie prüfen orad von außen mit eigenen
+//	    Werkzeugen (zpool, mkfs.ext4 …) und landen nie im orad-Binary.
 //	(b) Shell-Verbot: Kein Go-Code – auch nicht internal/sysexec – enthält den
 //	    Namen oder Pfad einer Shell als String (z. B. "/bin/sh", "bash"),
 //	    auch nicht aus Literalen zusammengesetzt ("ba" + "sh").
@@ -26,6 +29,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -44,6 +48,12 @@ const SysexecDir = "internal/sysexec"
 // Shell-Namen zwangsläufig als Daten (Liste und Testfälle) und ist deshalb vom
 // Shell-Verbot (b) ausgenommen – die Paketgrenze (a) gilt für es trotzdem.
 const RulesDir = "internal/rules"
+
+// ItestDir enthält die VM-Integrationstests. Deren _test.go-Dateien mit
+// Build-Tag integration sind von der Paketgrenze (a) ausgenommen: Sie dürfen
+// Werkzeuge als unabhängige Gegenprobe starten, werden aber nie in orad
+// gebaut. Das Shell-Verbot (b) gilt für sie trotzdem.
+const ItestDir = "internal/itest"
 
 // Violation beschreibt einen Verstoß gegen Regel 6.
 type Violation struct {
@@ -96,13 +106,13 @@ func CheckRule6(root string) ([]Violation, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		f, err := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution)
+		f, err := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		inSysexec := inPkg(rel, SysexecDir)
+		mayExec := inPkg(rel, SysexecDir) || isIntegrationTest(rel, f)
 		inRules := inPkg(rel, RulesDir)
-		out = append(out, checkFile(fset, f, rel, inSysexec, inRules)...)
+		out = append(out, checkFile(fset, f, rel, mayExec, inRules)...)
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool {
@@ -120,7 +130,34 @@ func inPkg(rel, dir string) bool {
 	return path.Dir(rel) == dir
 }
 
-func checkFile(fset *token.FileSet, f *ast.File, rel string, inSysexec, inRules bool) []Violation {
+// isIntegrationTest meldet, ob rel eine Testdatei direkt in ItestDir ist, die
+// nur mit Build-Tag integration gebaut wird (//go:build vor der package-Zeile).
+func isIntegrationTest(rel string, f *ast.File) bool {
+	if !inPkg(rel, ItestDir) || !strings.HasSuffix(rel, "_test.go") {
+		return false
+	}
+	for _, cg := range f.Comments {
+		if cg.Pos() >= f.Package {
+			break
+		}
+		for _, c := range cg.List {
+			if !constraint.IsGoBuild(c.Text) {
+				continue
+			}
+			expr, err := constraint.Parse(c.Text)
+			if err != nil {
+				return false
+			}
+			// Ohne den Tag integration (alle anderen Tags gesetzt) darf die
+			// Datei nicht gebaut werden.
+			return !expr.Eval(func(tag string) bool { return tag != "integration" })
+		}
+	}
+	return false
+}
+
+// checkFile prüft eine Datei; mayExec nimmt sie von der Paketgrenze (a) aus.
+func checkFile(fset *token.FileSet, f *ast.File, rel string, mayExec, inRules bool) []Violation {
 	var out []Violation
 	add := func(pos token.Pos, kind, what string) {
 		out = append(out, Violation{File: rel, Line: fset.Position(pos).Line, Kind: kind, What: what})
@@ -137,7 +174,7 @@ func checkFile(fset *token.FileSet, f *ast.File, rel string, inSysexec, inRules 
 		if imp.Name != nil {
 			name = imp.Name.Name
 		}
-		if inSysexec {
+		if mayExec {
 			continue
 		}
 		if forbiddenImports[p] {
@@ -157,7 +194,7 @@ func checkFile(fset *token.FileSet, f *ast.File, rel string, inSysexec, inRules 
 		switch x := n.(type) {
 		case *ast.SelectorExpr:
 			// (a) Paketgrenze – verbotene Funktionen/Konstanten.
-			if inSysexec {
+			if mayExec {
 				return true
 			}
 			id, ok := x.X.(*ast.Ident)

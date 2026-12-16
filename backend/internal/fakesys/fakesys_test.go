@@ -1,0 +1,99 @@
+package fakesys
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"oraos/internal/disks"
+	"oraos/internal/sysexec"
+)
+
+func scan(t *testing.T, s *System) *disks.Inventory {
+	t.Helper()
+	inv, err := s.Scanner(false).Scan(context.Background())
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	return inv
+}
+
+func TestScanClassifiesDisks(t *testing.T) {
+	s := New()
+	inv := scan(t, s)
+	if len(inv.Disks) != 5 {
+		t.Fatalf("%d Platten, erwartet 5", len(inv.Disks))
+	}
+	type want struct {
+		role disks.Role
+		data bool
+	}
+	wants := map[string]want{
+		"/dev/sda": {disks.RoleSystem, true},
+		"/dev/sdb": {disks.RoleAvailable, false},
+		"/dev/sdc": {disks.RoleAvailable, false},
+		"/dev/sdd": {disks.RoleAvailable, true},
+		"/dev/sde": {disks.RoleAvailable, false},
+	}
+	if inv.FailClosed || !inv.ZFSAvailable {
+		t.Fatalf("FailClosed=%v ZFSAvailable=%v %v", inv.FailClosed, inv.ZFSAvailable, inv.Warnings)
+	}
+	for _, d := range inv.Disks {
+		w := wants[d.DevPath]
+		if w.role != d.Role || (d.Role == disks.RoleAvailable && w.data != d.HasData) {
+			t.Errorf("%s: Rolle %q/Daten %v, erwartet %q/%v (%v)", d.DevPath, d.Role, d.HasData, w.role, w.data, d.Reasons)
+		}
+		if !strings.HasPrefix(d.ByID, sysexec.ByIDDir) {
+			t.Errorf("%s: by-id fehlt: %q", d.DevPath, d.ByID)
+		}
+	}
+}
+
+func TestCreateAndDestroyPool(t *testing.T) {
+	s := New()
+	b, c := sysexec.ByID(s.Disk("/dev/sdb").ByID()), sysexec.ByID(s.Disk("/dev/sdc").ByID())
+	cmd, err := sysexec.ZpoolCreate("tank", []sysexec.Vdev{{Kind: sysexec.VdevMirror, Disks: []sysexec.ByID{b, c}}},
+		sysexec.CreateOptions{Ashift: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ohne Freigabe verweigert (wie der echte Runner).
+	if _, err := s.Run(context.Background(), cmd); err == nil {
+		t.Fatal("zpool create ohne Freigabe lief durch")
+	}
+	ctx := sysexec.WithPermit(context.Background(), sysexec.Permit{PlanID: "p1",
+		Check: func(context.Context, sysexec.Cmd) error { return nil }})
+	if _, err := s.Run(ctx, cmd); err != nil {
+		t.Fatalf("zpool create: %v", err)
+	}
+	if got := s.Pools(); len(got) != 1 || got[0] != "tank" {
+		t.Fatalf("Pools = %v", got)
+	}
+	inv := scan(t, s)
+	for _, d := range inv.Disks {
+		if (d.DevPath == "/dev/sdb" || d.DevPath == "/dev/sdc") && (d.Role != disks.RoleInUse || d.Pool != "tank") {
+			t.Errorf("%s: Rolle %q Pool %q, erwartet in_use/tank", d.DevPath, d.Role, d.Pool)
+		}
+	}
+	// Zweites Mal: Platten belegt.
+	if _, err := s.Run(ctx, cmd); err == nil {
+		t.Fatal("zweites zpool create lief durch")
+	}
+	d, _ := sysexec.ZpoolDestroy("tank")
+	if _, err := s.Run(ctx, d); err != nil {
+		t.Fatalf("destroy: %v", err)
+	}
+	if len(s.Pools()) != 0 {
+		t.Fatal("Pool nicht entfernt")
+	}
+	if len(s.Destructive()) != 3 { // create, abgelehntes create, destroy
+		t.Fatalf("Destructive = %v", s.Destructive())
+	}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	s := New()
+	if _, err := s.Run(context.Background(), sysexec.ZfsListJSON()); err == nil {
+		t.Fatal("unbekannter Befehl lief durch")
+	}
+}

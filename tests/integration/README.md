@@ -1,8 +1,31 @@
-# Integrationstests (ab Phase 1)
+# Integrationstests
 
-Laufen **nur in der Test-VM als root** (Build-Tag `integration`), nie auf
-einem Rechner mit echten Daten. Sie legen Image-Dateien mit `truncate` an,
-bauen daraus Pools (`zpool create`) und prüfen Anlegen, Ausfall
-(`zpool offline`), Tausch, Erweiterung und Scrub.
+Laufen **nur in einer Wegwerf-VM als root** (Build-Tag `integration`), nie auf
+einem Rechner mit echten Daten. Der Code liegt in `backend/internal/itest`.
 
-Aufruf (in der VM): `make test-integration`
+```sh
+make itest-image       # einmalig: Gast-Image (Debian 13 + zfs-dkms) mit mmdebstrap bauen, braucht sudo
+make test-integration  # frische VM starten, Test ausführen, VM verwerfen
+make itest-clean       # Arbeitsordner (~/.cache/oraos-itest) löschen
+```
+
+Ablauf (`scripts/vm/oraos-itest.sh`):
+
+- QEMU mit KVM, sonst TCG (funktioniert auch in LXC-Containern ohne `/dev/kvm`).
+- Systemplatte: Overlay auf dem Gast-Image (virtio-blk, Seriennummer `ORA-SYSTEM`).
+- Datenplatten: fünf frische qcow2-Dateien (virtio-scsi, `ORA-DATA-1`…`5`;
+  4 × 2 GiB, 1 × 3 GiB). Kein Zugriff auf Platten des Hosts, kein Netz.
+- Testprogramm und `orad` (statisch gebaut) kommen über eine 9p-Freigabe.
+- Der Test bricht vor jeder Änderung ab, wenn er nicht in einer QEMU-VM läuft
+  oder eine Platte mit fremder Seriennummer sieht.
+
+Geprüft wird (`TestVMPoolCreate`): Einrichtung mit Code, Inventur und
+gesperrte Systemplatte, Ablehnung von Kernel-Pfaden, Spiegel-Pool über die
+API mit allen oraOS-Eigenschaften, belegte Platten und vergebene Namen,
+Platte verschwindet zwischen Vorschau und Bestätigung (Regel 4),
+Einzelplatte nur mit Warnung, Platten mit Dateisystem bzw. alten
+ZFS-Kennungen nur mit Löschschritt (Regel 5), `/pools` mit echtem JSON,
+Audit-Kette und Neustart von `orad`.
+
+Protokolle des letzten Laufs: `~/.cache/oraos-itest/last-run/`
+(`itest.log`, `console.log`).

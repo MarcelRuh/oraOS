@@ -1,16 +1,38 @@
 openapi: 3.1.0
 info:
   title: oraOS API
-  version: 0.0.0-dev
+  version: 0.1.0-dev
+  license:
+    name: GPL-3.0-only
+    identifier: GPL-3.0-only
   description: |
     Schnittstelle von orad. Die Weboberfläche nutzt ausschließlich diese API.
-    Stand Phase 0: nur Gesundheitsprüfung und Version.
-    Fehler haben immer die Form {"error": {"code": "...", "message": "..."}}.
+
+    Grundregeln:
+    - Alle Pfade beginnen mit /api/v1, Ein- und Ausgabe ist JSON (UTF-8).
+    - Zeiten sind RFC 3339 in UTC, Größen sind Bytes (dezimal).
+    - Fehler haben immer die Form {"error": {"code": "...", "message": "..."}}.
+    - Anmeldung über ein HttpOnly-Cookie (SameSite=Strict). Jede verändernde
+      Anfrage braucht zusätzlich den Header X-CSRF-Token: vor der Anmeldung den
+      Wert aus GET /auth/csrf, danach csrfToken aus der Sitzung.
+    - Zerstörerische Aktionen laufen immer in zwei Schritten: Plan anlegen
+      (Trockenlauf mit genauen Befehlen) → Plan mit eingetipptem Bestätigungstext
+      ausführen. Lange Aktionen antworten mit 202 und einer Auftrags-ID.
 servers:
   - url: /api/v1
+security:
+  - sessionCookie: []
+tags:
+  - name: system
+  - name: auth
+  - name: storage
+  - name: plans
+  - name: jobs
+  - name: audit
 paths:
   /health:
     get:
+      tags: [system]
       operationId: getHealth
       summary: Läuft der Dienst?
       security: []
@@ -19,10 +41,10 @@ paths:
           description: Dienst läuft
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/Health"
+              schema: { $ref: "#/components/schemas/Health" }
   /version:
     get:
+      tags: [system]
       operationId: getVersion
       summary: Version von orad
       security: []
@@ -31,9 +53,509 @@ paths:
           description: Versionsangaben
           content:
             application/json:
+              schema: { $ref: "#/components/schemas/Version" }
+  /openapi.yaml:
+    get:
+      tags: [system]
+      operationId: getOpenAPI
+      summary: Dieser API-Vertrag
+      security: []
+      responses:
+        "200":
+          description: OpenAPI-Dokument
+          content:
+            application/yaml:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /auth/csrf:
+    get:
+      tags: [auth]
+      operationId: getLoginCSRF
+      summary: CSRF-Token für Anmeldung und Ersteinrichtung
+      description: |
+        Setzt ein kurzlebiges Vor-Anmelde-Cookie (1 Stunde) und liefert denselben
+        Wert, der bei POST /auth/login und POST /setup als X-CSRF-Token mitkommt.
+      security: []
+      responses:
+        "200":
+          description: Token
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: oraos_prelogin (mit TLS __Host-oraos_prelogin)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CSRFToken" }
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Anmelden
+      security:
+        - preloginCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Angemeldet, Sitzungs-Cookie gesetzt
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: oraos_session (mit TLS __Host-oraos_session)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: Name oder Passwort falsch (login_failed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/session:
+    get:
+      tags: [auth]
+      operationId: getSession
+      summary: Aktuelle Sitzung
+      responses:
+        "200":
+          description: Sitzung
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Abmelden
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        "204":
+          description: Abgemeldet, Cookie gelöscht
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /setup:
+    get:
+      tags: [auth]
+      operationId: getSetupStatus
+      summary: Ist die Ersteinrichtung noch nötig?
+      security: []
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
               schema:
-                $ref: "#/components/schemas/Version"
+                type: object
+                required: [needed]
+                properties:
+                  needed: { type: boolean }
+    post:
+      tags: [auth]
+      operationId: setup
+      summary: Ersten Administrator anlegen
+      description: |
+        Nur solange kein Administrator existiert. Der Einrichtungs-Code steht im
+        Journal von orad und in der Datei setup-code im Datenverzeichnis (0600).
+      security:
+        - preloginCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetupRequest" }
+      responses:
+        "201":
+          description: Administrator angelegt und angemeldet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: Einrichtung bereits abgeschlossen (setup_done)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /disks:
+    get:
+      tags: [storage]
+      operationId: listDisks
+      summary: Alle Platten mit Rolle (frei, System, belegt, gesperrt)
+      responses:
+        "200":
+          description: Bestandsaufnahme
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Inventory" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /disks/{id}/smart:
+    get:
+      tags: [storage]
+      operationId: getDiskSMART
+      summary: SMART-Zustand einer Platte
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Name unter /dev/disk/by-id (ohne Pfad), z. B. ata-WDC_WD40EFRX_WD-ABC123
+          schema: { type: string }
+        - name: refresh
+          in: query
+          description: 1 = Cache umgehen und neu abfragen
+          schema: { type: string, enum: ["1"] }
+      responses:
+        "200":
+          description: Bericht
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmartReport" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /pools:
+    get:
+      tags: [storage]
+      operationId: listPools
+      summary: Importierte ZFS-Pools mit Belegung und Aufbau
+      responses:
+        "200":
+          description: Pools
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pools, zfsAvailable]
+                properties:
+                  pools:
+                    type: array
+                    items: { $ref: "#/components/schemas/Pool" }
+                  zfsAvailable:
+                    type: boolean
+                    description: false, wenn zpool nicht installiert ist
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /pools/layouts:
+    post:
+      tags: [storage]
+      operationId: poolLayouts
+      summary: Mögliche Layouts für eine Plattenauswahl (ändert nichts)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disks]
+              additionalProperties: false
+              properties:
+                disks:
+                  type: array
+                  items: { $ref: "#/components/schemas/ByID" }
+      responses:
+        "200":
+          description: Layouts mit Empfehlung
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LayoutChoice" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /plans:
+    post:
+      tags: [plans]
+      operationId: createPlan
+      summary: Trockenlauf – Plan mit genauen Befehlen anlegen
+      description: |
+        Prüft alle Regeln (Systemplatte gesperrt, nur by-id, Platten mit Daten
+        markiert …) und speichert die exakten Befehle. Es wird nichts verändert.
+        Der Plan ist 10 Minuten gültig.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePlanRequest" }
+      responses:
+        "201":
+          description: Plan angelegt
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /plans/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PlanID"
+    get:
+      tags: [plans]
+      operationId: getPlan
+      summary: Plan ansehen
+      responses:
+        "200":
+          description: Plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [plans]
+      operationId: cancelPlan
+      summary: Plan verwerfen
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        "204":
+          description: Verworfen
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /plans/{id}/execute:
+    parameters:
+      - $ref: "#/components/parameters/PlanID"
+    post:
+      tags: [plans]
+      operationId: executePlan
+      summary: Plan ausführen (nach Bestätigung)
+      description: |
+        confirm muss exakt confirmText des Plans sein (beim Pool: der Pool-Name).
+        Direkt vorher werden Seriennummer und Größe jeder Platte erneut geprüft;
+        weicht etwas ab, bricht orad ab. Jeder Schritt landet im Audit-Log.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              additionalProperties: false
+              properties:
+                confirm: { type: string }
+      responses:
+        "202":
+          description: Auftrag gestartet
+          headers:
+            Location:
+              schema: { type: string }
+              description: /api/v1/jobs/{jobId}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, job]
+                properties:
+                  jobId: { type: string }
+                  job: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /jobs:
+    get:
+      tags: [jobs]
+      operationId: listJobs
+      summary: Letzte Aufträge (neueste zuerst)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Aufträge
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /jobs/{id}:
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: Auftrag ansehen (für Fortschritt abfragen)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Auftrag
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /audit:
+    get:
+      tags: [audit]
+      operationId: listAudit
+      summary: Audit-Log (neueste zuerst, seitenweise)
+      parameters:
+        - name: beforeId
+          in: query
+          description: Nur Einträge mit kleinerer ID (für die nächste Seite)
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        "200":
+          description: Einträge
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEntry" }
+                  nextBeforeId:
+                    type: integer
+                    description: Für die nächste Seite; fehlt auf der letzten
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /audit/verify:
+    get:
+      tags: [audit]
+      operationId: verifyAudit
+      summary: Hash-Kette des Audit-Logs prüfen
+      responses:
+        "200":
+          description: Ergebnis
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, entries]
+                properties:
+                  ok: { type: boolean }
+                  entries:
+                    type: integer
+                    description: Geprüfte Einträge (bei Fehler bis zur Bruchstelle)
+                  message: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: oraos_session
+      description: Mit TLS heißt das Cookie __Host-oraos_session.
+    preloginCookie:
+      type: apiKey
+      in: cookie
+      name: oraos_prelogin
+      description: Aus GET /auth/csrf; mit TLS __Host-oraos_prelogin.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Pflicht bei POST/PUT/PATCH/DELETE.
+  parameters:
+    PlanID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: Ungültige Eingabe
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Nicht angemeldet oder Sitzung abgelaufen (unauthorized)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Keine Berechtigung oder CSRF-Prüfung fehlgeschlagen (forbidden, csrf_failed)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Nicht gefunden
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Zustand passt nicht (z. B. Platte belegt, Plan abgelaufen, Seriennummer geändert)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnsupportedMediaType:
+      description: Content-Type muss application/json sein
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Zu viele Anfragen (rate_limited)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+          description: Sekunden bis zum nächsten Versuch
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: Systemwerkzeug fehlt oder antwortet nicht (program_missing, scan_failed, zfs_failed)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
   schemas:
     Health:
       type: object
@@ -68,3 +590,328 @@ components:
             message:
               type: string
               description: Verständliche Meldung in der Sprache des Kontos
+    CSRFToken:
+      type: object
+      required: [csrfToken]
+      properties:
+        csrfToken: { type: string }
+    LoginRequest:
+      type: object
+      required: [name, password]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        password: { type: string, format: password }
+        remember:
+          type: boolean
+          description: Angemeldet bleiben (30 Tage statt Sitzungs-Cookie)
+    SetupRequest:
+      type: object
+      required: [code, name, password]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: Einrichtungs-Code (Bindestriche und Groß-/Kleinschreibung egal)
+        name: { type: string }
+        password: { type: string, format: password, minLength: 10 }
+    User:
+      type: object
+      required: [id, name, role, lang]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        role: { type: string, enum: [admin, user] }
+        lang: { type: string, examples: [de] }
+    Session:
+      type: object
+      required: [user, csrfToken, expiresAt, idleSeconds]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        csrfToken:
+          type: string
+          description: Bei jeder verändernden Anfrage als X-CSRF-Token senden
+        expiresAt:
+          type: string
+          format: date-time
+          description: Spätestes Ende der Sitzung
+        idleSeconds:
+          type: integer
+          description: Abmeldung nach so vielen Sekunden ohne Anfrage
+    ByID:
+      type: string
+      pattern: "^/dev/disk/by-id/[^/]+$"
+      examples: [/dev/disk/by-id/ata-WDC_WD40EFRX_WD-ABC123]
+    Disk:
+      type: object
+      required: [byId, devPath, serial, model, sizeBytes, rotational, removable, role, hasData]
+      properties:
+        byId:
+          type: string
+          description: Stabiler Pfad unter /dev/disk/by-id; leer, wenn keiner existiert (dann gesperrt)
+        devPath:
+          type: string
+          description: Kernel-Pfad (/dev/sda) – nur zur Anzeige, nie für Aktionen
+        serial: { type: string }
+        wwn: { type: string }
+        model: { type: string }
+        vendor: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
+        rotational: { type: boolean }
+        transport: { type: string, examples: [sata, nvme, usb] }
+        removable: { type: boolean }
+        role:
+          type: string
+          enum: [available, system, in_use, blocked]
+        reasons:
+          type: array
+          items: { type: string }
+          description: Warum die Platte nicht frei ist (Klartext)
+        hasData:
+          type: boolean
+          description: Partitionen, Dateisystem, RAID- oder ZFS-Kennung gefunden
+        dataHints:
+          type: array
+          items: { type: string }
+        pool: { type: string }
+        devIdentity:
+          type: boolean
+          description: Nur im Entwicklungsmodus – WWN ersetzt die fehlende Seriennummer
+    Inventory:
+      type: object
+      required: [disks, scannedAt, failClosed, zfsAvailable]
+      properties:
+        disks:
+          type: array
+          items: { $ref: "#/components/schemas/Disk" }
+        scannedAt: { type: string, format: date-time }
+        systemPools:
+          type: array
+          items: { type: string }
+        failClosed:
+          type: boolean
+          description: Systemprüfung unvollständig – alle Platten sind gesperrt
+        warnings:
+          type: array
+          items: { type: string }
+        zfsAvailable: { type: boolean }
+    SmartAttribute:
+      type: object
+      required: [id, name, value, worst, threshold, raw, rawText, prefailure]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        value: { type: integer }
+        worst: { type: integer }
+        threshold: { type: integer }
+        raw: { type: integer }
+        rawText: { type: string }
+        prefailure: { type: boolean }
+        whenFailed: { type: string, enum: ["", now, past] }
+    SmartReport:
+      type: object
+      required: [health, summary, reasons, notes, standby, supported, exitStatus, checkedAt]
+      properties:
+        health:
+          type: string
+          enum: [ok, warning, failing, unknown]
+        summary: { type: string }
+        reasons:
+          type: array
+          items: { type: string }
+        notes:
+          type: array
+          items: { type: string }
+        standby: { type: boolean }
+        supported: { type: boolean }
+        protocol: { type: string, examples: [ATA, NVMe, SCSI] }
+        model: { type: string }
+        serial: { type: string }
+        firmware: { type: string }
+        capacityBytes: { type: integer }
+        rotationRpm: { type: integer, description: "0 = SSD" }
+        temperatureC: { type: integer }
+        powerOnHours: { type: integer }
+        powerCycles: { type: integer }
+        percentageUsed: { type: integer }
+        attributes:
+          type: array
+          items: { $ref: "#/components/schemas/SmartAttribute" }
+        exitStatus: { type: integer }
+        checkedAt: { type: string, format: date-time }
+    Vdev:
+      type: object
+      required: [name, type, state, readErrors, writeErrors, checksumErrors]
+      properties:
+        name: { type: string }
+        type: { type: string, examples: [mirror, raidz, disk] }
+        path: { type: string }
+        state: { type: string, examples: [ONLINE, DEGRADED] }
+        readErrors: { type: integer }
+        writeErrors: { type: integer }
+        checksumErrors: { type: integer }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/Vdev" }
+    Pool:
+      type: object
+      required: [name, sizeBytes, allocatedBytes, freeBytes, fragmentationPercent, capacityPercent, health, vdevs]
+      properties:
+        name: { type: string }
+        sizeBytes: { type: integer }
+        allocatedBytes: { type: integer }
+        freeBytes: { type: integer }
+        fragmentationPercent: { type: integer }
+        capacityPercent: { type: integer }
+        health: { type: string, examples: [ONLINE] }
+        state: { type: string }
+        status: { type: string, description: Klartext von ZFS, falls etwas nicht stimmt }
+        action: { type: string }
+        errorCount: { type: integer }
+        vdevs:
+          type: array
+          items: { $ref: "#/components/schemas/Vdev" }
+        logs: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
+        cache: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
+        spares: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
+        special: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
+        dedup: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
+    LayoutVdev:
+      type: object
+      required: [kind, disks]
+      properties:
+        kind: { type: string, enum: [single, mirror, raidz1, raidz2] }
+        disks:
+          type: array
+          items: { $ref: "#/components/schemas/ByID" }
+    Layout:
+      type: object
+      required: [kind, title, vdevs, diskCount, usableBytes, usableText, faultTolerance, toleranceText, autotrim, mixedSizes]
+      properties:
+        kind: { type: string, enum: [single, mirror, raidz1, raidz2, pairs] }
+        title: { type: string }
+        vdevs:
+          type: array
+          items: { $ref: "#/components/schemas/LayoutVdev" }
+        diskCount: { type: integer }
+        usableBytes: { type: integer }
+        usableText: { type: string }
+        faultTolerance:
+          type: integer
+          description: So viele Platten dürfen sicher gleichzeitig ausfallen
+        toleranceText: { type: string }
+        autotrim: { type: boolean }
+        mixedSizes: { type: boolean }
+        warnings: { type: array, items: { type: string } }
+        hints: { type: array, items: { type: string } }
+        unused:
+          type: array
+          items: { $ref: "#/components/schemas/ByID" }
+        reason: { type: string }
+    LayoutChoice:
+      type: object
+      required: [options, recommended]
+      properties:
+        options:
+          type: array
+          items: { $ref: "#/components/schemas/Layout" }
+        recommended: { $ref: "#/components/schemas/Layout" }
+    PoolCreateParams:
+      type: object
+      required: [name, disks]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Pool-Name (klein, a–z, 0–9, - und _; reservierte Namen verboten)
+          examples: [tank]
+        layout:
+          type: string
+          enum: [single, mirror, raidz1, raidz2, pairs]
+          description: Leer = Empfehlung
+        disks:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/ByID" }
+    CreatePlanRequest:
+      type: object
+      required: [action]
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [pool.create]
+        pool: { $ref: "#/components/schemas/PoolCreateParams" }
+    Fingerprint:
+      type: object
+      required: [byId, serial, sizeBytes]
+      properties:
+        byId: { type: string }
+        serial: { type: string }
+        sizeBytes: { type: integer }
+        wwn: { type: string }
+    Preview:
+      type: object
+      required: [id, action, state, summary, commands, confirmText, confirmKind, disks, createdAt, expiresAt]
+      properties:
+        id: { type: string }
+        action: { type: string, enum: [pool.create] }
+        state:
+          type: string
+          enum: [ready, running, done, failed, cancelled, expired]
+        summary:
+          type: object
+          description: Klartext-Vorschau; Aufbau hängt von action ab (pool.create → PoolCreateSummary)
+        commands:
+          type: array
+          description: Exakte Befehle (argv), die beim Ausführen laufen – ohne Shell
+          items:
+            type: array
+            items: { type: string }
+        confirmText:
+          type: string
+          description: Muss beim Ausführen exakt eingetippt werden
+        confirmKind:
+          type: string
+          enum: [pool, text]
+        disks:
+          type: array
+          description: Seriennummer und Größe, die direkt vor der Ausführung erneut geprüft werden
+          items: { $ref: "#/components/schemas/Fingerprint" }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        jobId: { type: string }
+        error: { type: string }
+    Job:
+      type: object
+      required: [id, kind, state, progress, message, createdAt]
+      properties:
+        id: { type: string }
+        kind: { type: string, examples: [pool.create] }
+        state:
+          type: string
+          enum: [running, done, failed]
+        progress: { type: number, minimum: 0, maximum: 1 }
+        message: { type: string }
+        planId: { type: string }
+        result: { type: object }
+        error: { type: string }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+    AuditEntry:
+      type: object
+      required: [id, at, userName, ip, action, event, hash]
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        userId: { type: integer }
+        userName: { type: string }
+        ip: { type: string }
+        action: { type: string, examples: [pool.create, auth.setup] }
+        event: { type: string, examples: [planned, started, command, done, failed, rejected, cancelled, interrupted] }
+        planId: { type: string }
+        detail: { type: object }
+        hash:
+          type: string
+          description: SHA-256 über den Eintrag und den Hash des Vorgängers

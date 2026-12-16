@@ -1,0 +1,176 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"oraos/internal/plans"
+	"oraos/internal/store"
+)
+
+// Ablauf jeder verändernden Platten-/Pool-Aktion (Regel 2):
+//  1. POST /plans           → Trockenlauf: Vorschau mit allen Befehlen, nichts passiert
+//  2. POST /plans/{id}/execute mit {"confirm": "<Pool-Name bzw. Seriennummer>"}
+//     → 202 mit Auftrag; der Plan prüft Seriennummer und Größe erneut (Regel 4)
+//  3. GET /jobs/{id}        → Fortschritt und Ergebnis
+// Jeder Schritt landet im Audit-Log.
+
+type createPlanRequest struct {
+	Action string                  `json:"action"`
+	Pool   *plans.PoolCreateParams `json:"pool,omitempty"`
+}
+
+// POST /plans
+func (s *Server) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
+	var req createPlanRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	var (
+		p   *plans.Preview
+		err error
+	)
+	switch req.Action {
+	case plans.ActionPoolCreate:
+		if req.Pool == nil {
+			writeError(w, http.StatusBadRequest, codeBadRequest, "Angaben zum Pool fehlen (Feld „pool“).")
+			return
+		}
+		p, err = s.Plans.PreviewPoolCreate(r.Context(), actorOf(r), *req.Pool)
+	default:
+		writeError(w, http.StatusBadRequest, "unknown_action", "Unbekannte Aktion.")
+		return
+	}
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/plans/"+p.ID)
+	writeJSON(w, http.StatusCreated, p)
+}
+
+// GET /plans/{id}
+func (s *Server) handleGetPlan(w http.ResponseWriter, r *http.Request) {
+	p, err := s.Plans.Get(r.Context(), actorOf(r), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+// DELETE /plans/{id} – Plan verwerfen (nur solange er noch nicht läuft).
+func (s *Server) handleCancelPlan(w http.ResponseWriter, r *http.Request) {
+	if err := s.Plans.Cancel(r.Context(), actorOf(r), r.PathValue("id")); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type executeRequest struct {
+	Confirm string `json:"confirm"`
+}
+
+type executeResponse struct {
+	JobID string `json:"jobId"`
+	Job   jobDTO `json:"job"`
+}
+
+// POST /plans/{id}/execute
+func (s *Server) handleExecutePlan(w http.ResponseWriter, r *http.Request) {
+	var req executeRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	job, err := s.Plans.Execute(r.Context(), actorOf(r), r.PathValue("id"), req.Confirm)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+	writeJSON(w, http.StatusAccepted, executeResponse{JobID: job.ID, Job: toJob(job)})
+}
+
+// queryInt liest einen ganzzahligen Query-Parameter (leer = def).
+func queryInt(r *http.Request, name string, def int64) (int64, bool) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return def, true
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	return n, err == nil && n >= 0
+}
+
+// GET /jobs?limit=
+func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+	limit, ok := queryInt(r, "limit", 50)
+	if !ok || limit > 200 {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "limit muss zwischen 1 und 200 liegen.")
+		return
+	}
+	jobs, err := s.Store.ListJobs(r.Context(), int(limit))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	out := make([]jobDTO, 0, len(jobs))
+	for _, j := range jobs {
+		out = append(out, toJob(j))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": out})
+}
+
+// GET /jobs/{id}
+func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
+	j, err := s.Store.JobByID(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "job_not_found", "Diesen Auftrag gibt es nicht.")
+		return
+	}
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toJob(j))
+}
+
+// GET /audit?beforeId=&limit= – neueste zuerst; nextBeforeId blättert weiter.
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	before, ok1 := queryInt(r, "beforeId", 0)
+	limit, ok2 := queryInt(r, "limit", 100)
+	if !ok1 || !ok2 || limit > 500 {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Ungültige Parameter (beforeId ≥ 0, limit 1–500).")
+		return
+	}
+	entries, err := s.Store.AuditList(r.Context(), before, int(limit))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	out := make([]auditDTO, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, toAudit(e))
+	}
+	resp := map[string]any{"entries": out}
+	if n := len(entries); n > 0 && entries[n-1].ID > 1 {
+		resp["nextBeforeId"] = entries[n-1].ID
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// GET /audit/verify – prüft die Hash-Kette des Audit-Logs.
+func (s *Server) handleAuditVerify(w http.ResponseWriter, r *http.Request) {
+	n, err := s.Store.VerifyAudit(r.Context())
+	if errors.Is(err, store.ErrAuditChain) {
+		s.log.Error("Audit-Kette beschädigt", "err", err)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "entries": n, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": n})
+}

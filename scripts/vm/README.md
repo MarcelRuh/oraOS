@@ -111,6 +111,25 @@ Die Datenplatten wachsen beim Schreiben. Die abweichende fünfte Kapazität dien
 
    Nach dem Test wieder stoppen. `-Action restore` lädt den gesamten Stand `clean`, einschließlich Systemplatte und Daten. Für einen Test mit derselben Installation und fünf leeren Datenplatten stattdessen `-Action reset-disks` wählen. Danach die VM wieder starten. Alte VHDX verbleiben für Prüfpunkte im VM-Ordner. `-Action destroy` entfernt die gestoppte VM samt Ordner nach Bestätigung (`-Yes` für Automatisierung).
 
+## Automatischer Integrationstest (`oraos-itest.sh`)
+
+Für `make test-integration` braucht es keine der VMs oben. `oraos-itest.sh` baut einmalig ein schlankes Gast-Image und startet für jeden Lauf eine Wegwerf-VM. Darin laufen der echte `orad` und echtes OpenZFS. Das klappt mit KVM und ohne KVM per TCG, also auch in Containern ohne `/dev/kvm`. Unter TCG dauert ein Lauf etwa 2 Minuten.
+
+```bash
+sudo apt install mmdebstrap qemu-system-x86 qemu-utils e2fsprogs
+make itest-image        # einmalig, ca. 15–30 Min. (zfs-dkms wird gebaut)
+make test-integration   # bootet die VM, testet, schaltet ab
+make itest-clean        # Image und Protokolle löschen
+```
+
+- **Image:** `~/.cache/oraos-itest` (änderbar über `ORAOS_ITEST_DIR`). Der Bau braucht `sudo` für mmdebstrap.
+- **Gast-Skript:** Jeder Lauf überträgt Gast-Skript und Dienst per `debugfs` neu ins Image. Änderungen daran erfordern also keinen Neubau.
+- **Platten:** Für jeden Lauf entstehen neue, leere qcow2-Platten: `ORA-SYSTEM` als virtio, `ORA-DATA-1…5` als SCSI. Hinzu kommt ein Overlay über dem Image. Nach dem Lauf werden alle gelöscht.
+- **Ergebnis:** Test und `orad` kommen über eine 9p-Freigabe in den Gast. Protokolle und Konsole landen in `last-run/`.
+- **Beschleunigung:** `ORAOS_ACCEL=tcg` erzwingt Software-Emulation. Außerdem lassen sich `ORAOS_ITEST_MEM` und `ORAOS_ITEST_TIMEOUT` setzen.
+
+Einzelheiten zum Prüfumfang stehen in [`tests/integration/README.md`](../../tests/integration/README.md).
+
 ## Was die Provisionierung prüft
 
 `provision-guest.sh` läuft als root im Gast, prüft Debian-Version, Virtualisierung und die sechs sichtbaren Festplatten. Es ergänzt die Paketquellen, installiert die NAS-Werkzeuge und lädt das ZFS-Kernelmodul. Das kann beim ersten Mal einige Minuten dauern. Falls Debian inzwischen einen neueren Kernel installiert hat und sich ZFS im laufenden Kernel nicht laden lässt, den Gast neu starten und denselben Provisionierungsbefehl wiederholen.

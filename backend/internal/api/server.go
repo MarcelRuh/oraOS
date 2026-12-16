@@ -1,56 +1,149 @@
 // Package api stellt die REST-API von orad bereit (Präfix /api/v1).
 //
-// Phase 0 enthält nur das Gerüst: Routing, einheitliches Fehlerformat,
-// Sicherheits-Header, Request-Log und Panic-Schutz. Die fachlichen Endpunkte
-// (Platten, Pools, …) kommen ab Phase 1 hinzu; ihre verbindliche Beschreibung
-// steht in backend/api/openapi.yaml.
+// Die verbindliche Beschreibung steht in backend/api/openapi.yaml; ein Test
+// gleicht sie mit den registrierten Routen ab. Sicherheitsrelevant:
+//   - Sitzung nur per HttpOnly-Cookie, SameSite=Strict (unter TLS __Host-).
+//   - Jede verändernde Anfrage braucht X-CSRF-Token, ein passendes Origin
+//     bzw. Sec-Fetch-Site und JSON als Inhaltstyp (Regel 7).
+//   - Rate-Limits im Speicher zusätzlich zur Login-Sperre in der Datenbank.
+//   - Platten, Pools, Pläne, Aufträge und Audit nur für Administratoren.
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"oraos/internal/auth"
+	"oraos/internal/disks"
+	"oraos/internal/plans"
+	"oraos/internal/smart"
+	"oraos/internal/store"
+	"oraos/internal/sysexec"
 	"oraos/internal/version"
 )
 
+// DiskScanner liest den Plattenbestand. *disks.Scanner erfüllt es.
+type DiskScanner interface {
+	Scan(ctx context.Context) (*disks.Inventory, error)
+	Identify(ctx context.Context) (*disks.Inventory, error)
+}
+
+// Deps sind die Abhängigkeiten der Handler.
+type Deps struct {
+	Log   *slog.Logger
+	Store *store.Store
+	Auth  *auth.Manager
+	Plans *plans.Service
+	Disks DiskScanner
+	SMART *smart.Service
+	Run   sysexec.Runner // nur lesende Befehle (zpool list/status)
+	// Spec ist die OpenAPI-Beschreibung (ausgeliefert unter /api/v1/openapi.yaml).
+	Spec []byte
+	// Now ist austauschbar für Tests.
+	Now func() time.Time
+}
+
 // Server bündelt die Abhängigkeiten der HTTP-Handler.
 type Server struct {
+	Deps
 	log     *slog.Logger
 	mux     *http.ServeMux
 	started time.Time
+	routes  []string // "GET /api/v1/…" – für den Abgleich mit der Spezifikation
+
+	loginLimit *limiter // Login und Einrichtung je IP
+	writeLimit *limiter // verändernde Anfragen je Sitzung
+	planLimit  *limiter // Trockenläufe (volle Inventur) je Sitzung
+	execLimit  *limiter // Ausführen von Plänen je Sitzung
 }
 
 // New erzeugt den API-Server mit allen Routen.
-func New(log *slog.Logger) *Server {
-	s := &Server{log: log, mux: http.NewServeMux(), started: time.Now()}
-	s.routes()
+func New(d Deps) *Server {
+	if d.Log == nil {
+		d.Log = slog.New(slog.DiscardHandler)
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	s := &Server{
+		Deps: d, log: d.Log, mux: http.NewServeMux(), started: d.Now(),
+		loginLimit: newLimiter(10, time.Minute, d.Now),
+		writeLimit: newLimiter(120, time.Minute, d.Now),
+		planLimit:  newLimiter(30, time.Minute, d.Now),
+		execLimit:  newLimiter(10, time.Minute, d.Now),
+	}
+	s.register()
 	return s
 }
 
-func (s *Server) routes() {
-	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
-	s.mux.HandleFunc("GET /api/v1/version", s.handleVersion)
+func (s *Server) handle(pattern string, h http.HandlerFunc) {
+	s.routes = append(s.routes, pattern)
+	s.mux.HandleFunc(pattern, h)
+}
+
+func (s *Server) register() {
+	// Öffentlich.
+	s.handle("GET /api/v1/health", s.handleHealth)
+	s.handle("GET /api/v1/version", s.handleVersion)
+	s.handle("GET /api/v1/openapi.yaml", s.handleSpec)
+	s.handle("GET /api/v1/auth/csrf", s.handleCSRF)
+	s.handle("POST /api/v1/auth/login", s.preLogin(s.handleLogin))
+	s.handle("GET /api/v1/setup", s.handleSetupStatus)
+	s.handle("POST /api/v1/setup", s.preLogin(s.handleSetup))
+
+	// Mit Sitzung.
+	s.handle("GET /api/v1/auth/session", s.authed(s.handleSession))
+	s.handle("POST /api/v1/auth/logout", s.authed(s.handleLogout))
+
+	// Nur Administratoren.
+	s.handle("GET /api/v1/disks", s.admin(s.handleDisks))
+	s.handle("GET /api/v1/disks/{id}/smart", s.admin(s.handleDiskSMART))
+	s.handle("GET /api/v1/pools", s.admin(s.handlePools))
+	s.handle("POST /api/v1/pools/layouts", s.admin(s.handleLayouts))
+	s.handle("POST /api/v1/plans", s.admin(s.limited(s.planLimit, s.handleCreatePlan)))
+	s.handle("GET /api/v1/plans/{id}", s.admin(s.handleGetPlan))
+	s.handle("DELETE /api/v1/plans/{id}", s.admin(s.handleCancelPlan))
+	s.handle("POST /api/v1/plans/{id}/execute", s.admin(s.limited(s.execLimit, s.handleExecutePlan)))
+	s.handle("GET /api/v1/jobs", s.admin(s.handleJobs))
+	s.handle("GET /api/v1/jobs/{id}", s.admin(s.handleJob))
+	s.handle("GET /api/v1/audit", s.admin(s.handleAudit))
+	s.handle("GET /api/v1/audit/verify", s.admin(s.handleAuditVerify))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 }
 
+// Routes liefert die registrierten Routen ("METHODE /pfad").
+func (s *Server) Routes() []string { return append([]string(nil), s.routes...) }
+
 // Handler liefert den vollständigen HTTP-Handler inklusive Middleware.
-// Reihenfolge von außen nach innen: Panic-Schutz → Log → Sicherheits-Header → Routing.
+// Reihenfolge von außen nach innen: Panic-Schutz → Log → Sicherheits-Header
+// → Herkunftsprüfung (CSRF) → Routing.
 func (s *Server) Handler() http.Handler {
-	return s.recoverer(s.requestLog(securityHeaders(plainErrorsToJSON(s.mux))))
+	return s.recoverer(s.requestLog(securityHeaders(s.checkOrigin(plainErrorsToJSON(s.mux)))))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":        "ok",
-		"uptimeSeconds": int64(time.Since(s.started).Seconds()),
+		"uptimeSeconds": int64(s.Now().Sub(s.started).Seconds()),
 	})
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, version.Get())
+}
+
+func (s *Server) handleSpec(w http.ResponseWriter, _ *http.Request) {
+	if len(s.Spec) == 0 {
+		writeError(w, http.StatusNotFound, "not_found", "Keine API-Beschreibung vorhanden.")
+		return
+	}
+	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(s.Spec)
 }
 
 // ErrorBody ist das einheitliche Fehlerformat der API.
@@ -71,6 +164,7 @@ type ErrorDetail struct {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

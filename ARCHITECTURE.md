@@ -269,6 +269,10 @@ eine Shell auf. Zwei Schutzschichten:
    Shell-Namen als Zeichenkette – auch zusammengesetzt wie `"ba" + "sh"` –
    irgendwo im Code sind Fehler. Werte, die erst zur Laufzeit entstehen,
    kann diese Prüfung nicht sehen; dafür ist Schicht 1 da.
+   Einzige Ausnahme von der Paketgrenze: VM-Integrationstests
+   (`internal/itest/*_test.go`, die nur mit Build-Tag `integration` bauen).
+   Sie rufen `zpool`/`mkfs.ext4` als unabhängige Gegenprobe auf und landen nie
+   im `orad`-Binary. Das Shell-Verbot gilt auch für sie.
 
 ```go
 // Skizze – jeder erlaubte Befehl ist fest beschrieben.
@@ -702,13 +706,17 @@ pro App snapshotten.
   `{"error":{"code":"pool_name_taken","message":"Diesen Namen gibt es schon."}}`.
   `code` ist stabil (für Programme und Übersetzungen), `message` ist für
   Menschen und folgt der Sprache des Kontos.
-- **OpenAPI 3.1** in `backend/api/openapi.yaml` ist die Vertragsquelle.
-  *Geplant (Phase 1):* Auslieferung unter `/api/v1/openapi.yaml` und ein Test,
-  der die registrierten Routen mit der Spezifikation vergleicht. In Phase 0
-  gibt es beides noch nicht.
+- **OpenAPI 3.1** in `backend/api/openapi.yaml` ist die Vertragsquelle. Sie
+  wird unter `/api/v1/openapi.yaml` ausgeliefert; ein Test
+  (`internal/api/spec_test.go`) vergleicht die registrierten Routen mit der
+  Spezifikation.
 - Lang laufende Aktionen: `202 Accepted` + Auftrags-ID, Fortschritt per
   WebSocket bzw. `GET /api/v1/jobs/{id}`.
-- Bereits vorhanden (Phase 0): `GET /api/v1/health`, `GET /api/v1/version`.
+- Vorhanden (Phase 1): Gesundheit/Version, Einrichtung (`/setup`),
+  Anmeldung/Sitzung/CSRF (`/auth/*`), Platten + SMART (`/disks`), Pools und
+  Layout-Empfehlung (`/pools`, `/pools/layouts`), Trockenlauf-Pläne
+  (`/plans`, `/plans/{id}/execute`), Aufträge (`/jobs`) und Audit-Log
+  (`/audit`, `/audit/verify`). Details in der OpenAPI-Datei.
 
 ---
 
@@ -737,7 +745,7 @@ oraos/
 │   └── live-build/        ISO (Phase 5)
 ├── .github/workflows/     CI (Tests, Paket) und Release (Tag vX.Y.Z → GitHub-Release)
 ├── scripts/vm/            Test-VM (QEMU/KVM und Hyper-V)
-├── tests/integration/     Integrationstests (laufen in der VM, als root)
+├── tests/integration/     Hinweise zu den Integrationstests (Code: backend/internal/itest)
 └── docs/adr/              Architektur-Entscheidungen
 ```
 
@@ -752,7 +760,7 @@ läuft in der Test-VM (1 Systemplatte + 5 Datenplatten, siehe
 | Ebene | Was | Wo | Befehl |
 |---|---|---|---|
 | Unit-Tests | Platz-Berechnung, Empfehlung, Paarbildung, Validierung, Befehlsaufbau, Parser (mit aufgezeichneten JSON-Ausgaben), Auth | überall (auch ohne ZFS) | `make test` |
-| Integrationstests | echte ZFS-Befehle auf Image-Dateien (`truncate` + `zpool create`), Plan-Ablauf, Ausfall (`zpool offline`), Tausch, Erweiterung | nur in der VM, als root, Build-Tag `integration` | `make test-integration` (Phase 1) |
+| Integrationstests | echter `orad` + echtes OpenZFS in einer Wegwerf-VM (QEMU, mit KVM oder ohne per TCG): Einrichtung, Inventur, Systemplatte gesperrt, Pools anlegen über die API, Regel 3/4/5, Audit, Neustart (`backend/internal/itest`); später Ausfall, Tausch, Erweiterung | Wegwerf-VM (`scripts/vm/oraos-itest.sh`), als root, Build-Tag `integration` | `make itest-image` (einmalig), `make test-integration` |
 | Ausfall-Szenarien | virtuelle Platte im laufenden Betrieb entfernen/ersetzen | VM | `make vm-fail-disk DISK=3`, `make vm-replace-disk DISK=3` |
 | Oberfläche | Komponenten-Tests, später Playwright gegen die VM | Entwickler-PC | ab Phase 2 |
 
@@ -763,8 +771,11 @@ läuft in der Test-VM (1 Systemplatte + 5 Datenplatten, siehe
   Systemzugriff getestet.
 - **Prüfungen**: `gofmt`, `go vet`, `shellcheck`; später `eslint`/`tsc`.
 - **Hinweis Entwicklungs-Server:** Der Projekt-Server ist ein LXC-Container
-  ohne KVM und ohne ZFS-Modul. Dort laufen Build und Unit-Tests; die Test-VM
-  und die Integrationstests laufen auf einem Rechner mit KVM oder Hyper-V.
+  ohne KVM und ohne ZFS-Modul. Build und Unit-Tests laufen direkt; der
+  Integrationstest läuft dort in einer QEMU-VM ohne KVM (TCG, langsamer). Das
+  Gast-System baut `oraos-itest.sh image` mit `mmdebstrap` (Debian 13 +
+  `zfs-dkms`), ganz ohne Cloud-Image. Die interaktive Test-VM
+  (`oraos-testvm.sh`) braucht weiterhin KVM oder Hyper-V.
 
 ---
 

@@ -66,6 +66,16 @@ test: test-go lint ## Alle Tests und Prüfungen ausführen
 test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)
 	cd $(BACKEND) && $(GO) test $(RACE) -count=1 ./...
 
+.PHONY: test-integration itest-image itest-clean
+test-integration: check-go ## Integrationstest mit echtem ZFS in Wegwerf-VM (QEMU, auch ohne KVM)
+	scripts/vm/oraos-itest.sh run
+
+itest-image: ## Gast-Image für den Integrationstest bauen (einmalig, braucht sudo + mmdebstrap)
+	scripts/vm/oraos-itest.sh image
+
+itest-clean: ## Arbeitsordner des Integrationstests löschen
+	scripts/vm/oraos-itest.sh clean
+
 .PHONY: lint
 lint: lint-go lint-shell ## Code-Prüfungen (gofmt, go vet, Regel 6, shellcheck)
 

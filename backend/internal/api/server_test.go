@@ -13,7 +13,7 @@ import (
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ts := httptest.NewServer(New(log).Handler())
+	ts := httptest.NewServer(New(Deps{Log: log}).Handler())
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -93,7 +93,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 func TestPanicIsRecovered(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(log)
+	s := New(Deps{Log: log})
 	s.mux.HandleFunc("GET /api/v1/test-panic", func(http.ResponseWriter, *http.Request) { panic("absichtlich") })
 
 	rec := httptest.NewRecorder()
@@ -111,7 +111,7 @@ func TestPanicIsRecovered(t *testing.T) {
 // die Verbindung wird abgebrochen und der Client sieht einen Fehler.
 func TestPanicAfterWriteAbortsResponse(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(log)
+	s := New(Deps{Log: log})
 	s.mux.HandleFunc("GET /api/v1/test-panic-late", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusOK)
@@ -141,7 +141,7 @@ func TestPanicAfterWriteAbortsResponse(t *testing.T) {
 // kommen, kein Verbindungsabbruch.
 func TestPanicAfterEarlyHintsStillReturnsJSON(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(log)
+	s := New(Deps{Log: log})
 	s.mux.HandleFunc("GET /api/v1/test-panic-hints", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Link", "</app.css>; rel=preload; as=style")
 		w.WriteHeader(http.StatusEarlyHints)

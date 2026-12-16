@@ -46,6 +46,10 @@ func TestRule6DetectsViolations(t *testing.T) {
 		{"internal/sysexec/helper/run.go", "paketgrenze", `"os/exec"`},
 		{"internal/smart/concat.go", "shell", "/bin/bash"},
 		{"internal/smart/concat.go", "shell", "zsh -c"},
+		{"internal/itest/helper.go", "paketgrenze", `"os/exec"`},
+		{"internal/itest/notag_test.go", "paketgrenze", `"os/exec"`},
+		{"internal/itest/ortag_test.go", "paketgrenze", `"os/exec"`},
+		{"internal/itest/shell_test.go", "shell", "/bin/sh"},
 	}
 	for _, w := range want {
 		found := false
