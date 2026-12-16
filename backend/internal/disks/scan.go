@@ -27,9 +27,29 @@ type Scanner struct {
 	// DevMode erlaubt in der Entwicklungs-VM die WWN statt der
 	// Seriennummer (Vorschlag §18, nur mit ORAOS_DEV=1).
 	DevMode bool
-	Log     *slog.Logger
-	Now     func() time.Time
+	// LiveMedium ist der Einhängepunkt des Installationsmediums, wenn
+	// oraOS als Live-System läuft (Installer). Ist / dann ein overlay,
+	// gilt die Platte hinter LiveMedium als Systemplatte.
+	LiveMedium string
+	Log        *slog.Logger
+	Now        func() time.Time
 }
+
+// MountedReason ist der Sperrgrund für ein eingehängtes Dateisystem.
+func MountedReason(target string) string { return "Ist eingehängt (" + target + ")." }
+
+// ParseMountedReason liest das Ziel aus einem MountedReason. Der Installer
+// erkennt daran, dass „seine“ Platte nur unter seinem Zielordner hängt.
+func ParseMountedReason(r string) (string, bool) {
+	const pre, suf = "Ist eingehängt (", ")."
+	if !strings.HasPrefix(r, pre) || !strings.HasSuffix(r, suf) || len(r) <= len(pre)+len(suf) {
+		return "", false
+	}
+	return r[len(pre) : len(r)-len(suf)], true
+}
+
+// LiveMediumReason steht an der Platte, von der der Installer läuft.
+const LiveMediumReason = "Installationsmedium von oraOS (Stick/DVD)."
 
 // NewScanner erzeugt einen Scanner mit den echten Systemfunktionen.
 func NewScanner(run sysexec.Runner, devMode bool, log *slog.Logger) *Scanner {
@@ -82,7 +102,8 @@ type scanState struct {
 	sysWhy   map[string][]string // kname → Gründe „Systemplatte“
 	poolOf   map[string]string   // kname → importierter Pool
 	failWhy  []string
-	quiet    bool // im Container: Sperrgründe nur ins Debug-Protokoll
+	quiet    bool   // im Container: Sperrgründe nur ins Debug-Protokoll
+	live     string // Einhängepunkt des Installationsmediums (nur Installer)
 	mounts   []mountEntry
 	pools    map[string]*zfs.Pool
 	resolve  func(string) (string, error)
@@ -136,6 +157,7 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 		log:      log,
 		sysPools: map[string]bool{},
 		quiet:    inv.Container != "",
+		live:     s.LiveMedium,
 	}
 	if st.resolve == nil {
 		st.resolve = filepath.EvalSymlinks
@@ -309,6 +331,10 @@ func (st *scanState) markSystemMounts() {
 				continue
 			}
 			found = true
+			if t.target == "/" && m.FSType == "overlay" && st.live != "" {
+				st.markLiveMedium()
+				continue
+			}
 			if !st.markSource(m, t.reason) {
 				if t.target == "/" || strings.HasPrefix(m.Source, "/dev/") || m.FSType == "zfs" {
 					st.failClosed("Herkunft von %s nicht bestimmbar (%s, %s)", t.target, m.Source, m.FSType)
@@ -319,6 +345,17 @@ func (st *scanState) markSystemMounts() {
 			st.failClosed("Das Wurzeldateisystem / ist nicht eingehängt")
 		}
 	}
+}
+
+// markLiveMedium markiert im Live-System die Platte, von der gestartet
+// wurde. Ohne sie wäre jede Platte ein mögliches Ziel – also fail-closed.
+func (st *scanState) markLiveMedium() {
+	for _, m := range st.mounts {
+		if m.Target == st.live && st.markSource(m, LiveMediumReason) {
+			return
+		}
+	}
+	st.failClosed("Das Installationsmedium (%s) wurde nicht gefunden", st.live)
 }
 
 // markSource markiert die Geräte hinter einem Einhängepunkt als System.
@@ -479,7 +516,7 @@ func (st *scanState) classify(t *node, links map[string]string, devMode bool) (*
 				if m == nil || *m == "" {
 					continue
 				}
-				why := "Ist eingehängt (" + *m + ")."
+				why := MountedReason(*m)
 				if *m == "[SWAP]" {
 					why = "Wird als Auslagerungsspeicher (Swap) genutzt."
 				}

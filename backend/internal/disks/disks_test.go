@@ -735,3 +735,91 @@ func TestParseSwapsAndFindmnt(t *testing.T) {
 		t.Error("leere findmnt-Ausgabe muss scheitern")
 	}
 }
+
+// liveSystem: Installer vom USB-Stick (sdb), Zielplatte sda.
+func liveSystem(mediumMounted bool) env {
+	mounts := []mountEntry{
+		{Target: "/", Source: "overlay", FSType: "overlay", MajMin: "0:30"},
+		{Target: "/run", Source: "tmpfs", FSType: "tmpfs", MajMin: "0:25"},
+		{Target: "/run/live/rootfs/filesystem.squashfs", Source: "/dev/loop0", FSType: "squashfs", MajMin: "7:0"},
+	}
+	if mediumMounted {
+		mounts = append(mounts, mountEntry{Target: "/run/live/medium", Source: "/dev/sdb1", FSType: "iso9660", MajMin: "8:17"})
+	}
+	return env{
+		lsblk: lsblkJSON(
+			dv{Name: "/dev/sda", Type: "disk", MajMin: "8:0", Size: 500_107_862_016, Serial: "S1SYS0001", Model: "Samsung SSD 870 EVO 500GB", Tran: "sata"},
+			dv{Name: "/dev/sdb", Type: "disk", MajMin: "8:16", Size: 32_000_000_000, Serial: "USB0001", Model: "Stick", Tran: "usb", PTType: "dos", Kids: []dv{
+				{Name: "/dev/sdb1", Type: "part", MajMin: "8:17", Size: 1_500_000_000, FSType: "iso9660", Mounts: []string{"/run/live/medium"}},
+				{Name: "/dev/sdb2", Type: "part", MajMin: "8:18", Size: 5_000_000, FSType: "vfat"},
+			}},
+			dv{Name: "/dev/loop0", Type: "loop", MajMin: "7:0", Size: 1_000_000_000, FSType: "squashfs", Mounts: []string{"/run/live/rootfs/filesystem.squashfs"}},
+		),
+		mounts: mounts,
+		links: map[string]string{
+			by + "ata-Samsung_SSD_870_EVO_500GB_S1SYS0001": "/dev/sda",
+			by + "usb-Stick_USB0001-0:0":                   "/dev/sdb",
+		},
+	}
+}
+
+func TestScanLiveMedium(t *testing.T) {
+	for _, mounted := range []bool{true, false} {
+		s, _ := liveSystem(mounted).build(t)
+		s.LiveMedium = "/run/live/medium"
+		inv, err := s.Identify(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !mounted {
+			if !inv.FailClosed {
+				t.Fatal("ohne eingehängtes Medium muss die Inventur fail-closed sein")
+			}
+			wantRole(t, inv, "/dev/sda", RoleBlocked, "")
+			continue
+		}
+		if inv.FailClosed {
+			t.Fatalf("Live-System: FailClosed, Warnungen %v", inv.Warnings)
+		}
+		wantRole(t, inv, "/dev/sdb", RoleSystem, LiveMediumReason)
+		wantRole(t, inv, "/dev/sda", RoleAvailable, "")
+	}
+
+	// Ohne LiveMedium bleibt ein overlay-/ wie bisher fail-closed.
+	s, _ := liveSystem(true).build(t)
+	inv, err := s.Identify(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inv.FailClosed {
+		t.Fatal("overlay-/ ohne LiveMedium muss fail-closed sein")
+	}
+}
+
+// Start von DVD (QEMU -cdrom): Quelle des Mediums ist /dev/sr0. Das Laufwerk
+// wird nicht angezeigt, die Inventur bleibt aber gültig.
+func TestScanLiveMediumDVD(t *testing.T) {
+	e := liveSystem(false)
+	e.lsblk = lsblkJSON(
+		dv{Name: "/dev/vda", Type: "disk", MajMin: "254:0", Size: 20_000_000_000, Serial: "ORATEST1", Model: "", Tran: ""},
+		dv{Name: "/dev/sr0", Type: "rom", MajMin: "11:0", Size: 1_500_000_000, Model: "QEMU DVD-ROM", Serial: "QM00003", FSType: "iso9660", Mounts: []string{"/run/live/medium"}},
+		dv{Name: "/dev/loop0", Type: "loop", MajMin: "7:0", Size: 1_000_000_000, FSType: "squashfs", Mounts: []string{"/run/live/rootfs/filesystem.squashfs"}},
+	)
+	e.mounts = append(e.mounts, mountEntry{Target: "/run/live/medium", Source: "/dev/sr0", FSType: "iso9660", MajMin: "11:0"})
+	e.links = map[string]string{by + "virtio-ORATEST1": "/dev/vda"}
+	s, _ := e.build(t)
+	s.LiveMedium = "/run/live/medium"
+	inv, err := s.Identify(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.FailClosed {
+		t.Fatalf("DVD-Start: FailClosed, Warnungen %v", inv.Warnings)
+	}
+	wantRole(t, inv, "/dev/vda", RoleAvailable, "")
+	for _, d := range inv.Disks {
+		if d.DevPath == "/dev/sr0" {
+			t.Fatal("DVD-Laufwerk darf nicht als Platte erscheinen")
+		}
+	}
+}

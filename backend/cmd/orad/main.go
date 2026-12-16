@@ -5,6 +5,7 @@
 //
 //	orad            Dienst starten (systemd: orad.service)
 //	orad zevent     ZFS-Ereignis an den laufenden Dienst melden (aus dem zedlet)
+//	orad installer  Installationsmodus (Live-ISO, oraos-installer.service)
 //	orad -version   Version anzeigen
 package main
 
@@ -58,6 +59,9 @@ const SetupCodeFile = "setup-code"
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "zevent" {
 		os.Exit(runZevent())
+	}
+	if len(os.Args) > 1 && os.Args[1] == "installer" {
+		os.Exit(runInstaller(os.Args[2:]))
 	}
 	os.Exit(run(os.Args[1:]))
 }

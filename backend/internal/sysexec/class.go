@@ -124,6 +124,10 @@ func classify(p Program, args []string) Class {
 		}
 	case Docker:
 		return classifyDocker(args)
+	case Mount:
+		return classifyMount(args)
+	case Umount:
+		return classifyUmount(args)
 	}
 	return Destroy
 }

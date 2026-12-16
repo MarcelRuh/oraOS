@@ -34,7 +34,11 @@ func FS() fs.FS {
 // Handler liefert Dateien aus files aus. Unbekannte Pfade ohne Dateiendung
 // bekommen index.html (Routing im Browser). Gehashte Dateien unter /assets/
 // dürfen dauerhaft im Browser-Cache liegen, index.html nie.
-func Handler(files fs.FS) http.Handler {
+func Handler(files fs.FS) http.Handler { return HandlerIndex(files, "index.html") }
+
+// HandlerIndex ist Handler mit einer anderen Startseite (z. B.
+// installer.html für den Installer der ISO).
+func HandlerIndex(files fs.FS, index string) http.Handler {
 	fileServer := http.FileServerFS(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -43,8 +47,8 @@ func Handler(files fs.FS) http.Handler {
 			return
 		}
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if name == "" || name == "index.html" {
-			serveIndex(w, r, files)
+		if name == "" || name == index {
+			serveIndex(w, r, files, index)
 			return
 		}
 		if st, err := fs.Stat(files, name); err == nil && !st.IsDir() && !strings.HasPrefix(path.Base(name), ".") {
@@ -60,14 +64,14 @@ func Handler(files fs.FS) http.Handler {
 			http.NotFound(w, r) // fehlende Datei (z. B. altes Asset)
 			return
 		}
-		serveIndex(w, r, files)
+		serveIndex(w, r, files, index)
 	})
 }
 
-func serveIndex(w http.ResponseWriter, r *http.Request, files fs.FS) {
+func serveIndex(w http.ResponseWriter, r *http.Request, files fs.FS, index string) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	b, err := fs.ReadFile(files, "index.html")
+	b, err := fs.ReadFile(files, index)
 	if err != nil {
 		b = []byte(placeholder)
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -37,6 +38,41 @@ func issueText(code string, expires time.Time) string {
 // writeIssue schreibt den Konsolentext atomar und lässt laufende agettys
 // die Anzeige erneuern (wie „agetty --reload“, ohne ein Programm zu starten).
 func writeIssue(path, reload, code string, expires time.Time) error {
+	return writeIssueFile(path, reload, issueText(code, expires))
+}
+
+// installerIssueText baut den Konsolentext im Installationsmodus: Adresse,
+// Zugangscode und Fingerabdruck des Zertifikats (zum Vergleich im Browser).
+func installerIssueText(code, fingerprint string, port int) string {
+	var b strings.Builder
+	b.WriteString("\noraOS-Installer\n")
+	if code == "" {
+		b.WriteString("  Installation am Bildschirm dieses Geräts (Fernzugriff ist aus).\n\n")
+		return b.String()
+	}
+	addr := "https://\\4"
+	if port != 0 && port != 443 {
+		addr += ":" + strconv.Itoa(port)
+	}
+	b.WriteString("  Installation am Bildschirm dieses Geräts oder im Browser:\n")
+	fmt.Fprintf(&b, "  %s\n\n", addr)
+	fmt.Fprintf(&b, "  Zugangscode: %s\n", strings.ReplaceAll(code, "\\", ""))
+	if fingerprint != "" {
+		// 95 Zeichen passen nicht in eine Konsolenzeile: zwei Hälften.
+		b.WriteString("  Zertifikat (SHA-256):\n")
+		if len(fingerprint) > 48 {
+			fmt.Fprintf(&b, "    %s\n    %s\n", fingerprint[:48], fingerprint[48:])
+		} else {
+			fmt.Fprintf(&b, "    %s\n", fingerprint)
+		}
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// writeIssueFile schreibt text atomar nach path und lässt laufende agettys
+// die Anzeige erneuern (wie „agetty --reload“, ohne ein Programm zu starten).
+func writeIssueFile(path, reload, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -49,7 +85,7 @@ func writeIssue(path, reload, code string, expires time.Time) error {
 		tmp.Close()
 		return err
 	}
-	_, err = tmp.WriteString(issueText(code, expires))
+	_, err = tmp.WriteString(text)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}

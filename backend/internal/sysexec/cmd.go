@@ -7,7 +7,9 @@
 //     typisierten, geprüften Werten (ByID, PoolName, Vdev …). Es gibt keine
 //     Funktion, die eine freie Argumentliste annimmt.
 //   - Jedes Argument, das mit /dev/ beginnt, muss ein gültiger by-id-Pfad auf
-//     eine ganze Platte sein (Regel 3).
+//     eine ganze Platte sein (Regel 3). Einzige Ausnahme: die Installer-
+//     Programme (wipefs, mkfs, mount) dürfen by-id-Partitionen der Zielplatte
+//     ansprechen; sie zählen in Devices() als ihre Platte.
 //   - Ob ein Befehl Daten verändert, berechnet das Paket selbst aus Programm
 //     und Argumenten (nie gespeichert, nie vom Aufrufer gesetzt). Verändernde
 //     Befehle laufen nur mit einer Freigabe im Kontext (WithPermit), deren
@@ -45,6 +47,15 @@ const (
 	Hostnamectl Program = "hostnamectl"
 	Timedatectl Program = "timedatectl"
 	Docker      Program = "docker"
+
+	// Nur für den Installer (orad installer, Live-System).
+	Sgdisk     Program = "sgdisk"
+	MkfsFat    Program = "mkfs.fat"
+	Mke2fs     Program = "mke2fs"
+	Mount      Program = "mount"
+	Umount     Program = "umount"
+	Unsquashfs Program = "unsquashfs"
+	Chroot     Program = "chroot"
 )
 
 // programs ist die Whitelist: Programm-ID → absoluter Pfad (Debian 13).
@@ -65,6 +76,14 @@ var programs = map[Program]string{
 	Hostnamectl: "/usr/bin/hostnamectl",
 	Timedatectl: "/usr/bin/timedatectl",
 	Docker:      "/usr/bin/docker",
+
+	Sgdisk:     "/usr/sbin/sgdisk",
+	MkfsFat:    "/usr/sbin/mkfs.fat",
+	Mke2fs:     "/usr/sbin/mke2fs",
+	Mount:      "/usr/bin/mount",
+	Umount:     "/usr/bin/umount",
+	Unsquashfs: "/usr/bin/unsquashfs",
+	Chroot:     "/usr/sbin/chroot",
 }
 
 // Programs liefert eine Kopie der Whitelist (für Tests und Diagnose).
@@ -110,13 +129,19 @@ func (c Cmd) Args() []string { return slices.Clone(c.args) }
 // Timeout liefert das Zeitlimit.
 func (c Cmd) Timeout() time.Duration { return c.timeout }
 
-// Devices liefert alle Platten, die der Befehl anspricht.
+// Devices liefert alle Platten, die der Befehl anspricht. Partitionen
+// (nur beim Installer erlaubt) zählen als ihre Platte.
 func (c Cmd) Devices() []ByID {
 	var out []ByID
 	for _, a := range c.args {
-		if strings.HasPrefix(a, "/dev/") {
-			out = append(out, ByID(a))
+		if !strings.HasPrefix(a, "/dev/") {
+			continue
 		}
+		if p, err := ParsePart(a); err == nil {
+			out = append(out, p.Disk())
+			continue
+		}
+		out = append(out, ByID(a))
 	}
 	return out
 }
@@ -180,9 +205,19 @@ func (c Cmd) validate() error {
 			return invalid("unzulässiges Argument")
 		}
 		if strings.HasPrefix(a, "/dev/") {
+			if partitionPrograms[c.prog] {
+				if _, err := ParsePart(a); err == nil {
+					continue
+				}
+			}
 			if _, err := ParseByID(a); err != nil {
 				return err
 			}
+		}
+	}
+	if c.prog == Chroot {
+		if err := validateChroot(c.args); err != nil {
+			return err
 		}
 	}
 	if c.timeout < minTimeout || c.timeout > maxTimeout {

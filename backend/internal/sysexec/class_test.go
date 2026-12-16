@@ -108,6 +108,55 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	c, err = WipefsAll(d)
 	add("wipefs", Destroy, c, err)
 
+	// Installer
+	p2 := mustPart(t, d, 2)
+	p3 := mustPart(t, d, 3)
+	c, err = SgdiskZap(d)
+	add("sgdisk zap", Destroy, c, err)
+	c, err = SgdiskLayout(d)
+	add("sgdisk layout", Destroy, c, err)
+	c, err = MkfsFatESP(p2, "0A1B2C3D")
+	add("mkfs.fat", Destroy, c, err)
+	c, err = Mke2fsRoot(p3, "0b7c3a52-2f43-4c3e-9d1b-3c1f2a6b7d8e")
+	add("mke2fs", Destroy, c, err)
+	c, err = MountTargetRoot(p3)
+	add("mount root", Change, c, err)
+	c, err = MountTargetESP(p2)
+	add("mount esp", Change, c, err)
+	for _, dir := range []string{"/dev", "/proc", "/sys"} {
+		c, err = MountTargetBind(dir)
+		add("mount bind "+dir, Change, c, err)
+		c, err = MountTargetSlave(dir)
+		add("mount slave "+dir, Change, c, err)
+	}
+	add("umount", Change, UmountTarget(false), nil)
+	add("umount lazy", Change, UmountTarget(true), nil)
+	add("unsquashfs", Destroy, UnsquashfsTarget(), nil)
+	c, err = AptPurge("live-boot", "cage")
+	add("apt purge", Destroy, c, err)
+	c, err = AptAutoremove()
+	add("apt autoremove", Destroy, c, err)
+	c, err = UpdateInitramfs("6.12.48+deb13-amd64", true)
+	add("initramfs", Destroy, c, err)
+	c, err = DkmsAutoinstall("6.12.48+deb13-amd64")
+	add("dkms", Destroy, c, err)
+	c, err = LocaleGen()
+	add("locale-gen", Destroy, c, err)
+	c, err = SSHKeygenHost()
+	add("ssh-keygen", Destroy, c, err)
+	c, err = GrubInstallBIOS(d)
+	add("grub bios", Destroy, c, err)
+	c, err = GrubInstallEFI()
+	add("grub efi", Destroy, c, err)
+	c, err = UpdateGrub()
+	add("update-grub", Destroy, c, err)
+	c, err = ChrootUseradd("marcel", "/usr/bin/oraos-test-login")
+	add("chroot useradd", Destroy, c, err)
+	c, err = ChrootChpasswd("marcel", "geheim-geheim")
+	add("chroot chpasswd", Destroy, c, err)
+	c, err = ChrootUserdelKiosk()
+	add("chroot userdel", Destroy, c, err)
+
 	for name, tc := range cases {
 		if tc.err != nil {
 			t.Errorf("%s: %v", name, tc.err)
@@ -155,6 +204,17 @@ func TestClassifyFailsClosed(t *testing.T) {
 		{Hostnamectl, []string{"set-icon-name", "x"}},
 		{Timedatectl, []string{"set-time", "2020-01-01"}},
 		{Systemctl, []string{"start", "getty@tty1"}},
+		{Mount, []string{"-t", "ext4", "/dev/disk/by-id/ata-x-part3", "/"}},
+		{Mount, []string{"-t", "ext4", "/dev/disk/by-id/ata-x-part3", TargetRoot + "/../etc"}},
+		{Mount, []string{"-o", "remount,rw", "/"}},
+		{Mount, []string{"--bind", "/", TargetRoot}},
+		{Mount, []string{"--rbind", "/run", TargetRoot + "/run"}},
+		{Mount, []string{"--rbind", "/dev", TargetRoot + "/proc"}},
+		{Mount, []string{"--make-rshared", TargetRoot + "/dev"}},
+		{Mount, []string{"-t", "vfat", "-o", "umask=0000", "/dev/disk/by-id/ata-x-part2", TargetRoot + "/boot/efi"}},
+		{Umount, []string{"-R", "/"}},
+		{Umount, []string{"-a"}},
+		{Umount, []string{"-R", "-l", "/run/live/medium"}},
 	}
 	for _, tc := range cases {
 		if got := classify(tc.p, tc.args); got != Destroy {
