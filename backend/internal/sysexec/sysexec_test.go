@@ -308,6 +308,26 @@ func TestCheckBinary(t *testing.T) {
 	}
 }
 
+func TestExecZFSUnavailableWithoutDevice(t *testing.T) {
+	e := NewExec(nil)
+	e.statFn = func(p string) (os.FileInfo, error) {
+		if p == zfsDevice {
+			return nil, os.ErrNotExist
+		}
+		return fakeInfo{0o755}, nil
+	}
+	for _, c := range []Cmd{ZpoolStatusJSON(), ZfsListAll()} {
+		if _, err := e.Run(context.Background(), c); !errors.Is(err, ErrZFSUnavailable) {
+			t.Errorf("%s: err = %v", c, err)
+		}
+	}
+	// Fehlen die Werkzeuge selbst, bleibt es bei „nicht installiert“.
+	e.statFn = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+	if _, err := e.Run(context.Background(), ZpoolStatusJSON()); !errors.Is(err, ErrProgramMissing) {
+		t.Errorf("ohne zpool: err = %v", err)
+	}
+}
+
 func TestCapBuffer(t *testing.T) {
 	b := &capBuffer{limit: 5}
 	n, err := b.Write([]byte("abc"))

@@ -122,7 +122,7 @@ type poolsResponse struct {
 func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	list, err := s.Run.Run(ctx, sysexec.ZpoolListJSON())
-	if errors.Is(err, sysexec.ErrProgramMissing) {
+	if errors.Is(err, sysexec.ErrProgramMissing) || errors.Is(err, sysexec.ErrZFSUnavailable) {
 		writeJSON(w, http.StatusOK, poolsResponse{Pools: []poolDTO{}})
 		return
 	}

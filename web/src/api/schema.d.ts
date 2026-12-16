@@ -1094,6 +1094,8 @@ export interface components {
             failClosed: boolean;
             warnings?: string[];
             zfsAvailable: boolean;
+            /** @description Container-Art (z. B. "lxc"), wenn oraOS in einem Container läuft – dann verwaltet der Host alle Platten */
+            container?: string;
         };
         SmartAttribute: {
             id: number;
@@ -1752,7 +1754,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Systemwerkzeug fehlt oder antwortet nicht (program_missing, scan_failed, zfs_failed) */
+        /** @description Systemwerkzeug fehlt oder antwortet nicht (program_missing, scan_failed, zfs_failed, zfs_unavailable) */
         Unavailable: {
             headers: {
                 [name: string]: unknown;

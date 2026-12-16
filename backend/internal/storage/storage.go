@@ -110,8 +110,18 @@ func kindOf(d zfs.Dataset) string {
 	}
 }
 
+// noZFS meldet, dass es auf diesem System gar kein ZFS gibt (Werkzeuge
+// fehlen oder Kernelmodul nicht da, z. B. im LXC). Dann gibt es auch keine
+// Ordner und Schnappschüsse – das ist kein Fehler.
+func noZFS(err error) bool {
+	return errors.Is(err, sysexec.ErrProgramMissing) || errors.Is(err, sysexec.ErrZFSUnavailable)
+}
+
 func (s *Service) rawDatasets(ctx context.Context) ([]zfs.Dataset, error) {
 	res, err := s.Run.Run(ctx, sysexec.ZfsListAll())
+	if noZFS(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, svc.Failed("Die Ordnerliste konnte nicht gelesen werden.", err)
 	}
@@ -124,6 +134,9 @@ func (s *Service) rawDatasets(ctx context.Context) ([]zfs.Dataset, error) {
 
 func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
 	res, err := s.Run.Run(ctx, sysexec.ZfsListSnapshots())
+	if noZFS(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, svc.Failed("Die Schnappschüsse konnten nicht gelesen werden.", err)
 	}

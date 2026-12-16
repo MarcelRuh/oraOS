@@ -73,7 +73,8 @@ func Failed(msg string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, sysexec.ErrProgramMissing) || errors.Is(err, context.Canceled) ||
+	if errors.Is(err, sysexec.ErrProgramMissing) || errors.Is(err, sysexec.ErrZFSUnavailable) ||
+		errors.Is(err, context.Canceled) ||
 		errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}

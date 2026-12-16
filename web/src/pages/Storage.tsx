@@ -73,6 +73,15 @@ function PoolsTab() {
 
   if (pools.loading) return <Loading />
   if (pools.error) return <Alert tone="crit">{pools.error}</Alert>
+  if (pools.data && !pools.data.zfsAvailable && inv.data?.container)
+    return (
+      <Alert tone="info" title={t('Speicherverwaltung im Container nicht möglich', 'Storage management is not possible in a container')}>
+        {t(
+          'oraOS läuft in einem Container und kann dort kein ZFS nutzen. Speicher, Ordner, Freigaben und Apps brauchen aber einen ZFS-Speicher. Für den vollen Umfang installiere oraOS direkt auf dem Gerät oder in einer virtuellen Maschine (VM) mit durchgereichten Festplatten.',
+          'oraOS is running in a container and cannot use ZFS there. Storage, folders, shares and apps need ZFS storage, though. For the full feature set, install oraOS directly on the device or in a virtual machine (VM) with passed-through disks.',
+        )}
+      </Alert>
+    )
   if (pools.data && !pools.data.zfsAvailable)
     return (
       <Alert tone="warn" title={t('Speicherverwaltung nicht verfügbar', 'Storage management unavailable')}>

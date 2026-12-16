@@ -334,6 +334,10 @@ func TestScanFailClosed(t *testing.T) {
 		{"zpool antwortet nicht", func(e *env) { e.statusErr = errors.New("/dev/zfs fehlt") }, true, "ZFS antwortet nicht"},
 		{"zpool-Ausgabe kaputt", func(e *env) { e.status = "{kaputt" }, true, "ZFS-Status nicht lesbar"},
 		{"zfs nicht installiert", func(e *env) { e.statusErr = sysexec.ErrProgramMissing }, false, "ZFS ist nicht installiert."},
+		{"ZFS-Modul fehlt", func(e *env) { e.statusErr = sysexec.ErrZFSUnavailable }, false, "ZFS-Kernelmodul ist nicht geladen"},
+		{"Swap virtuell (lxcfs)", func(e *env) {
+			e.swaps = noSwap + "none                                    virtual         8388604         0               0\n"
+		}, false, ""},
 		{"swaps nicht lesbar", func(e *env) { e.swapErr = errors.New("nein") }, true, "Swap"},
 		{"swaps kaputt", func(e *env) { e.swaps = "quatsch\n" }, true, "Swap"},
 		{"Swap-Partition unbekannt", func(e *env) { e.swaps = noSwap + swapLine("/dev/sdz9", "partition") }, true, "Swap-Gerät"},
@@ -384,6 +388,37 @@ func TestScanFailClosed(t *testing.T) {
 				t.Errorf("sdb: %s %v", sdb.Role, sdb.Reasons)
 			}
 		})
+	}
+}
+
+// Im Container (LXC) sieht oraOS die Platten des Hosts, darf sie aber nie
+// anfassen: alle gesperrt, mit einem verständlichen Grund statt der
+// technischen Prüfgründe – und ohne Warnungsflut.
+func TestScanContainer(t *testing.T) {
+	e := failBase()
+	e.container = "lxc\n"
+	e.statusErr = sysexec.ErrZFSUnavailable
+	e.swaps = noSwap + "none                                    virtual         8388604         0               0\n"
+	e.mounts = []mountEntry{{Target: "/", Source: "/dev/mapper/apps-vm--248--disk--0", FSType: "ext4", MajMin: "253:5"}}
+	inv, _ := mustScan(t, e)
+	if inv.Container != "lxc" || !inv.FailClosed {
+		t.Fatalf("Container=%q FailClosed=%v", inv.Container, inv.FailClosed)
+	}
+	if len(inv.Warnings) > 0 {
+		t.Errorf("keine Prüf-Warnungen im Container erwartet: %v", inv.Warnings)
+	}
+	for _, d := range inv.Disks {
+		if d.Role == RoleSystem {
+			continue
+		}
+		if d.Role != RoleBlocked || !slices.Equal(d.Reasons, []string{ContainerReason}) {
+			t.Errorf("%s: %s %v", d.DevPath, d.Role, d.Reasons)
+		}
+	}
+	sdb := disk(t, inv, "/dev/sdb")
+	err := inv.RequireAvailable([]string{sdb.ByID})
+	if !errors.Is(err, ErrNotAvailable) || !strings.Contains(err.Error(), "Container") {
+		t.Errorf("RequireAvailable: %v", err)
 	}
 }
 

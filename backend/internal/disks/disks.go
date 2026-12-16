@@ -106,7 +106,13 @@ type Inventory struct {
 	Warnings   []string `json:"warnings,omitempty"`
 	// ZFSAvailable: zpool ist installiert und antwortet.
 	ZFSAvailable bool `json:"zfsAvailable"`
+	// Container ist die Container-Art (z. B. "lxc"), wenn oraOS in einem
+	// Container läuft. Dann verwaltet der Host die Platten: alle gesperrt.
+	Container string `json:"container,omitempty"`
 }
+
+// ContainerReason steht an jeder Platte, wenn oraOS im Container läuft.
+const ContainerReason = "oraOS läuft in einem Container – diese Platte verwaltet der Host."
 
 // Lookup sucht eine Platte über ihren by-id-Pfad.
 func (inv *Inventory) Lookup(byID string) (*Disk, bool) {
@@ -148,6 +154,9 @@ func (inv *Inventory) Match(fps []Fingerprint) error {
 
 // RequireAvailable prüft, dass alle Platten frei verwendbar sind (Regel 1).
 func (inv *Inventory) RequireAvailable(byIDs []string) error {
+	if inv.Container != "" {
+		return fmt.Errorf("%w oraOS läuft in einem Container (%s) – Platten verwaltet der Host", ErrNotAvailable, inv.Container)
+	}
 	if inv.FailClosed {
 		return fmt.Errorf("%w Systemprüfung unvollständig: %s", ErrNotAvailable, strings.Join(inv.Warnings, "; "))
 	}

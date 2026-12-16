@@ -82,6 +82,7 @@ type scanState struct {
 	sysWhy   map[string][]string // kname → Gründe „Systemplatte“
 	poolOf   map[string]string   // kname → importierter Pool
 	failWhy  []string
+	quiet    bool // im Container: Sperrgründe nur ins Debug-Protokoll
 	mounts   []mountEntry
 	pools    map[string]*zfs.Pool
 	resolve  func(string) (string, error)
@@ -92,6 +93,10 @@ type scanState struct {
 func (st *scanState) failClosed(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	st.failWhy = append(st.failWhy, msg)
+	if st.quiet {
+		st.log.Debug("Plattenprüfung im Container", "grund", msg)
+		return
+	}
 	st.log.Warn("Plattenprüfung unvollständig – alle Platten gesperrt", "grund", msg)
 }
 
@@ -105,6 +110,11 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 		now = s.Now
 	}
 	inv := &Inventory{ScannedAt: now().UTC(), Disks: []*Disk{}}
+	readFile := s.ReadFile
+	if readFile == nil {
+		readFile = os.ReadFile
+	}
+	inv.Container = detectContainer(readFile)
 
 	res, err := s.Run.Run(ctx, sysexec.LsblkJSON())
 	if err != nil {
@@ -125,6 +135,7 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 		resolve:  s.Resolve,
 		log:      log,
 		sysPools: map[string]bool{},
+		quiet:    inv.Container != "",
 	}
 	if st.resolve == nil {
 		st.resolve = filepath.EvalSymlinks
@@ -145,6 +156,12 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	switch {
 	case errors.Is(err, sysexec.ErrProgramMissing):
 		inv.Warnings = append(inv.Warnings, "ZFS ist nicht installiert.")
+	case errors.Is(err, sysexec.ErrZFSUnavailable):
+		// Ohne /dev/zfs kann kein Pool eingehängt sein – also auch keine
+		// Systemplatte auf ZFS. Kein Grund, alles zu sperren.
+		if inv.Container == "" {
+			inv.Warnings = append(inv.Warnings, "ZFS ist installiert, aber das ZFS-Kernelmodul ist nicht geladen.")
+		}
 	case err != nil:
 		st.failClosed("ZFS antwortet nicht: %v", err)
 	default:
@@ -169,10 +186,6 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	}
 
 	// Auslagerungsspeicher.
-	readFile := s.ReadFile
-	if readFile == nil {
-		readFile = os.ReadFile
-	}
 	if b, err := readFile("/proc/swaps"); err != nil {
 		st.failClosed("Der Auslagerungsspeicher (Swap) konnte nicht geprüft werden: %v", err)
 	} else if swaps, err := parseSwaps(b); err != nil {
@@ -212,7 +225,19 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	}
 	markDuplicateSerials(inv.Disks)
 
-	if len(st.failWhy) > 0 {
+	switch {
+	case inv.Container != "":
+		// Im Container sieht oraOS die Platten des Hosts, darf sie aber nie
+		// verändern. Die Einzelgründe (Root auf einem Host-Volume, virtueller
+		// Swap …) sind hier erwartbar und würden nur verwirren.
+		inv.FailClosed = true
+		for _, d := range inv.Disks {
+			if d.Role != RoleSystem {
+				d.Role = RoleBlocked
+				d.Reasons = []string{ContainerReason}
+			}
+		}
+	case len(st.failWhy) > 0:
 		inv.FailClosed = true
 		inv.Warnings = append(inv.Warnings, st.failWhy...)
 		for _, d := range inv.Disks {
@@ -364,6 +389,10 @@ func (st *scanState) markSwaps(swaps []swapEntry) {
 				}
 				st.failClosed("Herkunft der Swap-Datei %s nicht bestimmbar", sw.File)
 			}
+		case "virtual":
+			// lxcfs zeigt im Container den Swap des Hosts als „virtual“ –
+			// dahinter steht kein Gerät in diesem System.
+			continue
 		default:
 			st.failClosed("Unbekannte Swap-Art %q (%s)", sw.Type, sw.File)
 		}
@@ -665,4 +694,18 @@ func markDuplicateSerials(list []*Disk) {
 			}
 		}
 	}
+}
+
+// containerFile schreibt systemd beim Start in einem Container (Inhalt:
+// Container-Art, z. B. "lxc", "docker", "systemd-nspawn").
+const containerFile = "/run/systemd/container"
+
+// detectContainer meldet die Container-Art oder "" (kein Container bzw.
+// nicht feststellbar).
+func detectContainer(readFile func(string) ([]byte, error)) string {
+	b, err := readFile(containerFile)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }

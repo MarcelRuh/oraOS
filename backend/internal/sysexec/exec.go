@@ -19,7 +19,14 @@ var (
 	ErrOutputLimit    = errors.New("Ausgabe zu groß")
 	ErrProgramMissing = errors.New("Programm nicht installiert")
 	ErrUnsafeProgram  = errors.New("Programmdatei ist nicht sicher")
+	// ErrZFSUnavailable: Die ZFS-Werkzeuge sind da, aber der Kernel bietet
+	// kein ZFS an (/dev/zfs fehlt) – typisch in Containern (LXC) oder wenn
+	// das Modul nicht geladen ist. Kein interner Fehler, sondern ein Zustand.
+	ErrZFSUnavailable = errors.New("ZFS ist in diesem System nicht verfügbar")
 )
+
+// zfsDevice ist die Steuerdatei des ZFS-Kernelmoduls.
+const zfsDevice = "/dev/zfs"
 
 // ExitError meldet einen Exit-Code ungleich 0. Das Result ist trotzdem gefüllt.
 type ExitError struct {
@@ -136,6 +143,11 @@ func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	path := programs[c.prog]
 	if err := e.checkBinary(path); err != nil {
 		return Result{}, err
+	}
+	if c.prog == Zpool || c.prog == Zfs {
+		if _, err := e.statFn(zfsDevice); errors.Is(err, os.ErrNotExist) {
+			return Result{}, fmt.Errorf("%s: %w (%s fehlt)", c.prog, ErrZFSUnavailable, zfsDevice)
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

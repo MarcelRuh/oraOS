@@ -97,6 +97,7 @@ type env struct {
 	resolve    map[string]string // weitere Links (/dev/mapper/…)
 	wipefs     map[string]sysexectest.Response
 	dev        bool
+	container  string // Inhalt von /run/systemd/container; leer = keine Datei
 }
 
 func (e env) build(t *testing.T) (*Scanner, *sysexectest.Fake) {
@@ -132,6 +133,9 @@ func (e env) build(t *testing.T) (*Scanner, *sysexectest.Fake) {
 	s := &Scanner{
 		Run: f,
 		ReadFile: func(p string) ([]byte, error) {
+			if p == containerFile && e.container != "" {
+				return []byte(e.container), nil
+			}
 			if p != "/proc/swaps" {
 				return nil, fmt.Errorf("unerwartete Datei %s", p)
 			}

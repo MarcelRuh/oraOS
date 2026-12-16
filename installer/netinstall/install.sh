@@ -18,7 +18,9 @@
 # Bestätigung (siehe ARCHITECTURE.md, Sicherheitsregeln).
 #
 # Optionen (als Umgebungsvariable, z. B. „… | sudo ORAOS_NO_DOCKER=1 bash“):
-#   ORAOS_NO_ZFS=1      ZFS nicht installieren (nur Netzlaufwerke auf vorhandenen Ordnern)
+#   ORAOS_NO_ZFS=1      ZFS nicht installieren (ohne ZFS keine Speicher, Ordner,
+#                       Freigaben und Apps – nur zum Ausprobieren). In einem
+#                       Container (LXC) wird ZFS automatisch übersprungen.
 #   ORAOS_NO_DOCKER=1   Docker nicht installieren (kein App-Store)
 #   ORAOS_BASE_URL=…    andere Quelle (Ordner mit .deb und SHA256SUMS, für Tests)
 
@@ -32,6 +34,18 @@ ORAOS_REPO="${ORAOS_REPO:-@ORAOS_REPO@}"
 say()  { printf '\033[1m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33mHinweis:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31mFehler:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# container_kind gibt die Container-Art aus (z. B. „lxc“) oder nichts.
+container_kind() {
+	local kind=""
+	if command -v systemd-detect-virt >/dev/null; then
+		kind=$(systemd-detect-virt --container 2>/dev/null || true)
+		[[ $kind == none ]] && kind=""
+	elif [[ -r /run/systemd/container ]]; then
+		kind=$(tr -d '[:space:]' </run/systemd/container)
+	fi
+	printf '%s' "$kind"
+}
 
 # fetch URL ZIEL – lädt eine Datei mit curl oder wget.
 fetch() {
@@ -216,6 +230,13 @@ main() {
 	echo "   $deb ok ($expected)"
 
 	export DEBIAN_FRONTEND=noninteractive
+	local ctr
+	ctr=$(container_kind)
+	if [[ -n $ctr && -z ${ORAOS_NO_ZFS:-} ]]; then
+		warn "oraOS läuft in einem Container ($ctr). Das ZFS-Kernelmodul gehört dort dem Host – ZFS wird nicht installiert."
+		warn "Ohne ZFS gibt es keine Speicher, Ordner, Freigaben und Apps. Für den vollen Umfang oraOS in einer VM oder direkt installieren."
+		ORAOS_NO_ZFS=1
+	fi
 	say "2/5 Paketquellen …"
 	if [[ -z ${ORAOS_NO_ZFS:-} ]]; then
 		enable_contrib
@@ -226,7 +247,7 @@ main() {
 		say "3/5 Installiere ZFS …"
 		install_zfs
 	else
-		say "3/5 ZFS übersprungen (ORAOS_NO_ZFS)."
+		say "3/5 ZFS übersprungen${ctr:+ (Container)}."
 	fi
 
 	say "4/5 Installiere oraOS …"

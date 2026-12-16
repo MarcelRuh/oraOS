@@ -157,7 +157,15 @@ export function DisksPage() {
       />
       {inv.loading && <Loading />}
       {inv.error && <Alert tone="crit">{inv.error}</Alert>}
-      {inv.data?.failClosed && (
+      {inv.data?.container && (
+        <Alert tone="info" title={t('oraOS läuft in einem Container', 'oraOS is running in a container')} className="mb-4">
+          {t(
+            `Dieses System läuft als Container (${inv.data.container}). Die Festplatten gehören dem Host und werden dort verwaltet – oraOS zeigt sie nur an und fasst sie nie an.`,
+            `This system runs as a container (${inv.data.container}). The disks belong to the host and are managed there – oraOS only shows them and never touches them.`,
+          )}
+        </Alert>
+      )}
+      {inv.data?.failClosed && !inv.data.container && (
         <Alert tone="warn" title={t('Zur Sicherheit sind alle Platten gesperrt', 'All disks are locked for safety')} className="mb-4">
           {t('Die Systemplatte konnte nicht sicher erkannt werden. Details stehen im Protokoll.', 'The system disk could not be identified safely. Details are in the log.')}
         </Alert>

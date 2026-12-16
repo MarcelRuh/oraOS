@@ -59,6 +59,11 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		s.log.Error("Systemprogramm fehlt", "path", r.URL.Path, "err", err)
 		writeError(w, http.StatusServiceUnavailable, "program_missing",
 			"Ein benötigtes Systemprogramm ist nicht installiert. Details stehen im Systemprotokoll.")
+	case errors.Is(err, sysexec.ErrZFSUnavailable):
+		// Kein interner Fehler: ZFS gibt es hier nicht (z. B. im Container).
+		s.log.Debug("ZFS nicht verfügbar", "path", r.URL.Path, "err", err)
+		writeError(w, http.StatusServiceUnavailable, "zfs_unavailable",
+			"ZFS ist auf diesem System nicht verfügbar (z. B. weil oraOS in einem Container läuft).")
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, codeNotFound, "Nicht gefunden.")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

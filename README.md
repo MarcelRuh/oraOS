@@ -4,7 +4,7 @@
 Debian 13 „Trixie“ (amd64) mit OpenZFS, Docker-App-Store und einer
 Weboberfläche, die ohne Fachwissen bedienbar ist.
 
-> **Status: Testversion 0.1.** Alle geplanten Bausteine sind enthalten und in
+> **Status: Testversion 0.2.** Alle geplanten Bausteine sind enthalten und in
 > VMs getestet. Bitte noch nicht für wichtige Daten ohne Sicherung verwenden –
 > Fehler gern als [Issue](https://github.com/MarcelRuh/oraOS/issues) melden.
 
@@ -78,6 +78,16 @@ stehen in [installer/README.md](installer/README.md).
 sha256sum -c --ignore-missing SHA256SUMS
 sudo apt install ./oraos_X.Y.Z_amd64.deb
 ```
+
+### In einem Container (LXC)?
+
+oraOS lässt sich in einem LXC-Container installieren, kann dort aber **kein
+ZFS** nutzen – das Kernelmodul gehört dem Host. Dann funktionieren nur
+Einrichtung, Oberfläche und System-Funktionen; **Speicher, Ordner, Freigaben
+und Apps nicht**. Das Installationsskript erkennt den Container und lässt ZFS
+dort automatisch weg; die Platten zeigt oraOS nur an und fasst sie nie an.
+Für den vollen Umfang oraOS direkt auf dem Gerät oder in einer **virtuellen
+Maschine mit durchgereichten Festplatten** installieren.
 
 ### Erste Schritte
 

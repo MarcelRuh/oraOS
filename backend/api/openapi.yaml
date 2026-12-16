@@ -1096,7 +1096,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unavailable:
-      description: Systemwerkzeug fehlt oder antwortet nicht (program_missing, scan_failed, zfs_failed)
+      description: Systemwerkzeug fehlt oder antwortet nicht (program_missing, scan_failed, zfs_failed, zfs_unavailable)
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1239,6 +1239,9 @@ components:
           type: array
           items: { type: string }
         zfsAvailable: { type: boolean }
+        container:
+          type: string
+          description: Container-Art (z. B. "lxc"), wenn oraOS in einem Container läuft – dann verwaltet der Host alle Platten
     SmartAttribute:
       type: object
       required: [id, name, value, worst, threshold, raw, rawText, prefailure]
