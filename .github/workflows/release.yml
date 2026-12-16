@@ -1,5 +1,6 @@
 # oraOS – Release bauen und veröffentlichen, sobald ein Tag vX.Y.Z gepusht wird.
-# Ergebnis: GitHub-Release mit oraos_X.Y.Z_amd64.deb, install.sh und SHA256SUMS.
+# Ergebnis: GitHub-Release mit oraos_X.Y.Z_amd64.deb, install.sh und SHA256SUMS;
+# danach baut und testet der Job „iso“ die Installations-ISO und hängt sie an.
 name: Release
 
 on:
@@ -17,7 +18,7 @@ jobs:
   release:
     name: Release veröffentlichen
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -44,6 +45,11 @@ jobs:
           go-version-file: backend/go.mod
           cache: false
 
+      - name: Node.js einrichten
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
       - name: Werkzeuge installieren
         run: |
           set -euo pipefail
@@ -51,7 +57,10 @@ jobs:
           sudo apt-get install -y -q shellcheck
 
       - name: Tests und Lint
-        run: make test
+        run: |
+          set -euo pipefail
+          make test
+          make web-lint
 
       - name: Paket und Installationsskript bauen
         env:
@@ -70,27 +79,63 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          base="https://github.com/${REPO}"
           cat > release-notes.md <<NOTES
-          **Vorschauversion – noch nicht für echte Daten.**
+          **Testversion – bitte noch nicht für wichtige Daten ohne Sicherung verwenden.**
 
-          Dieses Release enthält nur das Grundgerüst des Systemdienstes \`orad\`
-          (Health-Endpunkt, Logging, systemd-Dienst). Pools, Freigaben, Apps und
-          Web-Oberfläche folgen in späteren Phasen. Festplatten werden nicht angefasst.
+          oraOS macht aus einem PC einen Heimserver: Festplatten sicher einrichten,
+          Ordner im Netzwerk freigeben, Apps mit einem Klick installieren, Updates und
+          Sicherung der Einstellungen – alles über die Weboberfläche im Browser.
+          Keine Telemetrie, keine Cloud-Pflicht.
 
-          ### Installation auf Debian 13 (Trixie, amd64)
+          ### Variante 1: Neuinstallation mit der ISO
+
+          1. \`oraos-${VERSION}-amd64.iso\` und \`oraos-${VERSION}-amd64.iso.sha256\` laden
+             und prüfen: \`sha256sum -c oraos-${VERSION}-amd64.iso.sha256\`
+          2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher).
+          3. Vom Stick starten und **„oraOS installieren“** wählen. Gefragt werden nur
+             Benutzerkonto und Zielplatte – **die Zielplatte wird komplett gelöscht.**
+             Ein Netzwerkkabel muss stecken.
+
+          Die ISO wird etwa eine Stunde nach diesem Release automatisch ergänzt.
+          Secure Boot bitte ausschalten (oder den Schlüssel freigeben, siehe
+          [Anleitung](${base}/blob/${TAG}/installer/live-build/README.md)).
+
+          ### Variante 2: Auf einem vorhandenen Debian 13 (Trixie, amd64)
 
           \`\`\`
-          curl -fsSL https://github.com/${REPO}/releases/latest/download/install.sh | sudo bash
+          curl -fsSL ${base}/releases/latest/download/install.sh | sudo bash
           \`\`\`
 
           Oder manuell: \`oraos_${VERSION}_amd64.deb\` und \`SHA256SUMS\` laden,
           \`sha256sum -c --ignore-missing SHA256SUMS\` prüfen, dann
           \`sudo apt install ./oraos_${VERSION}_amd64.deb\`.
 
-          Entfernen: \`sudo apt remove oraos\`
+          ### Erste Schritte
+
+          1. Im Browser **https://oraos.local** öffnen (oder https://IP-Adresse-des-Servers).
+             Die Zertifikatswarnung einmal bestätigen – der Server nutzt ein eigenes Zertifikat.
+          2. Den **Einrichtungs-Code** eingeben. Er steht am Ende der Installation und
+             auf dem Bildschirm des Servers (oder: \`sudo cat /var/lib/oraos/setup-code\`).
+          3. Konto anlegen, dann unter „Speicher“ die Datenplatten einrichten.
+
+          ### Entfernen
+
+          \`sudo apt remove oraos\` – Daten auf den Speicherpools bleiben erhalten.
+
+          Fehler und Wünsche bitte als [Issue](${base}/issues) melden.
           NOTES
           gh release create "$TAG" \
             --repo "$REPO" \
-            --title "oraOS $TAG (Vorschau)" \
+            --title "oraOS $TAG (Testversion)" \
             --notes-file release-notes.md \
             dist/oraos_*_amd64.deb dist/install.sh dist/SHA256SUMS
+
+  iso:
+    name: Installations-ISO
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/iso.yml
+    with:
+      tag: ${{ github.ref_name }}

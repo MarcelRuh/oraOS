@@ -1,0 +1,216 @@
+# oraOS – Installations-ISO bauen und in QEMU testen.
+#  - Aus dem Release-Workflow (workflow_call mit tag): Paket aus dem Release
+#    laden, ISO bauen, testen und an das Release hängen.
+#  - Von Hand (workflow_dispatch ohne tag): aktuellen Stand bauen und testen,
+#    die ISO liegt danach 3 Tage als Artefakt bereit.
+name: ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag (z. B. v0.1.0). Leer = aktuellen Stand nur bauen und testen.'
+        required: false
+        default: ''
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iso-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  iso:
+    name: ISO bauen und testen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Tag prüfen
+        if: inputs.tag != ''
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' hat nicht die Form vX.Y.Z."
+            exit 1
+          fi
+
+      - name: Quellcode holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Speicherplatz schaffen
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          work=/var/tmp/oraos-iso
+          if [ -d /mnt ] && [ "$(df --output=avail -k /mnt | tail -n 1)" -gt 20000000 ]; then work=/mnt/oraos-iso; fi
+          sudo mkdir -p "$work"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          df -h / "$work"
+
+      # --- Paket: aus dem Release oder frisch gebaut --------------------------
+      - name: Paket aus dem Release laden
+        if: inputs.tag != ''
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$REPO" -p 'oraos_*_amd64.deb' -p SHA256SUMS -D dist
+          (cd dist && sha256sum -c --ignore-missing SHA256SUMS)
+
+      - name: Go einrichten
+        if: inputs.tag == ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - name: Node.js einrichten
+        if: inputs.tag == ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Paket bauen
+        if: inputs.tag == ''
+        run: make deb VERSION="0.0.0~ci${{ github.run_number }}"
+
+      # --- ISO ------------------------------------------------------------------
+      - name: ISO bauen (Debian 13, live-build)
+        run: |
+          set -euo pipefail
+          debs=(dist/oraos_*_amd64.deb)
+          [ "${#debs[@]}" -eq 1 ] || { echo "::error::Genau ein Paket erwartet: ${debs[*]}"; exit 1; }
+          sudo docker run --rm --privileged \
+            -v "$PWD:/src" -v "$WORK:/build" -w /src \
+            debian:trixie \
+            bash -euo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -q live-build ca-certificates >/dev/null
+              installer/live-build/build-iso.sh "$1" dist /build/w
+            ' _ "${debs[0]}"
+          ls -l dist
+
+      - name: Größe prüfen
+        run: |
+          set -euo pipefail
+          iso=$(ls dist/oraos-*-amd64.iso)
+          size=$(stat -c %s "$iso")
+          echo "ISO: $iso – $((size / 1024 / 1024)) MiB"
+          # GitHub erlaubt höchstens 2 GiB pro Release-Datei.
+          [ "$size" -lt 2147483648 ] || { echo "::error::ISO ist größer als 2 GiB"; exit 1; }
+          (cd dist && sha256sum -c "$(basename "$iso").sha256")
+
+      - name: KVM freischalten
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          ls -l /dev/kvm || echo "Kein KVM – QEMU läuft langsam (TCG)."
+
+      - name: Test – Rettungssystem starten, oraOS-Dienst prüfen
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 xorriso >/dev/null
+          iso=$(ls dist/oraos-*-amd64.iso)
+          files=$(xorriso -indev "$iso" -find /live -type f 2>/dev/null)
+          kernel=$(grep -m1 -E "^'?/live/vmlinuz" <<<"$files" | tr -d "'" || true)
+          initrd=$(grep -m1 -E "^'?/live/initrd" <<<"$files" | tr -d "'" || true)
+          [ -n "$kernel" ] && [ -n "$initrd" ] || { echo "::error::Kernel/initrd nicht in der ISO"; echo "$files"; exit 1; }
+          xorriso -osirrox on -indev "$iso" -extract "$kernel" /tmp/vmlinuz -extract "$initrd" /tmp/initrd.img 2>/dev/null
+          accel=tcg; tries=240
+          if [ -w /dev/kvm ]; then accel=kvm; tries=90; fi
+          qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m 3072 \
+            -kernel /tmp/vmlinuz -initrd /tmp/initrd.img \
+            -append "boot=live components hostname=oraos username=oraos oraos.live=1 console=ttyS0" \
+            -drive file="$iso",media=cdrom,readonly=on \
+            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:8443-:443 \
+            -display none -serial file:serial.log -daemonize -pidfile qemu.pid
+          health=
+          for _ in $(seq 1 "$tries"); do
+            if health=$(curl -fsSk --max-time 5 https://127.0.0.1:8443/api/v1/health); then break; fi
+            health=
+            sleep 5
+          done
+          if [ -z "$health" ]; then
+            echo "::error::Die Weboberfläche antwortet nicht."
+            tail -n 80 serial.log || true
+            exit 1
+          fi
+          echo "health: $health"
+          grep -q '"status":"ok"' <<<"$health"
+          version=$(curl -fsSk --max-time 5 https://127.0.0.1:8443/api/v1/version)
+          echo "version: $version"
+          setup=$(curl -fsSk --max-time 5 https://127.0.0.1:8443/api/v1/setup)
+          echo "setup: $setup"
+          code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:8443/)
+          [ "$code" = 200 ] || { echo "::error::Startseite liefert HTTP $code"; exit 1; }
+          echo "Weboberfläche: HTTP $code"
+
+      - name: Test – Startmenü prüfen
+        run: |
+          set -euo pipefail
+          iso=$(ls dist/oraos-*-amd64.iso)
+          xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg /tmp/grub.cfg \
+            -extract /boot/grub/config.cfg /tmp/config.cfg -extract /boot/grub/install_start.cfg /tmp/install_start.cfg 2>/dev/null
+          grep -q 'set default=oraos-install' /tmp/config.cfg
+          grep -q "menuentry 'oraOS installieren' --hotkey=i --id oraos-install" /tmp/install_start.cfg
+          grep -q 'Rettungssystem (ohne Installation)' /tmp/grub.cfg
+          echo "Startmenü in Ordnung."
+
+      - name: QEMU beenden
+        if: always()
+        run: |
+          if [ -f qemu.pid ]; then kill "$(cat qemu.pid)" 2>/dev/null || true; fi
+
+      - name: Protokolle sichern (bei Fehler)
+        if: failure()
+        run: |
+          mkdir -p logs
+          cp serial.log logs/ 2>/dev/null || true
+          sudo cp "$WORK/w/build.log" logs/ 2>/dev/null || true
+          sudo chmod -R a+r logs
+
+      - name: Protokolle hochladen (bei Fehler)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iso-logs
+          path: logs/
+          retention-days: 7
+
+      # --- Ergebnis ---------------------------------------------------------------
+      - name: ISO an das Release hängen
+        if: inputs.tag != ''
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" --repo "$REPO" --clobber dist/oraos-*-amd64.iso dist/oraos-*-amd64.iso.sha256
+
+      - name: ISO als Artefakt bereitstellen
+        if: inputs.tag == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oraos-iso
+          path: |
+            dist/oraos-*-amd64.iso
+            dist/oraos-*-amd64.iso.sha256
+          retention-days: 3
+          compression-level: 0
