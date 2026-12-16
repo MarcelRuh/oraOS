@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 export type Lang = 'de' | 'en'
 export type Theme = 'light' | 'dark' | 'system'
-export const wallpapers = ['aurora', 'dune', 'ocean', 'graphite'] as const
+export const wallpapers = ['nebula', 'synth', 'abyss', 'void'] as const
 export type Wallpaper = (typeof wallpapers)[number]
 
 function read<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
@@ -38,8 +38,8 @@ const Ctx = createContext<Prefs | null>(null)
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => read('oraos.lang', ['de', 'en'] as const, 'de'))
-  const [theme, setThemeState] = useState<Theme>(() => read('oraos.theme', ['light', 'dark', 'system'] as const, 'system'))
-  const [wallpaper, setWallpaperState] = useState<Wallpaper>(() => read('oraos.wallpaper', wallpapers, 'aurora'))
+  const [theme, setThemeState] = useState<Theme>(() => read('oraos.theme', ['light', 'dark', 'system'] as const, 'dark'))
+  const [wallpaper, setWallpaperState] = useState<Wallpaper>(() => read('oraos.wallpaper', wallpapers, 'nebula'))
 
   useEffect(() => {
     document.documentElement.lang = lang

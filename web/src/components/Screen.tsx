@@ -18,12 +18,14 @@ export function BootScreen() {
   const { t } = usePrefs()
   return (
     <Wallpaper className="flex flex-col items-center justify-center gap-5 p-6">
-      <div className="glass grid size-24 place-items-center rounded-[1.75rem]">
-        <Logo className="size-14" />
+      <div className="relative grid size-28 place-items-center">
+        <div className="absolute inset-2 animate-glow rounded-full bg-ora-purple/30 blur-2xl" aria-hidden="true" />
+        <Logo className="relative size-20 drop-shadow-[0_0_18px_rgb(255_0_110/0.45)]" />
       </div>
-      <p className="text-3xl font-bold tracking-tight">oraOS</p>
-      <div className="h-1 w-44 overflow-hidden rounded-full bg-stone-900/10 dark:bg-white/10" role="status">
-        <div className="h-full w-2/5 animate-boot rounded-full bg-brand-500" />
+      <p className="ora-logo text-4xl">oraOS</p>
+      <p className="ora-kicker -mt-3">{t('NAS-Betriebssystem', 'NAS operating system')}</p>
+      <div className="h-1 w-52 overflow-hidden rounded-full bg-stone-900/10 dark:bg-white/[0.06]" role="status">
+        <div className="ora-fill-3 h-full w-2/5 animate-boot rounded-full shadow-[0_0_12px_rgb(255_0_110/0.7)]" />
         <span className="sr-only">{t('Wird gestartet …', 'Starting …')}</span>
       </div>
     </Wallpaper>
@@ -34,8 +36,8 @@ export function BootScreen() {
 export function MessageScreen({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
   return (
     <Wallpaper className="flex items-center justify-center p-4">
-      <main className="glass-strong w-full max-w-md animate-window-in rounded-[1.75rem] p-8 text-center">
-        <div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-amber-400/20 text-amber-700 dark:text-amber-300">
+      <main className="glass-strong w-full max-w-md animate-window-in overflow-hidden rounded-xl p-8 text-center">
+        <div className="mx-auto mb-5 grid size-16 place-items-center rounded-lg bg-amber-400/15 text-amber-700 ring-1 ring-amber-400/40 shadow-[0_0_24px_-6px_rgb(255_214_10/0.6)] dark:text-amber-300">
           <Icon name="wifiOff" className="size-8" />
         </div>
         <h1 className="text-xl font-bold tracking-tight">{title}</h1>

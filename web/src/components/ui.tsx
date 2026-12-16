@@ -20,11 +20,13 @@ export function cx(...c: (string | false | null | undefined)[]): string {
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-brand-600 text-white hover:bg-brand-700 shadow-sm dark:bg-brand-500 dark:hover:bg-brand-400 dark:text-stone-950',
+  // Primär: Neon-Verlauf Pink → Violett mit Leuchten (wie Proxora)
+  primary:
+    'bg-linear-to-r from-brand-600 to-ora-purple text-white shadow-[0_0_18px_-6px_rgb(255_0_110/0.7)] hover:brightness-110 hover:shadow-[0_0_24px_-4px_rgb(255_0_110/0.75)]',
   secondary:
-    'bg-white text-stone-800 ring-1 ring-stone-300 hover:bg-stone-50 dark:bg-stone-800 dark:text-stone-100 dark:ring-stone-700 dark:hover:bg-stone-700',
-  danger: 'bg-red-600 text-white hover:bg-red-700 shadow-sm',
-  ghost: 'text-stone-700 hover:bg-stone-200/70 dark:text-stone-300 dark:hover:bg-stone-800',
+    'bg-white text-stone-800 ring-1 ring-stone-300 hover:bg-stone-50 hover:ring-ora-purple/50 dark:bg-white/[0.03] dark:text-stone-100 dark:ring-ora-purple/35 dark:hover:bg-ora-purple/12 dark:hover:ring-ora-purple/70',
+  danger: 'bg-red-500 text-stone-950 shadow-[0_0_16px_-6px_rgb(255_84_0/0.8)] hover:bg-red-400',
+  ghost: 'text-stone-700 hover:bg-stone-200/70 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-white',
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -40,7 +42,7 @@ export function Button({ variant = 'secondary', icon, busy, size = 'md', classNa
       type={type}
       disabled={disabled || busy}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'ora-press inline-flex items-center justify-center gap-2 rounded-md font-medium disabled:cursor-not-allowed disabled:opacity-50',
         size === 'md' ? 'min-h-11 px-4 text-sm' : 'min-h-9 px-3 text-sm',
         variants[variant],
         className,
@@ -60,7 +62,7 @@ export function IconButton({ icon, label, className, ...rest }: ButtonHTMLAttrib
       aria-label={label}
       title={label}
       className={cx(
-        'inline-flex size-10 items-center justify-center rounded-xl text-stone-600 transition-colors hover:bg-stone-200/70 disabled:opacity-40 dark:text-stone-300 dark:hover:bg-stone-800',
+        'ora-press inline-flex size-10 items-center justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 disabled:opacity-40 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400',
         className,
       )}
       {...rest}
@@ -107,16 +109,16 @@ export function Card({
   return (
     <section
       className={cx(
-        'rounded-3xl p-5 sm:p-6',
-        glass ? 'glass' : 'bg-white shadow-sm ring-1 ring-stone-900/5 dark:bg-stone-900 dark:ring-white/5',
+        'rounded-lg p-5 sm:p-6',
+        glass ? 'glass' : 'ora-panel',
         className,
       )}
     >
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           {title && (
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              {icon && <Icon name={icon} className="size-5 text-brand-600 dark:text-brand-400" />}
+            <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+              {icon && <Icon name={icon} className="size-5 text-brand-600 drop-shadow-[0_0_6px_rgb(255_0_110/0.5)] dark:text-brand-400" />}
               {title}
             </h2>
           )}
@@ -132,7 +134,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
+        <div className="ora-fill mb-3 h-0.5 w-12 rounded-full shadow-[0_0_10px_rgb(255_0_110/0.6)]" aria-hidden="true" />
+        <h1 className="ora-title text-2xl font-bold sm:text-3xl">{title}</h1>
         {subtitle && <p className="mt-1 max-w-2xl text-stone-600 dark:text-stone-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -143,29 +146,29 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 type Tone = 'ok' | 'warn' | 'crit' | 'info' | 'neutral'
 
 const badgeTones: Record<Tone, string> = {
-  ok: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-  warn: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300',
-  crit: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
-  info: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
-  neutral: 'bg-stone-200 text-stone-700 dark:bg-stone-800 dark:text-stone-300',
+  ok: 'bg-emerald-500/12 text-emerald-800 ring-emerald-500/35 dark:text-emerald-300',
+  warn: 'bg-amber-400/15 text-amber-800 ring-amber-500/40 dark:text-amber-300',
+  crit: 'bg-red-500/12 text-red-800 ring-red-500/40 dark:text-red-300',
+  info: 'bg-sky-500/12 text-sky-800 ring-sky-500/35 dark:text-sky-300',
+  neutral: 'bg-stone-500/10 text-stone-700 ring-stone-500/25 dark:text-stone-300',
 }
 
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={cx('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', badgeTones[tone])}>{children}</span>
+  return <span className={cx('inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-semibold ring-1 ring-inset', badgeTones[tone])}>{children}</span>
 }
 
 const alertTones: Record<Tone, { box: string; icon: IconName }> = {
-  ok: { box: 'bg-emerald-50 text-emerald-900 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-200 dark:ring-emerald-900', icon: 'check' },
-  warn: { box: 'bg-amber-50 text-amber-950 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-900', icon: 'alert' },
-  crit: { box: 'bg-red-50 text-red-900 ring-red-200 dark:bg-red-950/40 dark:text-red-200 dark:ring-red-900', icon: 'alert' },
-  info: { box: 'bg-sky-50 text-sky-950 ring-sky-200 dark:bg-sky-950/40 dark:text-sky-200 dark:ring-sky-900', icon: 'info' },
-  neutral: { box: 'bg-stone-50 text-stone-800 ring-stone-200 dark:bg-stone-900 dark:text-stone-200 dark:ring-stone-800', icon: 'info' },
+  ok: { box: 'border-emerald-500 bg-emerald-50 text-emerald-900 ring-emerald-200 dark:bg-emerald-500/8 dark:text-emerald-200 dark:ring-emerald-500/25', icon: 'check' },
+  warn: { box: 'border-amber-400 bg-amber-50 text-amber-950 ring-amber-200 dark:bg-amber-400/8 dark:text-amber-200 dark:ring-amber-400/25', icon: 'alert' },
+  crit: { box: 'border-brand-500 bg-brand-50 text-brand-900 ring-brand-200 dark:bg-brand-500/10 dark:text-brand-200 dark:ring-brand-500/30', icon: 'alert' },
+  info: { box: 'border-sky-500 bg-sky-50 text-sky-950 ring-sky-200 dark:bg-sky-500/8 dark:text-sky-200 dark:ring-sky-500/25', icon: 'info' },
+  neutral: { box: 'border-ora-purple bg-stone-50 text-stone-800 ring-stone-200 dark:bg-white/[0.03] dark:text-stone-200 dark:ring-ora-purple/20', icon: 'info' },
 }
 
 export function Alert({ tone = 'info', title, children, className }: { tone?: Tone; title?: string; children?: ReactNode; className?: string }) {
   const a = alertTones[tone]
   return (
-    <div role={tone === 'crit' ? 'alert' : 'status'} className={cx('flex gap-3 rounded-xl p-4 text-sm ring-1', a.box, className)}>
+    <div role={tone === 'crit' ? 'alert' : 'status'} className={cx('flex gap-3 rounded-md border-l-2 p-4 text-sm ring-1', a.box, className)}>
       <Icon name={a.icon} className="mt-0.5 size-5 shrink-0" />
       <div className="min-w-0 space-y-1">
         {title && <p className="font-semibold">{title}</p>}
@@ -182,8 +185,8 @@ export function ErrorText({ error }: { error: string }) {
 
 export function Empty({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-stone-300 px-6 py-12 text-center dark:border-stone-700">
-      <Icon name={icon} className="size-10 text-stone-400" />
+    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-ora-purple/35 bg-ora-purple/[0.03] px-6 py-12 text-center">
+      <Icon name={icon} className="size-10 text-ora-purple drop-shadow-[0_0_10px_rgb(131_56_236/0.6)] dark:text-[#a98bff]" />
       <p className="text-lg font-semibold">{title}</p>
       {children && <div className="max-w-md text-stone-600 dark:text-stone-400">{children}</div>}
     </div>
@@ -204,7 +207,7 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
 }
 
 const inputCls =
-  'block w-full min-h-11 rounded-xl border-0 bg-white px-3 py-2 text-base ring-1 ring-stone-300 placeholder:text-stone-400 focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:opacity-60 sm:text-sm dark:bg-stone-950 dark:ring-stone-700'
+  'block w-full min-h-11 rounded-md border-0 bg-white px-3 py-2 text-base ring-1 ring-stone-300 transition-shadow placeholder:text-stone-400 focus:shadow-[0_0_0_4px_rgb(255_0_110/0.15)] focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:opacity-60 sm:text-sm dark:bg-ink/70 dark:ring-ora-purple/45 dark:placeholder:text-stone-500'
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cx(inputCls, className)} {...rest} />
@@ -244,8 +247,8 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          'relative mt-0.5 inline-flex h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50',
-          checked ? 'bg-brand-600 dark:bg-brand-500' : 'bg-stone-300 dark:bg-stone-700',
+          'ora-press relative mt-0.5 inline-flex h-6 w-11 shrink-0 rounded-full disabled:opacity-50',
+          checked ? 'bg-linear-to-r from-brand-600 to-ora-purple shadow-[0_0_12px_-2px_rgb(255_0_110/0.7)]' : 'bg-stone-300 dark:bg-white/10 dark:ring-1 dark:ring-ora-purple/30',
         )}
       >
         <span className={cx('absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-5.5' : 'translate-x-0.5')} />
@@ -294,18 +297,19 @@ export function Modal({
         onClose()
       }}
       className={cx(
-        'm-auto max-h-[92dvh] w-[calc(100%-1.5rem)] overflow-hidden rounded-2xl bg-white p-0 text-stone-900 shadow-2xl ring-1 ring-stone-200 dark:bg-stone-900 dark:text-stone-100 dark:ring-stone-700',
+        'm-auto max-h-[92dvh] w-[calc(100%-1.5rem)] animate-window-in overflow-hidden rounded-lg bg-white p-0 text-stone-900 shadow-2xl ring-1 ring-stone-200 dark:bg-card dark:text-stone-100 dark:shadow-[0_0_40px_rgb(131_56_236/0.2)] dark:ring-ora-purple/30',
         wide ? 'max-w-3xl' : 'max-w-lg',
       )}
     >
       {open && (
         <div className="flex max-h-[92dvh] flex-col">
-          <div className="flex items-center justify-between gap-4 border-b border-stone-200 px-5 py-4 dark:border-stone-800">
-            <h2 className="text-lg font-semibold">{title}</h2>
+          <div className="ora-fill-3 h-0.5 shrink-0" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-4 border-b border-stone-200 px-5 py-4 dark:border-ora-purple/15">
+            <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
             <IconButton icon="x" label={t('Schließen', 'Close')} onClick={onClose} />
           </div>
           <div className="space-y-4 overflow-y-auto px-5 py-5">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-stone-200 px-5 py-4 dark:border-stone-800">{footer}</div>}
+          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-stone-200 px-5 py-4 dark:border-ora-purple/15 dark:bg-black/20">{footer}</div>}
         </div>
       )}
     </dialog>
@@ -314,7 +318,7 @@ export function Modal({
 
 export function Details({ summary, children }: { summary: string; children: ReactNode }) {
   return (
-    <details className="group rounded-xl bg-stone-50 ring-1 ring-stone-200 dark:bg-stone-950 dark:ring-stone-800">
+    <details className="group rounded-md bg-stone-50 ring-1 ring-stone-200 dark:bg-ink/60 dark:ring-ora-purple/20">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium text-stone-600 dark:text-stone-400">
         <Icon name="chevron" className="size-4 transition-transform group-open:rotate-90" />
         {summary}
@@ -344,7 +348,7 @@ export function CopyText({ text, mono = true }: { text: string; mono?: boolean }
         onClick={copy}
         aria-label={t('Kopieren', 'Copy')}
         title={t('Kopieren', 'Copy')}
-        className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-200 dark:hover:bg-stone-800"
+        className="ora-press rounded-sm p-1.5 text-stone-500 hover:bg-stone-200 hover:text-brand-600 dark:hover:bg-ora-purple/15 dark:hover:text-brand-400"
       >
         <Icon name={done ? 'check' : 'copy'} className="size-4" />
       </button>
@@ -354,7 +358,7 @@ export function CopyText({ text, mono = true }: { text: string; mono?: boolean }
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="tablist" className="mb-6 flex gap-1 overflow-x-auto rounded-xl bg-stone-200/70 p-1 dark:bg-stone-900">
+    <div role="tablist" className="mb-6 flex gap-1 overflow-x-auto rounded-md bg-stone-200/70 p-1 ring-1 ring-stone-300/60 dark:bg-white/[0.03] dark:ring-ora-purple/20">
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -363,10 +367,10 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
           aria-selected={value === tab.id}
           onClick={() => onChange(tab.id)}
           className={cx(
-            'min-h-10 shrink-0 rounded-lg px-4 text-sm font-medium whitespace-nowrap transition-colors',
+            'ora-press min-h-10 shrink-0 rounded-sm px-4 text-sm font-medium whitespace-nowrap',
             value === tab.id
-              ? 'bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-white'
-              : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white',
+              ? 'bg-white text-stone-900 shadow-[inset_0_-2px_0_#ff006e] dark:bg-brand-500/10 dark:text-white dark:shadow-[inset_0_-2px_0_#ff006e,0_0_14px_-6px_rgb(255_0_110/0.7)]'
+              : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-white/[0.04] dark:hover:text-white',
           )}
         >
           {tab.label}

@@ -63,7 +63,7 @@ function AppIcon({ id, name }: { id?: string; name: string }) {
   const [broken, setBroken] = useState(false)
   if (!id || broken)
     return (
-      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-lg font-bold text-brand-700 dark:bg-brand-900/50 dark:text-brand-300" aria-hidden="true">
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-brand-100 font-display text-lg font-bold text-brand-700 ring-1 ring-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300" aria-hidden="true">
         {name.slice(0, 1).toUpperCase()}
       </span>
     )
@@ -127,7 +127,7 @@ function Installed({ apps, reload }: { apps: S['App'][]; reload: () => void }) {
                 {(a.webUrl || a.links.length > 0) && (
                   <div className="flex flex-wrap gap-2">
                     {a.webUrl && (
-                      <a href={a.webUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+                      <a href={a.webUrl} target="_blank" rel="noreferrer noopener" className="ora-press inline-flex items-center gap-2 rounded-md bg-linear-to-r from-brand-600 to-ora-purple px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_rgb(255_0_110/0.7)] hover:brightness-110">
                         <Icon name="external" className="size-4" /> {t('Öffnen', 'Open')}
                       </a>
                     )}
@@ -224,7 +224,7 @@ function LogsModal({ app, onClose }: { app: S['App']; onClose: () => void }) {
       {logs.loading && <Loading />}
       <ErrorText error={logs.error} />
       {logs.data && (
-        <pre className="max-h-[60vh] overflow-auto rounded-xl bg-stone-950 p-4 text-xs leading-relaxed text-stone-100">
+        <pre className="max-h-[60vh] overflow-auto rounded-md bg-ink p-4 font-mono text-xs leading-relaxed text-stone-200 ring-1 ring-ora-purple/25">
           {logs.data.lines.length ? logs.data.lines.join('\n') : t('(noch keine Einträge)', '(no entries yet)')}
         </pre>
       )}
@@ -312,11 +312,11 @@ function Store({ onInstalled }: { onInstalled: () => void }) {
     <div className="space-y-4">
       {pools.data && poolNames.length === 0 && <Alert tone="warn">{t('Apps brauchen einen Speicher für ihre Daten. Lege zuerst unter „Speicher“ einen an.', 'Apps need storage for their data. Create storage first.')}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setFilter('')} className={cx('rounded-full px-3 py-1.5 text-sm ring-1', filter === '' ? 'bg-brand-600 text-white ring-brand-600' : 'ring-stone-300 hover:bg-stone-100 dark:ring-stone-700 dark:hover:bg-stone-800')}>
+        <button type="button" onClick={() => setFilter('')} className={cx('ora-press rounded-sm px-3 py-1.5 font-display text-[0.7rem] tracking-[0.12em] uppercase ring-1', filter === '' ? 'ora-fill text-white ring-transparent shadow-[0_0_14px_-4px_rgb(255_0_110/0.7)]' : 'ring-stone-300 hover:bg-stone-100 dark:ring-ora-purple/30 dark:hover:bg-ora-purple/15')}>
           {t('Alle', 'All')}
         </button>
         {cats.map((c) => (
-          <button key={c} type="button" onClick={() => setFilter(c)} className={cx('rounded-full px-3 py-1.5 text-sm ring-1', filter === c ? 'bg-brand-600 text-white ring-brand-600' : 'ring-stone-300 hover:bg-stone-100 dark:ring-stone-700 dark:hover:bg-stone-800')}>
+          <button key={c} type="button" onClick={() => setFilter(c)} className={cx('ora-press rounded-sm px-3 py-1.5 font-display text-[0.7rem] tracking-[0.12em] uppercase ring-1', filter === c ? 'ora-fill text-white ring-transparent shadow-[0_0_14px_-4px_rgb(255_0_110/0.7)]' : 'ring-stone-300 hover:bg-stone-100 dark:ring-ora-purple/30 dark:hover:bg-ora-purple/15')}>
             {t(catNames[c][0], catNames[c][1])}
           </button>
         ))}

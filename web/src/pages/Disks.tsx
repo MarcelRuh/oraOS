@@ -106,7 +106,7 @@ function SmartDialog({ disk, onClose }: { disk: S['Disk'] | null; onClose: () =>
             <Details summary={t(`Technische Werte (${r.attributes?.length})${bad.length ? ' – ' + bad.length + ' auffällig' : ''}`, `Technical values (${r.attributes?.length})${bad.length ? ' – ' + bad.length + ' flagged' : ''}`)}>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="text-stone-500">
+                  <thead className="font-display text-[0.65rem] tracking-[0.12em] text-ora-cyan uppercase">
                     <tr>
                       <th className="py-1 pr-3">ID</th>
                       <th className="py-1 pr-3">{t('Name', 'Name')}</th>
@@ -182,7 +182,7 @@ export function DisksPage() {
           return (
             <Card key={d.byId || d.devPath}>
               <div className="flex items-start gap-4">
-                <span className="rounded-xl bg-stone-100 p-3 dark:bg-stone-800">
+                <span className="rounded-lg bg-stone-100 p-3 ring-1 ring-stone-900/5 dark:bg-ora-purple/10 dark:ring-ora-purple/25">
                   <Icon name={d.role === 'system' ? 'shield' : 'disk'} className="size-6" />
                 </span>
                 <div className="min-w-0 flex-1 space-y-1">

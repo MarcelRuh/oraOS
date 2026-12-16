@@ -83,7 +83,7 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
           e.preventDefault()
           document.getElementById('content')?.focus()
         }}
-        className="sr-only z-50 rounded-xl bg-white px-4 py-2 font-semibold text-stone-900 shadow-lg focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
+        className="sr-only z-50 rounded-md bg-white px-4 py-2 font-semibold text-stone-900 shadow-lg focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
       >
         {t('Zum Inhalt springen', 'Skip to content')}
       </a>
@@ -165,14 +165,15 @@ function Window({
       hidden={!active}
       className={cx(
         'glass-strong absolute inset-0 flex animate-window-in flex-col overflow-hidden outline-none',
-        maxed ? 'md:rounded-none' : 'md:inset-x-4 md:top-3 md:bottom-1 md:mx-auto md:max-w-6xl md:rounded-[1.75rem]',
+        maxed ? 'md:rounded-none' : 'md:inset-x-4 md:top-3 md:bottom-1 md:mx-auto md:max-w-6xl md:rounded-xl',
       )}
     >
-      <header onDoubleClick={onMax} className="flex h-13 shrink-0 items-center gap-2 border-b border-stone-900/5 px-2 select-none md:px-3 dark:border-white/5">
+      <div className="ora-fill-3 h-0.5 shrink-0 opacity-80 shadow-[0_0_12px_rgb(255_0_110/0.6)]" aria-hidden="true" />
+      <header onDoubleClick={onMax} className="flex h-13 shrink-0 items-center gap-2 border-b border-stone-900/5 px-2 select-none md:px-3 dark:border-ora-purple/15 dark:bg-black/20">
         <button
           type="button"
           onClick={onMin}
-          className="flex h-10 items-center gap-0.5 rounded-xl pr-3 pl-1 text-sm font-semibold text-brand-700 hover:bg-stone-900/5 md:hidden dark:text-brand-300 dark:hover:bg-white/10"
+          className="ora-press flex h-10 items-center gap-0.5 rounded-md pr-3 pl-1 text-sm font-semibold text-brand-700 hover:bg-stone-900/5 md:hidden dark:text-brand-300 dark:hover:bg-ora-purple/15"
         >
           <Icon name="back" />
           {t('Start', 'Home')}
@@ -180,7 +181,7 @@ function Window({
         <span className="hidden md:block">
           <AppTile app={app} size="sm" />
         </span>
-        <p id={titleId} className="min-w-0 flex-1 truncate text-center text-[15px] font-semibold md:text-left">
+        <p id={titleId} className="min-w-0 flex-1 truncate text-center font-display text-xs font-semibold tracking-[0.18em] uppercase md:text-left">
           {title}
         </p>
         <div className="flex items-center gap-0.5">
@@ -194,7 +195,7 @@ function Window({
           <WinButton icon="x" label={t('Schließen', 'Close')} onClick={onClose} danger />
         </div>
       </header>
-      <div id={active ? 'content' : undefined} tabIndex={-1} className="scroll-thin min-h-0 flex-1 overflow-y-auto bg-stone-100/70 outline-none dark:bg-stone-950/50">
+      <div id={active ? 'content' : undefined} tabIndex={-1} className="scroll-thin min-h-0 flex-1 overflow-y-auto bg-stone-100/70 outline-none dark:bg-ink/55">
         <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
       </div>
     </section>
@@ -212,8 +213,8 @@ function WinButton({ icon, label, onClick, desktopOnly, danger }: { icon: IconNa
       className={cx(
         // Auf dem Handy gibt es nur „Zurück" und „Schließen" – Fenster füllen dort immer den Bildschirm.
         desktopOnly ? 'hidden md:inline-flex' : 'inline-flex',
-        'size-10 items-center justify-center rounded-xl text-stone-600 transition-colors dark:text-stone-300',
-        danger ? 'hover:bg-red-500 hover:text-white' : 'hover:bg-stone-900/5 dark:hover:bg-white/10',
+        'ora-press size-10 items-center justify-center rounded-md text-stone-600 dark:text-stone-300',
+        danger ? 'hover:bg-brand-500 hover:text-white hover:shadow-[0_0_14px_rgb(255_0_110/0.6)]' : 'hover:bg-stone-900/5 dark:hover:bg-ora-purple/15 dark:hover:text-white',
       )}
     >
       <Icon name={icon} className="size-[18px]" />
@@ -223,7 +224,7 @@ function WinButton({ icon, label, onClick, desktopOnly, danger }: { icon: IconNa
 
 /* ---------------------------------------------------------------- Obere Leiste */
 
-const barButton = 'inline-flex h-9 items-center gap-2 rounded-xl px-2 transition-colors hover:bg-white/60 dark:hover:bg-white/10'
+const barButton = 'ora-press inline-flex h-9 items-center gap-2 rounded-md px-2 hover:bg-white/60 dark:hover:bg-ora-purple/15'
 
 function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }) {
   const { t, lang } = usePrefs()
@@ -233,7 +234,7 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
   useEvents(['ws.open', 'ws.closed'], (m) => setOffline(m.type === 'ws.closed'))
 
   return (
-    <header className="relative z-30 flex h-12 shrink-0 items-center gap-1 border-b border-white/50 bg-white/45 px-2 backdrop-blur-2xl backdrop-saturate-150 sm:px-3 dark:border-white/5 dark:bg-black/30">
+    <header className="relative z-30 flex h-12 shrink-0 items-center gap-1 border-b border-white/50 bg-white/45 px-2 backdrop-blur-2xl backdrop-saturate-150 sm:px-3 dark:border-ora-purple/20 dark:bg-ink/70 dark:shadow-[0_1px_24px_-12px_rgb(131_56_236/0.6)]">
       <button
         type="button"
         onClick={onLauncher}
@@ -241,18 +242,18 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
         aria-keyshortcuts="Control+K Meta+K"
         aria-label={t('oraOS – Start: alle Programme', 'oraOS – Start: all programs')}
         title={t('Alle Programme (Strg+K)', 'All programs (Ctrl+K)')}
-        className={cx(barButton, 'font-bold tracking-tight')}
+        className={cx(barButton, 'pr-2.5')}
       >
-        <Logo className="size-6" />
-        <span className="hidden sm:inline">oraOS</span>
+        <Logo className="size-6 drop-shadow-[0_0_6px_rgb(255_0_110/0.5)]" />
+        <span className="ora-logo hidden text-sm sm:inline">oraOS</span>
       </button>
-      <span aria-hidden="true" className="hidden h-4 w-px bg-stone-900/15 md:block dark:bg-white/15" />
-      <span className="hidden min-w-0 truncate px-2 text-sm font-semibold md:block">{title}</span>
+      <span aria-hidden="true" className="hidden h-4 w-px bg-stone-900/15 md:block dark:bg-ora-purple/40" />
+      <span className="hidden min-w-0 truncate px-2 font-display text-[11px] font-semibold tracking-[0.2em] text-stone-700 uppercase md:block dark:text-ora-cyan dark:[text-shadow:0_0_10px_rgb(0_180_216/0.5)]">{title}</span>
 
       <div className="ml-auto flex items-center gap-1">
         <div role="status" className="flex">
           {offline && (
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-amber-400/25 px-3 text-xs font-semibold text-amber-900 dark:text-amber-200">
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-amber-400/15 px-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-400/40 dark:text-amber-200">
               <Icon name="wifiOff" className="size-4" />
               <span className="hidden sm:inline">{t('Verbindung unterbrochen – wird wiederhergestellt …', 'Connection lost – reconnecting …')}</span>
               <span className="sm:hidden">{t('Offline', 'Offline')}</span>
@@ -261,7 +262,7 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
         </div>
         {isAdmin && <NotificationCenter />}
         <ControlCenter />
-        <time dateTime={now.toISOString()} className="px-2 text-sm font-semibold whitespace-nowrap tabular-nums" aria-label={`${longDate(now, lang)}, ${clock(now, lang)}`}>
+        <time dateTime={now.toISOString()} className="px-2 font-mono text-sm font-medium whitespace-nowrap tabular-nums" aria-label={`${longDate(now, lang)}, ${clock(now, lang)}`}>
           <span className="hidden text-stone-600 sm:inline dark:text-stone-300">{shortDate(now, lang)}&nbsp;&nbsp;</span>
           {clock(now, lang)}
         </time>
@@ -284,9 +285,9 @@ function readSeen(): number {
 
 function toneClasses(level: string) {
   const tone = levelTone(level)
-  if (tone === 'crit') return 'bg-red-500/15 text-red-700 dark:text-red-300'
-  if (tone === 'warn') return 'bg-amber-400/20 text-amber-800 dark:text-amber-300'
-  return 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+  if (tone === 'crit') return 'bg-brand-500/15 text-brand-700 ring-1 ring-brand-500/40 dark:text-brand-300'
+  if (tone === 'warn') return 'bg-amber-400/15 text-amber-800 ring-1 ring-amber-400/40 dark:text-amber-300'
+  return 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/35 dark:text-sky-300'
 }
 
 function NotificationCenter() {
@@ -316,20 +317,20 @@ function NotificationCenter() {
       <button type="button" popoverTarget={id} aria-label={label} title={label} className={cx(barButton, 'relative w-9 justify-center px-0')}>
         <Icon name="bell" className="size-[18px]" />
         {unseen > 0 && (
-          <span aria-hidden="true" className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] leading-none font-bold text-white">
+          <span aria-hidden="true" className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[10px] leading-none font-bold text-white shadow-[0_0_8px_rgb(255_0_110/0.8)]">
             {unseen > 9 ? '9+' : unseen}
           </span>
         )}
       </button>
       <div ref={panel} id={id} popover="auto" onToggle={onToggle} aria-labelledby={`${id}-h`} className="menu-panel glass-strong scroll-thin">
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
-          <h2 id={`${id}-h`} className="text-base font-bold">
+          <h2 id={`${id}-h`} className="ora-kicker">
             {t('Mitteilungen', 'Notifications')}
           </h2>
           <Link
             to="/notifications"
             onClick={() => panel.current?.hidePopover()}
-            className="rounded-lg px-2 py-1 text-sm font-semibold text-brand-700 hover:bg-stone-900/5 dark:text-brand-300 dark:hover:bg-white/10"
+            className="ora-press rounded-sm px-2 py-1 text-sm font-semibold text-brand-700 hover:bg-stone-900/5 dark:text-brand-300 dark:hover:bg-ora-purple/15"
           >
             {t('Alle anzeigen', 'Show all')}
           </Link>
@@ -344,8 +345,8 @@ function NotificationCenter() {
         {list.length > 0 && (
           <ul className="space-y-1 px-2 pb-3">
             {list.map((n) => (
-              <li key={n.id} className="flex gap-3 rounded-2xl px-3 py-2.5 hover:bg-stone-900/5 dark:hover:bg-white/5">
-                <span className={cx('mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl', toneClasses(n.level))}>
+              <li key={n.id} className="flex gap-3 rounded-md px-3 py-2.5 hover:bg-stone-900/5 dark:hover:bg-ora-purple/10">
+                <span className={cx('mt-0.5 grid size-8 shrink-0 place-items-center rounded-md', toneClasses(n.level))}>
                   <Icon name={levelTone(n.level) === 'info' ? 'info' : 'alert'} className="size-4" />
                 </span>
                 <div className="min-w-0">
@@ -365,15 +366,15 @@ function NotificationCenter() {
 /* ---------------------------------------------------------------- Kontrollzentrum */
 
 const wallpaperNames: Record<WallpaperName, [string, string]> = {
-  aurora: ['Polarlicht', 'Aurora'],
-  dune: ['Düne', 'Dune'],
-  ocean: ['Ozean', 'Ocean'],
-  graphite: ['Graphit', 'Graphite'],
+  nebula: ['Nebel', 'Nebula'],
+  synth: ['Synthwave', 'Synthwave'],
+  abyss: ['Tiefsee', 'Abyss'],
+  void: ['Leere', 'Void'],
 }
 
 function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl bg-stone-900/5 p-1 dark:bg-white/5">
+    <div role="group" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-md bg-stone-900/5 p-1 ring-1 ring-stone-900/5 dark:bg-white/[0.03] dark:ring-ora-purple/20">
       {options.map((o) => (
         <button
           key={o.id}
@@ -381,8 +382,10 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            'flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-semibold transition-colors',
-            value === o.id ? 'bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-white' : 'text-stone-600 hover:bg-white/60 dark:text-stone-300 dark:hover:bg-white/10',
+            'ora-press flex min-h-10 items-center justify-center gap-1.5 rounded-sm px-2 text-sm font-semibold',
+            value === o.id
+              ? 'bg-white text-stone-900 shadow-[inset_0_-2px_0_#ff006e] dark:bg-brand-500/12 dark:text-white dark:shadow-[inset_0_-2px_0_#ff006e,0_0_14px_-6px_rgb(255_0_110/0.7)]'
+              : 'text-stone-600 hover:bg-white/60 dark:text-stone-300 dark:hover:bg-white/[0.06]',
           )}
         >
           {o.icon && <Icon name={o.icon} className="size-4" />}
@@ -410,13 +413,13 @@ function ControlCenter() {
   return (
     <>
       <button type="button" popoverTarget={id} aria-label={t(`Kontrollzentrum – angemeldet als ${user.name}`, `Control centre – signed in as ${user.name}`)} title={t('Kontrollzentrum', 'Control centre')} className={cx(barButton, 'px-1')}>
-        <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-linear-to-br from-brand-400 to-brand-700 text-xs font-bold text-white shadow-sm">
+        <span aria-hidden="true" className="ora-fill-3 grid size-7 place-items-center rounded-full font-display text-xs font-bold text-white shadow-[0_0_10px_-2px_rgb(255_0_110/0.7)]">
           {initial}
         </span>
       </button>
       <div ref={panel} id={id} popover="auto" aria-labelledby={`${id}-h`} className="menu-panel glass-strong scroll-thin">
         <div className="flex items-center gap-3 px-5 pt-5 pb-4">
-          <span aria-hidden="true" className="grid size-12 place-items-center rounded-full bg-linear-to-br from-brand-400 to-brand-700 text-lg font-bold text-white shadow">
+          <span aria-hidden="true" className="ora-fill-3 grid size-12 place-items-center rounded-full font-display text-lg font-bold text-white shadow-[0_0_18px_-4px_rgb(255_0_110/0.7)]">
             {initial}
           </span>
           <div className="min-w-0">
@@ -429,11 +432,11 @@ function ControlCenter() {
 
         <div className="space-y-4 px-5 pb-4">
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{t('Darstellung', 'Appearance')}</p>
+            <p className="ora-kicker text-[0.65rem]">{t('Darstellung', 'Appearance')}</p>
             <Segmented label={t('Darstellung', 'Appearance')} value={theme} options={themes} onChange={setTheme} />
           </div>
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{t('Sprache', 'Language')}</p>
+            <p className="ora-kicker text-[0.65rem]">{t('Sprache', 'Language')}</p>
             <Segmented
               label={t('Sprache', 'Language')}
               value={lang}
@@ -445,7 +448,7 @@ function ControlCenter() {
             />
           </div>
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{t('Hintergrund', 'Wallpaper')}</p>
+            <p className="ora-kicker text-[0.65rem]">{t('Hintergrund', 'Wallpaper')}</p>
             <div role="group" aria-label={t('Hintergrund', 'Wallpaper')} className="flex gap-3">
               {wallpapers.map((w) => {
                 const name = t(...wallpaperNames[w])
@@ -459,8 +462,8 @@ function ControlCenter() {
                     onClick={() => setWallpaper(w)}
                     className={cx(
                       `swatch-${w}`,
-                      'size-11 rounded-full shadow-inner ring-offset-2 ring-offset-white transition dark:ring-offset-stone-900',
-                      wallpaper === w ? 'ring-2 ring-brand-500' : 'ring-1 ring-stone-900/10 hover:scale-105 dark:ring-white/15',
+                      'ora-press size-11 rounded-md shadow-inner ring-offset-2 ring-offset-white dark:ring-offset-card',
+                      wallpaper === w ? 'ring-2 ring-brand-500 shadow-[0_0_14px_rgb(255_0_110/0.6)]' : 'ring-1 ring-stone-900/10 hover:ring-ora-purple/60 dark:ring-ora-purple/30',
                     )}
                   />
                 )
@@ -469,8 +472,8 @@ function ControlCenter() {
           </div>
         </div>
 
-        <div className="flex gap-2 border-t border-stone-900/5 p-3 dark:border-white/5">
-          <Link to="/me" onClick={hide} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold hover:bg-stone-900/5 dark:hover:bg-white/10">
+        <div className="flex gap-2 border-t border-stone-900/5 p-3 dark:border-ora-purple/15">
+          <Link to="/me" onClick={hide} className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md text-sm font-semibold hover:bg-stone-900/5 dark:hover:bg-ora-purple/15">
             <Icon name="key" className="size-4" />
             {t('Mein Konto', 'My account')}
           </Link>
@@ -480,7 +483,7 @@ function ControlCenter() {
               hide()
               void logout()
             }}
-            className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-300"
+            className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md text-sm font-semibold text-brand-700 hover:bg-brand-500/10 dark:text-brand-300"
           >
             <Icon name="logout" className="size-4" />
             {t('Abmelden', 'Sign out')}
@@ -509,14 +512,20 @@ function DockItem({
   onClick?: () => void
 }) {
   const { t } = usePrefs()
-  const cls = 'group relative flex flex-col items-center rounded-2xl'
+  const cls = 'group relative flex flex-col items-center rounded-lg'
   const inner = (
     <>
       <AppTile app={tile} className="transition-transform duration-200 ease-out motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:scale-110 motion-safe:group-active:scale-95" />
-      <span aria-hidden="true" className={cx('absolute -bottom-1.5 size-1 rounded-full', running ? 'bg-stone-800 dark:bg-white' : 'bg-transparent')} />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 rounded-lg bg-stone-900/90 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 dark:bg-white/90 dark:text-stone-900"
+        className={cx(
+          'absolute -bottom-1.5 h-0.5 rounded-full transition-all',
+          active ? 'ora-fill w-5 shadow-[0_0_8px_rgb(255_0_110/0.9)]' : running ? 'w-1.5 bg-ora-cyan shadow-[0_0_6px_rgb(0_180_216/0.9)]' : 'w-0 bg-transparent',
+        )}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 rounded-sm bg-stone-900/90 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white opacity-0 shadow-lg ring-1 ring-ora-purple/40 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 dark:bg-card/95 dark:shadow-[0_0_16px_-4px_rgb(131_56_236/0.6)]"
       >
         {label}
       </span>
@@ -541,14 +550,14 @@ function Dock({ current, open, onLauncher }: { current?: string; open: Map<strin
   const { isAdmin } = useSession()
   return (
     <nav aria-label={t('Dock', 'Dock')} className="relative z-20 hidden shrink-0 justify-center px-3 pt-2 pb-3 md:flex">
-      <ul className="glass flex items-end gap-1.5 rounded-[1.6rem] p-2">
+      <ul className="glass flex items-end gap-1.5 rounded-xl p-2 dark:shadow-[0_0_40px_-12px_rgb(131_56_236/0.55)]">
         <li>
           <DockItem tile={{ icon: 'grid', tile: 'graphite' }} label={t('Alle Programme', 'All programs')} onClick={onLauncher} />
         </li>
         <li>
           <DockItem tile={desktopApp} label={t('Schreibtisch', 'Desktop')} to="/" active={!current} />
         </li>
-        <li aria-hidden="true" className="mx-1 h-10 w-px self-center bg-stone-900/15 dark:bg-white/15" />
+        <li aria-hidden="true" className="mx-1 h-10 w-px self-center bg-stone-900/15 dark:bg-linear-to-b dark:from-transparent dark:via-ora-purple/60 dark:to-transparent" />
         {appsFor(isAdmin).map((a) => (
           <li key={a.path}>
             <DockItem tile={a} label={t(a.de, a.en)} to={open.get(a.path) ?? a.path} active={current === a.path} running={open.has(a.path)} />
@@ -631,14 +640,14 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
 
   return (
     <div data-close className="flex min-h-full flex-col items-center px-4 pt-8 pb-12 sm:pt-14">
-      <p data-close className="mb-1 text-sm font-semibold text-stone-600 dark:text-stone-300">
+      <p data-close className="ora-kicker mb-2">
         {longDate(now, lang)}
       </p>
-      <p data-close className="mb-6 text-5xl font-light tracking-tight tabular-nums">
+      <p data-close className="ora-gradient-text mb-6 font-display text-5xl font-semibold tracking-wider tabular-nums">
         {clock(now, lang)}
       </p>
-      <label className="glass-strong flex h-14 w-full max-w-xl animate-window-in items-center gap-3 rounded-2xl px-4 focus-within:ring-2 focus-within:ring-brand-500">
-        <Icon name="search" className="size-5 shrink-0 text-stone-500 dark:text-stone-400" />
+      <label className="glass-strong flex h-14 w-full max-w-xl animate-window-in items-center gap-3 rounded-lg px-4 focus-within:shadow-[0_0_0_4px_rgb(255_0_110/0.15),0_0_30px_-6px_rgb(255_0_110/0.5)] focus-within:ring-2 focus-within:ring-brand-500">
+        <Icon name="search" className="size-5 shrink-0 text-brand-500 dark:text-brand-400" />
         <span className="sr-only">{t('Programme durchsuchen', 'Search programs')}</span>
         <input
           type="search"
@@ -650,7 +659,7 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
           autoComplete="off"
           enterKeyHint="go"
         />
-        <kbd className="hidden rounded-md bg-stone-900/5 px-1.5 py-0.5 font-sans text-xs text-stone-500 sm:inline dark:bg-white/10 dark:text-stone-400">Esc</kbd>
+        <kbd className="hidden rounded-sm bg-stone-900/5 px-1.5 py-0.5 font-mono text-xs text-stone-500 ring-1 ring-stone-900/10 sm:inline dark:bg-white/[0.04] dark:text-stone-400 dark:ring-ora-purple/30">Esc</kbd>
       </label>
 
       <div data-close className="mt-8 w-full max-w-3xl animate-fade-in space-y-8">
@@ -660,7 +669,7 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
           <p className="py-10 text-center text-stone-600 dark:text-stone-300">{t('Nichts gefunden. Versuch es mit einem anderen Wort.', 'Nothing found. Try another word.')}</p>
         )}
         <div data-close className="flex flex-wrap justify-center gap-2 pt-2">
-          <Link to="/" onClick={done} className="glass inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold">
+          <Link to="/" onClick={done} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold hover:ring-ora-purple/60">
             <Icon name="home" className="size-4" />
             {t('Schreibtisch zeigen', 'Show desktop')}
           </Link>
@@ -670,7 +679,7 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
               done()
               void logout()
             }}
-            className="glass inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-red-700 dark:text-red-300"
+            className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold text-brand-700 dark:text-brand-300"
           >
             <Icon name="logout" className="size-4" />
             {t('Abmelden', 'Sign out')}
@@ -682,10 +691,11 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
 }
 
 function HitGrid({ title, hits, onPick }: { title: string; hits: Hit[]; onPick: () => void }) {
-  const tileCls = 'group flex flex-col items-center gap-2 rounded-2xl p-3 text-center transition-colors hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-white/10 dark:focus-visible:bg-white/10'
+  const tileCls =
+    'ora-press group flex flex-col items-center gap-2 rounded-lg p-3 text-center ring-1 ring-transparent hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
   return (
     <section>
-      <h2 className="mb-2 px-3 text-xs font-semibold tracking-wide text-stone-600 uppercase dark:text-stone-300">{title}</h2>
+      <h2 className="ora-kicker mb-2 px-3">{title}</h2>
       <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5">
         {hits.map((h) => {
           const icon = h.img ? (

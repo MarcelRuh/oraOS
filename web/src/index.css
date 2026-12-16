@@ -1,33 +1,128 @@
 @import "tailwindcss";
-/* Schrift wird mitgeliefert (SIL OFL 1.1) – nichts wird aus dem Internet geladen. */
-@import "@fontsource-variable/manrope/wght.css";
+/* Schriften werden mitgeliefert (SIL OFL 1.1) – nichts wird aus dem Internet geladen. */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/orbitron/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * ora-Design (wie Proxora): tiefes Schwarzviolett, Neon-Pink als Hauptfarbe,
+ * Violett und Cyan als Akzente, kantige Formen (4–8 px), Orbitron für Logo und Überschriften-Kicker.
+ * Die Tailwind-Paletten werden hier umgefärbt, damit alle Seiten automatisch mitziehen.
+ */
 @theme {
-  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  --color-brand-50: #effcf9;
-  --color-brand-100: #c9f5ec;
-  --color-brand-200: #94e9da;
-  --color-brand-300: #57d4c2;
-  --color-brand-400: #2bb8a7;
-  --color-brand-500: #149b8d;
-  --color-brand-600: #0d7c73;
-  --color-brand-700: #0f635d;
-  --color-brand-800: #114f4b;
-  --color-brand-900: #12423f;
-  --color-brand-950: #032625;
-  --color-ink: #07110f;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Orbitron Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  --animate-window-in: window-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-fade-in: fade-in 260ms ease-out;
+  /* Hauptfarbe: Neon-Pink */
+  --color-brand-50: #fff0f6;
+  --color-brand-100: #ffd6e8;
+  --color-brand-200: #ffadd2;
+  --color-brand-300: #ff7ab3;
+  --color-brand-400: #ff3d8f;
+  --color-brand-500: #ff006e;
+  --color-brand-600: #e0005f;
+  --color-brand-700: #b8004e;
+  --color-brand-800: #8a003b;
+  --color-brand-900: #5c0028;
+  --color-brand-950: #33001a;
+
+  /* ora-Akzente */
+  --color-ora-pink: #ff006e;
+  --color-ora-purple: #8338ec;
+  --color-ora-cyan: #00b4d8;
+  --color-ora-green: #06d6a0;
+  --color-ora-yellow: #ffd60a;
+  --color-ora-orange: #ff5400;
+  --color-ink: #0a0a0f;
+  --color-card: #0d0d15;
+
+  /* Neutrale Töne mit violettem Unterton (ersetzt „stone“) */
+  --color-stone-50: #f7f7fb;
+  --color-stone-100: #efeff6;
+  --color-stone-200: #e1e1ee;
+  --color-stone-300: #c8c8da;
+  --color-stone-400: #a0a0b8;
+  --color-stone-500: #8888aa;
+  --color-stone-600: #5e5e7c;
+  --color-stone-700: #33334a;
+  --color-stone-800: #1c1c2b;
+  --color-stone-900: #11111b;
+  --color-stone-950: #0a0a0f;
+
+  /* Statusfarben im ora-Ton */
+  --color-emerald-50: #e6fff8;
+  --color-emerald-100: #c2fbea;
+  --color-emerald-200: #8ef5d6;
+  --color-emerald-300: #4de9bd;
+  --color-emerald-400: #1fdcaa;
+  --color-emerald-500: #06d6a0;
+  --color-emerald-600: #05a87e;
+  --color-emerald-700: #047a5c;
+  --color-emerald-800: #065f48;
+  --color-emerald-900: #064636;
+  --color-emerald-950: #032a21;
+
+  --color-amber-50: #fffbe6;
+  --color-amber-100: #fff3b8;
+  --color-amber-200: #ffe97a;
+  --color-amber-300: #ffdf3d;
+  --color-amber-400: #ffd60a;
+  --color-amber-500: #f0c000;
+  --color-amber-600: #b38f00;
+  --color-amber-700: #806600;
+  --color-amber-800: #634f00;
+  --color-amber-900: #453700;
+  --color-amber-950: #2a2100;
+
+  --color-red-50: #fff2eb;
+  --color-red-100: #ffdcc7;
+  --color-red-200: #ffb894;
+  --color-red-300: #ff9160;
+  --color-red-400: #ff7033;
+  --color-red-500: #ff5400;
+  --color-red-600: #d64600;
+  --color-red-700: #a83700;
+  --color-red-800: #7f2a00;
+  --color-red-900: #521b00;
+  --color-red-950: #301000;
+
+  --color-sky-50: #e6faff;
+  --color-sky-100: #bff2fc;
+  --color-sky-200: #8ae7f7;
+  --color-sky-300: #4dd8f0;
+  --color-sky-400: #1ac7e6;
+  --color-sky-500: #00b4d8;
+  --color-sky-600: #0090ad;
+  --color-sky-700: #006f86;
+  --color-sky-800: #005466;
+  --color-sky-900: #003945;
+  --color-sky-950: #00222a;
+
+  /* kantig wie Proxora */
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+  --radius-3xl: 10px;
+  --radius-4xl: 12px;
+
+  --ease-ora: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --animate-window-in: window-in 280ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-fade-in: fade-in 320ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-boot: boot 1.4s ease-in-out infinite;
+  --animate-orb: orb-float 26s ease-in-out infinite alternate;
+  --animate-glow: glow-pulse 2.8s ease-in-out infinite;
 
   @keyframes window-in {
     from {
       opacity: 0;
-      transform: translateY(10px) scale(0.985);
+      transform: translateY(12px) scale(0.985);
     }
     to {
       opacity: 1;
@@ -52,151 +147,304 @@
       transform: translateX(250%);
     }
   }
+  @keyframes orb-float {
+    0% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(3%, -4%, 0) scale(1.06);
+    }
+    100% {
+      transform: translate3d(-3%, 3%, 0) scale(0.96);
+    }
+  }
+  @keyframes glow-pulse {
+    0%,
+    100% {
+      opacity: 0.55;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
-    font-feature-settings: "cv11", "ss01";
+    font-feature-settings: "cv11", "ss01", "ss03";
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
   }
   body {
     @apply bg-stone-100 text-stone-900 antialiased dark:bg-ink dark:text-stone-100;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand-500;
+    outline: 2px solid var(--color-ora-pink);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgb(255 0 110 / 0.25);
   }
   ::selection {
-    @apply bg-brand-200 text-brand-950;
+    background: #ff006e;
+    color: #fff;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(131 56 236 / 0.55) transparent;
   }
 }
 
-/* ---------- Hintergrundbilder (nur CSS, keine Dateien) ---------- */
+/* ---------- Bausteine aus dem ora-Design ---------- */
+
+/* Logo-Schriftzug: Orbitron mit Pink-Violett-Cyan-Verlauf */
+@utility ora-logo {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background-image: linear-gradient(135deg, #ff006e, #8338ec 55%, #00b4d8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* kleiner Kicker über Überschriften */
+@utility ora-kicker {
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #0090ad;
+  &:where(.dark, .dark *) {
+    color: #00b4d8;
+    text-shadow: 0 0 12px rgb(0 180 216 / 0.45);
+  }
+}
+
+@utility ora-title {
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+/* Text mit Neon-Verlauf */
+@utility ora-gradient-text {
+  background-image: linear-gradient(90deg, #ff006e, #8338ec);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility ora-fill {
+  background-image: linear-gradient(90deg, #ff006e, #8338ec);
+}
+@utility ora-fill-3 {
+  background-image: linear-gradient(135deg, #ff006e, #8338ec 55%, #00b4d8);
+}
+
+/* Druckgefühl bei Knöpfen */
+@utility ora-press {
+  transition:
+    transform 160ms var(--ease-ora),
+    background-color 160ms var(--ease-ora),
+    box-shadow 200ms var(--ease-ora),
+    color 160ms var(--ease-ora),
+    border-color 160ms var(--ease-ora);
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Neon-Leuchten für Primärknöpfe & aktive Elemente */
+@utility ora-glow {
+  box-shadow:
+    0 0 0 1px rgb(255 0 110 / 0.55),
+    0 0 18px -2px rgb(255 0 110 / 0.55);
+}
+@utility ora-glow-soft {
+  box-shadow: 0 0 24px -6px rgb(131 56 236 / 0.55);
+}
+
+/* Karte/Fläche wie .proxora-panel */
+@utility ora-panel {
+  background-color: rgb(255 255 255 / 0.86);
+  border: 1px solid rgb(131 56 236 / 0.16);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px -18px rgb(40 20 80 / 0.35);
+  &:where(.dark, .dark *) {
+    background-color: rgb(13 13 21 / 0.94);
+    border-color: rgb(131 56 236 / 0.18);
+    box-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.9);
+  }
+}
+
+/* aktiver Navigationspunkt: Pink-Balken links + Leuchten */
+@utility ora-active {
+  background-color: rgb(255 0 110 / 0.1);
+  box-shadow:
+    inset 3px 0 0 #ff006e,
+    0 0 16px -6px rgb(255 0 110 / 0.6);
+}
+
+/* ---------- Hintergründe (nur CSS, keine Dateien) ---------- */
 .wallpaper {
   isolation: isolate;
   background-color: var(--wp-base);
   background-image: var(--wp-image);
   background-size: cover;
+  overflow: hidden;
 }
-/* feines Korn, damit die Verläufe nicht „digital“ wirken */
+/* feines Raster wie auf einem Kontrollmonitor */
 .wallpaper::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.07;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: var(--wp-grid, 0.5);
+  background-image:
+    linear-gradient(var(--wp-line, rgb(131 56 236 / 0.07)) 1px, transparent 1px),
+    linear-gradient(90deg, var(--wp-line, rgb(131 56 236 / 0.07)) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 100%);
+}
+/* schwebende, weichgezeichnete Lichtkugeln (Orbs) */
+.wallpaper::after {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  z-index: -2;
+  pointer-events: none;
+  background-image: var(--wp-orbs);
+  filter: blur(80px);
+  opacity: var(--wp-orb-opacity, 0.32);
+  animation: var(--animate-orb);
 }
 
-.wp-aurora {
-  --wp-base: #e4eee9;
-  --wp-image:
-    radial-gradient(70rem 46rem at 8% 0%, #8fe5d5 0%, transparent 58%),
-    radial-gradient(56rem 40rem at 92% 12%, #f6c6a0 0%, transparent 60%),
-    radial-gradient(64rem 44rem at 72% 108%, #c6c0f0 0%, transparent 62%),
-    radial-gradient(40rem 30rem at 20% 95%, #b7e9c9 0%, transparent 60%);
+.wp-nebula {
+  --wp-base: #f4f1fb;
+  --wp-image: radial-gradient(60rem 40rem at 50% -10%, #ffffff 0%, transparent 70%);
+  --wp-orbs:
+    radial-gradient(28rem 28rem at 12% 12%, #ff006e 0%, transparent 60%),
+    radial-gradient(30rem 30rem at 88% 18%, #8338ec 0%, transparent 60%),
+    radial-gradient(26rem 26rem at 70% 92%, #00b4d8 0%, transparent 60%);
+  --wp-orb-opacity: 0.22;
 }
-.dark .wp-aurora {
-  --wp-base: #06100f;
+.dark .wp-nebula {
+  --wp-base: #0a0a0f;
   --wp-image:
-    radial-gradient(70rem 46rem at 8% 0%, #0f5f58 0%, transparent 60%),
-    radial-gradient(56rem 40rem at 95% 10%, #3b2752 0%, transparent 62%),
-    radial-gradient(64rem 44rem at 70% 110%, #0b5d56 0%, transparent 62%),
-    radial-gradient(40rem 30rem at 15% 100%, #1d2f4f 0%, transparent 60%);
-}
-
-.wp-dune {
-  --wp-base: #f2e7dc;
-  --wp-image:
-    radial-gradient(70rem 50rem at 100% 0%, #f5b88c 0%, transparent 60%),
-    radial-gradient(60rem 40rem at 0% 30%, #f7dcb4 0%, transparent 60%),
-    radial-gradient(70rem 40rem at 50% 115%, #e39f87 0%, transparent 60%);
-}
-.dark .wp-dune {
-  --wp-base: #140c0a;
-  --wp-image:
-    radial-gradient(70rem 50rem at 100% 0%, #6b3420 0%, transparent 60%),
-    radial-gradient(60rem 40rem at 0% 30%, #3d2614 0%, transparent 60%),
-    radial-gradient(70rem 40rem at 50% 115%, #5a2a2a 0%, transparent 60%);
+    radial-gradient(70rem 40rem at 0% 0%, rgb(131 56 236 / 0.18) 0%, transparent 60%),
+    radial-gradient(60rem 36rem at 100% 0%, rgb(0 180 216 / 0.1) 0%, transparent 60%);
+  --wp-orb-opacity: 0.3;
 }
 
-.wp-ocean {
-  --wp-base: #dde9f3;
-  --wp-image:
-    radial-gradient(70rem 46rem at 0% 0%, #9ccdf0 0%, transparent 60%),
-    radial-gradient(60rem 44rem at 100% 40%, #8fe0d6 0%, transparent 60%),
-    radial-gradient(60rem 40rem at 30% 115%, #b3c3f5 0%, transparent 60%);
+.wp-synth {
+  --wp-base: #faf0f6;
+  --wp-image: linear-gradient(180deg, #fdf6fb 0%, #f6e6f3 100%);
+  --wp-orbs:
+    radial-gradient(34rem 24rem at 50% 105%, #ff006e 0%, transparent 62%),
+    radial-gradient(26rem 26rem at 10% 30%, #ff5400 0%, transparent 60%),
+    radial-gradient(26rem 26rem at 90% 25%, #8338ec 0%, transparent 60%);
+  --wp-line: rgb(255 0 110 / 0.08);
+  --wp-orb-opacity: 0.2;
 }
-.dark .wp-ocean {
-  --wp-base: #050c16;
-  --wp-image:
-    radial-gradient(70rem 46rem at 0% 0%, #0f3a66 0%, transparent 60%),
-    radial-gradient(60rem 44rem at 100% 40%, #0a4c4c 0%, transparent 60%),
-    radial-gradient(60rem 40rem at 30% 115%, #23285e 0%, transparent 60%);
+.dark .wp-synth {
+  --wp-base: #0b0610;
+  --wp-image: linear-gradient(180deg, #07050c 0%, #150818 70%, #1d0a1c 100%);
+  --wp-line: rgb(255 0 110 / 0.1);
+  --wp-orb-opacity: 0.32;
 }
 
-.wp-graphite {
-  --wp-base: #e7e5e4;
-  --wp-image:
-    radial-gradient(70rem 50rem at 15% 0%, #f5f5f4 0%, transparent 60%),
-    radial-gradient(60rem 44rem at 100% 100%, #c7c3bf 0%, transparent 60%);
+.wp-abyss {
+  --wp-base: #eef6fa;
+  --wp-image: radial-gradient(60rem 40rem at 50% -10%, #ffffff 0%, transparent 70%);
+  --wp-orbs:
+    radial-gradient(30rem 30rem at 15% 80%, #00b4d8 0%, transparent 60%),
+    radial-gradient(28rem 28rem at 85% 15%, #06d6a0 0%, transparent 60%),
+    radial-gradient(24rem 24rem at 60% 50%, #8338ec 0%, transparent 60%);
+  --wp-line: rgb(0 180 216 / 0.08);
+  --wp-orb-opacity: 0.2;
 }
-.dark .wp-graphite {
-  --wp-base: #0c0a09;
-  --wp-image:
-    radial-gradient(70rem 50rem at 15% 0%, #292524 0%, transparent 60%),
-    radial-gradient(60rem 44rem at 100% 100%, #1c1917 0%, transparent 60%);
+.dark .wp-abyss {
+  --wp-base: #050a10;
+  --wp-image: radial-gradient(70rem 44rem at 50% 120%, rgb(0 180 216 / 0.14) 0%, transparent 60%);
+  --wp-line: rgb(0 180 216 / 0.08);
+  --wp-orb-opacity: 0.28;
+}
+
+.wp-void {
+  --wp-base: #f2f2f7;
+  --wp-image: none;
+  --wp-orbs: radial-gradient(30rem 30rem at 80% 10%, #8338ec 0%, transparent 60%);
+  --wp-line: rgb(20 20 40 / 0.06);
+  --wp-orb-opacity: 0.12;
+}
+.dark .wp-void {
+  --wp-base: #060609;
+  --wp-line: rgb(255 255 255 / 0.035);
+  --wp-orb-opacity: 0.16;
 }
 
 /* Vorschau-Kreise in den Schnelleinstellungen */
-.swatch-aurora {
-  background-image: linear-gradient(135deg, #8fe5d5, #c6c0f0 60%, #f6c6a0);
+.swatch-nebula {
+  background-image: radial-gradient(circle at 25% 25%, #ff006e, transparent 55%), radial-gradient(circle at 80% 30%, #8338ec, transparent 60%), radial-gradient(circle at 60% 90%, #00b4d8, transparent 60%);
+  background-color: #0a0a0f;
 }
-.swatch-dune {
-  background-image: linear-gradient(135deg, #f7dcb4, #f5b88c 55%, #e39f87);
+.swatch-synth {
+  background-image: linear-gradient(180deg, #150818 20%, #ff006e 95%), linear-gradient(90deg, #ff5400, #8338ec);
+  background-blend-mode: screen;
 }
-.swatch-ocean {
-  background-image: linear-gradient(135deg, #9ccdf0, #8fe0d6 55%, #b3c3f5);
+.swatch-abyss {
+  background-image: radial-gradient(circle at 25% 75%, #00b4d8, transparent 60%), radial-gradient(circle at 80% 20%, #06d6a0, transparent 55%);
+  background-color: #050a10;
 }
-.swatch-graphite {
-  background-image: linear-gradient(135deg, #f5f5f4, #a8a29e 60%, #44403c);
+.swatch-void {
+  background-image: radial-gradient(circle at 75% 20%, rgb(131 56 236 / 0.6), transparent 55%);
+  background-color: #060609;
 }
 
 /* ---------- Glas-Flächen (Leiste, Dock, Widgets, Menüs) ---------- */
 @utility glass {
-  background-color: rgb(255 255 255 / 0.62);
-  -webkit-backdrop-filter: blur(24px) saturate(1.7);
-  backdrop-filter: blur(24px) saturate(1.7);
+  background-color: rgb(255 255 255 / 0.7);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.55),
-    0 12px 32px -14px rgb(12 10 9 / 0.28);
+    inset 0 0 0 1px rgb(131 56 236 / 0.14),
+    0 12px 32px -14px rgb(40 20 80 / 0.3);
   &:where(.dark, .dark *) {
-    background-color: rgb(24 22 21 / 0.58);
+    background-color: rgb(13 13 21 / 0.72);
     box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.08),
-      0 16px 40px -16px rgb(0 0 0 / 0.7);
+      inset 0 0 0 1px rgb(131 56 236 / 0.2),
+      0 16px 40px -16px rgb(0 0 0 / 0.8);
   }
 }
 
 @utility glass-strong {
-  background-color: rgb(250 250 249 / 0.86);
-  -webkit-backdrop-filter: blur(30px) saturate(1.6);
-  backdrop-filter: blur(30px) saturate(1.6);
+  background-color: rgb(250 250 253 / 0.92);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.6),
-    0 24px 60px -20px rgb(12 10 9 / 0.4);
+    inset 0 0 0 1px rgb(131 56 236 / 0.16),
+    0 24px 60px -20px rgb(40 20 80 / 0.4);
   &:where(.dark, .dark *) {
-    background-color: rgb(28 25 23 / 0.84);
+    background-color: rgb(13 13 21 / 0.94);
     box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.09),
-      0 24px 60px -20px rgb(0 0 0 / 0.8);
+      inset 0 0 0 1px rgb(131 56 236 / 0.22),
+      0 0 40px rgb(131 56 236 / 0.12),
+      0 24px 60px -20px rgb(0 0 0 / 0.9);
   }
 }
 
-/* App-Kachel: Squircle-Grafik (SVG/Bild) mit weichem Schatten, folgt der Form */
+/* App-Kachel: Grafik (SVG/Bild) mit leichtem Neon-Schein, folgt der Form */
 @utility app-tile {
   display: inline-block;
-  filter: drop-shadow(0 1px 1px rgb(12 10 9 / 0.18)) drop-shadow(0 6px 8px rgb(12 10 9 / 0.18));
+  filter: drop-shadow(0 2px 4px rgb(10 10 15 / 0.35));
+  &:where(.dark, .dark *) {
+    filter: drop-shadow(0 0 6px rgb(131 56 236 / 0.35)) drop-shadow(0 4px 8px rgb(0 0 0 / 0.6));
+  }
 }
 
 /* ---------- Ausklapp-Menüs (Popover-API, kein JavaScript-Layout) ---------- */
@@ -211,14 +459,14 @@
   max-height: calc(100dvh - 4.5rem);
   width: min(24rem, calc(100vw - 1.5rem));
   overflow-y: auto;
-  border-radius: 1.5rem;
+  border-radius: var(--radius-2xl);
   opacity: 1;
   transform: none;
   transition:
-    opacity 160ms ease-out,
-    transform 160ms ease-out,
-    overlay 160ms allow-discrete,
-    display 160ms allow-discrete;
+    opacity 180ms var(--ease-ora),
+    transform 180ms var(--ease-ora),
+    overlay 180ms allow-discrete,
+    display 180ms allow-discrete;
 }
 .menu-panel:not(:popover-open) {
   opacity: 0;
@@ -246,52 +494,70 @@ dialog.launcher {
   overscroll-behavior: contain;
 }
 dialog.launcher::backdrop {
-  background: rgb(245 245 244 / 0.55);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  backdrop-filter: blur(22px) saturate(1.4);
+  background: rgb(244 241 251 / 0.7);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
 }
 .dark dialog.launcher::backdrop {
-  background: rgb(0 0 0 / 0.5);
+  background:
+    radial-gradient(60rem 40rem at 50% 0%, rgb(131 56 236 / 0.18), transparent 70%),
+    rgb(6 6 10 / 0.78);
 }
 
-/* Fortschrittsbalken ohne Inline-Styles (strenge CSP) */
+/* Neon-Fortschrittsbalken ohne Inline-Styles (strenge CSP) */
 progress.bar {
-  @apply h-2 w-full overflow-hidden rounded-full bg-stone-900/10 dark:bg-white/10;
+  @apply h-1.5 w-full overflow-hidden rounded-full bg-stone-900/10 dark:bg-white/[0.06];
   appearance: none;
   border: 0;
 }
 progress.bar::-webkit-progress-bar {
-  @apply rounded-full bg-stone-900/10 dark:bg-white/10;
+  @apply rounded-full bg-stone-900/10 dark:bg-white/[0.06];
 }
 progress.bar::-webkit-progress-value {
-  @apply rounded-full bg-brand-500 transition-all;
+  @apply rounded-full transition-all;
+  background-image: linear-gradient(90deg, #ff006e, #8338ec);
+  box-shadow: 0 0 10px rgb(255 0 110 / 0.6);
 }
 progress.bar::-moz-progress-bar {
-  @apply rounded-full bg-brand-500;
+  @apply rounded-full;
+  background-image: linear-gradient(90deg, #ff006e, #8338ec);
+  box-shadow: 0 0 10px rgb(255 0 110 / 0.6);
 }
 progress.bar.warn::-webkit-progress-value {
-  @apply bg-amber-500;
+  background-image: linear-gradient(90deg, #ffd60a, #ff5400);
+  box-shadow: 0 0 10px rgb(255 214 10 / 0.5);
 }
 progress.bar.warn::-moz-progress-bar {
-  @apply bg-amber-500;
+  background-image: linear-gradient(90deg, #ffd60a, #ff5400);
+  box-shadow: 0 0 10px rgb(255 214 10 / 0.5);
 }
 progress.bar.crit::-webkit-progress-value {
-  @apply bg-red-500;
+  background-image: linear-gradient(90deg, #ff5400, #ff006e);
+  box-shadow: 0 0 12px rgb(255 84 0 / 0.65);
 }
 progress.bar.crit::-moz-progress-bar {
-  @apply bg-red-500;
+  background-image: linear-gradient(90deg, #ff5400, #ff006e);
+  box-shadow: 0 0 12px rgb(255 84 0 / 0.65);
 }
 
 dialog:not(.launcher)::backdrop {
-  background: rgb(12 10 9 / 0.45);
+  background: rgb(6 6 10 / 0.6);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
 
-/* dünne, unaufdringliche Bildlaufleisten in Fenstern */
+/* dünne Bildlaufleisten in Fenstern */
 .scroll-thin {
   scrollbar-width: thin;
-  scrollbar-color: rgb(120 113 108 / 0.45) transparent;
+  scrollbar-color: rgb(131 56 236 / 0.55) transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background-image: linear-gradient(180deg, #ff006e, #8338ec);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,5 @@
-// App-Kacheln im oraOS-Stil: abgerundetes „Squircle“ mit Farbverlauf, Glanz, Lichtkante
-// und einem mehrlagigen Symbol (Milchglas hinten, Weiß vorn, Details in der Kachelfarbe).
+// App-Kacheln im ora-Design (wie Proxora): dunkle, kantige Kachel mit Neon-Kante und Glühen,
+// das Symbol als Neon-Verlauf mit Leuchtschatten, Details dunkel ausgespart.
 // Alles ist reines SVG mit Präsentationsattributen – keine Inline-Styles (strenge CSP).
 import { useId, type ReactNode } from 'react'
 import type { SystemApp } from '../lib/apps'
@@ -10,24 +10,26 @@ import { useSession } from '../lib/session'
 import { type IconName, IconShapes } from './icons'
 import { cx } from './ui'
 
-// hell (oben), kräftig (unten), Schatten, Tönung der weißen Fläche, Detailfarbe
+// Neon-Verlauf: hell (oben) → kräftig (unten)
 const palette = {
-  brand: ['#57d4c2', '#0f635d', '#032625', '#c9f5ec', '#0f635d'],
-  teal: ['#5eead4', '#0f766e', '#134e4a', '#ccfbf1', '#115e59'],
-  slate: ['#a3b1c6', '#334155', '#0f172a', '#e2e8f0', '#334155'],
-  amber: ['#fcd34d', '#ea580c', '#7c2d12', '#ffedd5', '#c2410c'],
-  violet: ['#a78bfa', '#4f46e5', '#312e81', '#ede9fe', '#4338ca'],
-  blue: ['#38bdf8', '#2563eb', '#1e3a8a', '#e0f2fe', '#1d4ed8'],
-  rose: ['#fb7185', '#dc2626', '#7f1d1d', '#ffe4e6', '#b91c1c'],
-  stone: ['#b5aea8', '#57534e', '#1c1917', '#f5f5f4', '#44403c'],
-  graphite: ['#78716c', '#1c1917', '#0c0a09', '#e7e5e4', '#292524'],
-  fuchsia: ['#e879f9', '#9333ea', '#581c87', '#fae8ff', '#7e22ce'],
+  brand: ['#ff4d9a', '#8338ec'],
+  teal: ['#5ef2d6', '#06d6a0'],
+  slate: ['#a0a0c0', '#5a5a80'],
+  amber: ['#ffd60a', '#ff8a00'],
+  violet: ['#b388ff', '#8338ec'],
+  blue: ['#48cae4', '#0077b6'],
+  rose: ['#ff5c8a', '#ff006e'],
+  stone: ['#c0c0d0', '#6a6a85'],
+  graphite: ['#8a8aa0', '#3a3a50'],
+  fuchsia: ['#f15bff', '#b000d8'],
 } as const
 
 export type TileColor = keyof typeof palette
 
-const SQ = 'M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z'
-const back = { fill: '#fff', fillOpacity: 0.38 }
+// kantiges Rechteck mit kleinem Radius statt „Squircle“
+const SQ = 'M14 0h36a14 14 0 0 1 14 14v36a14 14 0 0 1-14 14H14A14 14 0 0 1 0 50V14A14 14 0 0 1 14 0Z'
+const DK = '#0a0a0f'
+const back = { fill: 'currentColor', fillOpacity: 0.35 }
 
 // fg = Verlauf der vorderen Fläche, dk = Detailfarbe
 type Glyph = (fg: string, dk: string) => ReactNode
@@ -131,7 +133,7 @@ const glyphs: Partial<Record<IconName, Glyph>> = {
   // Anmeldung: Schloss
   lock: (fg, dk) => (
     <>
-      <path d="M24.5 29.5v-6a7.5 7.5 0 0 1 15 0v6" fill="none" stroke="#fff" strokeOpacity={0.6} strokeWidth="4.5" strokeLinecap="round" />
+      <path d="M24.5 29.5v-6a7.5 7.5 0 0 1 15 0v6" fill="none" stroke="currentColor" strokeOpacity={0.75} strokeWidth="4.5" strokeLinecap="round" />
       <rect fill={fg} x="17.5" y="28" width="29" height="21" rx="5.5" />
       <path fill={dk} d="M32 33.5a3 3 0 0 1 1.3 5.7v3.3a1.3 1.3 0 0 1-2.6 0v-3.3a3 3 0 0 1 1.3-5.7Z" />
     </>
@@ -149,45 +151,50 @@ const sizes = { sm: 'size-7', md: 'size-12', lg: 'size-16' } as const
 
 export function AppTile({ app, size = 'md', className }: { app: Pick<SystemApp, 'icon' | 'tile'>; size?: keyof typeof sizes; className?: string }) {
   const id = 't' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const [hi, lo, deep, tint, dk] = palette[app.tile]
+  const [hi, lo] = palette[app.tile]
   const u = (s: string) => `url(#${id}${s})`
   const glyph = glyphs[app.icon]
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={cx('app-tile shrink-0', sizes[size], className)}>
+    <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" color={hi} className={cx('app-tile shrink-0', sizes[size], className)}>
       <defs>
-        <linearGradient id={id + 'b'} x1=".2" y1="0" x2=".8" y2="1">
+        <linearGradient id={id + 'b'} x1="0" y1="0" x2=".6" y2="1">
+          <stop offset="0" stopColor="#1c1c2e" />
+          <stop offset="1" stopColor="#09090f" />
+        </linearGradient>
+        <radialGradient id={id + 'g'} cx=".5" cy=".42" r=".62">
+          <stop offset="0" stopColor={hi} stopOpacity={0.3} />
+          <stop offset="1" stopColor={hi} stopOpacity={0} />
+        </radialGradient>
+        <linearGradient id={id + 's'} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity={0.1} />
+          <stop offset=".45" stopColor="#fff" stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id={id + 'r'} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={hi} />
+          <stop offset=".55" stopColor={lo} stopOpacity={0.55} />
+          <stop offset="1" stopColor={hi} stopOpacity={0.85} />
+        </linearGradient>
+        <linearGradient id={id + 'f'} x1="0" y1="0" x2=".35" y2="1">
           <stop offset="0" stopColor={hi} />
           <stop offset="1" stopColor={lo} />
-        </linearGradient>
-        <radialGradient id={id + 's'} cx=".3" cy="0" r="1">
-          <stop offset="0" stopColor="#fff" stopOpacity={0.45} />
-          <stop offset=".6" stopColor="#fff" stopOpacity={0} />
-        </radialGradient>
-        <linearGradient id={id + 'r'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity={0.55} />
-          <stop offset=".5" stopColor="#fff" stopOpacity={0.08} />
-          <stop offset="1" stopColor="#fff" stopOpacity={0.22} />
-        </linearGradient>
-        <linearGradient id={id + 'f'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" />
-          <stop offset="1" stopColor={tint} />
         </linearGradient>
         <clipPath id={id + 'c'}>
           <path d={SQ} />
         </clipPath>
-        <filter id={id + 'd'} x="-20%" y="-20%" width="140%" height="150%">
-          <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" floodColor={deep} floodOpacity={0.35} />
+        <filter id={id + 'd'} x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow dx="0" dy="0" stdDeviation="2.2" floodColor={hi} floodOpacity={0.55} />
         </filter>
       </defs>
       <path d={SQ} fill={u('b')} />
+      <path d={SQ} fill={u('g')} />
       <path d={SQ} fill={u('s')} />
-      <path d={SQ} fill="none" stroke={u('r')} strokeWidth="2" clipPath={u('c')} />
+      <path d={SQ} fill="none" stroke={u('r')} strokeWidth="3" clipPath={u('c')} />
       <g filter={u('d')}>
         {glyph ? (
-          glyph(u('f'), dk)
+          glyph(u('f'), DK)
         ) : (
-          <svg x="17" y="17" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-            <IconShapes name={app.icon} tint="#fff" />
+          <svg x="17" y="17" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={hi} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+            <IconShapes name={app.icon} tint={hi} />
           </svg>
         )}
       </g>
@@ -204,7 +211,7 @@ export function HomeGrid({ className }: { className?: string }) {
       <ul className="grid grid-cols-4 gap-x-2 gap-y-5">
         {appsFor(isAdmin).map((a) => (
           <li key={a.path}>
-            <Link to={a.path} className="flex flex-col items-center gap-1.5 rounded-2xl p-1 text-center">
+            <Link to={a.path} className="ora-press flex flex-col items-center gap-1.5 rounded-lg p-1 text-center">
               <AppTile app={a} size="lg" />
               <span className="line-clamp-2 text-xs leading-tight font-semibold hyphens-auto">{t(a.de, a.en)}</span>
             </Link>

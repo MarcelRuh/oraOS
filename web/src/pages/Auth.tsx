@@ -15,14 +15,14 @@ function AuthFrame({ title, subtitle, children, showClock }: { title: string; su
   return (
     <Wallpaper className="flex flex-col">
       <header className="flex items-center justify-between gap-3 p-4 sm:p-6">
-        <div className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
-          <Logo className="size-9" />
-          oraOS
+        <div className="flex items-center gap-2.5">
+          <Logo className="size-9 drop-shadow-[0_0_10px_rgb(255_0_110/0.5)]" />
+          <span className="ora-logo text-xl">oraOS</span>
         </div>
         <button
           type="button"
           onClick={() => setLang(lang === 'de' ? 'en' : 'de')}
-          className="glass inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold"
+          className="glass ora-press inline-flex h-10 items-center gap-1.5 rounded-md px-4 text-sm font-semibold"
           aria-label={t('Sprache wechseln – English', 'Change language – Deutsch')}
         >
           <Icon name="globe" className="size-4" />
@@ -32,15 +32,17 @@ function AuthFrame({ title, subtitle, children, showClock }: { title: string; su
       <main className="flex flex-1 flex-col items-center justify-center px-4 pb-12">
         {showClock && (
           <time dateTime={now.toISOString()} className="mb-8 flex animate-fade-in flex-col items-center text-center">
-            <span className="text-7xl font-extralight tracking-tight tabular-nums sm:text-8xl">{clock(now, lang)}</span>
-            <span className="mt-1 text-lg font-semibold text-stone-700 dark:text-stone-200">{longDate(now, lang)}</span>
+            <span className="ora-gradient-text font-display text-6xl font-bold tracking-tight tabular-nums sm:text-7xl">{clock(now, lang)}</span>
+            <span className="ora-kicker mt-3">{longDate(now, lang)}</span>
           </time>
         )}
-        <div className="glass-strong w-full max-w-md animate-window-in rounded-[1.75rem] p-6 sm:p-8">
+        <div className="glass-strong relative w-full max-w-md animate-window-in overflow-hidden rounded-xl p-6 sm:p-8">
+          <div className="ora-fill-3 absolute inset-x-0 top-0 h-0.5" />
           <div className="mb-6 flex items-center gap-4">
             <AppTile app={{ icon: 'lock', tile: 'brand' }} />
             <div className="min-w-0">
-              <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+              <p className="ora-kicker mb-1">oraOS</p>
+              <h1 className="ora-title text-2xl font-bold">{title}</h1>
               <p className="text-stone-600 dark:text-stone-400">{subtitle}</p>
             </div>
           </div>

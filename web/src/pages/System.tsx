@@ -80,7 +80,7 @@ function Device() {
         <Card title={t('Dienste', 'Services')} icon="settings">
           <ul className="grid gap-2 sm:grid-cols-2">
             {i.services.map((s) => (
-              <li key={s.name} className="flex items-center justify-between gap-2 rounded-xl bg-stone-50 px-3 py-2 dark:bg-stone-950">
+              <li key={s.name} className="flex items-center justify-between gap-2 rounded-md bg-stone-50 px-3 py-2 ring-1 ring-stone-900/5 dark:bg-ink/60 dark:ring-ora-purple/15">
                 <span>{s.title}</span>
                 <Badge tone={s.active ? 'ok' : 'warn'}>{s.active ? t('Läuft', 'Running') : t('Gestoppt', 'Stopped')}</Badge>
               </li>

@@ -128,7 +128,7 @@ function AppsTile() {
         {list.map((a) => {
           const st = appState(a.state, t)
           return (
-            <li key={a.id} className="flex items-center justify-between gap-2 rounded-2xl bg-white/60 px-3 py-2.5 dark:bg-white/5">
+            <li key={a.id} className="flex items-center justify-between gap-2 rounded-md bg-white/60 px-3 py-2.5 ring-1 ring-stone-900/5 dark:bg-ink/60 dark:ring-ora-purple/15">
               <span className="flex min-w-0 items-center gap-2">
                 {a.catalogId ? <img src={`/api/v1/apps/catalog/${a.catalogId}/icon`} alt="" className="size-6 shrink-0" /> : <Icon name="apps" className="size-6" />}
                 <span className="truncate font-medium">{a.name}</span>
@@ -196,7 +196,7 @@ function MyShares() {
       {shares.data && list.length === 0 && <p className="text-stone-600 dark:text-stone-400">{t('Dir wurden noch keine Ordner freigegeben.', 'No folders have been shared with you yet.')}</p>}
       <ul className="space-y-2">
         {list.map((s) => (
-          <li key={s.id} className="rounded-2xl bg-white/60 px-4 py-3 dark:bg-white/5">
+          <li key={s.id} className="rounded-md bg-white/60 px-4 py-3 ring-1 ring-stone-900/5 dark:bg-ink/60 dark:ring-ora-purple/15">
             <p className="font-semibold">{s.name}</p>
             <p className="font-mono text-sm text-stone-600 dark:text-stone-400">{s.windowsPath || s.url}</p>
           </li>
@@ -229,7 +229,7 @@ export function DashboardPage() {
             : t('Hier findest du deine Ordner und dein Konto.', 'Here you find your folders and your account.')}
         </p>
       </header>
-      <HomeGrid className="glass mb-6 rounded-3xl px-2 py-5 md:hidden" />
+      <HomeGrid className="glass mb-6 rounded-xl px-2 py-5 md:hidden" />
       {isAdmin && <UpdateBanner />}
       <div className="grid gap-5 xl:grid-cols-2">
         {isAdmin ? <PoolsTile /> : <MyShares />}

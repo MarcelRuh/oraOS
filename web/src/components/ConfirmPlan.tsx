@@ -99,7 +99,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
             </div>
           )}
           <Details summary={t('Technische Details (Befehle)', 'Technical details (commands)')}>
-            <pre className="overflow-x-auto rounded-lg bg-stone-900 p-3 text-xs text-stone-100">{preview.commands.map((c) => c.join(' ')).join('\n')}</pre>
+            <pre className="overflow-x-auto rounded-md bg-ink p-3 font-mono text-xs text-ora-cyan ring-1 ring-ora-purple/25">{preview.commands.map((c) => c.join(' ')).join('\n')}</pre>
           </Details>
           {preview.state === 'expired' ? (
             <Alert tone="warn">{t('Diese Vorschau ist abgelaufen. Bitte schließen und neu starten.', 'This preview expired. Please close and start again.')}</Alert>

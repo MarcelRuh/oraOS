@@ -64,19 +64,20 @@ export function WelcomePage({ info, onDone }: { info: S['SystemInfo']; onDone: (
     <Wallpaper className="flex flex-col items-center justify-center p-3 sm:p-6">
       <main
         aria-labelledby="welcome-title"
-        className="glass-strong flex w-full max-w-3xl animate-window-in flex-col overflow-hidden rounded-[1.75rem]"
+        className="glass-strong flex w-full max-w-3xl animate-window-in flex-col overflow-hidden rounded-xl"
       >
-        <header className="flex h-13 items-center gap-3 border-b border-stone-900/5 px-4 select-none dark:border-white/5">
+        <div className="ora-fill-3 h-0.5" />
+        <header className="flex h-13 items-center gap-3 border-b border-stone-900/5 px-4 select-none dark:border-ora-purple/15 dark:bg-black/20">
           <Logo className="size-6" />
-          <p className="flex-1 truncate font-semibold">{t('oraOS einrichten', 'Set up oraOS')}</p>
+          <p className="flex-1 truncate font-display text-xs tracking-[0.18em] uppercase">{t('oraOS einrichten', 'Set up oraOS')}</p>
           <ol className="flex items-center gap-1.5" aria-label={t('Fortschritt', 'Progress')}>
             {steps.map((label, i) => (
               <li key={label} className="flex items-center gap-1.5 text-xs font-semibold">
                 <span
                   aria-current={step === i + 1 ? 'step' : undefined}
                   className={cx(
-                    'grid size-6 place-items-center rounded-full',
-                    step > i + 1 ? 'bg-brand-600 text-white' : step === i + 1 ? 'bg-stone-900 text-white dark:bg-white dark:text-stone-900' : 'bg-stone-900/10 dark:bg-white/10',
+                    'grid size-6 place-items-center rounded-sm font-mono',
+                    step > i + 1 ? 'bg-ora-green text-ink' : step === i + 1 ? 'ora-fill text-white shadow-[0_0_12px_rgb(255_0_110/0.5)]' : 'bg-stone-900/10 dark:bg-ora-purple/20',
                   )}
                 >
                   {step > i + 1 ? <Icon name="check" className="size-3.5" /> : i + 1}
@@ -86,8 +87,9 @@ export function WelcomePage({ info, onDone }: { info: S['SystemInfo']; onDone: (
             ))}
           </ol>
         </header>
-        <div className="bg-stone-100/70 p-5 sm:p-8 dark:bg-stone-950/50">
-          <h1 id="welcome-title" className="text-2xl font-bold tracking-tight sm:text-3xl">
+        <div className="bg-stone-100/70 p-5 sm:p-8 dark:bg-ink/55">
+          <p className="ora-kicker mb-1">{t(`Schritt ${step} von 2`, `Step ${step} of 2`)}</p>
+          <h1 id="welcome-title" className="ora-title text-2xl font-bold sm:text-3xl">
             {step === 1 ? t('Fast geschafft!', 'Almost done!') : t('Dein Server ist bereit', 'Your server is ready')}
           </h1>
           <p className="mt-1 mb-6 text-stone-600 dark:text-stone-400">
@@ -136,7 +138,7 @@ export function WelcomePage({ info, onDone }: { info: S['SystemInfo']; onDone: (
                     key={n.to}
                     type="button"
                     onClick={() => void finish(n.to)}
-                    className="flex items-center gap-4 rounded-2xl bg-white/70 p-4 text-left shadow-sm ring-1 ring-stone-900/5 transition hover:ring-brand-500 dark:bg-white/5 dark:ring-white/5"
+                    className="ora-press flex items-center gap-4 rounded-lg bg-white/70 p-4 text-left shadow-sm ring-1 ring-stone-900/5 transition hover:ring-brand-500 dark:bg-card/80 dark:ring-ora-purple/20 dark:hover:shadow-[0_0_20px_-6px_rgb(255_0_110/0.6)]"
                   >
                     {app && <AppTile app={app} />}
                     <span className="min-w-0">
