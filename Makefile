@@ -97,7 +97,8 @@ lint-shell: ## Shell-Skripte mit shellcheck prüfen
 	@if ! command -v shellcheck >/dev/null; then \
 		echo "Hinweis: shellcheck fehlt (sudo apt-get install shellcheck) – Prüfung übersprungen."; exit 0; fi; \
 	files="$$(find scripts installer packaging tests -type f -name '*.sh' 2>/dev/null) \
-		packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/update/oraos-update"; \
+		packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/update/oraos-update \
+		$$(find installer/live-build/config/hooks -type f -name '*.hook.*' 2>/dev/null)"; \
 	if [ -n "$$files" ]; then echo "shellcheck: $$(echo $$files | wc -w) Datei(en)"; shellcheck -x $$files; fi
 
 .PHONY: fmt
@@ -137,6 +138,16 @@ deb: web build ## Debian-Paket bauen (inkl. Weboberfläche): make deb VERSION=0.
 install-script: ## Installationsskript für ein Release: make install-script REPO=owner/name
 	@test -n "$(REPO)" || { echo "Bitte REPO=<owner/name> angeben, z. B. make install-script REPO=beispiel/oraos"; exit 2; }
 	installer/netinstall/render.sh "$(REPO)" "$(DIST_DIR)"
+
+.PHONY: iso
+iso: ## Installations-ISO bauen (sudo, live-build, ~8 GB frei, Internet): make iso VERSION=0.1.0
+	@deb="$(DIST_DIR)/oraos_$(VERSION)_amd64.deb"; test -f "$$deb" || { echo "Paket fehlt: $$deb (erst make deb VERSION=…)"; exit 2; }; \
+	sudo installer/live-build/build-iso.sh "$$deb" "$(DIST_DIR)"
+
+.PHONY: test-package
+test-package: ## Paket + Installer im Debian-13-Chroot testen (sudo, mmdebstrap): make test-package VERSION=0.1.0
+	@deb="$(DIST_DIR)/oraos_$(VERSION)_amd64.deb"; test -f "$$deb" || { echo "Paket fehlt: $$deb (erst make deb VERSION=…)"; exit 2; }; \
+	sudo tests/package/chroot-test.sh "$$deb"
 
 # --- Weboberfläche -----------------------------------------------------------------
 WEB_DIST := $(BACKEND)/internal/webui/dist

@@ -1,0 +1,59 @@
+# Pakete der oraOS-ISO (zusätzlich zum Debian-Grundsystem und zum oraOS-Paket,
+# das aus config/packages.chroot/ automatisch installiert wird).
+# Empfehlungen (Recommends) werden NICHT automatisch installiert – alles, was
+# gebraucht wird, steht deshalb hier.
+
+# Grundsystem
+systemd-sysv
+sudo
+locales
+console-setup
+keyboard-configuration
+tzdata
+ca-certificates
+curl
+openssl
+nano
+less
+bash-completion
+openssh-server
+ifupdown
+dhcpcd-base
+iproute2
+iputils-ping
+systemd-timesyncd
+util-linux
+udev
+passwd
+parted
+gdisk
+mokutil
+
+# oraOS-Dienste
+avahi-daemon
+libnss-mdns
+samba
+smartmontools
+unattended-upgrades
+
+# ZFS (Modul wird beim Bauen für den ISO-Kernel übersetzt)
+dkms
+build-essential
+zfs-dkms
+zfsutils-linux
+zfs-zed
+
+# Docker (App-Store)
+docker.io
+docker-cli
+docker-compose
+apparmor
+iptables
+
+# Firmware und Microcode (häufige Netzwerkkarten, CPU-Fehlerkorrekturen)
+firmware-linux-free
+firmware-realtek
+firmware-bnx2
+firmware-bnx2x
+amd64-microcode
+intel-microcode

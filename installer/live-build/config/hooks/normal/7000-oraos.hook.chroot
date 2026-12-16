@@ -1,0 +1,47 @@
+#!/bin/sh
+# oraOS-Anpassungen der ISO (läuft in der Chroot, nach der Paketinstallation).
+set -e
+
+# 1) ZFS muss sich für den ISO-Kernel übersetzen lassen – sonst ist die ISO
+#    wertlos. Das fertige Modul wird aber NICHT ausgeliefert (Lizenz: ZFS steht
+#    unter CDDL, der Kernel unter GPL – Debian verteilt deshalb nur den
+#    Quelltext). Der Installer übersetzt es auf dem Zielrechner (preseed.cfg).
+fail() { echo "oraos-hook: $*" >&2; exit 1; }
+mods=$(find /lib/modules -name 'zfs.ko*' 2>/dev/null)
+[ -n "$mods" ] || fail "ZFS-Modul wurde nicht übersetzt (zfs-dkms)"
+ver=$(dkms status -m zfs 2>/dev/null | sed -n 's|^zfs/\([^,]*\),.*|\1|p' | head -n 1)
+[ -n "$ver" ] || fail "ZFS-Version in dkms nicht gefunden"
+dkms remove -m zfs -v "$ver" --all >/dev/null
+dkms add -m zfs -v "$ver" >/dev/null
+mods=$(find /lib/modules -name 'zfs.ko*' 2>/dev/null)
+[ -z "$mods" ] || fail "übersetztes ZFS-Modul ist noch vorhanden: $mods"
+for k in /lib/modules/*; do depmod "$(basename "$k")"; done
+
+# 2) Keinen gemeinsamen Signaturschlüssel ausliefern: dkms erzeugt beim
+#    Übersetzen ein Schlüsselpaar. Jede Installation bekommt ihr eigenes.
+rm -f /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
+
+# 3) Im Rettungssystem (Live-Start, Kernel-Parameter boot=live) starten
+#    weder orad noch SSH. Ausnahme für Tests: Kernel-Parameter oraos.live.
+#    Der Installer entfernt diese Dateien auf dem installierten System.
+mkdir -p /etc/systemd/system/orad.service.d /etc/systemd/system/ssh.service.d
+cat >/etc/systemd/system/orad.service.d/oraos-live.conf <<'EOF'
+# oraOS-ISO: nur im Rettungssystem wirksam (wird bei der Installation entfernt)
+[Unit]
+ConditionKernelCommandLine=|!boot=live
+ConditionKernelCommandLine=|oraos.live
+EOF
+cat >/etc/systemd/system/ssh.service.d/oraos-live.conf <<'EOF'
+# oraOS-ISO: kein SSH im Rettungssystem (wird bei der Installation entfernt)
+[Unit]
+ConditionKernelCommandLine=!boot=live
+EOF
+
+# 4) Hinweis auf der Konsole des Rettungssystems.
+mkdir -p /etc/issue.d
+cat >/etc/issue.d/zz-oraos-live.issue <<'EOF'
+Rettungssystem der oraOS-ISO - hier wird nichts installiert.
+Zum Installieren neu starten und im Startmenue "oraOS installieren" waehlen.
+Anmelden: Benutzer oraos, Passwort live
+
+EOF

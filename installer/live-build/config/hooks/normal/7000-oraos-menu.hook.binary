@@ -1,0 +1,24 @@
+#!/bin/sh
+# Startmenü (UEFI/GRUB) eindeutschen. Die Einträge des Live-Systems erzeugt
+# live-build im Programmcode, nicht aus einer Vorlage – deshalb hier.
+# Läuft im Ordner binary/ (Inhalt der ISO). Nur ASCII: Die GRUB-Schrift kennt
+# nicht überall Umlaute.
+set -e
+
+cfg=boot/grub/grub.cfg
+if [ ! -f "$cfg" ]; then
+	echo "oraos-hook: $cfg fehlt" >&2
+	exit 1
+fi
+
+sed -i \
+	-e 's/^menuentry "Live system (amd64 fail-safe mode)"/menuentry "Rettungssystem (abgesicherter Modus)"/' \
+	-e 's/^menuentry "Live system (amd64)"/menuentry "Rettungssystem (ohne Installation)"/' \
+	-e "s/^submenu 'Advanced install options \.\.\.'/submenu 'Weitere Installationsoptionen ...'/" \
+	-e "s/^submenu 'Utilities\.\.\.'/submenu 'Werkzeuge ...'/" \
+	"$cfg"
+
+if ! grep -q 'Rettungssystem (ohne Installation)' "$cfg"; then
+	echo "oraos-hook: GRUB-Eintrag des Live-Systems nicht gefunden (live-build geändert?)" >&2
+	exit 1
+fi
