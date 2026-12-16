@@ -1,8 +1,9 @@
 # oraOS – Architektur
 
-Stand: Phase 0 · Dieses Dokument beschreibt, **wie** oraOS gebaut wird und
-**warum**. Was sich im Lauf der Phasen ändert, wird hier nachgezogen; größere
-Entscheidungen bekommen zusätzlich eine Datei in `docs/adr/`.
+Stand: 0.1 (Testversion, alle Phasen 0–5 umgesetzt) · Dieses Dokument
+beschreibt, **wie** oraOS gebaut wird und **warum**. Änderungen werden hier
+nachgezogen; größere Entscheidungen bekommen zusätzlich eine Datei in
+`docs/adr/`.
 
 Inhalt
 
@@ -22,7 +23,7 @@ Inhalt
 14. API
 15. Repository-Aufbau
 16. Entwicklung und Tests
-17. Phasenplan
+17. Phasenplan und Stand
 18. Offene Entscheidungen und Vorschläge
 
 ---
@@ -88,8 +89,7 @@ Ein statisch gebautes Go-Programm (`CGO_ENABLED=0`), das als systemd-Dienst
 läuft. Es liefert Oberfläche und API aus und ist das **einzige** Programm, das
 im Auftrag der Weboberfläche etwas am System ändert.
 
-Geplante Pakete unter `backend/internal/` (Phase 0 enthält nur `api`,
-`config`, `version`):
+Pakete unter `backend/internal/` (Auswahl):
 
 | Paket        | Aufgabe |
 |--------------|---------|
@@ -123,14 +123,17 @@ React + TypeScript + Vite + Tailwind. Wird mit `make web` gebaut und per
 `embed` in `orad` eingebettet – ein Programm, keine zweite Installation.
 Hell/dunkel, große Kacheln, deutsche Texte ohne Fachbegriffe (Fachbegriff
 höchstens klein darunter, z. B. „Eine Platte darf ausfallen · RAIDZ1“).
-API-Typen werden aus der OpenAPI-Datei erzeugt (`openapi-typescript`), damit
-Frontend und Backend nicht auseinanderlaufen.
+API-Typen werden aus der OpenAPI-Datei erzeugt (`npm run gen:api` mit
+`openapi-typescript`), damit Frontend und Backend nicht auseinanderlaufen.
+Technische Einzelheiten zu Fehlern stehen nur im Protokoll (Journal), die
+Oberfläche zeigt verständliche Meldungen.
 
-### 3.3 App-Katalog (`catalog/`)
+### 3.3 App-Katalog (`backend/internal/apps/catalog/`)
 
-Eigenes Git-Repository (vorerst Unterordner hier). Pro App ein Ordner mit
-`app.yaml` (Metadaten) und `compose.yaml` (gewöhnliche Compose-Datei). Details
-in Abschnitt 10.
+In `orad` eingebettet (`go:embed`), damit Programm und Katalog bei Updates
+immer zusammenpassen. Pro App ein Ordner mit `app.yaml` (Metadaten),
+`compose.yaml` (gewöhnliche Compose-Datei) und `icon.svg`; das Schema liegt in
+`catalog/schema/app.schema.json`. Details in Abschnitt 10.
 
 ---
 
@@ -553,13 +556,16 @@ Kein Mischbetrieb ZFS/mdadm auf denselben Platten.
 ### 10.1 Katalog-Format
 
 ```
-catalog/
-  schema/app.schema.json       JSON-Schema für app.yaml
-  apps/jellyfin/
-    app.yaml                    Metadaten
-    compose.yaml                gewöhnliche Compose-Datei mit ${ORAOS_…}-Variablen
-    icon.svg
+catalog/schema/app.schema.json          JSON-Schema für app.yaml (make lint-catalog)
+backend/internal/apps/catalog/jellyfin/
+  app.yaml                              Metadaten
+  compose.yaml                          gewöhnliche Compose-Datei mit ${ORAOS_…}-Variablen
+  icon.svg
 ```
+
+Enthalten sind 8 Apps: Jellyfin, Nextcloud, Immich, Vaultwarden, Home
+Assistant, AdGuard Home, Paperless-ngx, Syncthing (Variablen und Platzhalter:
+`catalog/README.md`).
 
 `app.yaml` (Auszug):
 
@@ -665,36 +671,61 @@ pro App snapshotten.
 
 ## 13. Updates und Installation
 
-- **Pakete**: `oraos` (enthält `orad` mit eingebetteter Oberfläche,
-  systemd-Unit, Zedlet, Standard-Konfiguration, Abhängigkeiten auf
-  `zfs-dkms`, `zfsutils-linux`, `samba`, `avahi-daemon`, `smartmontools`,
-  `docker.io`, `docker-compose`, …).
-- **Eigenes APT-Repository** (signiert), eingetragen als
-  `/etc/apt/sources.list.d/oraos.sources` mit `Signed-By`.
-- **Debian-Sicherheitsupdates**: über `unattended-upgrades` (nur Security), in
-  der Oberfläche ein-/ausschaltbar; oraOS-Updates per Knopf mit Änderungsliste.
-- **Update-Ablauf**: Konfig-Backup → `oraos-update.service` (apt) → bei
-  Kernel-/ZFS-Update Hinweis „Neustart nötig“. Vor einem Kernel-Update wird
-  geprüft, dass das ZFS-Modul per DKMS für den neuen Kernel gebaut wurde.
-- **Installation (Phase 5)**: zuerst ein Installationsskript für ein
-  vorhandenes Debian 13 (Download mit Prüfsumme, keine stille
-  Paketinstallation ohne Anzeige), danach eine ISO mit live-build und
-  grafischem Installer.
-- **Vorschau-Releases (seit 0.0.1)**: Schon vor Phase 5 gibt es auf GitHub
-  Releases mit `oraos_X.Y.Z_amd64.deb`, `install.sh` und `SHA256SUMS`, gebaut
-  von `.github/workflows/release.yml` bei jedem Tag `vX.Y.Z`. `install.sh`
-  prüft Debian 13/amd64 und die Prüfsumme und installiert dann nur das lokale
-  Paket per `apt` (keine Platten, kein ZFS, kein Docker). Aktualisieren =
-  Skript erneut ausführen. Die Echtheit stützt sich vorerst nur auf HTTPS und
-  GitHub; signierte Releases kommen mit dem APT-Repository (Phase 5).
+- **Paket**: `oraos` (enthält `orad` mit eingebetteter Oberfläche und
+  App-Katalog, systemd-Units, Zedlet, Samba-/Avahi-Grundkonfiguration,
+  Update-Skript). Hängt ab von `samba`, `avahi-daemon`, `smartmontools` u. a.;
+  empfohlen werden `zfsutils-linux`, `zfs-zed`, `docker.io`, `docker-cli`,
+  `docker-compose`, `unattended-upgrades`, `libnss-mdns` (Einzelheiten:
+  `packaging/README.md`).
+- **Bezugsquelle**: GitHub-Releases (`oraos_X.Y.Z_amd64.deb`, `install.sh`,
+  `SHA256SUMS`, ISO + `.sha256`), gebaut von `.github/workflows/release.yml`
+  bei jedem Tag `vX.Y.Z`. Ein eigenes APT-Repository gibt es (noch) nicht.
+- **oraOS-Updates**: `orad` fragt 10 Minuten nach dem Start und danach
+  täglich die GitHub-API nach dem neuesten Release (es werden keine
+  Gerätedaten gesendet) und meldet eine neue Version per Benachrichtigung; in
+  der Oberfläche unter *System* auch per Knopf. Installieren (nur
+  Administratoren, mit Audit-Eintrag):
+  1. `orad` lädt `SHA256SUMS` und das Paket aus dem offiziellen Release,
+     vergleicht die SHA-256-Prüfsumme und legt es als
+     `/var/lib/oraos/updates/pending.deb` ab.
+  2. `orad` startet `oraos-update.service` (eigener Dienst, weil apt beim
+     Update auch `orad` beendet).
+  3. `oraos-update` prüft Name, Architektur und Version noch einmal,
+     installiert mit `apt`, schreibt `result.json` und startet `orad` neu;
+     die Oberfläche zeigt danach das Ergebnis.
+- **Debian-Updates**: `unattended-upgrades` täglich
+  (`/etc/apt/apt.conf.d/21oraos-auto-upgrades`); Kernel- und ZFS-Updates
+  baut DKMS automatisch mit.
+- **Sicherung der Einstellungen**: unter *System* als Datei herunterladbar,
+  verschlüsselt mit einem Passwort (Argon2id + AES-256-GCM). Beim
+  Wiederherstellen wird die Datei geprüft und beim nächsten Start von `orad`
+  übernommen. Daten auf den Pools sind nicht enthalten (dafür Snapshots bzw.
+  eine eigene Datensicherung).
+- **Installation auf vorhandenem Debian 13**: `install.sh` prüft root,
+  Debian 13 und amd64, lädt Paket und Prüfsummen, vergleicht die Prüfsumme,
+  schaltet `contrib` frei, installiert ZFS (`zfs-dkms`), oraOS, Samba, Avahi,
+  Docker und automatische Sicherheitsupdates – alles aus Debian – und zeigt
+  am Ende Adresse und Einrichtungs-Code. Platten fasst es nie an. Optionen:
+  `ORAOS_NO_ZFS=1`, `ORAOS_NO_DOCKER=1`, `ORAOS_BASE_URL=…` (Tests).
+  Aktualisieren geht auch, indem man das Skript erneut ausführt.
+- **Installations-ISO** (`installer/live-build/`): Debian 13 mit oraOS, gebaut
+  mit live-build. Startmenü „oraOS installieren“ (Debian-Installer mit
+  Preseed: fragt nur Konto, Passwort und Zielplatte; die Zielplatte wird nie
+  vorbelegt) und „Rettungssystem“ (Live-Konsole, ohne `orad`/SSH). Das
+  ZFS-Modul wird nicht mitgeliefert (CDDL), sondern am Ende der Installation
+  per DKMS auf dem Rechner gebaut. SSH-Schlüssel, Maschinen-ID und
+  dkms-Schlüssel werden beim Bauen entfernt und auf jedem Rechner neu erzeugt.
+  `.github/workflows/iso.yml` baut die ISO im Release und startet sie in QEMU
+  (Gesundheitsprüfung der Weboberfläche, Prüfung des Startmenüs).
+- **Echtheit**: stützt sich vorerst auf HTTPS, GitHub und die Prüfsummen;
+  signierte Releases (minisign/GPG) sind offen (Abschnitt 18, Punkt 11).
 - **Secure Boot**: Debian-DKMS signiert selbst gebaute Module mit einem
   eigenen Maschinen-Schlüssel (`/var/lib/dkms/mok.key`, `/var/lib/dkms/mok.pub`;
   erzeugen mit `dkms generate_mok`, falls nicht vorhanden). Damit der Kernel ihn
   akzeptiert, muss er einmalig in die UEFI-MOK-Liste: `mokutil --import
   /var/lib/dkms/mok.pub` (fragt ein Einmal-Passwort ab) → Neustart → im blauen
-  MOK-Manager „Enroll MOK“ bestätigen. Der Installer (Phase 5) führt durch
-  diesen Schritt; ohne Secure Boot entfällt er. Die Test-VM läuft vorerst ohne
-  Secure Boot (siehe Abschnitt 18).
+  MOK-Manager „Enroll MOK“ bestätigen. In 0.1 steht das als Anleitung in
+  `installer/live-build/README.md`; alternativ Secure Boot ausschalten.
 
 ---
 
@@ -712,11 +743,12 @@ pro App snapshotten.
   Spezifikation.
 - Lang laufende Aktionen: `202 Accepted` + Auftrags-ID, Fortschritt per
   WebSocket bzw. `GET /api/v1/jobs/{id}`.
-- Vorhanden (Phase 1): Gesundheit/Version, Einrichtung (`/setup`),
-  Anmeldung/Sitzung/CSRF (`/auth/*`), Platten + SMART (`/disks`), Pools und
-  Layout-Empfehlung (`/pools`, `/pools/layouts`), Trockenlauf-Pläne
-  (`/plans`, `/plans/{id}/execute`), Aufträge (`/jobs`) und Audit-Log
-  (`/audit`, `/audit/verify`). Details in der OpenAPI-Datei.
+- Bereiche: Gesundheit/Version, Einrichtung (`/setup`), Anmeldung/Sitzung/CSRF
+  (`/auth/*`), Platten + SMART (`/disks`), Pools und Layout-Empfehlung
+  (`/pools`, `/pools/layouts`), Trockenlauf-Pläne (`/plans`,
+  `/plans/{id}/execute`), Aufträge (`/jobs`), Audit-Log (`/audit`,
+  `/audit/verify`), Konten, Freigaben und Snapshots, Benachrichtigungen,
+  Apps sowie System (Update, Sicherung). Details in der OpenAPI-Datei.
 
 ---
 
@@ -727,24 +759,29 @@ oraos/
 ├── ARCHITECTURE.md        dieses Dokument
 ├── README.md
 ├── LICENSE                (GNU GPLv3)
-├── Makefile               Build, Tests, Prüfungen, Test-VM, (später) ISO
+├── Makefile               Build, Tests, Prüfungen, Paket, ISO, Test-VM (make help)
 ├── backend/
 │   ├── go.mod
 │   ├── api/openapi.yaml   API-Vertrag
 │   ├── cmd/orad/          Einstiegspunkt
 │   └── internal/          Pakete aus Abschnitt 3.1
-├── web/                   React-Oberfläche (Phase 2)
+│       └── apps/catalog/  die 8 Apps (app.yaml, compose.yaml, icon.svg)
+├── web/                   React-Oberfläche (wird in orad eingebettet)
 ├── catalog/
-│   ├── schema/app.schema.json
-│   └── apps/<id>/         app.yaml, compose.yaml, icon.svg (Phase 4)
+│   └── schema/app.schema.json   Schema für app.yaml
 ├── packaging/
-│   ├── systemd/orad.service
-│   └── deb/               Debian-Paket `oraos` (make deb), ab Phase 5 mit allen Abhängigkeiten
+│   ├── deb/               Debian-Paket `oraos` (make deb)
+│   ├── systemd/           orad.service, oraos-update.service
+│   ├── update/            oraos-update (installiert geprüfte Updates)
+│   ├── apt/               automatische Debian-Updates
+│   ├── samba/ avahi/ zed/ Grundkonfiguration, oraos.local, ZFS-Ereignisse
 ├── installer/
-│   ├── netinstall/        Installationsskript für vorhandenes Debian 13 (Vorschau seit 0.0.1)
-│   └── live-build/        ISO (Phase 5)
-├── .github/workflows/     CI (Tests, Paket) und Release (Tag vX.Y.Z → GitHub-Release)
-├── scripts/vm/            Test-VM (QEMU/KVM und Hyper-V)
+│   ├── netinstall/        install.sh für vorhandenes Debian 13
+│   └── live-build/        Installations-ISO (make iso)
+├── .github/workflows/     ci.yml (Tests, Paket), release.yml (Tag → Release), iso.yml (ISO + QEMU-Test)
+├── scripts/vm/            Test-VM (QEMU/KVM und Hyper-V) und Integrationstest-VM
+├── scripts/dev/           Prüfskripte (z. B. Katalog)
+├── tests/package/         Paket + Installer im Debian-13-Chroot (make test-package)
 ├── tests/integration/     Hinweise zu den Integrationstests (Code: backend/internal/itest)
 └── docs/adr/              Architektur-Entscheidungen
 ```
@@ -762,14 +799,16 @@ läuft in der Test-VM (1 Systemplatte + 5 Datenplatten, siehe
 | Unit-Tests | Platz-Berechnung, Empfehlung, Paarbildung, Validierung, Befehlsaufbau, Parser (mit aufgezeichneten JSON-Ausgaben), Auth | überall (auch ohne ZFS) | `make test` |
 | Integrationstests | echter `orad` + echtes OpenZFS in einer Wegwerf-VM (QEMU, mit KVM oder ohne per TCG): Einrichtung, Inventur, Systemplatte gesperrt, Pools anlegen über die API, Regel 3/4/5, Audit, Neustart (`backend/internal/itest`); später Ausfall, Tausch, Erweiterung | Wegwerf-VM (`scripts/vm/oraos-itest.sh`), als root, Build-Tag `integration` | `make itest-image` (einmalig), `make test-integration` |
 | Ausfall-Szenarien | virtuelle Platte im laufenden Betrieb entfernen/ersetzen | VM | `make vm-fail-disk DISK=3`, `make vm-replace-disk DISK=3` |
-| Oberfläche | Komponenten-Tests, später Playwright gegen die VM | Entwickler-PC | ab Phase 2 |
+| Oberfläche | ESLint + TypeScript-Prüfung; Ende-zu-Ende-Tests (Playwright gegen die VM) sind offen | überall | `make web-lint` |
+| Paket + Installer | `oraos`-Paket und `install.sh` in einem frischen Debian-13-Chroot installieren, entfernen, erneut installieren | Linux mit sudo + mmdebstrap | `make test-package` |
+| ISO | ISO bauen, in QEMU starten (Rettungssystem mit `oraos.live=1`), `/api/v1/health` und Startmenü prüfen | GitHub Actions (`iso.yml`) | `make iso` (nur bauen) |
 
 - **Datei-vdevs** sind nur im Integrationstest erlaubt (Build-Tag
   `integration`); das normale `orad` lehnt alles außer `/dev/disk/by-id/…` ab.
 - **Fake-Executor**: Für Unit-Tests ersetzt ein Fake den echten `sysexec` und
   zeichnet auf, welche Befehle gebaut wurden – so wird Regel 6 ohne
   Systemzugriff getestet.
-- **Prüfungen**: `gofmt`, `go vet`, `shellcheck`; später `eslint`/`tsc`.
+- **Prüfungen**: `gofmt`, `go vet`, Regel-6-Prüfung, `shellcheck`, Katalog-Schema (`make lint`), `eslint`/`tsc` (`make web-lint`).
 - **Hinweis Entwicklungs-Server:** Der Projekt-Server ist ein LXC-Container
   ohne KVM und ohne ZFS-Modul. Build und Unit-Tests laufen direkt; der
   Integrationstest läuft dort in einer QEMU-VM ohne KVM (TCG, langsamer). Das
@@ -779,7 +818,11 @@ läuft in der Test-VM (1 Systemplatte + 5 Datenplatten, siehe
 
 ---
 
-## 17. Phasenplan
+## 17. Phasenplan und Stand
+
+Alle Phasen sind in **0.1 (Testversion)** umgesetzt. Offen bzw. als Nächstes:
+Ende-zu-Ende-Tests der Oberfläche, signierte Releases, Secure-Boot-Schritt im
+Installer, mdadm als Alternative zu ZFS, eigenes Katalog-Repository.
 
 | Phase | Inhalt | Ergebnis |
 |---|---|---|
@@ -803,10 +846,10 @@ ohne OK des Projektinhabers umgesetzt.**
 | 2 | Schutz des Einrichtungsassistenten | 8-stelliger Einrichtungs-Code auf dem Server-Bildschirm/Journal (≈ 40 Bit, Rate-Limit) | Sonst kann jedes Gerät im Heimnetz als Erstes den Admin anlegen |
 | 3 | Docker-Quelle | Debian-Pakete `docker.io` + `docker-compose` statt Docker-eigenem Repository | Sicherheitsupdates über Debian, kein Fremd-Repository, signiert; dafür etwas ältere Versionen |
 | 4 | SQLite-Treiber | `modernc.org/sqlite` (reines Go) | Statisches Programm ohne cgo, einfacher Cross-Build |
-| 5 | Secure Boot (ISO) | Installer prüft den MOK von DKMS (`/var/lib/dkms/mok.key`/`.pub`, sonst `dkms generate_mok`), meldet ihn per `mokutil --import` an und führt durch „Enroll MOK“ beim Neustart | DKMS signiert `zfs-dkms` mit diesem Schlüssel; solange er nicht in der Firmware eingetragen ist, lädt das Modul bei aktivem Secure Boot nicht |
+| 5 | Secure Boot (ISO) | Installer prüft den MOK von DKMS (`/var/lib/dkms/mok.key`/`.pub`, sonst `dkms generate_mok`), meldet ihn per `mokutil --import` an und führt durch „Enroll MOK“ beim Neustart – **0.1:** nur Anleitung (`mokutil` von Hand, siehe `installer/live-build/README.md`) | DKMS signiert `zfs-dkms` mit diesem Schlüssel; solange er nicht in der Firmware eingetragen ist, lädt das Modul bei aktivem Secure Boot nicht |
 | 10 | Platten ohne Seriennummer | Gesperrt; WWN als Ersatz nur im Entwicklungsmodus (Hyper-V-Test-VM) | Regel 2/4 verlangen die Seriennummer; Hyper-V liefert oft nur eine WWN |
 | 6 | Einzelne Platte | Pool aus 1 Platte erlauben, aber mit deutlicher Warnung | Vorgabe nennt es nicht; viele fangen mit einer Platte an |
-| 7 | Katalog-Ort | Vorerst Ordner `catalog/` in diesem Repo, später eigenes Git-Repository (signierte Tags) | Einfacher am Anfang, Trennung sobald Apps unabhängig aktualisiert werden |
+| 7 | Katalog-Ort | **0.1:** in `orad` eingebettet (`backend/internal/apps/catalog/`), später eigenes Git-Repository (signierte Tags) | Programm und Katalog passen immer zusammen; Trennung, sobald Apps unabhängig aktualisiert werden sollen |
 | 8 | Go-Modulpfad | `oraos` als Platzhalter, später z. B. `github.com/<org>/oraos` | Hängt davon ab, wo das Repository öffentlich liegt |
 | 9 | Privilegien-Trennung | Phase 1–4: `orad` als root mit Whitelist + systemd-Härtung; danach prüfen, ob ein separater privilegierter Helfer lohnt | Gleiches Sicherheitsziel, weniger Komplexität am Anfang |
-| 11 | Frühe Veröffentlichung | Vorschau-Releases auf GitHub schon ab Phase 0 (`.deb` + `install.sh` + `SHA256SUMS`), deutlich als Vorschau markiert – gewünscht am 15.12.2026 | Früh installierbar und testbar; Risiko gering, weil das Paket bisher keine Platten anfasst. Offen: Signatur der Releases (minisign/GPG) |
+| 11 | Frühe Veröffentlichung | Vorschau-Releases auf GitHub seit 0.0.1 (15.12.2026); **0.1 als Testversion** mit ISO (16.12.2026) | Früh installierbar und testbar; deutlich als Testversion markiert. Offen: Signatur der Releases (minisign/GPG) |

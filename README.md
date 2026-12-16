@@ -4,31 +4,52 @@
 Debian 13 „Trixie“ (amd64) mit OpenZFS, Docker-App-Store und einer
 Weboberfläche, die ohne Fachwissen bedienbar ist.
 
-> **Status: Phase 0 (Grundgerüst) – Vorschauversion.** Noch nicht für echte
-> Daten geeignet. Bitte nur in einer Test-VM ausprobieren.
+> **Status: Testversion 0.1.** Alle geplanten Bausteine sind enthalten und in
+> VMs getestet. Bitte noch nicht für wichtige Daten ohne Sicherung verwenden –
+> Fehler gern als [Issue](https://github.com/MarcelRuh/oraOS/issues) melden.
 
-## Was oraOS werden soll
+## Was oraOS kann
 
-- **Einrichtung in wenigen Minuten** – Assistent im Browser unter
-  `http://oraos.local`: Admin anlegen, Platten auswählen, fertig.
+- **Einrichtung in wenigen Minuten** – im Browser unter `https://oraos.local`:
+  Einrichtungs-Code eingeben, Konto anlegen, Platten auswählen, fertig.
 - **Speicher in Alltagssprache** – „Spiegeln“, „Eine Platte darf ausfallen“,
-  „Zwei Platten dürfen ausfallen“, „Paare“ statt mirror/RAIDZ-Fachbegriffen.
+  „Zwei Platten dürfen ausfallen“, „Paare“ statt mirror/RAIDZ-Fachbegriffen;
+  Schnappschüsse nach Zeitplan, Prüfung (Scrub), Plattentausch.
 - **Daten-Sicherheit zuerst** – die Systemplatte ist gesperrt, jede
-  zerstörerische Aktion zeigt vorher die exakten Befehle und muss durch
+  zerstörerische Aktion zeigt vorher genau, was passiert, und muss durch
   Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
-- **Freigaben & Benutzer** – Samba (Windows/macOS/Linux), Time Machine.
+- **Freigaben & Benutzer** – Netzlaufwerke für Windows, macOS und Linux
+  (Samba), Time Machine, eigene Konten mit Rechten.
 - **App-Store** – Jellyfin, Nextcloud, Immich, Vaultwarden, Home Assistant,
-  Pi-hole/AdGuard, Paperless-ngx, Syncthing u. a. per Docker Compose.
-- **Alles lokal** – keine Telemetrie, keine Cloud-Pflicht.
+  AdGuard Home, Paperless-ngx und Syncthing per Klick (Docker Compose).
+- **Benachrichtigungen** – E-Mail, ntfy oder Telegram, z. B. wenn eine Platte
+  ausfällt oder der Speicher voll wird.
+- **Updates & Sicherung** – oraOS-Updates per Knopf (mit Prüfsumme),
+  Debian-Sicherheitsupdates automatisch, Sicherung der Einstellungen zum
+  Herunterladen.
+- **Alles lokal** – keine Telemetrie, keine Cloud-Pflicht. Hell/dunkel,
+  große Kacheln, bedienbar am PC und am Handy.
 
-Die vollständige Planung steht in [ARCHITECTURE.md](ARCHITECTURE.md).
+Wie das alles gebaut ist, steht in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Installation (Vorschau)
+## Installation
 
-Voraussetzung: ein frisch installiertes **Debian 13 „Trixie“ (amd64)** mit
-systemd – am besten in einer VM. Die Vorschau installiert bisher nur den
-Hintergrunddienst `orad` (lauscht auf `127.0.0.1:8080`); Platten werden
-**nicht** angefasst, ZFS und Docker werden noch nicht installiert.
+Alle Dateien liegen auf der
+[Release-Seite](https://github.com/MarcelRuh/oraOS/releases/latest).
+
+### Variante 1: Neuinstallation mit der ISO (empfohlen für einen eigenen Rechner)
+
+1. `oraos-X.Y.Z-amd64.iso` und `oraos-X.Y.Z-amd64.iso.sha256` laden und prüfen:
+   `sha256sum -c oraos-X.Y.Z-amd64.iso.sha256`
+2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher).
+3. Vom Stick starten und **„oraOS installieren“** wählen. Gefragt werden nur
+   Benutzerkonto und Zielplatte – **die Zielplatte wird komplett gelöscht**,
+   alle anderen Platten bleiben unberührt. Ein Netzwerkkabel muss stecken.
+
+Secure Boot bitte ausschalten oder den Schlüssel freigeben – Einzelheiten in
+[installer/live-build/README.md](installer/live-build/README.md).
+
+### Variante 2: Auf einem vorhandenen Debian 13 „Trixie“ (amd64)
 
 ```sh
 curl -fsSL https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh | sudo bash
@@ -41,55 +62,72 @@ wget -qO- https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh
 ```
 
 Das Skript prüft System und Architektur, lädt das Paket aus dem neuesten
-Release, vergleicht die SHA-256-Prüfsumme und installiert es mit `apt`.
-Wer das Skript vorher lesen möchte: erst herunterladen, ansehen, dann mit
-`sudo bash install.sh` starten.
+Release, vergleicht die SHA-256-Prüfsumme, installiert es mit `apt` (samt
+ZFS, Samba, Avahi und Docker aus Debian) und zeigt am Ende Adresse und
+Einrichtungs-Code. Wer das Skript vorher lesen möchte: erst herunterladen,
+ansehen, dann mit `sudo bash install.sh` starten. Optionen (z. B. ohne Docker)
+stehen in [installer/README.md](installer/README.md).
 
-**Manuell** (ohne Skript): `oraos_X.Y.Z_amd64.deb` und `SHA256SUMS` von der
-[Release-Seite](https://github.com/MarcelRuh/oraOS/releases/latest) laden, dann
+**Manuell** (ohne Skript): `oraos_X.Y.Z_amd64.deb` und `SHA256SUMS` laden, dann
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
 sudo apt install ./oraos_X.Y.Z_amd64.deb
 ```
 
-**Prüfen:** `orad -version`, `systemctl status orad`,
-`curl http://127.0.0.1:8080/api/v1/health`
-**Aktualisieren:** das Installationsskript erneut ausführen.
-**Entfernen:** `sudo apt remove oraos` (bzw. `purge` inkl. `/etc/default/orad`;
-`/var/lib/oraos` bleibt erhalten).
+### Erste Schritte
+
+1. Im Browser **https://oraos.local** öffnen (oder `https://<IP-Adresse>`).
+   Die Zertifikatswarnung einmal bestätigen – der Server nutzt ein eigenes
+   Zertifikat (Fingerabdruck zum Vergleichen: *System* in der Oberfläche bzw.
+   `journalctl -u orad`).
+2. Den **Einrichtungs-Code** eingeben. Er steht am Ende der Installation, auf
+   dem Bildschirm des Servers und im Notfall in
+   `sudo cat /var/lib/oraos/setup-code`.
+3. Konto anlegen, dann unter **Speicher** die Datenplatten einrichten,
+   unter **Freigaben** Netzlaufwerke anlegen und unter **Apps** loslegen.
+
+**Aktualisieren:** in der Oberfläche unter *System → Update* (oder das
+Installationsskript erneut ausführen).
+**Entfernen:** `sudo apt remove oraos` (bzw. `purge` inkl. `/etc/default/orad`).
+Speicherpools und `/var/lib/oraos` bleiben erhalten.
 
 ## Aufbau des Repositorys
 
 | Ordner                 | Inhalt                                                    |
 |------------------------|-----------------------------------------------------------|
-| `backend/`             | Go-Backend `orad` (ein einzelnes Programm, systemd-Dienst) |
-| `web/`                 | Weboberfläche (React + TypeScript + Vite + Tailwind) – ab Phase 2 |
-| `catalog/`             | App-Katalog: Compose-Vorlagen + Metadaten, Schema         |
-| `packaging/`           | systemd-Unit, Debian-Paket (`oraos`, `make deb`)          |
-| `installer/`           | Installationsskript für Debian 13; ISO (live-build) ab Phase 5 |
-| `.github/workflows/`   | CI und Release (Tag `vX.Y.Z` → GitHub-Release)            |
+| `backend/`             | Go-Backend `orad` (ein Programm mit eingebauter Oberfläche und App-Katalog) |
+| `web/`                 | Weboberfläche (React + TypeScript + Vite + Tailwind)      |
+| `catalog/`             | Schema für den App-Katalog (Apps: `backend/internal/apps/catalog/`) |
+| `packaging/`           | Debian-Paket `oraos`, systemd-Units, Samba/Avahi/ZED/APT-Vorgaben, Update-Helfer |
+| `installer/`           | Installationsskript für Debian 13 und Installations-ISO (live-build) |
+| `.github/workflows/`   | CI, Release (Tag `vX.Y.Z` → GitHub-Release) und ISO-Build mit Starttest |
 | `scripts/vm/`          | Test-VM: 1 Systemplatte + 5 virtuelle Datenplatten        |
-| `tests/integration/`   | Integrationstests (ZFS mit Datei-vdevs, nur in der VM)    |
+| `tests/`               | Paket-Test im chroot, Hinweise zu den Integrationstests   |
 | `docs/adr/`            | Architektur-Entscheidungen (eine Datei pro Entscheidung)  |
 
 ## Schnellstart für Entwickler
 
-Voraussetzungen: Go ≥ 1.24, `make`, optional `shellcheck`.
+Voraussetzungen: Go ≥ 1.24, Node.js ≥ 20 mit npm, `make`, optional `shellcheck`.
 
 ```sh
 make help      # alle Befehle anzeigen
+make web       # Weboberfläche bauen und einbetten
 make build     # baut build/orad (statisch, linux/amd64)
 make test      # Unit-Tests + Prüfungen
-make run       # startet orad lokal auf http://127.0.0.1:8080
+make web-lint  # Oberfläche prüfen (eslint + TypeScript)
+make run       # startet orad lokal auf http://127.0.0.1:8080 (Entwicklungsmodus)
 curl http://127.0.0.1:8080/api/v1/health
 make deb VERSION=0.1.0                 # dist/oraos_0.1.0_amd64.deb + SHA256SUMS
+make test-package VERSION=0.1.0        # Paket in einem Debian-13-chroot installieren und prüfen (sudo)
 make install-script REPO=konto/oraos   # dist/install.sh für ein Release
+make iso VERSION=0.1.0                 # Installations-ISO (sudo, live-build, ~8 GB frei)
 ```
 
 **Release veröffentlichen:** Tag setzen und pushen (`git tag v0.1.0 && git push
 origin v0.1.0`). Der Workflow `release.yml` testet, baut Paket und
-Installationsskript und legt das GitHub-Release an.
+Installationsskript und legt das GitHub-Release an; danach baut `iso.yml` die
+ISO, startet sie in QEMU, prüft die Weboberfläche und hängt sie an das Release.
 
 ### Test-VM
 
