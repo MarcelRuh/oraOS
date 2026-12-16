@@ -93,7 +93,7 @@ func (v propValue) float() float64 {
 
 func kindValue(v propValue) string {
 	switch string(v) {
-	case "folder", "app", "system":
+	case "folder", "app", "system", "timemachine":
 		return string(v)
 	}
 	return ""

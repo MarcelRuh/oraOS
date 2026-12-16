@@ -91,9 +91,48 @@ func TestCreateAndDestroyPool(t *testing.T) {
 	}
 }
 
-func TestUnknownCommand(t *testing.T) {
+func TestDatasetsAndSnapshots(t *testing.T) {
 	s := New()
-	if _, err := s.Run(context.Background(), sysexec.ZfsListJSON()); err == nil {
-		t.Fatal("unbekannter Befehl lief durch")
+	ctx := sysexec.WithPermit(context.Background(), sysexec.Permit{PlanID: "p", Op: "t",
+		Check: func(context.Context, sysexec.Cmd) error { return nil }})
+	run := func(c sysexec.Cmd, err error) error {
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.Run(ctx, c)
+		return err
+	}
+	b := s.Disk("/dev/sdb").ByID()
+	if err := run(sysexec.ZpoolCreate("tank", []sysexec.Vdev{{Kind: sysexec.VdevSingle,
+		Disks: []sysexec.ByID{sysexec.ByID(b)}}}, sysexec.CreateOptions{})); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(sysexec.ZfsCreate("tank/fotos", 0, "folder")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(sysexec.ZfsCreate("tank/fotos", 0, "folder")); err == nil {
+		t.Fatal("doppeltes create lief durch")
+	}
+	if err := run(sysexec.ZfsSnapshot("tank/fotos@a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(sysexec.ZfsSnapshot("tank/fotos@b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(sysexec.ZfsRollback("tank/fotos@a")); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshots(); len(got) != 1 || got[0] != "tank/fotos@a" {
+		t.Fatalf("Schnappschüsse nach Rollback = %v", got)
+	}
+	res, err := s.Run(ctx, sysexec.ZfsListAll())
+	if err != nil || !strings.Contains(string(res.Stdout), `"tank/fotos"`) {
+		t.Fatalf("zfs list = %s, %v", res.Stdout, err)
+	}
+	if err := run(sysexec.ZfsDestroy("tank/fotos")); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Datasets(); len(got) != 1 || len(s.Snapshots()) != 0 {
+		t.Fatalf("nach destroy: %v %v", got, s.Snapshots())
 	}
 }

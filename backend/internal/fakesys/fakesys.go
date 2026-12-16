@@ -47,6 +47,7 @@ func (d *Disk) ByID() string {
 type pool struct {
 	name  string
 	vdevs []sysexec.Vdev
+	scan  *scanState
 }
 
 // System ist der simulierte Rechner.
@@ -55,6 +56,17 @@ type System struct {
 	disks []*Disk
 	pools map[string]*pool
 	calls []string
+
+	datasets  map[string]*dataset
+	snapshots map[string]*snapshot
+	accounts  map[string]bool // Linux-Konto → vorhanden
+	samba     map[string]bool // Samba-Konto → aktiv
+	units     map[string]string
+	hostname  string
+	timezone  string
+	power     string
+	projects  map[string]string // Compose-Projekt → Zustand
+	clock     int64
 }
 
 // Size4TB ist die Größe der simulierten Datenplatten.
@@ -81,7 +93,10 @@ func New() *System {
 
 // NewWith baut ein System aus eigenen Platten.
 func NewWith(ds ...*Disk) *System {
-	return &System{disks: ds, pools: map[string]*pool{}}
+	return &System{disks: ds, pools: map[string]*pool{},
+		datasets: map[string]*dataset{}, snapshots: map[string]*snapshot{},
+		accounts: map[string]bool{}, samba: map[string]bool{}, units: map[string]string{},
+		hostname: "oraos", timezone: "Europe/Berlin", projects: map[string]string{}}
 }
 
 // Disk liefert die Platte mit dem Kernel-Namen (z. B. "/dev/sdb").
@@ -126,7 +141,8 @@ func (s *System) Destructive() []string {
 	var out []string
 	for _, c := range s.Calls() {
 		if strings.HasPrefix(c, "wipefs --all") || strings.HasPrefix(c, "zpool create") ||
-			strings.HasPrefix(c, "zpool destroy") {
+			strings.HasPrefix(c, "zpool destroy") || strings.HasPrefix(c, "zfs destroy") ||
+			strings.HasPrefix(c, "zfs rollback") {
 			out = append(out, c)
 		}
 	}
@@ -230,12 +246,15 @@ func (s *System) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error)
 		return s.wipefsScan(args[2])
 	case c.Program() == sysexec.Wipefs && len(args) == 2 && args[0] == "--all":
 		return s.wipefsAll(args[1])
-	case c.Program() == sysexec.Smartctl:
+	case c.Program() == sysexec.Smartctl && slices.Contains(args, "--all"):
 		return s.smartctl(args[len(args)-1])
 	case c.Program() == sysexec.Zpool && len(args) > 0 && args[0] == "create":
 		return s.zpoolCreate(args[1:])
 	case c.Program() == sysexec.Zpool && len(args) == 2 && args[0] == "destroy":
 		return s.zpoolDestroy(args[1])
+	}
+	if res, err, handled := s.runMore(c, args); handled {
+		return res, err
 	}
 	return sysexec.Result{ExitCode: 127}, fmt.Errorf("fakesys: unbekannter Befehl %s", c)
 }
@@ -365,8 +384,12 @@ func (s *System) zpoolList() any {
 	pools := map[string]any{}
 	for name, p := range s.pools {
 		size := s.poolSize(p)
+		used := s.usedIn(name)
+		if used > size {
+			used = size
+		}
 		pools[name] = map[string]any{"name": name, "type": "POOL", "state": "ONLINE", "properties": map[string]any{
-			"size": prop(size), "allocated": prop(uint64(0)), "free": prop(size),
+			"size": prop(size), "allocated": prop(used), "free": prop(size - used),
 			"fragmentation": prop("0%"), "capacity": prop(0), "health": prop("ONLINE"),
 		}}
 	}
@@ -382,7 +405,8 @@ func (s *System) zpoolStatus() any {
 			for _, id := range v.Disks {
 				leaf := string(id) + "-part1"
 				leaves[leaf] = map[string]any{"name": leaf, "vdev_type": "disk", "path": leaf,
-					"state": "ONLINE", "read_errors": 0, "write_errors": 0, "checksum_errors": 0}
+					"guid": guidOf(string(id)), "state": "ONLINE", "read_errors": 0, "write_errors": 0,
+					"checksum_errors": 0}
 			}
 			if v.Kind == sysexec.VdevSingle {
 				maps.Copy(top, leaves)
@@ -390,12 +414,16 @@ func (s *System) zpoolStatus() any {
 			}
 			vn := fmt.Sprintf("%s-%d", v.Kind, i)
 			top[vn] = map[string]any{"name": vn, "vdev_type": strings.TrimRight(string(v.Kind), "12"),
-				"state": "ONLINE", "read_errors": 0, "write_errors": 0, "checksum_errors": 0, "vdevs": leaves}
+				"guid": guidOf(name + "/" + vn), "state": "ONLINE", "read_errors": 0, "write_errors": 0, "checksum_errors": 0, "vdevs": leaves}
 		}
-		pools[name] = map[string]any{"name": name, "state": "ONLINE", "pool_guid": fmt.Sprint(len(name) * 7919),
+		entry := map[string]any{"name": name, "state": "ONLINE", "pool_guid": fmt.Sprint(len(name) * 7919),
 			"error_count": "0", "vdevs": map[string]any{name: map[string]any{
 				"name": name, "vdev_type": "root", "state": "ONLINE", "vdevs": top,
 			}}}
+		if sc := s.scanStats(p); sc != nil {
+			entry["scan_stats"] = sc
+		}
+		pools[name] = entry
 	}
 	return map[string]any{"output_version": outputVersion, "pools": pools}
 }
@@ -503,6 +531,7 @@ func (s *System) zpoolCreate(args []string) (sysexec.Result, error) {
 		}
 	}
 	s.pools[name] = &pool{name: name, vdevs: vdevs}
+	s.datasets[name] = &dataset{name: name, managed: true}
 	return sysexec.Result{}, nil
 }
 
@@ -511,6 +540,16 @@ func (s *System) zpoolDestroy(name string) (sysexec.Result, error) {
 		return fail(1, "cannot open '"+name+"': no such pool")
 	}
 	delete(s.pools, name) // Kennung bleibt auf den Platten
+	for k := range s.datasets {
+		if k == name || strings.HasPrefix(k, name+"/") {
+			delete(s.datasets, k)
+		}
+	}
+	for k := range s.snapshots {
+		if strings.HasPrefix(k, name+"/") || strings.HasPrefix(k, name+"@") {
+			delete(s.snapshots, k)
+		}
+	}
 	return sysexec.Result{}, nil
 }
 
