@@ -80,6 +80,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	if s.Accounts != nil {
+		// Konto auch für die Netzlaufwerke anlegen (Fehler nur im Log).
+		s.Accounts.Provision(r.Context(), l.Session.User.Name, req.Password)
+	}
 	s.startSession(w, r, l, http.StatusCreated)
 }
 

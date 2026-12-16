@@ -17,9 +17,11 @@ import (
 	"strings"
 	"time"
 
+	"oraos/internal/accounts"
 	"oraos/internal/auth"
 	"oraos/internal/disks"
 	"oraos/internal/plans"
+	"oraos/internal/shares"
 	"oraos/internal/smart"
 	"oraos/internal/storage"
 	"oraos/internal/store"
@@ -44,6 +46,9 @@ type Deps struct {
 	Run   sysexec.Runner // nur lesende Befehle (zpool list/status)
 	// Storage: Ordner, Sicherungspunkte, Zeitpläne, Scrub, Plattentests.
 	Storage *storage.Service
+	// Accounts: Benutzer und Gruppen; Shares: Netzlaufwerke (Samba).
+	Accounts *accounts.Service
+	Shares   *shares.Service
 	// Spec ist die OpenAPI-Beschreibung (ausgeliefert unter /api/v1/openapi.yaml).
 	Spec []byte
 	// Now ist austauschbar für Tests.
@@ -103,6 +108,8 @@ func (s *Server) register() {
 	// Mit Sitzung.
 	s.handle("GET /api/v1/auth/session", s.authed(s.handleSession))
 	s.handle("POST /api/v1/auth/logout", s.authed(s.handleLogout))
+	s.handle("PUT /api/v1/auth/password", s.authed(s.limited(s.loginLimit, s.handleOwnPassword)))
+	s.handle("GET /api/v1/shares", s.authed(s.handleShares))
 
 	// Nur Administratoren.
 	s.handle("GET /api/v1/disks", s.admin(s.handleDisks))
@@ -129,6 +136,17 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/snapshot-policies", s.admin(s.handleSetPolicy))
 	s.handle("GET /api/v1/schedules", s.admin(s.handleSchedules))
 	s.handle("PUT /api/v1/schedules", s.admin(s.handleSetSchedules))
+	s.handle("GET /api/v1/users", s.admin(s.handleUsers))
+	s.handle("POST /api/v1/users", s.admin(s.handleCreateUser))
+	s.handle("PATCH /api/v1/users/{id}", s.admin(s.handleUpdateUser))
+	s.handle("DELETE /api/v1/users/{id}", s.admin(s.handleDeleteUser))
+	s.handle("GET /api/v1/groups", s.admin(s.handleGroups))
+	s.handle("POST /api/v1/groups", s.admin(s.handleCreateGroup))
+	s.handle("PUT /api/v1/groups/{id}", s.admin(s.handleUpdateGroup))
+	s.handle("DELETE /api/v1/groups/{id}", s.admin(s.handleDeleteGroup))
+	s.handle("POST /api/v1/shares", s.admin(s.handleCreateShare))
+	s.handle("PUT /api/v1/shares/{id}", s.admin(s.handleUpdateShare))
+	s.handle("DELETE /api/v1/shares/{id}", s.admin(s.handleDeleteShare))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 }

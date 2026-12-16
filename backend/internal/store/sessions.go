@@ -95,6 +95,13 @@ func (s *Store) DeleteUserSessions(ctx context.Context, userID int64) error {
 	return err
 }
 
+// DeleteOtherSessions meldet alle Sitzungen eines Kontos außer keepID ab
+// (z. B. nach einer Passwortänderung).
+func (s *Store) DeleteOtherSessions(ctx context.Context, userID, keepID int64) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND id <> ?", userID, keepID)
+	return err
+}
+
 // --- Rate-Limit (login_attempts) --------------------------------------------
 
 // BlockPolicy bestimmt aus der Zahl der Fehlversuche die Wartezeit in
