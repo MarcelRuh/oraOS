@@ -16,14 +16,29 @@ func TestDefaultsAreValid(t *testing.T) {
 	}
 }
 
-// Solange orad kein TLS spricht, darf der Standard nur lokal lauschen.
-func TestDefaultListenIsLoopback(t *testing.T) {
+// Im Heimnetz nur verschlüsselt.
+func TestDefaultsUseTLS(t *testing.T) {
 	cfg := Default()
-	if cfg.Listen != "127.0.0.1:8080" {
-		t.Errorf("Standard-Listen = %q, erwartet 127.0.0.1:8080", cfg.Listen)
+	// Im Netz nur mit HTTPS: Standard ist :443 mit TLS und Umleitung von :80.
+	if cfg.Listen != ":443" || !cfg.TLS || cfg.Redirect != ":80" {
+		t.Errorf("Standard = %q tls=%v redirect=%q", cfg.Listen, cfg.TLS, cfg.Redirect)
 	}
-	if !cfg.ListenIsLoopback() {
-		t.Error("Standard-Listen muss Loopback sein")
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.TLS = false
+	if err := cfg.Validate(); err == nil {
+		t.Error("Umleitung ohne TLS muss abgelehnt werden")
+	}
+	cfg, _, err := Load([]string{"-tls=false", "-redirect=", "-listen", "127.0.0.1:8080"}, func(string) string { return "" })
+	if err != nil || cfg.TLS || cfg.Redirect != "" {
+		t.Fatalf("Entwicklung: %+v %v", cfg, err)
+	}
+	cfg, _, err = Load(nil, func(k string) string {
+		return map[string]string{"ORAD_TLS": "false", "ORAD_REDIRECT": "off", "ORAD_LISTEN": "127.0.0.1:1"}[k]
+	})
+	if err != nil || cfg.TLS || cfg.Redirect != "" {
+		t.Fatalf("Umgebung: %+v %v", cfg, err)
 	}
 }
 

@@ -1,10 +1,16 @@
 # Einstellungen für orad, den Verwaltungsdienst von oraOS.
 # Nach einer Änderung:  sudo systemctl restart orad
 #
-# Adresse des Webservers. Standard: nur auf diesem Rechner erreichbar
-# (127.0.0.1:8080), weil orad noch kein HTTPS spricht – das kommt zusammen mit
-# der Weboberfläche. Bitte bis dahin NICHT im Heimnetz freigeben.
-#ORAD_LISTEN=127.0.0.1:8080
+# Adresse des Webservers. Standard: alle Netzwerkkarten, Port 443 (HTTPS mit
+# selbstsigniertem Zertifikat aus /var/lib/oraos/tls).
+#ORAD_LISTEN=:443
+
+# HTTPS ein/aus. Bitte nur ausschalten, wenn ein anderer Dienst (z. B. ein
+# Reverse-Proxy auf demselben Rechner) die Verschlüsselung übernimmt.
+#ORAD_TLS=1
+
+# Umleitung von http:// auf https:// (Port 80). "off" schaltet sie ab.
+#ORAD_REDIRECT=:80
 
 # Ausführlichkeit der Protokolle (journalctl -u orad): debug, info, warn, error
 #ORAD_LOG_LEVEL=info

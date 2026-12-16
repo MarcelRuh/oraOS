@@ -1,33 +1,51 @@
 // orad ist der Systemdienst von oraOS. Er verwaltet Platten, Speicher,
-// Freigaben und Apps und liefert die Weboberfläche aus.
+// Freigaben, Konten und Apps und liefert die Weboberfläche aus (HTTPS).
 //
-// Phase 1: Datenbank, Anmeldung, Plattenerkennung, SMART, ZFS-Pools anlegen
-// (Plan → Bestätigung → Auftrag) und REST-API mit OpenAPI-Vertrag.
+// Unterbefehle:
+//
+//	orad            Dienst starten (systemd: orad.service)
+//	orad zevent     ZFS-Ereignis an den laufenden Dienst melden (aus dem zedlet)
+//	orad -version   Version anzeigen
 package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	apispec "oraos/api"
+	"oraos/internal/accounts"
 	"oraos/internal/api"
 	"oraos/internal/auth"
 	"oraos/internal/config"
 	"oraos/internal/disks"
+	"oraos/internal/events"
+	"oraos/internal/fakesys"
+	"oraos/internal/notify"
 	"oraos/internal/plans"
+	"oraos/internal/shares"
 	"oraos/internal/smart"
+	"oraos/internal/storage"
 	"oraos/internal/store"
+	"oraos/internal/svc"
 	"oraos/internal/sysexec"
+	"oraos/internal/system"
+	"oraos/internal/tlsutil"
 	"oraos/internal/version"
+	"oraos/internal/webui"
+	"oraos/internal/zevent"
 )
 
 // SetupCodeFile liegt im Datenverzeichnis (0600) und wird von Konsole bzw.
@@ -35,7 +53,27 @@ import (
 const SetupCodeFile = "setup-code"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "zevent" {
+		os.Exit(runZevent())
+	}
 	os.Exit(run(os.Args[1:]))
+}
+
+// runZevent wird vom zedlet (/etc/zfs/zed.d/all-oraos.sh) aufgerufen und
+// reicht das Ereignis aus den ZEVENT_*-Variablen an orad weiter.
+func runZevent() int {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	socket := os.Getenv("ORAD_EVENT_SOCKET")
+	if socket == "" {
+		socket = zevent.DefaultSocket
+	}
+	if err := zevent.Send(ctx, socket, zevent.FromEnv(os.Getenv)); err != nil {
+		// orad läuft nicht (z. B. beim Hochfahren): nicht schlimm, zed protokolliert.
+		fmt.Fprintf(os.Stderr, "orad zevent: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func run(args []string) int {
@@ -55,16 +93,23 @@ func run(args []string) int {
 
 	log := cfg.NewLogger()
 	if cfg.Dev {
-		log.Warn("Entwicklungsmodus aktiv – nicht auf echten Systemen verwenden")
+		log.Warn("Entwicklungsmodus aktiv: simuliertes System, keine echten Befehle – nicht auf echten Systemen verwenden")
 	}
-	if !cfg.ListenIsLoopback() {
-		// Noch kein TLS: Passwörter und Sitzungs-Cookies gingen im Klartext übers Netz.
-		log.Warn("orad lauscht im Netzwerk ohne Verschlüsselung (TLS folgt in Phase 2) – nur in einer Test-VM verwenden",
+	if !cfg.TLS && !cfg.ListenIsLoopback() {
+		log.Warn("orad lauscht im Netzwerk ohne Verschlüsselung – nur hinter einem Reverse-Proxy mit HTTPS verwenden",
 			"listen", cfg.Listen)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Eine bereitgelegte Sicherung übernehmen, bevor die Datenbank öffnet.
+	restored, err := system.ApplyPendingRestore(cfg.DataDir)
+	if err != nil {
+		log.Error("Wiederherstellung der Sicherung fehlgeschlagen", "err", err)
+	} else if restored {
+		log.Info("Sicherung wurde übernommen")
+	}
 
 	st, err := store.Open(ctx, cfg.DataDir, log)
 	if err != nil {
@@ -73,18 +118,92 @@ func run(args []string) int {
 	}
 	defer st.Close()
 
-	runner := sysexec.NewExec(log)
-	scanner := disks.NewScanner(runner, cfg.Dev, log)
+	// Im Entwicklungsmodus läuft alles gegen ein simuliertes System.
+	var runner sysexec.Runner
+	var scanner *disks.Scanner
+	var mountBusy func(string) (bool, error)
+	if cfg.Dev {
+		fs := fakesys.New()
+		runner, scanner, mountBusy = fs, fs.Scanner(true), fs.MountpointBusy
+	} else {
+		runner = sysexec.NewExec(log)
+		scanner = disks.NewScanner(runner, false, log)
+	}
+	if restored {
+		if err := system.AfterRestore(ctx, st, runner, log); err != nil {
+			log.Warn("Konten nach der Wiederherstellung nicht vollständig angelegt", "err", err)
+		}
+	}
+
+	hub := events.New()
 	planSvc := &plans.Service{
-		Store:   st,
-		Disks:   scanner,
-		Run:     runner,
-		Log:     log,
-		DevMode: cfg.Dev,
+		Store:          st,
+		Disks:          scanner,
+		Run:            runner,
+		Log:            log,
+		DevMode:        cfg.Dev,
+		MountpointBusy: mountBusy,
+		OnJob:          func(j store.Job) { hub.Publish("job", j) },
 	}
 	if err := planSvc.Recover(ctx); err != nil {
 		log.Error("Unterbrochene Aufträge konnten nicht aufgeräumt werden", "err", err)
 		return 1
+	}
+
+	// Zertifikat (vor dem System-Dienst, der den Fingerabdruck anzeigt).
+	var cert tls.Certificate
+	if cfg.TLS {
+		host, _ := os.Hostname()
+		names := []string{host, host + ".local", "oraos", "oraos.local"}
+		cert, err = tlsutil.Ensure(filepath.Join(cfg.DataDir, "tls"), names, tlsutil.LocalIPs(), time.Now())
+		if err != nil {
+			log.Error("HTTPS-Zertifikat konnte nicht angelegt werden", "err", err)
+			return 1
+		}
+		log.Info("HTTPS-Zertifikat", "sha256", tlsutil.Fingerprint(cert))
+	}
+
+	sysSvc := &system.Service{
+		Store: st, Run: runner, Log: log, Events: hub, Dev: cfg.Dev,
+		Version: version.Version, HTTPS: cfg.TLS, Port: listenPort(cfg.Listen),
+	}
+	if cfg.TLS {
+		fp := tlsutil.Fingerprint(cert)
+		sysSvc.TLSFingerprint = func() string { return fp }
+	}
+	hostname := func() string {
+		hctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return sysSvc.Hostname(hctx)
+	}
+
+	storageSvc := &storage.Service{Store: st, Run: runner, Disks: scanner, Log: log, Events: hub}
+	shareSvc := &shares.Service{Store: st, Run: runner, Storage: storageSvc, Log: log, Events: hub, Hostname: hostname}
+	if cfg.Dev {
+		shareSvc.ConfPath = filepath.Join(cfg.DataDir, "smb-oraos.conf")
+		shareSvc.Prepare = func(string) error { return nil }
+	}
+	storageSvc.ShareNames = shareSvc.SharesByDataset
+	accountSvc := &accounts.Service{Store: st, Run: runner, Log: log, Events: hub,
+		OnChange: func(ctx context.Context) {
+			if err := shareSvc.Apply(ctx); err != nil {
+				log.Warn("Freigaben konnten nicht aktualisiert werden", "err", err)
+			}
+		}}
+	notifySvc := &notify.Service{Store: st, Log: log, Events: hub,
+		KeyPath:  filepath.Join(cfg.DataDir, "secret.key"),
+		HTTP:     &http.Client{Timeout: 20 * time.Second},
+		Hostname: hostname}
+
+	if err := shareSvc.Apply(ctx); err != nil {
+		log.Warn("Freigaben konnten beim Start nicht geschrieben werden", "err", err)
+	}
+
+	sampler := system.NewSampler(sysSvc)
+	updater := system.NewUpdater(sysSvc, filepath.Join(cfg.DataDir, "updates"))
+	backups := &system.Backups{S: sysSvc, DataDir: cfg.DataDir}
+	if !cfg.Dev {
+		backups.Restart = func() { restartSelf(runner, log) }
 	}
 
 	authMgr := auth.New(st, log, 2)
@@ -93,36 +212,85 @@ func run(args []string) int {
 		log.Error("Einrichtungs-Code konnte nicht erzeugt werden", "err", err)
 		return 1
 	}
+
+	// Hintergrundaufgaben.
 	go authMgr.RunSetupCode(ctx, time.Minute)
 	go purgeLoop(ctx, st, log, 10*time.Minute)
+	go storageSvc.RunScheduler(ctx, notifySvc)
+	go sampler.Run(ctx, 2*time.Second, hub.Count)
+	socket := zevent.DefaultSocket
+	if cfg.Dev {
+		socket = filepath.Join(cfg.DataDir, "events.sock")
+	}
+	go func() {
+		l := &zevent.Listener{Path: socket, Notify: notifySvc, Events: hub, Log: log}
+		if err := l.Serve(ctx); err != nil {
+			log.Warn("ZFS-Ereignisse werden nicht empfangen", "socket", socket, "err", err)
+		}
+	}()
 
+	apiSrv := api.New(api.Deps{
+		Log:      log,
+		Store:    st,
+		Auth:     authMgr,
+		Plans:    planSvc,
+		Disks:    scanner,
+		SMART:    smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel),
+		Run:      runner,
+		Storage:  storageSvc,
+		Accounts: accountSvc,
+		Shares:   shareSvc,
+		Notify:   notifySvc,
+		System:   sysSvc,
+		Sampler:  sampler,
+		Updater:  updater,
+		Backups:  backups,
+		Hub:      hub,
+		Web:      webui.Handler(webui.FS()),
+		Spec:     apispec.Spec,
+	})
 	srv := &http.Server{
-		Addr: cfg.Listen,
-		Handler: api.New(api.Deps{
-			Log:   log,
-			Store: st,
-			Auth:  authMgr,
-			Plans: planSvc,
-			Disks: scanner,
-			SMART: smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel),
-			Run:   runner,
-			Spec:  apispec.Spec,
-		}).Handler(),
+		Addr:              cfg.Listen,
+		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		// Kein WriteTimeout: lange Antworten (Log-Streams, WebSocket) kommen später;
-		// die werden pro Handler über http.ResponseController begrenzt.
+		// Wiederherstellen lädt bis zu einige MB hoch; WebSocket und Downloads
+		// setzen ihre Fristen selbst (http.ResponseController).
+		ReadTimeout:    5 * time.Minute,
 		IdleTimeout:    120 * time.Second,
 		MaxHeaderBytes: 64 << 10,
+		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+	}
+	if cfg.TLS {
+		srv.TLSConfig = tlsutil.Config(cert)
 	}
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
-		log.Info("orad startet", "version", version.Version, "listen", cfg.Listen, "dataDir", cfg.DataDir)
-		// TLS (selbstsigniertes Zertifikat) folgt in Phase 2, siehe ARCHITECTURE.md.
-		// Bis dahin ist der Standard 127.0.0.1:8080 (nur lokal).
-		errCh <- srv.ListenAndServe()
+		log.Info("orad startet", "version", version.Version, "listen", cfg.Listen, "https", cfg.TLS, "dataDir", cfg.DataDir)
+		if cfg.TLS {
+			errCh <- srv.ListenAndServeTLS("", "")
+		} else {
+			errCh <- srv.ListenAndServe()
+		}
 	}()
+	var redirect *http.Server
+	if cfg.Redirect != "" {
+		redirect = &http.Server{
+			Addr:              cfg.Redirect,
+			Handler:           redirectHandler(listenPort(cfg.Listen)),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       10 * time.Second,
+			IdleTimeout:       30 * time.Second,
+			MaxHeaderBytes:    16 << 10,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+		}
+		go func() {
+			if err := redirect.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				// Ohne Umleitung geht es auch – nur http:// funktioniert dann nicht.
+				log.Warn("Umleitung von http auf https nicht möglich", "listen", cfg.Redirect, "err", err)
+			}
+		}()
+	}
 
 	code := 0
 	select {
@@ -138,6 +306,9 @@ func run(args []string) int {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	if redirect != nil {
+		_ = redirect.Shutdown(shutdownCtx)
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Error("sauberes Beenden des Webservers fehlgeschlagen", "err", err)
 		code = 1
@@ -152,6 +323,52 @@ func run(args []string) int {
 	}
 	log.Info("orad beendet")
 	return code
+}
+
+// listenPort liefert den Port aus einer Adresse wie ":443" (0, wenn unklar).
+func listenPort(addr string) int {
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(p)
+	return n
+}
+
+// redirectHandler leitet http:// dauerhaft auf https:// um.
+func redirectHandler(httpsPort int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if host == "" || strings.ContainsAny(host, "/\\@ ") {
+			http.Error(w, "Bitte https:// verwenden.", http.StatusBadRequest)
+			return
+		}
+		if strings.Contains(host, ":") { // IPv6
+			host = "[" + strings.Trim(host, "[]") + "]"
+		}
+		if httpsPort != 0 && httpsPort != 443 {
+			host += ":" + strconv.Itoa(httpsPort)
+		}
+		w.Header().Set("Connection", "close")
+		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusPermanentRedirect)
+	})
+}
+
+// restartSelf startet orad nach einer Wiederherstellung neu (systemd).
+func restartSelf(run sysexec.Runner, log *slog.Logger) {
+	c, err := sysexec.SystemctlUnit("restart", "orad")
+	if err != nil {
+		log.Error("Neustart nicht möglich", "err", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := svc.Do(ctx, run, "orad.restart", c); err != nil {
+		log.Error("Neustart von orad fehlgeschlagen", "err", err)
+	}
 }
 
 // setupCodeNotifier zeigt den Einrichtungs-Code im Journal und schreibt ihn

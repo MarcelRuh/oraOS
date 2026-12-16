@@ -62,6 +62,8 @@ type Deps struct {
 	Backups *system.Backups
 	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
 	Hub *events.Hub
+	// Web liefert die Weboberfläche aus (alles außerhalb von /api/).
+	Web http.Handler
 	// Spec ist die OpenAPI-Beschreibung (ausgeliefert unter /api/v1/openapi.yaml).
 	Spec []byte
 	// Now ist austauschbar für Tests.
@@ -178,6 +180,20 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/system/restore", s.admin(s.limited(s.execLimit, s.handleRestore)))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
+
+	// Weboberfläche: alles außerhalb von /api/ (nicht Teil der Spezifikation).
+	if s.Web != nil {
+		s.mux.HandleFunc("GET /", s.handleWeb)
+	}
+}
+
+// handleWeb liefert die Oberfläche aus; unbekannte API-Pfade bleiben JSON-404.
+func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		writeError(w, http.StatusNotFound, "not_found", "Diese Funktion gibt es nicht.")
+		return
+	}
+	s.Web.ServeHTTP(w, r)
 }
 
 // Routes liefert die registrierten Routen ("METHODE /pfad").

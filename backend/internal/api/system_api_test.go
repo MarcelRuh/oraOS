@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -165,4 +166,26 @@ func TestWebSocket(t *testing.T) {
 		t.Fatalf("Ereignis: %v %+v", err, m)
 	}
 	_ = c.Close(websocket.StatusNormalClosure, "")
+}
+
+func TestWebFallback(t *testing.T) {
+	srv := New(Deps{Web: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html>oraOS</html>"))
+	})})
+	h := srv.Handler()
+	do := func(method, p string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, p, nil))
+		return rec
+	}
+	if rec := do("GET", "/apps"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "oraOS") {
+		t.Fatalf("SPA: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := do("GET", "/api/v1/gibtsnicht"); rec.Code != 404 || !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Fatalf("API-404: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := do("GET", "/api/v1/health"); rec.Code != 200 {
+		t.Fatalf("health: %d", rec.Code)
+	}
 }

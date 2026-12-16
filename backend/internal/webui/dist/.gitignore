@@ -1,0 +1,4 @@
+# Wird von "make web" befüllt (Vite-Build) – nicht einchecken.
+*
+!.gitignore
+!.gitkeep

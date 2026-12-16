@@ -21,11 +21,15 @@ import (
 
 // Config ist die Startkonfiguration.
 type Config struct {
-	// Listen ist die Adresse des HTTP-Servers, z. B. "127.0.0.1:8080".
-	// Solange orad noch kein TLS spricht (kommt in Phase 2), ist der Standard
-	// bewusst nur lokal erreichbar: Ein Login über Klartext-HTTP im Heimnetz
-	// würde Passwörter und Sitzungs-Cookies offenlegen.
+	// Listen ist die Adresse der Weboberfläche, Standard ":443" (HTTPS mit
+	// selbstsigniertem Zertifikat in DataDir/tls).
 	Listen string
+	// TLS schaltet HTTPS ein (Standard). Ohne TLS nur für die Entwicklung auf
+	// 127.0.0.1: Passwörter und Sitzungs-Cookies gingen sonst im Klartext übers Netz.
+	TLS bool
+	// Redirect ist die Adresse, auf der Aufrufe über http:// auf https://
+	// umgeleitet werden (Standard ":80", leer = aus).
+	Redirect string
 	// DataDir enthält Datenbank, Zertifikate und Laufzeitdaten.
 	DataDir string
 	// LogLevel: debug, info, warn oder error.
@@ -37,13 +41,15 @@ type Config struct {
 	Dev bool
 }
 
-// DefaultListen ist die Standardadresse: nur Loopback, bis TLS umgesetzt ist.
-const DefaultListen = "127.0.0.1:8080"
+// DefaultListen ist die Standardadresse der Weboberfläche (HTTPS).
+const DefaultListen = ":443"
 
 // Default liefert die Standardwerte für ein installiertes System.
 func Default() Config {
 	return Config{
 		Listen:    DefaultListen,
+		TLS:       true,
+		Redirect:  ":80",
 		DataDir:   "/var/lib/oraos",
 		LogLevel:  "info",
 		LogFormat: "text",
@@ -59,6 +65,8 @@ func Load(args []string, getenv func(string) string) (Config, bool, error) {
 
 	fs := flag.NewFlagSet("orad", flag.ContinueOnError)
 	fs.StringVar(&cfg.Listen, "listen", cfg.Listen, "Adresse des Webservers (ORAD_LISTEN)")
+	fs.BoolVar(&cfg.TLS, "tls", cfg.TLS, "HTTPS mit eigenem Zertifikat (ORAD_TLS)")
+	fs.StringVar(&cfg.Redirect, "redirect", cfg.Redirect, "Umleitung http→https, leer = aus (ORAD_REDIRECT)")
 	fs.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "Datenverzeichnis (ORAD_DATA_DIR)")
 	fs.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "debug|info|warn|error (ORAD_LOG_LEVEL)")
 	fs.StringVar(&cfg.LogFormat, "log-format", cfg.LogFormat, "text|json (ORAD_LOG_FORMAT)")
@@ -81,6 +89,15 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	if v := getenv("ORAD_LISTEN"); v != "" {
 		cfg.Listen = v
 	}
+	if v, ok := lookup(getenv, "ORAD_TLS"); ok {
+		cfg.TLS = !(v == "0" || strings.EqualFold(v, "false") || strings.EqualFold(v, "no"))
+	}
+	if v, ok := lookup(getenv, "ORAD_REDIRECT"); ok {
+		if v == "off" || v == "-" {
+			v = ""
+		}
+		cfg.Redirect = v
+	}
 	if v := getenv("ORAD_DATA_DIR"); v != "" {
 		cfg.DataDir = v
 	}
@@ -95,11 +112,25 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	}
 }
 
+// lookup liest eine Variable; leer zählt als „nicht gesetzt“.
+func lookup(getenv func(string) string, k string) (string, bool) {
+	v := getenv(k)
+	return v, v != ""
+}
+
 // Validate prüft die Werte und liefert eine verständliche Fehlermeldung.
 func (c Config) Validate() error {
 	var errs []error
 	if _, _, err := net.SplitHostPort(c.Listen); err != nil {
 		errs = append(errs, fmt.Errorf("listen: %q ist keine gültige Adresse (Beispiel: 127.0.0.1:8080 oder :8443)", c.Listen))
+	}
+	if c.Redirect != "" {
+		if _, _, err := net.SplitHostPort(c.Redirect); err != nil {
+			errs = append(errs, fmt.Errorf("redirect: %q ist keine gültige Adresse (Beispiel: :80)", c.Redirect))
+		}
+		if !c.TLS {
+			errs = append(errs, errors.New("redirect: Umleitung geht nur zusammen mit HTTPS (-tls)"))
+		}
 	}
 	if !filepath.IsAbs(c.DataDir) {
 		errs = append(errs, fmt.Errorf("data-dir: %q muss ein absoluter Pfad sein", c.DataDir))

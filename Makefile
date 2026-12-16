@@ -55,7 +55,7 @@ build: check-go ## orad bauen (build/orad, linux/amd64, statisch)
 .PHONY: run
 run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
 	@mkdir -p $(BUILD_DIR)/dev-data
-	cd $(BACKEND) && $(GO) run ./cmd/orad -dev -listen 127.0.0.1:8080 \
+	cd $(BACKEND) && $(GO) run ./cmd/orad -dev -listen 127.0.0.1:8080 -tls=false -redirect= \
 		-data-dir "$(CURDIR)/$(BUILD_DIR)/dev-data" -log-level debug
 
 # --- Tests & Prüfungen -------------------------------------------------------------
