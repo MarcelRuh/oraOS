@@ -1,0 +1,246 @@
+package sysexec
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func must(c Cmd, err error) func(t *testing.T) Cmd {
+	return func(t *testing.T) Cmd {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+}
+
+func TestClassOfEveryBuilder(t *testing.T) {
+	d := ByID("/dev/disk/by-id/ata-TEST_SERIAL1")
+	app := ComposeProject{Name: "oraos-jellyfin", Dir: "/var/lib/oraos/apps/jellyfin"}
+	cases := map[string]struct {
+		c    Cmd
+		err  error
+		want Class
+	}{}
+	add := func(name string, want Class, c Cmd, err error) {
+		cases[name] = struct {
+			c    Cmd
+			err  error
+			want Class
+		}{c, err, want}
+	}
+	add("lsblk", ReadOnly, LsblkJSON(), nil)
+	add("zfs list", ReadOnly, ZfsListAll(), nil)
+	add("zfs snapshots", ReadOnly, ZfsListSnapshots(), nil)
+	c, err := ZpoolScrub("tank")
+	add("scrub", Change, c, err)
+	c, err = ZpoolScrubStop("tank")
+	add("scrub stop", Change, c, err)
+	c, err = ZpoolClear("tank")
+	add("clear", Change, c, err)
+	c, err = ZfsCreate("tank/fotos", 1<<30, "folder")
+	add("zfs create", Change, c, err)
+	c, err = ZfsSetQuota("tank/fotos", 0)
+	add("zfs set", Change, c, err)
+	c, err = ZfsSnapshot("tank/fotos@manuell-1")
+	add("snapshot", Change, c, err)
+	c, err = ZfsDestroyAutoSnapshot("tank/fotos@oraos-auto-daily-20260101-0000")
+	add("auto destroy", Change, c, err)
+	c, err = ZfsDestroy("tank/fotos")
+	add("zfs destroy", Destroy, c, err)
+	c, err = ZfsDestroySnapshot("tank/fotos@manuell-1")
+	add("snap destroy", Destroy, c, err)
+	c, err = ZfsRollback("tank/fotos@manuell-1")
+	add("rollback", Destroy, c, err)
+	c, err = ZpoolReplace("tank", "1234567890", d)
+	add("replace", Destroy, c, err)
+	c, err = ZpoolAttach("tank", "raidz1-0", d)
+	add("attach", Destroy, c, err)
+	c, err = ZpoolAdd("tank", Vdev{Kind: VdevMirror, Disks: []ByID{d, "/dev/disk/by-id/ata-TEST_SERIAL2"}})
+	add("add", Destroy, c, err)
+	c, err = SmartctlTest(d, "short")
+	add("smart test", Change, c, err)
+	c, err = UseraddCmd("anna")
+	add("useradd", Change, c, err)
+	c, err = UserdelCmd("anna")
+	add("userdel", Change, c, err)
+	c, err = SmbpasswdSet("anna", "geheim-geheim")
+	add("smbpasswd set", Change, c, err)
+	c, err = SmbpasswdToggle("anna", false)
+	add("smbpasswd -d", Change, c, err)
+	c, err = SmbpasswdDelete("anna")
+	add("smbpasswd -x", Change, c, err)
+	add("smb reload", Change, SmbReload(), nil)
+	c, err = SystemctlIsActive("smbd", "docker")
+	add("is-active", ReadOnly, c, err)
+	c, err = SystemctlUnit("restart", "smbd")
+	add("restart", Change, c, err)
+	c, err = SystemctlPower("reboot")
+	add("reboot", Change, c, err)
+	c, err = HostnameSet("oraos")
+	add("hostname", Change, c, err)
+	c, err = TimezoneSet("Europe/Berlin")
+	add("timezone", Change, c, err)
+	add("tz list", ReadOnly, TimezoneList(), nil)
+	c, err = ComposePull(app)
+	add("pull", Change, c, err)
+	c, err = ComposeUp(app)
+	add("up", Change, c, err)
+	c, err = ComposeDown(app)
+	add("down", Change, c, err)
+	c, err = ComposeAction(app, "restart")
+	add("compose restart", Change, c, err)
+	c, err = ComposePs(app)
+	add("ps", ReadOnly, c, err)
+	c, err = ComposeLogs(app, 100)
+	add("logs", ReadOnly, c, err)
+	add("docker version", ReadOnly, DockerVersion(), nil)
+	c, err = WipefsAll(d)
+	add("wipefs", Destroy, c, err)
+
+	for name, tc := range cases {
+		if tc.err != nil {
+			t.Errorf("%s: %v", name, tc.err)
+			continue
+		}
+		if got := tc.c.Class(); got != tc.want {
+			t.Errorf("%s (%s): Klasse %s, erwartet %s", name, tc.c, got, tc.want)
+		}
+	}
+}
+
+func TestClassifyFailsClosed(t *testing.T) {
+	cases := []struct {
+		p    Program
+		args []string
+	}{
+		{Zfs, []string{"destroy", "-r", "tank/x@oraos-auto-daily-1"}},
+		{Zfs, []string{"destroy", "tank/x"}},
+		{Zfs, []string{"destroy", "tank/x@manuell"}},
+		{Zfs, []string{"rollback", "tank/x@a"}},
+		{Zfs, []string{"promote", "tank/x"}},
+		{Zpool, []string{"offline", "tank", "123"}},
+		{Zpool, []string{"labelclear", "-f", "x"}},
+		{Zpool, []string{"import", "-f", "tank"}},
+		{Smartctl, []string{"-t", "short", "--captive", "/dev/disk/by-id/ata-x"}},
+		{Smartctl, []string{"--smart=off", "/dev/disk/by-id/ata-x"}},
+		{Useradd, []string{"-o", "-u", "0", "-M", "-s", NologinShell, "x"}},
+		{Useradd, []string{"-s", "/usr/bin/python3", "x"}},
+		{Userdel, []string{"-r", "x"}},
+		{Smbpasswd, []string{"-a", "x"}},
+		{Systemctl, []string{"mask", "smbd"}},
+		{Systemctl, []string{"edit", "smbd"}},
+		{Docker, []string{"run", "--privileged", "x"}},
+		{Docker, []string{"compose", "--project-name", "oraos-a", "down", "-v"}},
+		{Docker, []string{"compose", "--project-name", "oraos-a", "down", "--volumes"}},
+		{Docker, []string{"compose", "--project-name", "oraos-a", "down", "--rmi=all"}},
+		{Docker, []string{"compose", "--project-name", "oraos-a", "exec", "app", "env"}},
+		{Docker, []string{"compose", "--project-name", "oraos-a", "rm", "-f"}},
+		{Docker, []string{"compose", "--project-name"}},
+		{Docker, []string{"system", "prune", "-af"}},
+		{Docker, []string{"volume", "rm", "x"}},
+		{Udevadm, []string{"trigger"}},
+		{Program("perl"), []string{"-e", "1"}},
+	}
+	for _, tc := range cases {
+		if got := classify(tc.p, tc.args); got != Destroy {
+			t.Errorf("%s %v: Klasse %s, erwartet destroy", tc.p, tc.args, got)
+		}
+	}
+}
+
+func TestAuthorizeByClass(t *testing.T) {
+	ok := func(context.Context, Cmd) error { return nil }
+	change := must(ZfsCreate("tank/fotos", 0, "folder"))(t)
+	destroy := must(ZfsDestroy("tank/fotos"))(t)
+	read := ZfsListAll()
+
+	if err := Authorize(context.Background(), read); err != nil {
+		t.Fatalf("lesend ohne Freigabe: %v", err)
+	}
+	if err := Authorize(context.Background(), change); !errors.Is(err, ErrNoPermit) {
+		t.Fatalf("ändernd ohne Freigabe: %v", err)
+	}
+	opCtx := WithOp(context.Background(), "dataset.create", ok)
+	if err := Authorize(opCtx, change); err != nil {
+		t.Fatalf("ändernd mit Op-Freigabe: %v", err)
+	}
+	if err := Authorize(opCtx, destroy); !errors.Is(err, ErrNoPermit) {
+		t.Fatalf("zerstörend mit Op-Freigabe muss scheitern: %v", err)
+	}
+	if err := Authorize(WithOp(context.Background(), "x", nil), change); !errors.Is(err, ErrNoPermit) {
+		t.Fatalf("Op-Freigabe ohne Check muss scheitern: %v", err)
+	}
+	planCtx := WithPermit(context.Background(), Permit{PlanID: "p1", Check: ok})
+	if err := Authorize(planCtx, destroy); err != nil {
+		t.Fatalf("zerstörend mit Plan: %v", err)
+	}
+	if err := Authorize(planCtx, change); err != nil {
+		t.Fatalf("ändernd mit Plan: %v", err)
+	}
+}
+
+func TestStdinNeverVisible(t *testing.T) {
+	c := must(SmbpasswdSet("anna", "sehr-geheim-123"))(t)
+	if !c.HasStdin() {
+		t.Fatal("Passwort fehlt in stdin")
+	}
+	b, err := c.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{c.String(), string(b), c.GoString()} {
+		if strings.Contains(s, "sehr-geheim") {
+			t.Fatalf("Passwort sichtbar: %s", s)
+		}
+	}
+	if _, err := SmbpasswdSet("anna", "a\nb"); err == nil {
+		t.Fatal("Zeilenumbruch im Passwort angenommen")
+	}
+}
+
+func TestValueParsers(t *testing.T) {
+	for _, s := range []string{"tank/a", "tank/a/b", "tank"} {
+		if _, err := ParseDatasetName(s); err != nil {
+			t.Errorf("%q abgelehnt: %v", s, err)
+		}
+	}
+	for _, s := range []string{"tank/", "tank//a", "tank/-a", "tank/a b", "/tank", "tank/..", "Tank/a"} {
+		if _, err := ParseDatasetName(s); err == nil {
+			t.Errorf("%q angenommen", s)
+		}
+	}
+	for _, s := range []string{"123", "mirror-0", "raidz1-2", "raidz-0"} {
+		if _, err := ParseVdevRef(s); err != nil {
+			t.Errorf("VdevRef %q abgelehnt", s)
+		}
+	}
+	for _, s := range []string{"/dev/sda", "sda", "-f", "mirror", ""} {
+		if _, err := ParseVdevRef(s); err == nil {
+			t.Errorf("VdevRef %q angenommen", s)
+		}
+	}
+	if _, err := ParseComposeProject("oraos-x", "/var/lib/oraos/apps/x"); err != nil {
+		t.Error(err)
+	}
+	for _, tc := range [][2]string{
+		{"x", "/var/lib/oraos/apps/x"},
+		{"oraos-x", "/var/lib/oraos/apps/y"},
+		{"oraos-x", "var/lib/oraos/apps/x"},
+		{"oraos-x", "/var/lib/oraos/../apps/x"},
+		{"oraos-X", "/var/lib/oraos/apps/X"},
+	} {
+		if _, err := ParseComposeProject(tc[0], tc[1]); err == nil {
+			t.Errorf("Projekt %v angenommen", tc)
+		}
+	}
+	if _, err := SystemctlUnit("restart", "ssh"); err == nil {
+		t.Error("fremde Unit angenommen")
+	}
+	if !ValidTimezone("Europe/Berlin") || !ValidTimezone("America/Argentina/Buenos_Aires") || ValidTimezone("../etc/passwd") {
+		t.Error("Zeitzonenprüfung falsch")
+	}
+}

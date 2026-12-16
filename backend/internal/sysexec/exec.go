@@ -49,11 +49,17 @@ type Runner interface {
 	Run(ctx context.Context, c Cmd) (Result, error)
 }
 
-// Permit gibt verändernde Befehle für genau einen Plan frei. Check läuft
-// unmittelbar vor jedem verändernden Befehl und prüft Regel 1 und 4 erneut
-// (Systemplatte, Seriennummer, Größe). Ohne Check wird nichts ausgeführt.
+// Permit gibt verändernde Befehle frei. Check läuft unmittelbar vor jedem
+// verändernden Befehl und prüft Regel 1 und 4 erneut (Systemplatte,
+// Seriennummer, Größe). Ohne Check wird nichts ausgeführt.
+//
+//   - Zerstörende Befehle (Class Destroy) brauchen eine PlanID: Sie laufen nur
+//     im Rahmen eines bestätigten Plans mit Trockenlauf (Regel 2).
+//   - Ändernde Befehle (Class Change) brauchen eine PlanID oder eine
+//     Operation (Op, z. B. "share.create"), die im Audit-Protokoll steht.
 type Permit struct {
 	PlanID string
+	Op     string
 	Check  func(ctx context.Context, c Cmd) error
 }
 
@@ -64,18 +70,33 @@ func WithPermit(ctx context.Context, p Permit) context.Context {
 	return context.WithValue(ctx, permitKey{}, p)
 }
 
-// Authorize prüft, ob c im Kontext ausgeführt werden darf. Lesende Befehle
-// brauchen nichts; verändernde brauchen eine Freigabe mit Plan-ID und Check.
+// WithOp gibt ändernde (nicht zerstörende) Befehle für eine Operation frei.
+func WithOp(ctx context.Context, op string, check func(ctx context.Context, c Cmd) error) context.Context {
+	return WithPermit(ctx, Permit{Op: op, Check: check})
+}
+
+// Authorize prüft, ob c im Kontext ausgeführt werden darf.
 func Authorize(ctx context.Context, c Cmd) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
-	if !c.Destructive() {
+	class := c.Class()
+	if class == ReadOnly {
 		return nil
 	}
 	p, ok := ctx.Value(permitKey{}).(Permit)
-	if !ok || p.PlanID == "" || p.Check == nil {
+	if !ok || p.Check == nil {
 		return fmt.Errorf("%w: %s", ErrNoPermit, c)
+	}
+	switch class {
+	case Change:
+		if p.PlanID == "" && p.Op == "" {
+			return fmt.Errorf("%w: %s", ErrNoPermit, c)
+		}
+	default:
+		if p.PlanID == "" {
+			return fmt.Errorf("%w (nur über einen bestätigten Plan): %s", ErrNoPermit, c)
+		}
 	}
 	if err := p.Check(ctx, c); err != nil {
 		return fmt.Errorf("Prüfung vor %q fehlgeschlagen: %w", c.String(), err)
@@ -122,6 +143,9 @@ func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	cmd := exec.CommandContext(ctx, path, c.args...)
 	cmd.Env = execEnv
 	cmd.Dir = "/"
+	if len(c.stdin) > 0 {
+		cmd.Stdin = bytes.NewReader(c.stdin)
+	}
 	stdout := &capBuffer{limit: maxStdout}
 	stderr := &capBuffer{limit: maxStderr}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -145,7 +169,7 @@ func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 		level = slog.LevelInfo
 	}
 	e.log.Log(ctx, level, "Systembefehl", "cmd", c.String(), "exit", res.ExitCode,
-		"ms", res.Duration.Milliseconds(), "destructive", c.Destructive())
+		"ms", res.Duration.Milliseconds(), "class", c.Class().String())
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):

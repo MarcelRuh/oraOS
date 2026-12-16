@@ -110,3 +110,63 @@ func TestParseDatasets(t *testing.T) {
 		t.Errorf("leer: %v %v", d, err)
 	}
 }
+
+func TestParseScanAndGUID(t *testing.T) {
+	in := []byte(`{"output_version":{"command":"zpool status"},"pools":{"p":{"name":"p","state":"ONLINE",
+	"scan_stats":{"function":"SCRUB","state":"SCANNING","start_time":1700000000,"end_time":0,"to_examine":1000,"examined":400,"issued":250,"errors":0},
+	"vdevs":{"p":{"name":"p","vdev_type":"root","guid":"1","vdevs":{"raidz1-0":{"name":"raidz1-0","vdev_type":"raidz","guid":"77","vdevs":{
+	"/dev/disk/by-id/ata-X_S1-part1":{"name":"/dev/disk/by-id/ata-X_S1-part1","vdev_type":"disk","guid":"18446744073709551615","path":"/dev/disk/by-id/ata-X_S1-part1","state":"ONLINE"}}}}}}}}}`)
+	pools, err := ParseStatus(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := pools["p"]
+	if p.Scan == nil || p.Scan.Function != "scrub" || p.Scan.State != "scanning" || p.Scan.Progress != 0.25 || p.Scan.StartUnix != 1700000000 {
+		t.Fatalf("Scan falsch: %+v", p.Scan)
+	}
+	if v := p.FindByGUID("18446744073709551615"); v == nil || v.Path != "/dev/disk/by-id/ata-X_S1-part1" {
+		t.Fatalf("GUID nicht gefunden: %+v", v)
+	}
+	if v := p.FindByGUID("77"); v == nil || v.Name != "raidz1-0" {
+		t.Fatal("Gruppe nicht per GUID gefunden")
+	}
+	if l := p.Leaves(); len(l) != 1 {
+		t.Fatalf("Blätter = %d", len(l))
+	}
+	// Klartext-Zeiten (ohne --json-int) werden ignoriert, nicht abgelehnt.
+	in2 := []byte(`{"output_version":{},"pools":{"q":{"name":"q","scan_stats":{"function":"RESILVER","state":"FINISHED","start_time":"Mon Dec  1 00:00:00 2025","errors":"0"},"vdevs":{}}}}`)
+	pools, err = ParseStatus(in2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := pools["q"].Scan; s == nil || s.Progress != 1 || s.StartUnix != 0 {
+		t.Fatalf("Scan q falsch: %+v", s)
+	}
+	in3 := []byte(`{"output_version":{},"pools":{"r":{"name":"r","scan_stats":{"function":"NONE","state":"NONE"},"vdevs":{}}}}`)
+	pools, _ = ParseStatus(in3)
+	if pools["r"].Scan != nil {
+		t.Fatal("NONE-Scan muss nil sein")
+	}
+}
+
+func TestParseSnapshotsAndDatasetProps(t *testing.T) {
+	in := []byte(`{"output_version":{"command":"zfs list"},"datasets":{
+	"tank/a@oraos-auto-daily-20250101-0000":{"name":"tank/a@oraos-auto-daily-20250101-0000","properties":{"used":{"value":10},"creation":{"value":1735689600}}},
+	"tank/a@vorher":{"name":"tank/a@vorher","properties":{"used":{"value":"20"},"creation":{"value":"1735600000"}}}}}`)
+	s, err := ParseSnapshots(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s) != 2 || s[0].Label != "vorher" || s[1].UsedBytes != 10 || s[1].Dataset != "tank/a" {
+		t.Fatalf("Schnappschüsse falsch: %+v", s)
+	}
+	ds := []byte(`{"output_version":{},"datasets":{"tank/b":{"name":"tank/b","properties":{"quota":{"value":5000},"compressratio":{"value":"1.53"},"org.oraos:kind":{"value":"folder"}}},
+	"tank/c":{"name":"tank/c","properties":{"quota":{"value":0},"compressratio":{"value":"1.00x"},"org.oraos:kind":{"value":"-"}}}}}`)
+	d, err := ParseDatasets(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d[0].QuotaBytes != 5000 || d[0].CompressRatio != 1.53 || d[0].Kind != "folder" || d[1].Kind != "" || d[1].CompressRatio != 1 {
+		t.Fatalf("Eigenschaften falsch: %+v", d)
+	}
+}

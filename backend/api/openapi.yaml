@@ -29,6 +29,10 @@ tags:
   - name: plans
   - name: jobs
   - name: audit
+  - name: users
+  - name: shares
+  - name: notify
+  - name: apps
 paths:
   /health:
     get:
@@ -488,6 +492,529 @@ paths:
                   message: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /ws:
+    get:
+      tags: [system]
+      operationId: openEvents
+      summary: Ereignisse live (WebSocket)
+      description: |
+        WebSocket-Verbindung (nur angemeldet, Origin muss passen). Der Server
+        schickt JSON-Nachrichten {"type": "...", "data": {...}}:
+        job (Job), stats (SystemStats, alle 2 s), pool.changed, disks.changed,
+        apps.changed, shares.changed, notification (Notification).
+      responses:
+        "101": { description: Protokollwechsel zu WebSocket }
+        default: { $ref: "#/components/responses/Error" }
+  /system/info:
+    get:
+      tags: [system]
+      operationId: getSystemInfo
+      summary: Angaben zum Gerät
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SystemInfo" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/stats:
+    get:
+      tags: [system]
+      operationId: getSystemStats
+      summary: Auslastung (Prozessor, Speicher, Temperatur, Netzwerk)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SystemStats" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/settings:
+    put:
+      tags: [system]
+      operationId: updateSystemSettings
+      summary: Gerätename, Zeitzone, Einrichtung abgeschlossen (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SystemSettingsRequest" } } } }
+      responses:
+        "200": { description: Neue Angaben, content: { application/json: { schema: { $ref: "#/components/schemas/SystemInfo" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/timezones:
+    get:
+      tags: [system]
+      operationId: listTimezones
+      summary: Verfügbare Zeitzonen
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [timezones], properties: { timezones: { type: array, items: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/power:
+    post:
+      tags: [system]
+      operationId: powerAction
+      summary: Neu starten oder ausschalten (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [action], additionalProperties: false, properties: { action: { type: string, enum: [reboot, poweroff] } } } } }
+      responses:
+        "202": { description: Wird ausgeführt }
+        default: { $ref: "#/components/responses/Error" }
+  /system/update:
+    get:
+      tags: [system]
+      operationId: getUpdateStatus
+      summary: Gibt es eine neue Version?
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [system]
+      operationId: startUpdate
+      summary: Suche nach Updates oder Installation starten (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [action], additionalProperties: false, properties: { action: { type: string, enum: [check, install] } } } } }
+      responses:
+        "202": { description: Gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/backup:
+    post:
+      tags: [system]
+      operationId: createBackup
+      summary: Einstellungen sichern (verschlüsselte Datei, nur Admin)
+      description: Antwortet mit der Datei oraos-backup-<datum>.tar.gz.enc (application/octet-stream).
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [passphrase], additionalProperties: false, properties: { passphrase: { type: string, minLength: 8 } } } } }
+      responses:
+        "200": { description: Sicherungsdatei, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/restore:
+    post:
+      tags: [system]
+      operationId: restoreBackup
+      summary: Einstellungen aus einer Sicherung wiederherstellen (nur Admin)
+      description: |
+        multipart/form-data mit den Feldern file und passphrase. Die Sicherung wird
+        geprüft und beim nächsten Start von orad übernommen; orad startet danach neu.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file, passphrase], properties: { file: { type: string, format: binary }, passphrase: { type: string } } }
+      responses:
+        "202": { description: Geprüft, wird nach dem Neustart übernommen }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/password:
+    put:
+      tags: [auth]
+      operationId: changeOwnPassword
+      summary: Eigenes Passwort ändern
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [current, new], additionalProperties: false, properties: { current: { type: string }, new: { type: string, minLength: 10 } } } } }
+      responses:
+        "204": { description: Geändert }
+        default: { $ref: "#/components/responses/Error" }
+  /disks/{id}/smart/test:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: Name in /dev/disk/by-id }
+    post:
+      tags: [storage]
+      operationId: startSmartTest
+      summary: Selbsttest der Platte starten
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [kind], additionalProperties: false, properties: { kind: { type: string, enum: [short, long] } } } } }
+      responses:
+        "202": { description: Gestartet }
+        default: { $ref: "#/components/responses/Error" }
+  /pools/{name}/scrub:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [storage]
+      operationId: startScrub
+      summary: Datenprüfung starten (Scrub)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "202": { description: Gestartet }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [storage]
+      operationId: stopScrub
+      summary: Datenprüfung anhalten
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Angehalten }
+        default: { $ref: "#/components/responses/Error" }
+  /datasets:
+    get:
+      tags: [storage]
+      operationId: listDatasets
+      summary: Ordner (ZFS-Datasets) aller Speicher
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [datasets], properties: { datasets: { type: array, items: { $ref: "#/components/schemas/Dataset" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [storage]
+      operationId: createDataset
+      summary: Ordner anlegen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DatasetCreate" } } } }
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/Dataset" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /datasets/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string }, description: Voller Name, z. B. tank/fotos (Schrägstriche bleiben erhalten) }
+    patch:
+      tags: [storage]
+      operationId: updateDataset
+      summary: Größenbegrenzung ändern
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { quotaBytes: { type: integer, minimum: 0, description: 0 = keine Begrenzung } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Dataset" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /snapshots:
+    get:
+      tags: [storage]
+      operationId: listSnapshots
+      summary: Sicherungspunkte (Snapshots)
+      parameters:
+        - { name: dataset, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [snapshots], properties: { snapshots: { type: array, items: { $ref: "#/components/schemas/Snapshot" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [storage]
+      operationId: createSnapshot
+      summary: Sicherungspunkt jetzt anlegen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [dataset], additionalProperties: false, properties: { dataset: { type: string }, label: { type: string, maxLength: 40, pattern: "^[a-z0-9-]*$" } } } } }
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/Snapshot" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /snapshot-policies:
+    get:
+      tags: [storage]
+      operationId: listSnapshotPolicies
+      summary: Automatische Sicherungspunkte je Ordner
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [policies], properties: { policies: { type: array, items: { $ref: "#/components/schemas/SnapshotPolicy" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [storage]
+      operationId: putSnapshotPolicy
+      summary: Regel für einen Ordner setzen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SnapshotPolicy" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SnapshotPolicy" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /schedules:
+    get:
+      tags: [storage]
+      operationId: getSchedules
+      summary: Zeitpläne für Datenprüfung und Plattentests
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Schedules" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [storage]
+      operationId: putSchedules
+      summary: Zeitpläne ändern
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Schedules" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Schedules" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: Benutzerkonten
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [users], properties: { users: { type: array, items: { $ref: "#/components/schemas/Account" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Benutzer anlegen (Weboberfläche und Netzlaufwerke)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AccountCreate" } } } }
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: Passwort, Rolle oder Sperre ändern
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AccountUpdate" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Benutzer löschen (Dateien in den Freigaben bleiben erhalten)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Gelöscht }
+        default: { $ref: "#/components/responses/Error" }
+  /groups:
+    get:
+      tags: [users]
+      operationId: listGroups
+      summary: Gruppen
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [groups], properties: { groups: { type: array, items: { $ref: "#/components/schemas/Group" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [users]
+      operationId: createGroup
+      summary: Gruppe anlegen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GroupInput" } } } }
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /groups/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [users]
+      operationId: updateGroup
+      summary: Name und Mitglieder setzen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GroupInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [users]
+      operationId: deleteGroup
+      summary: Gruppe löschen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Gelöscht }
+        default: { $ref: "#/components/responses/Error" }
+  /shares:
+    get:
+      tags: [shares]
+      operationId: listShares
+      summary: Freigaben (Netzlaufwerke)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [shares], properties: { shares: { type: array, items: { $ref: "#/components/schemas/Share" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [shares]
+      operationId: createShare
+      summary: Freigabe anlegen (legt den Ordner bei Bedarf an)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ShareInput" } } } }
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/Share" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /shares/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [shares]
+      operationId: updateShare
+      summary: Freigabe ändern
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ShareInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Share" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [shares]
+      operationId: deleteShare
+      summary: Freigabe entfernen (die Dateien bleiben erhalten)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Entfernt }
+        default: { $ref: "#/components/responses/Error" }
+  /notify/channels:
+    get:
+      tags: [notify]
+      operationId: listChannels
+      summary: Benachrichtigungswege (E-Mail, ntfy, Telegram)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [channels], properties: { channels: { type: array, items: { $ref: "#/components/schemas/Channel" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [notify]
+      operationId: createChannel
+      summary: Benachrichtigungsweg anlegen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ChannelInput" } } } }
+      responses:
+        "201": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/Channel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /notify/channels/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [notify]
+      operationId: updateChannel
+      summary: Benachrichtigungsweg ändern (leeres secret = unverändert)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ChannelInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Channel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [notify]
+      operationId: deleteChannel
+      summary: Benachrichtigungsweg löschen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Gelöscht }
+        default: { $ref: "#/components/responses/Error" }
+  /notify/channels/{id}/test:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [notify]
+      operationId: testChannel
+      summary: Testnachricht senden
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Gesendet }
+        default: { $ref: "#/components/responses/Error" }
+  /notify/log:
+    get:
+      tags: [notify]
+      operationId: listNotifications
+      summary: Letzte Meldungen (neueste zuerst)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [notifications], properties: { notifications: { type: array, items: { $ref: "#/components/schemas/Notification" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/catalog:
+    get:
+      tags: [apps]
+      operationId: listCatalog
+      summary: App-Store (geprüfte Apps)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [apps], properties: { apps: { type: array, items: { $ref: "#/components/schemas/CatalogApp" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/catalog/{id}/icon:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getCatalogIcon
+      summary: Symbol der App (SVG)
+      responses:
+        "200": { description: SVG, content: { image/svg+xml: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps:
+    get:
+      tags: [apps]
+      operationId: listApps
+      summary: Installierte Apps
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [apps], properties: { apps: { type: array, items: { $ref: "#/components/schemas/App" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [apps]
+      operationId: installApp
+      summary: App aus dem App-Store installieren
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppInstall" } } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/custom:
+    post:
+      tags: [apps]
+      operationId: installCustomApp
+      summary: Eigene Compose-Datei installieren (Erweitert)
+      description: Die Datei wird streng geprüft (keine privilegierten Container, kein Docker-Socket, keine Systempfade, keine Geräte).
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CustomAppInstall" } } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getApp
+      summary: Eine installierte App
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/App" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [apps]
+      operationId: removeApp
+      summary: App entfernen (die Daten der App bleiben erhalten)
+      description: Daten mitlöschen geht nur über einen Plan (action app.remove).
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/actions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [apps]
+      operationId: appAction
+      summary: App starten, stoppen, neu starten oder aktualisieren
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [action], additionalProperties: false, properties: { action: { type: string, enum: [start, stop, restart, update] } } } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/logs:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getAppLogs
+      summary: Letzte Protokollzeilen der App
+      parameters:
+        - { name: lines, in: query, schema: { type: integer, minimum: 1, maximum: 2000, default: 200 } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [lines], properties: { lines: { type: array, items: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     sessionCookie:
@@ -512,6 +1039,11 @@ components:
       required: true
       schema: { type: string }
   responses:
+    Error:
+      description: Fehler (siehe code und message)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadRequest:
       description: Ungültige Eingabe
       content:
@@ -776,6 +1308,7 @@ components:
         spares: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
         special: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
         dedup: { type: array, items: { $ref: "#/components/schemas/Vdev" } }
+        scan: { $ref: "#/components/schemas/PoolScan" }
     LayoutVdev:
       type: object
       required: [kind, disks]
@@ -840,8 +1373,15 @@ components:
       properties:
         action:
           type: string
-          enum: [pool.create]
+          enum: [pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove]
         pool: { $ref: "#/components/schemas/PoolCreateParams" }
+        poolDestroy: { $ref: "#/components/schemas/PoolTargetParams" }
+        poolReplace: { $ref: "#/components/schemas/PoolReplaceParams" }
+        poolExpand: { $ref: "#/components/schemas/PoolExpandParams" }
+        datasetDestroy: { $ref: "#/components/schemas/NameParams" }
+        snapshotRollback: { $ref: "#/components/schemas/NameParams" }
+        snapshotDestroy: { $ref: "#/components/schemas/NameParams" }
+        appRemove: { $ref: "#/components/schemas/AppRemoveParams" }
     Fingerprint:
       type: object
       required: [byId, serial, sizeBytes]
@@ -855,7 +1395,7 @@ components:
       required: [id, action, state, summary, commands, confirmText, confirmKind, disks, createdAt, expiresAt]
       properties:
         id: { type: string }
-        action: { type: string, enum: [pool.create] }
+        action: { type: string, enum: [pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove] }
         state:
           type: string
           enum: [ready, running, done, failed, cancelled, expired]
@@ -873,7 +1413,8 @@ components:
           description: Muss beim Ausführen exakt eingetippt werden
         confirmKind:
           type: string
-          enum: [pool, text]
+          enum: [pool, serial, name, text]
+          description: "Was eingetippt wird: Pool-Name, Seriennummer, Ordner-/App-Name oder fester Text"
         disks:
           type: array
           description: Seriennummer und Größe, die direkt vor der Ausführung erneut geprüft werden
@@ -915,3 +1456,366 @@ components:
         hash:
           type: string
           description: SHA-256 über den Eintrag und den Hash des Vorgängers
+    PoolScan:
+      type: object
+      required: [function, state, progress, errors]
+      description: Letzte oder laufende Datenprüfung (scrub) bzw. Wiederherstellung (resilver)
+      properties:
+        function: { type: string, enum: [scrub, resilver] }
+        state: { type: string, enum: [scanning, finished, canceled] }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        examinedBytes: { type: integer }
+        totalBytes: { type: integer }
+        errors: { type: integer }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+    SystemInfo:
+      type: object
+      required: [hostname, timezone, version, kernel, cpuModel, cpuCores, memTotalBytes, uptimeSeconds, wizardDone, devMode, urls]
+      properties:
+        hostname: { type: string }
+        timezone: { type: string, examples: [Europe/Berlin] }
+        version: { type: string }
+        kernel: { type: string }
+        os: { type: string }
+        cpuModel: { type: string }
+        cpuCores: { type: integer }
+        memTotalBytes: { type: integer }
+        uptimeSeconds: { type: integer }
+        zfsVersion: { type: string }
+        tlsFingerprint: { type: string, description: SHA-256 des Zertifikats (zum Vergleichen im Browser) }
+        wizardDone: { type: boolean, description: Einrichtungsassistent abgeschlossen }
+        devMode: { type: boolean, description: Entwicklungsmodus mit simulierten Platten }
+        urls: { type: array, items: { type: string } }
+        services:
+          type: array
+          items:
+            type: object
+            required: [name, title, active]
+            properties:
+              name: { type: string }
+              title: { type: string }
+              active: { type: boolean }
+    SystemStats:
+      type: object
+      required: [at, cpuPercent, load, memUsedBytes, memTotalBytes, swapUsedBytes, swapTotalBytes, temps, net, uptimeSeconds]
+      properties:
+        at: { type: string, format: date-time }
+        cpuPercent: { type: number }
+        load: { type: array, items: { type: number }, description: 1, 5 und 15 Minuten }
+        memUsedBytes: { type: integer }
+        memTotalBytes: { type: integer }
+        swapUsedBytes: { type: integer }
+        swapTotalBytes: { type: integer }
+        uptimeSeconds: { type: integer }
+        temps:
+          type: array
+          items:
+            type: object
+            required: [label, celsius]
+            properties: { label: { type: string }, celsius: { type: number } }
+        net:
+          type: array
+          items:
+            type: object
+            required: [name, rxBytesPerSec, txBytesPerSec]
+            properties:
+              name: { type: string }
+              rxBytesPerSec: { type: number }
+              txBytesPerSec: { type: number }
+              addresses: { type: array, items: { type: string } }
+    SystemSettingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        hostname: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
+        timezone: { type: string }
+        wizardDone: { type: boolean }
+    UpdateStatus:
+      type: object
+      required: [current, state]
+      properties:
+        current: { type: string }
+        latest: { type: string }
+        available: { type: boolean }
+        state: { type: string, enum: [idle, checking, downloading, installing, failed, done] }
+        message: { type: string }
+        checkedAt: { type: string, format: date-time }
+        notes: { type: string, description: Kurze Beschreibung der neuen Version }
+    Dataset:
+      type: object
+      required: [name, pool, mountpoint, usedBytes, availableBytes, quotaBytes, kind]
+      properties:
+        name: { type: string, examples: [tank/fotos] }
+        pool: { type: string }
+        mountpoint: { type: string }
+        usedBytes: { type: integer }
+        availableBytes: { type: integer }
+        quotaBytes: { type: integer, description: 0 = keine Begrenzung }
+        compressRatio: { type: number }
+        kind: { type: string, enum: [pool, folder, app, system], description: "pool = oberster Ordner, app = Daten einer App" }
+        shares: { type: array, items: { type: string }, description: Namen der Freigaben auf diesem Ordner }
+        snapshotCount: { type: integer }
+    DatasetCreate:
+      type: object
+      required: [pool, name]
+      additionalProperties: false
+      properties:
+        pool: { type: string }
+        name: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" }
+        quotaBytes: { type: integer, minimum: 0 }
+    Snapshot:
+      type: object
+      required: [name, dataset, label, createdAt, usedBytes, auto]
+      properties:
+        name: { type: string, examples: ["tank/fotos@oraos-auto-daily-20261216-0200"] }
+        dataset: { type: string }
+        label: { type: string }
+        createdAt: { type: string, format: date-time }
+        usedBytes: { type: integer }
+        auto: { type: boolean, description: Automatisch angelegt (wird nach der Regel wieder entfernt) }
+    SnapshotPolicy:
+      type: object
+      required: [dataset, enabled, hourly, daily, weekly, monthly]
+      additionalProperties: false
+      properties:
+        dataset: { type: string }
+        enabled: { type: boolean }
+        hourly: { type: integer, minimum: 0, maximum: 168, description: So viele stündliche behalten }
+        daily: { type: integer, minimum: 0, maximum: 90 }
+        weekly: { type: integer, minimum: 0, maximum: 52 }
+        monthly: { type: integer, minimum: 0, maximum: 60 }
+    Schedules:
+      type: object
+      required: [scrubEnabled, smartEnabled]
+      additionalProperties: false
+      properties:
+        scrubEnabled: { type: boolean, description: Datenprüfung am ersten Sonntag im Monat um 02:00 }
+        smartEnabled: { type: boolean, description: Kurzer Plattentest jeden Samstag um 03:00 }
+        lastScrubAt: { type: string, format: date-time, readOnly: true }
+        lastSmartAt: { type: string, format: date-time, readOnly: true }
+    Account:
+      type: object
+      required: [id, name, role, disabled, groups, createdAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        role: { type: string, enum: [admin, user] }
+        disabled: { type: boolean }
+        groups: { type: array, items: { type: integer } }
+        createdAt: { type: string, format: date-time }
+    AccountCreate:
+      type: object
+      required: [name, password, role]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9_-]{0,31}$" }
+        password: { type: string, minLength: 10 }
+        role: { type: string, enum: [admin, user] }
+        groups: { type: array, items: { type: integer } }
+    AccountUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        password: { type: string, minLength: 10 }
+        role: { type: string, enum: [admin, user] }
+        disabled: { type: boolean }
+        groups: { type: array, items: { type: integer } }
+    Group:
+      type: object
+      required: [id, name, members]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        members: { type: array, items: { type: integer } }
+    GroupInput:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9_-]{0,31}$" }
+        members: { type: array, items: { type: integer } }
+    ShareAccess:
+      type: object
+      required: [kind, level]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [user, group, everyone] }
+        id: { type: integer, description: Benutzer- bzw. Gruppen-ID (nicht bei everyone) }
+        level: { type: string, enum: [read, write] }
+    ShareInput:
+      type: object
+      required: [name, dataset]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9 _-]{0,47}$", description: So heißt das Netzlaufwerk }
+        dataset: { type: string, description: "Ordner (Dataset), z. B. tank/fotos; existiert er nicht, wird er angelegt" }
+        comment: { type: string, maxLength: 120 }
+        timeMachine: { type: boolean }
+        timeMachineQuotaBytes: { type: integer, minimum: 0 }
+        guest: { type: boolean, description: Ohne Anmeldung lesbar }
+        access: { type: array, items: { $ref: "#/components/schemas/ShareAccess" } }
+    Share:
+      allOf:
+        - { $ref: "#/components/schemas/ShareInput" }
+        - type: object
+          required: [id, path, url, createdAt]
+          properties:
+            id: { type: integer }
+            path: { type: string }
+            url: { type: string, examples: ["smb://oraos.local/Fotos"] }
+            windowsPath: { type: string, examples: ["\\\\oraos\\Fotos"] }
+            createdAt: { type: string, format: date-time }
+    ChannelInput:
+      type: object
+      required: [kind, name, minLevel, enabled, config]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [email, ntfy, telegram] }
+        name: { type: string, maxLength: 60 }
+        minLevel: { type: string, enum: [info, warning, critical] }
+        enabled: { type: boolean }
+        config:
+          type: object
+          description: |
+            email: host, port, security (starttls|tls|none), username, from, to;
+            ntfy: server, topic; telegram: chatId
+          additionalProperties: { type: string }
+        secret: { type: string, description: "Passwort bzw. Token (wird verschlüsselt gespeichert, nie zurückgegeben)" }
+    Channel:
+      type: object
+      required: [id, kind, name, minLevel, enabled, config, hasSecret]
+      properties:
+        id: { type: integer }
+        kind: { type: string, enum: [email, ntfy, telegram] }
+        name: { type: string }
+        minLevel: { type: string, enum: [info, warning, critical] }
+        enabled: { type: boolean }
+        config: { type: object, additionalProperties: { type: string } }
+        hasSecret: { type: boolean }
+        lastError: { type: string }
+    Notification:
+      type: object
+      required: [id, at, level, title, message]
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        level: { type: string, enum: [info, warning, critical] }
+        title: { type: string }
+        message: { type: string }
+        source: { type: string, examples: [zfs, smart, apps, system] }
+    CatalogApp:
+      type: object
+      required: [id, name, description, category, version, ports, settings]
+      properties:
+        id: { type: string, examples: [jellyfin] }
+        name: { type: string }
+        description: { type: string }
+        descriptionEn: { type: string }
+        category: { type: string }
+        version: { type: string }
+        website: { type: string }
+        ports:
+          type: array
+          items:
+            type: object
+            required: [name, container, default, protocol]
+            properties:
+              name: { type: string }
+              title: { type: string }
+              container: { type: integer }
+              default: { type: integer }
+              protocol: { type: string, enum: [tcp, udp] }
+              web: { type: boolean, description: Weboberfläche der App }
+        settings:
+          type: array
+          items:
+            type: object
+            required: [key, title, type]
+            properties:
+              key: { type: string }
+              title: { type: string }
+              type: { type: string, enum: [text, password, number] }
+              default: { type: string }
+              generate: { type: boolean, description: Wird automatisch erzeugt, wenn leer }
+              required: { type: boolean }
+        notes: { type: string }
+        installed: { type: boolean }
+    App:
+      type: object
+      required: [id, name, custom, state, pool, dataset, ports, createdAt]
+      properties:
+        id: { type: string }
+        catalogId: { type: string }
+        name: { type: string }
+        custom: { type: boolean }
+        state: { type: string, enum: [installing, running, stopped, partial, error, removing, updating] }
+        version: { type: string }
+        pool: { type: string }
+        dataset: { type: string }
+        ports: { type: object, additionalProperties: { type: integer } }
+        webUrl: { type: string, description: Adresse der Weboberfläche der App }
+        containers:
+          type: array
+          items:
+            type: object
+            required: [name, state]
+            properties: { name: { type: string }, state: { type: string }, health: { type: string }, image: { type: string } }
+        message: { type: string }
+        createdAt: { type: string, format: date-time }
+    AppInstall:
+      type: object
+      required: [catalogId, pool]
+      additionalProperties: false
+      properties:
+        catalogId: { type: string }
+        pool: { type: string }
+        ports: { type: object, additionalProperties: { type: integer } }
+        settings: { type: object, additionalProperties: { type: string } }
+    CustomAppInstall:
+      type: object
+      required: [name, compose, pool]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9-]{1,30}$" }
+        compose: { type: string, maxLength: 65536 }
+        pool: { type: string }
+    JobStarted:
+      type: object
+      required: [jobId]
+      properties:
+        jobId: { type: string }
+    PoolTargetParams:
+      type: object
+      required: [pool]
+      additionalProperties: false
+      properties:
+        pool: { type: string }
+    PoolReplaceParams:
+      type: object
+      required: [pool, old, new]
+      additionalProperties: false
+      properties:
+        pool: { type: string }
+        old: { type: string, description: "Name der alten Platte wie in vdevs[].path bzw. vdevs[].name" }
+        new: { $ref: "#/components/schemas/ByID" }
+    PoolExpandParams:
+      type: object
+      required: [pool, disks]
+      additionalProperties: false
+      properties:
+        pool: { type: string }
+        disks: { type: array, minItems: 1, items: { $ref: "#/components/schemas/ByID" } }
+    NameParams:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+    AppRemoveParams:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        deleteData: { type: boolean }

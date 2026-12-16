@@ -23,14 +23,26 @@ type PoolUsage struct {
 
 // Dataset ist ein Dateisystem aus `zfs list`.
 type Dataset struct {
-	Name        string `json:"name"`
-	Pool        string `json:"pool"`
+	Name          string  `json:"name"`
+	Pool          string  `json:"pool"`
+	UsedBytes     uint64  `json:"usedBytes"`
+	AvailBytes    uint64  `json:"availableBytes"`
+	RefBytes      uint64  `json:"referencedBytes"`
+	Mountpoint    string  `json:"mountpoint"`
+	Compression   string  `json:"compression"`
+	Managed       bool    `json:"managed"` // org.oraos:managed=yes
+	QuotaBytes    uint64  `json:"quotaBytes"`
+	CompressRatio float64 `json:"compressRatio"`
+	Kind          string  `json:"kind"` // org.oraos:kind (folder, app) oder leer
+}
+
+// Snapshot ist ein Schnappschuss aus `zfs list -t snapshot`.
+type Snapshot struct {
+	Name        string `json:"name"`    // pool/ds@label
+	Dataset     string `json:"dataset"` // pool/ds
+	Label       string `json:"label"`
 	UsedBytes   uint64 `json:"usedBytes"`
-	AvailBytes  uint64 `json:"availableBytes"`
-	RefBytes    uint64 `json:"referencedBytes"`
-	Mountpoint  string `json:"mountpoint"`
-	Compression string `json:"compression"`
-	Managed     bool   `json:"managed"` // org.oraos:managed=yes
+	CreatedUnix int64  `json:"createdUnix"`
 }
 
 type prop struct {
@@ -69,6 +81,22 @@ func (v propValue) uint() uint64 {
 		return uint64(f)
 	}
 	return 0
+}
+
+func (v propValue) float() float64 {
+	s := strings.TrimSuffix(string(v), "x")
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 {
+		return f
+	}
+	return 0
+}
+
+func kindValue(v propValue) string {
+	switch string(v) {
+	case "folder", "app", "system":
+		return string(v)
+	}
+	return ""
 }
 
 type rawListEntry struct {
@@ -149,16 +177,66 @@ func ParseDatasets(b []byte) ([]Dataset, error) {
 			pool, _, _ = strings.Cut(name, "/")
 		}
 		out = append(out, Dataset{
-			Name:        name,
-			Pool:        pool,
-			UsedBytes:   e.get("used").uint(),
-			AvailBytes:  e.get("available").uint(),
-			RefBytes:    e.get("referenced").uint(),
-			Mountpoint:  string(e.get("mountpoint")),
-			Compression: string(e.get("compression")),
-			Managed:     string(e.get("org.oraos:managed")) == "yes",
+			Name:          name,
+			Pool:          pool,
+			UsedBytes:     e.get("used").uint(),
+			AvailBytes:    e.get("available").uint(),
+			RefBytes:      e.get("referenced").uint(),
+			Mountpoint:    string(e.get("mountpoint")),
+			Compression:   string(e.get("compression")),
+			Managed:       string(e.get("org.oraos:managed")) == "yes",
+			QuotaBytes:    e.get("quota").uint(),
+			CompressRatio: e.get("compressratio").float(),
+			Kind:          kindValue(e.get("org.oraos:kind")),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// ParseSnapshots liest `zfs list --json --json-int -p -t snapshot -o name,used,creation`.
+func ParseSnapshots(b []byte) ([]Snapshot, error) {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || bytes.Equal(b, []byte("no datasets available")) {
+		return nil, nil
+	}
+	var raw struct {
+		OutputVersion json.RawMessage          `json:"output_version"`
+		Datasets      map[string]*rawListEntry `json:"datasets"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("zfs-list-Ausgabe nicht lesbar: %w", err)
+	}
+	if raw.OutputVersion == nil {
+		return nil, errors.New("zfs-list-Ausgabe ohne output_version")
+	}
+	out := make([]Snapshot, 0, len(raw.Datasets))
+	for key, e := range raw.Datasets {
+		if e == nil {
+			return nil, fmt.Errorf("zfs-list: Schnappschuss %q leer", key)
+		}
+		name := e.Name
+		if name == "" {
+			name = key
+		}
+		ds, label, ok := strings.Cut(name, "@")
+		if !ok || ds == "" || label == "" {
+			continue
+		}
+		out = append(out, Snapshot{
+			Name: name, Dataset: ds, Label: label,
+			UsedBytes:   e.get("used").uint(),
+			CreatedUnix: int64(e.get("creation").uint()),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Dataset != out[j].Dataset {
+			return out[i].Dataset < out[j].Dataset
+		}
+		if out[i].CreatedUnix != out[j].CreatedUnix {
+			return out[i].CreatedUnix < out[j].CreatedUnix
+		}
+		return out[i].Label < out[j].Label
+	})
 	return out, nil
 }

@@ -37,6 +37,7 @@ const auditOutputMax = 4096
 // *disks.Scanner erfüllt es.
 type DiskScanner interface {
 	Scan(ctx context.Context) (*disks.Inventory, error)
+	Identify(ctx context.Context) (*disks.Inventory, error)
 	PermitCheck(fps []disks.Fingerprint) func(ctx context.Context, c sysexec.Cmd) error
 }
 
@@ -62,6 +63,14 @@ type Service struct {
 	MountpointBusy func(path string) (bool, error)
 	// OnJob wird nach jeder Änderung eines Auftrags aufgerufen (optional).
 	OnJob func(store.Job)
+	// InUse nennt Gründe, warum ein Pool oder Dataset noch verwendet wird
+	// (Freigaben, Apps). nil = nichts bekannt.
+	InUse func(ctx context.Context, target string) []string
+	// AppInfo liefert die Daten einer installierten App (für app.remove).
+	AppInfo func(ctx context.Context, id string) (AppRef, error)
+	// AfterSuccess räumt nach einem erfolgreichen Plan auf (Datenbank,
+	// Ordner). Fehler werden protokolliert und als Hinweis gemeldet.
+	AfterSuccess func(ctx context.Context, p store.Plan) error
 
 	locks   lockTable
 	wg      sync.WaitGroup
@@ -121,8 +130,12 @@ func dirBusy(path string) (bool, error) {
 // confirmKind sagt der Oberfläche, was eingetippt werden muss.
 func confirmKind(action string) string {
 	switch action {
-	case ActionPoolCreate:
+	case ActionPoolCreate, ActionPoolDestroy, ActionPoolExpand:
 		return "pool"
+	case ActionPoolReplace:
+		return "serial"
+	case ActionDatasetDestroy, ActionSnapshotRollback, ActionSnapshotDestroy, ActionAppRemove:
+		return "name"
 	}
 	return "text"
 }
@@ -333,6 +346,18 @@ func (s *Service) recheck(ctx context.Context, p store.Plan, cmds []sysexec.Cmd,
 	switch p.Action {
 	case ActionPoolCreate:
 		return s.recheckPoolCreate(ctx, p, cmds, fps)
+	case ActionPoolDestroy:
+		return s.recheckPoolDestroy(ctx, p, fps)
+	case ActionPoolReplace:
+		return s.recheckPoolReplace(ctx, p, cmds, fps)
+	case ActionPoolExpand:
+		return s.recheckPoolExpand(ctx, p, cmds, fps)
+	case ActionDatasetDestroy:
+		return s.recheckDatasetDestroy(ctx, p)
+	case ActionSnapshotRollback, ActionSnapshotDestroy:
+		return s.recheckSnapshot(ctx, p)
+	case ActionAppRemove:
+		return s.recheckAppRemove(ctx, p)
 	}
 	return errInternal(fmt.Errorf("unbekannte Aktion %q", p.Action))
 }
@@ -347,7 +372,7 @@ func (s *Service) run(a Actor, p store.Plan, jobID string, cmds []sysexec.Cmd, f
 		s.log().Error("Auftrag konnte nicht gestartet werden", "job", jobID, "err", err)
 	}
 	s.notify(ctx, jobID)
-	pctx := sysexec.WithPermit(ctx, sysexec.Permit{PlanID: p.ID, Check: s.Disks.PermitCheck(fps)})
+	pctx := sysexec.WithPermit(ctx, sysexec.Permit{PlanID: p.ID, Check: s.permitCheck(fps, planPool(p))})
 
 	var failure *Error
 	for i, c := range cmds {
@@ -378,6 +403,12 @@ func (s *Service) run(a Actor, p store.Plan, jobID string, cmds []sysexec.Cmd, f
 
 	if failure == nil {
 		result := planResult(p)
+		if s.AfterSuccess != nil {
+			if err := s.AfterSuccess(ctx, p); err != nil {
+				s.log().Warn("Aufräumen nach Plan unvollständig", "plan", p.ID, "action", p.Action, "err", err)
+				result = withWarning(result, "Die Aktion war erfolgreich, beim Aufräumen gab es aber ein Problem. Details stehen im Protokoll.")
+			}
+		}
 		if err := s.Store.FinishPlan(ctx, p.ID, true, ""); err != nil {
 			s.log().Error("Plan konnte nicht beendet werden", "plan", p.ID, "err", err)
 		}
@@ -431,9 +462,29 @@ func progressText(c sysexec.Cmd) string {
 	case sysexec.Udevadm:
 		return "Warte auf das System …"
 	case sysexec.Zpool:
-		if len(args) > 0 && args[0] == "create" {
-			return "Speicher wird angelegt …"
+		if len(args) > 0 {
+			switch args[0] {
+			case "create":
+				return "Speicher wird angelegt …"
+			case "destroy":
+				return "Speicher wird gelöscht …"
+			case "replace":
+				return "Platte wird getauscht …"
+			case "attach", "add":
+				return "Speicher wird erweitert …"
+			}
 		}
+	case sysexec.Zfs:
+		if len(args) > 0 {
+			switch args[0] {
+			case "destroy":
+				return "Wird gelöscht …"
+			case "rollback":
+				return "Wird zurückgesetzt …"
+			}
+		}
+	case sysexec.Docker:
+		return "App wird gestoppt …"
 	}
 	return string(c.Program()) + " …"
 }
@@ -449,8 +500,81 @@ func planResult(p store.Plan) json.RawMessage {
 			})
 			return b
 		}
+	default:
+		if len(p.Params) > 0 && json.Valid(p.Params) {
+			return append(json.RawMessage{}, p.Params...)
+		}
 	}
 	return json.RawMessage("{}")
+}
+
+// withWarning ergänzt ein Ergebnis um einen Hinweis.
+func withWarning(result json.RawMessage, w string) json.RawMessage {
+	m := map[string]any{}
+	_ = json.Unmarshal(result, &m)
+	m["warning"] = w
+	b, err := json.Marshal(m)
+	if err != nil {
+		return result
+	}
+	return b
+}
+
+// permitCheck baut die Prüfung vor jedem verändernden Befehl. Pläne mit
+// Platten prüfen Regel 1 und 4 über den Scanner; Pläne ohne Platten
+// dürfen keine Platte anfassen. Zusätzlich darf der Ziel-Pool nie ein
+// System-Pool sein (Regel 1).
+func (s *Service) permitCheck(fps []disks.Fingerprint, pool string) func(ctx context.Context, c sysexec.Cmd) error {
+	var base func(ctx context.Context, c sysexec.Cmd) error
+	if len(fps) > 0 {
+		base = s.Disks.PermitCheck(fps)
+	}
+	return func(ctx context.Context, c sysexec.Cmd) error {
+		if base != nil {
+			if err := base(ctx, c); err != nil {
+				return err
+			}
+		} else if len(c.Devices()) > 0 {
+			return fmt.Errorf("%w: Befehl nennt Platten, der Plan aber keine", disks.ErrNotAvailable)
+		}
+		if pool == "" {
+			return nil
+		}
+		inv, err := s.Disks.Identify(ctx)
+		if err != nil {
+			return err
+		}
+		if inv.FailClosed {
+			return fmt.Errorf("%w Systemprüfung unvollständig", disks.ErrNotAvailable)
+		}
+		for _, sp := range inv.SystemPools {
+			if sp == pool {
+				return fmt.Errorf("%w: auf dem Pool %s liegt das System", disks.ErrNotAvailable, pool)
+			}
+		}
+		return nil
+	}
+}
+
+// planPool liefert den Pool, auf den ein Plan wirkt ("" = neuer Pool).
+func planPool(p store.Plan) string {
+	var v struct {
+		Pool    string `json:"pool"`
+		Dataset string `json:"dataset"`
+	}
+	_ = json.Unmarshal(p.Params, &v)
+	switch p.Action {
+	case ActionPoolCreate:
+		return ""
+	case ActionPoolDestroy, ActionPoolReplace, ActionPoolExpand, ActionAppRemove:
+		return v.Pool
+	case ActionDatasetDestroy, ActionSnapshotRollback, ActionSnapshotDestroy:
+		if i := strings.IndexAny(v.Dataset, "/@"); i > 0 {
+			return v.Dataset[:i]
+		}
+		return v.Dataset
+	}
+	return ""
 }
 
 // clip kürzt Ausgabe UTF-8-sicher.

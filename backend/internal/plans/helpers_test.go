@@ -32,6 +32,9 @@ const (
 
 const size4TB = 4_000_787_030_016
 
+// leafGUID ist die GUID von sde1 im Pool "tank".
+const leafGUID = "1234567890123456789"
+
 // dv beschreibt ein Gerät für den lsblk-Nachbau (wie in internal/disks).
 type dv struct {
 	Name, Type, MajMin               string
@@ -142,7 +145,7 @@ func zpoolStatus() []byte {
 			"vdevs": map[string]any{"tank": map[string]any{
 				"name": "tank", "vdev_type": "root", "state": "ONLINE",
 				"vdevs": map[string]any{leaf: map[string]any{
-					"name": leaf, "vdev_type": "disk", "path": leaf, "state": "ONLINE",
+					"name": leaf, "vdev_type": "disk", "path": leaf, "state": "ONLINE", "guid": leafGUID,
 				}},
 			}},
 		}},

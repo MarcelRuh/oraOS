@@ -1,0 +1,362 @@
+package sysexec
+
+import (
+	"slices"
+	"strconv"
+	"time"
+)
+
+// ---- ZFS: lesend ----
+
+// zfsListProps sind die Eigenschaften, die orad für Dateisysteme braucht.
+const zfsListProps = "name,used,available,referenced,mountpoint,compression,compressratio,quota,org.oraos:managed,org.oraos:kind"
+
+// ZfsListAll liefert alle Dateisysteme mit den Eigenschaften für die Ordner-Ansicht.
+func ZfsListAll() Cmd {
+	return mustCmd(Zfs, time.Minute, "list", "--json", "--json-int", "-p", "-t", "filesystem", "-o", zfsListProps)
+}
+
+// ZfsListSnapshots liefert alle Schnappschüsse.
+func ZfsListSnapshots() Cmd {
+	return mustCmd(Zfs, 2*time.Minute, "list", "--json", "--json-int", "-p", "-t", "snapshot", "-o", "name,used,creation")
+}
+
+// ---- ZFS: ändernd ----
+
+// ZpoolScrub startet eine Prüfung aller Daten eines Pools.
+func ZpoolScrub(pool PoolName) (Cmd, error) {
+	if _, err := ParsePoolName(string(pool)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zpool, time.Minute, "scrub", string(pool))
+}
+
+// ZpoolScrubStop bricht eine laufende Prüfung ab.
+func ZpoolScrubStop(pool PoolName) (Cmd, error) {
+	if _, err := ParsePoolName(string(pool)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zpool, time.Minute, "scrub", "-s", string(pool))
+}
+
+// ZpoolClear setzt Fehlerzähler zurück.
+func ZpoolClear(pool PoolName) (Cmd, error) {
+	if _, err := ParsePoolName(string(pool)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zpool, time.Minute, "clear", string(pool))
+}
+
+// ZfsCreate legt ein Dateisystem mit oraOS-Kennzeichnung an. quota 0 = ohne
+// Begrenzung; kind beschreibt den Zweck (folder, app, timemachine, system).
+func ZfsCreate(ds DatasetName, quota uint64, kind string) (Cmd, error) {
+	if _, err := ParseDatasetName(string(ds)); err != nil {
+		return Cmd{}, err
+	}
+	if ds.IsPool() {
+		return Cmd{}, invalid("Pool-Wurzel kann nicht angelegt werden")
+	}
+	switch kind {
+	case "folder", "app", "timemachine", "system":
+	default:
+		return Cmd{}, invalid("unbekannte Dataset-Art %q", kind)
+	}
+	args := []string{"create", "-p", "-o", "org.oraos:managed=yes", "-o", "org.oraos:kind=" + kind}
+	if quota > 0 {
+		args = append(args, "-o", "quota="+strconv.FormatUint(quota, 10))
+	}
+	args = append(args, string(ds))
+	return newCmd(Zfs, 2*time.Minute, args...)
+}
+
+// ZfsSetQuota setzt oder entfernt (0) die Größenbegrenzung.
+func ZfsSetQuota(ds DatasetName, quota uint64) (Cmd, error) {
+	if _, err := ParseDatasetName(string(ds)); err != nil {
+		return Cmd{}, err
+	}
+	v := "none"
+	if quota > 0 {
+		v = strconv.FormatUint(quota, 10)
+	}
+	return newCmd(Zfs, time.Minute, "set", "quota="+v, string(ds))
+}
+
+// ZfsSnapshot legt einen Schnappschuss an.
+func ZfsSnapshot(s SnapshotName) (Cmd, error) {
+	if _, err := ParseSnapshotName(string(s)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zfs, 2*time.Minute, "snapshot", string(s))
+}
+
+// ZfsDestroyAutoSnapshot löscht einen automatischen Schnappschuss (Aufbewahrung).
+func ZfsDestroyAutoSnapshot(s SnapshotName) (Cmd, error) {
+	if !isAutoSnapshot(string(s)) {
+		return Cmd{}, invalid("%q ist kein automatischer Schnappschuss", s)
+	}
+	return newCmd(Zfs, 5*time.Minute, "destroy", string(s))
+}
+
+// ---- ZFS: zerstörend (nur über Pläne) ----
+
+// ZfsDestroy löscht ein Dateisystem samt Schnappschüssen.
+func ZfsDestroy(ds DatasetName) (Cmd, error) {
+	if _, err := ParseDatasetName(string(ds)); err != nil {
+		return Cmd{}, err
+	}
+	if ds.IsPool() {
+		return Cmd{}, invalid("die Pool-Wurzel wird über „Pool löschen“ entfernt")
+	}
+	return newCmd(Zfs, 30*time.Minute, "destroy", "-r", string(ds))
+}
+
+// ZfsDestroySnapshot löscht einen einzelnen Schnappschuss.
+func ZfsDestroySnapshot(s SnapshotName) (Cmd, error) {
+	if _, err := ParseSnapshotName(string(s)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zfs, 10*time.Minute, "destroy", "-d", string(s))
+}
+
+// ZfsRollback setzt ein Dateisystem auf einen Schnappschuss zurück; neuere
+// Schnappschüsse gehen dabei verloren.
+func ZfsRollback(s SnapshotName) (Cmd, error) {
+	if _, err := ParseSnapshotName(string(s)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zfs, 30*time.Minute, "rollback", "-r", string(s))
+}
+
+// ZpoolReplace ersetzt ein Gerät (per GUID) durch eine neue Platte.
+func ZpoolReplace(pool PoolName, old VdevRef, newDisk ByID) (Cmd, error) {
+	if _, err := ParsePoolName(string(pool)); err != nil {
+		return Cmd{}, err
+	}
+	if _, err := ParseVdevRef(string(old)); err != nil {
+		return Cmd{}, err
+	}
+	if _, err := ParseByID(string(newDisk)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zpool, 10*time.Minute, "replace", string(pool), string(old), string(newDisk))
+}
+
+// ZpoolAttach hängt eine Platte an ein Gerät (Spiegel) oder an eine
+// raidz-Gruppe (raidz-Erweiterung, OpenZFS ≥ 2.3).
+func ZpoolAttach(pool PoolName, target VdevRef, newDisk ByID) (Cmd, error) {
+	if _, err := ParsePoolName(string(pool)); err != nil {
+		return Cmd{}, err
+	}
+	if _, err := ParseVdevRef(string(target)); err != nil {
+		return Cmd{}, err
+	}
+	if _, err := ParseByID(string(newDisk)); err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Zpool, 10*time.Minute, "attach", string(pool), string(target), string(newDisk))
+}
+
+// ZpoolAdd fügt eine neue Datenträgergruppe hinzu.
+func ZpoolAdd(pool PoolName, v Vdev) (Cmd, error) {
+	if _, err := ParsePoolName(string(pool)); err != nil {
+		return Cmd{}, err
+	}
+	if err := validateVdevs([]Vdev{v}); err != nil {
+		return Cmd{}, err
+	}
+	args := []string{"add", string(pool)}
+	if v.Kind != VdevSingle {
+		args = append(args, string(v.Kind))
+	}
+	for _, d := range v.Disks {
+		args = append(args, string(d))
+	}
+	return newCmd(Zpool, 10*time.Minute, args...)
+}
+
+// ---- SMART ----
+
+// SmartctlTest startet einen Selbsttest (short oder long).
+func SmartctlTest(d ByID, kind string) (Cmd, error) {
+	if kind != "short" && kind != "long" {
+		return Cmd{}, invalid("unbekannte Testart %q", kind)
+	}
+	return newCmd(Smartctl, time.Minute, "-t", kind, string(d))
+}
+
+// ---- Benutzer und Samba ----
+
+// UseraddCmd legt ein Linux-Konto ohne Anmeldung und ohne Heimordner an.
+func UseraddCmd(name string) (Cmd, error) {
+	if !ValidAccountName(name) {
+		return Cmd{}, invalid("ungültiger Benutzername")
+	}
+	return newCmd(Useradd, time.Minute, "-M", "-s", NologinShell, "-c", AccountComment, name)
+}
+
+// UserdelCmd löscht ein Linux-Konto (Dateien bleiben).
+func UserdelCmd(name string) (Cmd, error) {
+	if !ValidAccountName(name) {
+		return Cmd{}, invalid("ungültiger Benutzername")
+	}
+	return newCmd(Userdel, time.Minute, name)
+}
+
+// SmbpasswdSet legt das Samba-Konto an bzw. setzt sein Passwort. Das
+// Passwort geht nur über die Standardeingabe.
+func SmbpasswdSet(name, password string) (Cmd, error) {
+	if !ValidAccountName(name) {
+		return Cmd{}, invalid("ungültiger Benutzername")
+	}
+	if password == "" || len(password) > 256 || !validUTF8Printable(password) {
+		return Cmd{}, invalid("ungültiges Passwort")
+	}
+	c, err := newCmd(Smbpasswd, time.Minute, "-s", "-a", name)
+	if err != nil {
+		return Cmd{}, err
+	}
+	c.stdin = []byte(password + "\n" + password + "\n")
+	return c, nil
+}
+
+// SmbpasswdToggle aktiviert (-e) oder sperrt (-d) ein Samba-Konto.
+func SmbpasswdToggle(name string, enable bool) (Cmd, error) {
+	if !ValidAccountName(name) {
+		return Cmd{}, invalid("ungültiger Benutzername")
+	}
+	flag := "-d"
+	if enable {
+		flag = "-e"
+	}
+	return newCmd(Smbpasswd, time.Minute, flag, name)
+}
+
+// SmbpasswdDelete entfernt ein Samba-Konto.
+func SmbpasswdDelete(name string) (Cmd, error) {
+	if !ValidAccountName(name) {
+		return Cmd{}, invalid("ungültiger Benutzername")
+	}
+	return newCmd(Smbpasswd, time.Minute, "-x", name)
+}
+
+// SmbReload lässt Samba die Konfiguration neu lesen.
+func SmbReload() Cmd {
+	return mustCmd(Smbcontrol, defaultTimout, "smbd", "reload-config")
+}
+
+// ---- systemd ----
+
+// SystemctlIsActive fragt den Zustand mehrerer Units ab (eine Zeile je Unit).
+func SystemctlIsActive(units ...string) (Cmd, error) {
+	if len(units) == 0 {
+		return Cmd{}, invalid("keine Unit angegeben")
+	}
+	for _, u := range units {
+		if !AllowedUnit(u) {
+			return Cmd{}, invalid("Unit %q nicht erlaubt", u)
+		}
+	}
+	return newCmd(Systemctl, defaultTimout, append([]string{"is-active"}, units...)...)
+}
+
+// SystemctlUnit startet, stoppt oder lädt eine erlaubte Unit neu.
+func SystemctlUnit(verb, unit string) (Cmd, error) {
+	if !slices.Contains([]string{"start", "stop", "restart", "reload", "try-restart", "enable", "disable"}, verb) {
+		return Cmd{}, invalid("systemctl-Aktion %q nicht erlaubt", verb)
+	}
+	if !AllowedUnit(unit) {
+		return Cmd{}, invalid("Unit %q nicht erlaubt", unit)
+	}
+	args := []string{verb}
+	if verb == "start" && unit == "oraos-update.service" {
+		args = append(args, "--no-block")
+	}
+	return newCmd(Systemctl, 2*time.Minute, append(args, unit)...)
+}
+
+// SystemctlPower startet neu (reboot) oder schaltet aus (poweroff).
+func SystemctlPower(action string) (Cmd, error) {
+	if action != "reboot" && action != "poweroff" {
+		return Cmd{}, invalid("unbekannte Aktion %q", action)
+	}
+	return newCmd(Systemctl, defaultTimout, action)
+}
+
+// HostnameSet setzt den Rechnernamen.
+func HostnameSet(name string) (Cmd, error) {
+	if !ValidHostname(name) {
+		return Cmd{}, invalid("ungültiger Rechnername")
+	}
+	return newCmd(Hostnamectl, defaultTimout, "set-hostname", name)
+}
+
+// TimezoneSet setzt die Zeitzone.
+func TimezoneSet(tz string) (Cmd, error) {
+	if !ValidTimezone(tz) {
+		return Cmd{}, invalid("ungültige Zeitzone")
+	}
+	return newCmd(Timedatectl, defaultTimout, "set-timezone", tz)
+}
+
+// TimezoneList listet alle Zeitzonen.
+func TimezoneList() Cmd {
+	return mustCmd(Timedatectl, defaultTimout, "list-timezones")
+}
+
+// ---- Docker Compose ----
+
+func composeArgs(p ComposeProject, sub ...string) ([]string, error) {
+	if _, err := ParseComposeProject(p.Name, p.Dir); err != nil {
+		return nil, err
+	}
+	return append([]string{"compose", "--project-name", p.Name, "--project-directory", p.Dir, "--file", p.File()}, sub...), nil
+}
+
+func composeCmd(p ComposeProject, timeout time.Duration, sub ...string) (Cmd, error) {
+	args, err := composeArgs(p, sub...)
+	if err != nil {
+		return Cmd{}, err
+	}
+	return newCmd(Docker, timeout, args...)
+}
+
+// ComposePull lädt die Images einer App.
+func ComposePull(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, time.Hour, "pull", "--quiet")
+}
+
+// ComposeUp startet eine App im Hintergrund.
+func ComposeUp(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, 20*time.Minute, "up", "--detach", "--remove-orphans")
+}
+
+// ComposeDown entfernt die Container einer App. Volumes und Images bleiben.
+func ComposeDown(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, 10*time.Minute, "down", "--remove-orphans")
+}
+
+// ComposeAction startet, stoppt oder startet eine App neu.
+func ComposeAction(p ComposeProject, action string) (Cmd, error) {
+	if action != "start" && action != "stop" && action != "restart" {
+		return Cmd{}, invalid("unbekannte App-Aktion %q", action)
+	}
+	return composeCmd(p, 10*time.Minute, action)
+}
+
+// ComposePs liefert den Zustand der Container als JSON (eine Zeile je Container).
+func ComposePs(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, time.Minute, "ps", "--all", "--format", "json")
+}
+
+// ComposeLogs liefert die letzten Zeilen der Protokolle.
+func ComposeLogs(p ComposeProject, lines int) (Cmd, error) {
+	if lines < 1 || lines > 5000 {
+		return Cmd{}, invalid("Zeilenzahl außerhalb von 1–5000")
+	}
+	return composeCmd(p, time.Minute, "logs", "--no-color", "--timestamps", "--tail", strconv.Itoa(lines))
+}
+
+// DockerVersion prüft, ob Docker läuft.
+func DockerVersion() Cmd {
+	return mustCmd(Docker, defaultTimout, "version", "--format", "{{.Server.Version}}")
+}

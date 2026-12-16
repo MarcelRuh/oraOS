@@ -36,6 +36,15 @@ const (
 	Zfs      Program = "zfs"
 	Smartctl Program = "smartctl"
 	Udevadm  Program = "udevadm"
+
+	Useradd     Program = "useradd"
+	Userdel     Program = "userdel"
+	Smbpasswd   Program = "smbpasswd"
+	Smbcontrol  Program = "smbcontrol"
+	Systemctl   Program = "systemctl"
+	Hostnamectl Program = "hostnamectl"
+	Timedatectl Program = "timedatectl"
+	Docker      Program = "docker"
 )
 
 // programs ist die Whitelist: Programm-ID → absoluter Pfad (Debian 13).
@@ -47,6 +56,15 @@ var programs = map[Program]string{
 	Zfs:      "/usr/sbin/zfs",
 	Smartctl: "/usr/sbin/smartctl",
 	Udevadm:  "/usr/bin/udevadm",
+
+	Useradd:     "/usr/sbin/useradd",
+	Userdel:     "/usr/sbin/userdel",
+	Smbpasswd:   "/usr/bin/smbpasswd",
+	Smbcontrol:  "/usr/bin/smbcontrol",
+	Systemctl:   "/usr/bin/systemctl",
+	Hostnamectl: "/usr/bin/hostnamectl",
+	Timedatectl: "/usr/bin/timedatectl",
+	Docker:      "/usr/bin/docker",
 }
 
 // Programs liefert eine Kopie der Whitelist (für Tests und Diagnose).
@@ -78,6 +96,9 @@ type Cmd struct {
 	prog    Program
 	args    []string
 	timeout time.Duration
+	// stdin wird dem Prozess als Standardeingabe übergeben (nur für
+	// Passwörter an smbpasswd). Nie in String(), JSON oder Audit.
+	stdin []byte
 }
 
 // Program liefert die Programm-ID.
@@ -102,7 +123,13 @@ func (c Cmd) Devices() []ByID {
 
 // Destructive meldet, ob der Befehl Daten oder Systemzustand verändern kann.
 // Unbekannte Formen gelten als verändernd (fail closed).
-func (c Cmd) Destructive() bool { return !readOnly(c.prog, c.args) }
+func (c Cmd) Destructive() bool { return c.Class() != ReadOnly }
+
+// Class liefert die Befehlsklasse (lesend, ändernd, zerstörend).
+func (c Cmd) Class() Class { return classify(c.prog, c.args) }
+
+// HasStdin meldet, ob der Befehl Daten über die Standardeingabe erhält.
+func (c Cmd) HasStdin() bool { return len(c.stdin) > 0 }
 
 // String zeigt den Befehl so, wie er in der Vorschau erscheint
 // (Programm-ID, Argumente bei Bedarf in einfachen Anführungszeichen).
@@ -171,39 +198,6 @@ func validUTF8Printable(s string) bool {
 		}
 	}
 	return true
-}
-
-// readOnly ist die Positivliste lesender Befehlsformen.
-func readOnly(p Program, args []string) bool {
-	first := ""
-	if len(args) > 0 {
-		first = args[0]
-	}
-	switch p {
-	case Lsblk, Findmnt:
-		return true
-	case Udevadm:
-		return first == "settle"
-	case Zpool:
-		return first == "status" || first == "list" || first == "get" || first == "version"
-	case Zfs:
-		return first == "list" || first == "get" || first == "version"
-	case Wipefs:
-		return slices.Contains(args, "--no-act") && !slices.Contains(args, "--all") && !slices.Contains(args, "-a")
-	case Smartctl:
-		for _, a := range args {
-			if !(smartctlReadArgs[a] || strings.HasPrefix(a, ByIDDir)) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
-}
-
-var smartctlReadArgs = map[string]bool{
-	"--json=c": true, "--all": true, "--info": true, "--health": true,
-	"--nocheck=standby": true, "--xall": true,
 }
 
 // MarshalJSON speichert Programm, Argumente und Zeitlimit (für Pläne).

@@ -17,6 +17,7 @@ import (
 type Vdev struct {
 	Name           string  `json:"name"`
 	Type           string  `json:"type"` // root, mirror, raidz, disk, file, …
+	GUID           string  `json:"guid,omitempty"`
 	Path           string  `json:"path,omitempty"`
 	State          string  `json:"state"`
 	ReadErrors     uint64  `json:"readErrors"`
@@ -40,6 +41,20 @@ type Pool struct {
 	Spares  []*Vdev `json:"spares,omitempty"`
 	Special []*Vdev `json:"special,omitempty"`
 	Dedup   []*Vdev `json:"dedup,omitempty"`
+	// Scan ist die letzte oder laufende Prüfung bzw. Wiederherstellung.
+	Scan *Scan `json:"scan,omitempty"`
+}
+
+// Scan beschreibt eine Prüfung (scrub) oder Wiederherstellung (resilver).
+type Scan struct {
+	Function  string  `json:"function"` // scrub, resilver
+	State     string  `json:"state"`    // scanning, finished, canceled
+	Progress  float64 `json:"progress"` // 0…1
+	Examined  uint64  `json:"examinedBytes"`
+	ToExamine uint64  `json:"totalBytes"`
+	Errors    uint64  `json:"errors"`
+	StartUnix int64   `json:"startUnix,omitempty"`
+	EndUnix   int64   `json:"endUnix,omitempty"`
 }
 
 // LeafPaths liefert die Pfade aller Blatt-Geräte des Pools, einschließlich
@@ -87,11 +102,66 @@ type rawPool struct {
 	Spares     map[string]*rawVdev `json:"spares"`
 	Special    map[string]*rawVdev `json:"special"`
 	Dedup      map[string]*rawVdev `json:"dedup"`
+	ScanStats  *rawScan            `json:"scan_stats"`
+}
+
+// rawScan ist scan_stats aus `zpool status --json --json-int`. Mit
+// --json-int sind Zeiten Unix-Sekunden, ohne sind es Klartext-Daten; beides
+// wird angenommen (Klartext ergibt 0).
+type rawScan struct {
+	Function  string   `json:"function"`
+	State     string   `json:"state"`
+	StartTime flexTime `json:"start_time"`
+	EndTime   flexTime `json:"end_time"`
+	ToExamine flexU64  `json:"to_examine"`
+	Examined  flexU64  `json:"examined"`
+	Issued    flexU64  `json:"issued"`
+	Errors    flexU64  `json:"errors"`
+}
+
+func convertScan(r *rawScan) *Scan {
+	if r == nil {
+		return nil
+	}
+	fn := strings.ToLower(r.Function)
+	st := strings.ToLower(r.State)
+	if fn != "scrub" && fn != "resilver" {
+		return nil
+	}
+	switch st {
+	case "scanning", "finished", "canceled":
+	default:
+		return nil
+	}
+	sc := &Scan{
+		Function: fn, State: st,
+		Examined: uint64(r.Examined), ToExamine: uint64(r.ToExamine), Errors: uint64(r.Errors),
+		StartUnix: int64(r.StartTime), EndUnix: int64(r.EndTime),
+	}
+	// Fortschritt wie zpool: ausgegebene (issued) Bytes zählen, sonst geprüfte.
+	done := uint64(r.Issued)
+	if done == 0 {
+		done = sc.Examined
+	}
+	switch {
+	case st == "finished":
+		sc.Progress = 1
+	case sc.ToExamine > 0:
+		sc.Progress = float64(done) / float64(sc.ToExamine)
+		if sc.Progress > 1 {
+			sc.Progress = 1
+		}
+	}
+	if st != "finished" {
+		sc.EndUnix = 0
+	}
+	return sc
 }
 
 type rawVdev struct {
 	Name           string              `json:"name"`
 	VdevType       string              `json:"vdev_type"`
+	GUID           flexString          `json:"guid"`
 	Path           string              `json:"path"`
 	State          string              `json:"state"`
 	ReadErrors     flexU64             `json:"read_errors"`
@@ -130,6 +200,7 @@ func ParseStatus(b []byte) (map[string]*Pool, error) {
 			Status:     strings.TrimSpace(rp.Status),
 			Action:     strings.TrimSpace(rp.Action),
 			ErrorCount: uint64(rp.ErrorCount),
+			Scan:       convertScan(rp.ScanStats),
 		}
 		if p.GUID == "" {
 			p.GUID = string(rp.PoolGUID)
@@ -180,7 +251,7 @@ func convertVdevs(m map[string]*rawVdev, depth int) ([]*Vdev, error) {
 			return nil, fmt.Errorf("zpool-status: vdev %q leer", k)
 		}
 		v := &Vdev{
-			Name: r.Name, Type: r.VdevType, Path: r.Path, State: r.State,
+			Name: r.Name, Type: r.VdevType, GUID: string(r.GUID), Path: r.Path, State: r.State,
 			ReadErrors: uint64(r.ReadErrors), WriteErrors: uint64(r.WriteErrors),
 			ChecksumErrors: uint64(r.ChecksumErrors),
 		}
@@ -214,6 +285,20 @@ func (v *flexU64) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// flexTime nimmt Unix-Sekunden als Zahl an; Klartext-Daten (ohne
+// --json-int) werden nicht ausgewertet und ergeben 0.
+type flexTime uint64
+
+func (v *flexTime) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	u, err := strconv.ParseUint(s, 10, 64)
+	if err != nil {
+		u = 0
+	}
+	*v = flexTime(u)
+	return nil
+}
+
 // flexString nimmt Zeichenketten oder Zahlen an (GUIDs sind mit --json-int
 // Zahlen, die nicht in float64 passen).
 type flexString string
@@ -233,4 +318,47 @@ func (v *flexString) UnmarshalJSON(b []byte) error {
 	}
 	*v = flexString(b)
 	return nil
+}
+
+// FindByGUID sucht ein Gerät (auch Gruppen) anhand seiner GUID.
+func (p *Pool) FindByGUID(guid string) *Vdev {
+	var found *Vdev
+	var walk func(v *Vdev)
+	walk = func(v *Vdev) {
+		if found != nil {
+			return
+		}
+		if v.GUID != "" && v.GUID == guid {
+			found = v
+			return
+		}
+		for _, c := range v.Children {
+			walk(c)
+		}
+	}
+	for _, group := range [][]*Vdev{p.Vdevs, p.Logs, p.Cache, p.Spares, p.Special, p.Dedup} {
+		for _, v := range group {
+			walk(v)
+		}
+	}
+	return found
+}
+
+// Leaves liefert alle Blatt-Geräte der Datengruppen (ohne Log/Cache/Spare).
+func (p *Pool) Leaves() []*Vdev {
+	var out []*Vdev
+	var walk func(v *Vdev)
+	walk = func(v *Vdev) {
+		if len(v.Children) == 0 {
+			out = append(out, v)
+			return
+		}
+		for _, c := range v.Children {
+			walk(c)
+		}
+	}
+	for _, v := range p.Vdevs {
+		walk(v)
+	}
+	return out
 }
