@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -15,6 +16,13 @@ export default defineConfig({
     sourcemap: false,
     assetsInlineLimit: 0, // keine data:-Skripte – passt zur strengen CSP
     chunkSizeWarningLimit: 800,
+    // Zwei Einstiege: die Weboberfläche und der Installer der Live-ISO.
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        installer: fileURLToPath(new URL('./installer.html', import.meta.url)),
+      },
+    },
   },
   server: {
     proxy: {

@@ -29,6 +29,7 @@ import (
 	"oraos/internal/auth"
 	"oraos/internal/disks"
 	"oraos/internal/sysexec"
+	"oraos/internal/units"
 )
 
 // MinDiskBytes ist die kleinste Zielplatte (8 GB).
@@ -420,13 +421,16 @@ func (in *Installer) Disks(ctx context.Context) (DiskList, error) {
 // geeignet).
 func ineligible(d *disks.Disk) string {
 	switch {
+	case d.Role == disks.RoleSystem:
+		// Im Live-System ist das der Datenträger, von dem der Installer läuft.
+		return "Von dieser Platte läuft gerade das Live-System – sie kann nicht das Ziel sein."
 	case !d.Available():
 		if len(d.Reasons) == 0 {
 			return "Diese Platte ist gesperrt."
 		}
 		return strings.Join(d.Reasons, " ")
 	case d.SizeBytes < MinDiskBytes:
-		return "Zu klein – oraOS braucht mindestens 8 GB."
+		return "Zu klein – oraOS braucht mindestens " + units.Bytes(MinDiskBytes) + "."
 	case d.Identity() == "":
 		return "Die Platte meldet keine Seriennummer und ist damit nicht sicher wiederzuerkennen. Bei virtuellen Platten (VirtIO) bitte eine Seriennummer setzen."
 	}
