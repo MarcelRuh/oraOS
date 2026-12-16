@@ -1,0 +1,72 @@
+// Live-Ereignisse über /api/v1/ws (Jobs, Statistiken, App-Status ...).
+// Eine Verbindung für die ganze Oberfläche, mit automatischem Neuaufbau.
+import { useEffect, useRef } from 'react'
+
+export type EventMsg = { type: string; data?: unknown }
+type Handler = (m: EventMsg) => void
+
+const handlers = new Set<Handler>()
+let ws: WebSocket | null = null
+let wanted = false
+let retry = 0
+let timer: number | undefined
+
+function connect() {
+  if (!wanted || ws) return
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const sock = new WebSocket(`${proto}//${location.host}/api/v1/ws`)
+  ws = sock
+  sock.onopen = () => {
+    retry = 0
+    dispatch({ type: 'ws.open' })
+  }
+  sock.onmessage = (ev) => {
+    try {
+      dispatch(JSON.parse(String(ev.data)) as EventMsg)
+    } catch {
+      // ungültige Nachricht ignorieren
+    }
+  }
+  sock.onclose = () => {
+    ws = null
+    dispatch({ type: 'ws.closed' })
+    if (!wanted) return
+    retry = Math.min(retry + 1, 6)
+    timer = window.setTimeout(connect, 500 * 2 ** retry)
+  }
+}
+
+function dispatch(m: EventMsg) {
+  for (const h of handlers) h(m)
+}
+
+export function startEvents() {
+  wanted = true
+  connect()
+}
+
+export function stopEvents() {
+  wanted = false
+  window.clearTimeout(timer)
+  ws?.close()
+  ws = null
+}
+
+// useEvents ruft fn für jede Nachricht der angegebenen Typen auf.
+export function useEvents(types: string[], fn: (m: EventMsg) => void) {
+  const ref = useRef(fn)
+  useEffect(() => {
+    ref.current = fn
+  })
+  const key = types.join(',')
+  useEffect(() => {
+    const set = new Set(key.split(','))
+    const h: Handler = (m) => {
+      if (set.has(m.type)) ref.current(m)
+    }
+    handlers.add(h)
+    return () => {
+      handlers.delete(h)
+    }
+  }, [key])
+}

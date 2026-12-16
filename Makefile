@@ -130,7 +130,7 @@ vm-replace-disk: ## Neue leere Platte einstecken: make vm-replace-disk DISK=3
 
 # --- Paket & Release ---------------------------------------------------------------
 .PHONY: deb
-deb: build ## Debian-Paket bauen: make deb VERSION=0.1.0 → dist/oraos_0.1.0_amd64.deb
+deb: web build ## Debian-Paket bauen (inkl. Weboberfläche): make deb VERSION=0.1.0 → dist/oraos_0.1.0_amd64.deb
 	packaging/deb/build-deb.sh "$(VERSION)" "$(BUILD_DIR)/orad" "$(DIST_DIR)"
 
 .PHONY: install-script
@@ -138,12 +138,25 @@ install-script: ## Installationsskript für ein Release: make install-script REP
 	@test -n "$(REPO)" || { echo "Bitte REPO=<owner/name> angeben, z. B. make install-script REPO=beispiel/oraos"; exit 2; }
 	installer/netinstall/render.sh "$(REPO)" "$(DIST_DIR)"
 
-# --- Später ------------------------------------------------------------------------
-.PHONY: web iso
-web: ## Weboberfläche bauen (kommt in Phase 2)
-	@echo "Die Weboberfläche entsteht in Phase 2 (web/)."; exit 1
-iso: ## Bootfähige ISO bauen (kommt in Phase 5)
-	@echo "Der ISO-Bau mit live-build entsteht in Phase 5 (installer/live-build/)."; exit 1
+# --- Weboberfläche -----------------------------------------------------------------
+WEB_DIST := $(BACKEND)/internal/webui/dist
+
+.PHONY: web web-deps web-lint web-dev
+web-deps:
+	@command -v npm >/dev/null || { echo "Node.js/npm fehlt (≥ 20). Debian: sudo apt-get install nodejs npm"; exit 1; }
+	@if [ ! -d web/node_modules ]; then cd web && npm ci --no-audit --no-fund; fi
+
+web: web-deps ## Weboberfläche bauen und für orad einbetten (web/ → internal/webui/dist)
+	cd web && npm run build
+	@find $(WEB_DIST) -mindepth 1 ! -name .gitignore ! -name .gitkeep -delete
+	cp -r web/dist/. $(WEB_DIST)/
+	@echo "→ Weboberfläche eingebettet ($(WEB_DIST))"
+
+web-lint: web-deps ## Weboberfläche prüfen (eslint + TypeScript)
+	cd web && npm run lint && npm run typecheck
+
+web-dev: web-deps ## Vite-Entwicklungsserver (Proxy auf orad unter 127.0.0.1:8080)
+	cd web && npm run dev
 
 # --- Sonstiges ---------------------------------------------------------------------
 .PHONY: clean

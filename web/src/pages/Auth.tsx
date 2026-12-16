@@ -1,0 +1,148 @@
+// Erste Einrichtung und Anmeldung.
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { api, errorText, type S } from '../api/client'
+import { usePrefs } from '../lib/prefs'
+import { Alert, Button, ErrorText, TextField, Toggle } from '../components/ui'
+import { Icon } from '../components/icons'
+
+function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+  const { t, lang, setLang } = usePrefs()
+  return (
+    <div className="flex min-h-dvh items-center justify-center p-4">
+      <div className="w-full max-w-md">
+        <div className="mb-6 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 text-2xl font-bold tracking-tight">
+            <img src="/favicon.svg" alt="" className="size-10" />
+            oraOS
+          </div>
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'de' ? 'en' : 'de')}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-stone-600 hover:bg-stone-200 dark:text-stone-300 dark:hover:bg-stone-800"
+            aria-label={t('Sprache wechseln', 'Change language')}
+          >
+            <Icon name="globe" className="size-4" />
+            {lang === 'de' ? 'English' : 'Deutsch'}
+          </button>
+        </div>
+        <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-200 sm:p-8 dark:bg-stone-900 dark:ring-stone-800">
+          <h1 className="text-2xl font-bold">{title}</h1>
+          <p className="mt-1 mb-6 text-stone-600 dark:text-stone-400">{subtitle}</p>
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function SetupPage({ onDone }: { onDone: (s: S['Session']) => void }) {
+  const { t } = usePrefs()
+  const [code, setCode] = useState('')
+  const [name, setName] = useState('admin')
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const mismatch = pw2 !== '' && pw !== pw2
+  const short = pw !== '' && pw.length < 10
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (pw !== pw2 || pw.length < 10) return
+    setBusy(true)
+    setError('')
+    try {
+      onDone(await api.post<S['Session']>('/setup', { code: code.trim().split(/\s+/)[0] ?? '', name: name.trim(), password: pw }))
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthFrame title={t('Willkommen bei oraOS', 'Welcome to oraOS')} subtitle={t('Lege jetzt dein Administrator-Konto an.', 'Create your administrator account now.')}>
+      <form onSubmit={submit} className="space-y-4">
+        <Alert tone="info">
+          {t(
+            'Den Einrichtungs-Code zeigt der Server auf seinem Bildschirm an. Alternativ: ',
+            'The server shows the setup code on its screen. Alternatively: ',
+          )}
+          <code className="font-mono">sudo cat /var/lib/oraos/setup-code</code>
+        </Alert>
+        <TextField
+          label={t('Einrichtungs-Code', 'Setup code')}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="ABCD-EFGH"
+          autoComplete="one-time-code"
+          spellCheck={false}
+          required
+          autoFocus
+        />
+        <TextField label={t('Benutzername', 'User name')} value={name} onChange={(e) => setName(e.target.value)} autoComplete="username" required />
+        <TextField
+          label={t('Passwort', 'Password')}
+          type="password"
+          value={pw}
+          onChange={(e) => setPw(e.target.value)}
+          autoComplete="new-password"
+          hint={t('Mindestens 10 Zeichen. Ein ganzer Satz ist leicht zu merken und sicher.', 'At least 10 characters. A whole sentence is easy to remember and safe.')}
+          error={short ? t('Bitte mindestens 10 Zeichen.', 'Please use at least 10 characters.') : undefined}
+          required
+        />
+        <TextField
+          label={t('Passwort wiederholen', 'Repeat password')}
+          type="password"
+          value={pw2}
+          onChange={(e) => setPw2(e.target.value)}
+          autoComplete="new-password"
+          error={mismatch ? t('Die Passwörter sind nicht gleich.', 'The passwords do not match.') : undefined}
+          required
+        />
+        <ErrorText error={error} />
+        <Button type="submit" variant="primary" className="w-full" busy={busy} disabled={!code || !name || pw.length < 10 || pw !== pw2}>
+          {t('Konto anlegen', 'Create account')}
+        </Button>
+      </form>
+    </AuthFrame>
+  )
+}
+
+export function LoginPage({ onDone }: { onDone: (s: S['Session']) => void }) {
+  const { t } = usePrefs()
+  const [name, setName] = useState('')
+  const [pw, setPw] = useState('')
+  const [remember, setRemember] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      onDone(await api.post<S['Session']>('/auth/login', { name: name.trim(), password: pw, remember }))
+    } catch (err) {
+      setError(errorText(err))
+      setPw('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthFrame title={t('Anmelden', 'Sign in')} subtitle={t('Melde dich mit deinem oraOS-Konto an.', 'Sign in with your oraOS account.')}>
+      <form onSubmit={submit} className="space-y-4">
+        <TextField label={t('Benutzername', 'User name')} value={name} onChange={(e) => setName(e.target.value)} autoComplete="username" required autoFocus />
+        <TextField label={t('Passwort', 'Password')} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required />
+        <Toggle checked={remember} onChange={setRemember} label={t('Angemeldet bleiben', 'Stay signed in')} hint={t('Nur auf eigenen Geräten verwenden.', 'Only use on your own devices.')} />
+        <ErrorText error={error} />
+        <Button type="submit" variant="primary" className="w-full" busy={busy} disabled={!name || !pw}>
+          {t('Anmelden', 'Sign in')}
+        </Button>
+      </form>
+    </AuthFrame>
+  )
+}

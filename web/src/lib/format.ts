@@ -1,0 +1,54 @@
+import type { Lang } from './prefs'
+
+const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+
+export function bytes(n: number | undefined, lang: Lang = 'de'): string {
+  if (n === undefined || !Number.isFinite(n)) return '–'
+  let v = n
+  let i = 0
+  while (v >= 1000 && i < UNITS.length - 1) {
+    v /= 1000
+    i++
+  }
+  const digits = v >= 100 || i === 0 ? 0 : 1
+  return v.toLocaleString(lang === 'en' ? 'en-US' : 'de-DE', { maximumFractionDigits: digits }) + ' ' + UNITS[i]
+}
+
+export function rate(n: number, lang: Lang = 'de'): string {
+  return bytes(n, lang) + '/s'
+}
+
+export function dateTime(s: string | undefined, lang: Lang = 'de'): string {
+  if (!s) return '–'
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return '–'
+  return d.toLocaleString(lang === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export function duration(sec: number, lang: Lang = 'de'): string {
+  const d = Math.floor(sec / 86400)
+  const h = Math.floor((sec % 86400) / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  if (lang === 'en') {
+    if (d > 0) return `${d} d ${h} h`
+    if (h > 0) return `${h} h ${m} min`
+    return `${m} min`
+  }
+  if (d > 0) return `${d} ${d === 1 ? 'Tag' : 'Tage'} ${h} Std.`
+  if (h > 0) return `${h} Std. ${m} Min.`
+  return `${m} Min.`
+}
+
+export function percent(v: number, lang: Lang = 'de'): string {
+  return Math.round(v).toLocaleString(lang === 'en' ? 'en-US' : 'de-DE') + ' %'
+}
+
+// GB-Eingabe in Bytes (Dezimal, wie Festplattenhersteller).
+export function gbToBytes(gb: string): number {
+  const v = Number(gb.replace(',', '.'))
+  return Number.isFinite(v) && v > 0 ? Math.round(v * 1e9) : 0
+}
+
+export function bytesToGb(b: number): string {
+  return b > 0 ? String(Math.round((b / 1e9) * 10) / 10) : ''
+}
