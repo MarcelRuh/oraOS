@@ -298,6 +298,16 @@ func TimezoneSet(tz string) (Cmd, error) {
 	return newCmd(Timedatectl, defaultTimout, "set-timezone", tz)
 }
 
+// HostnameGet liest den Rechnernamen.
+func HostnameGet() Cmd {
+	return mustCmd(Hostnamectl, defaultTimout, "hostname")
+}
+
+// TimezoneGet liest die eingestellte Zeitzone (Ausgabe "Timezone=…").
+func TimezoneGet() Cmd {
+	return mustCmd(Timedatectl, defaultTimout, "show", "--property=Timezone")
+}
+
 // TimezoneList listet alle Zeitzonen.
 func TimezoneList() Cmd {
 	return mustCmd(Timedatectl, defaultTimout, "list-timezones")

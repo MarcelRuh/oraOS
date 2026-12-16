@@ -96,14 +96,23 @@ func classify(p Program, args []string) Class {
 		switch first {
 		case "is-active", "show", "status":
 			return ReadOnly
-		case "start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "enable", "disable", "reboot", "poweroff":
-			return Change
+		case "reboot", "poweroff":
+			if len(args) == 1 {
+				return Change
+			}
+		case "start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "enable", "disable":
+			unit := args[len(args)-1]
+			plain := len(args) == 2
+			noBlock := len(args) == 3 && first == "start" && args[1] == "--no-block"
+			if (plain || noBlock) && AllowedUnit(unit) {
+				return Change
+			}
 		}
 	case Hostnamectl:
-		switch first {
-		case "status", "hostname":
+		switch {
+		case first == "status" || (first == "hostname" && len(args) == 1):
 			return ReadOnly
-		case "set-hostname":
+		case first == "set-hostname":
 			return Change
 		}
 	case Timedatectl:

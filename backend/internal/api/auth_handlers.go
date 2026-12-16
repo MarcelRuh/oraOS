@@ -40,6 +40,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	if s.Accounts != nil {
+		s.Accounts.AfterLogin(r.Context(), l.Session.User.Name, req.Password)
+	}
 	s.startSession(w, r, l, http.StatusOK)
 }
 

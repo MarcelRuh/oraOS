@@ -207,3 +207,25 @@ func writeFile(t *testing.T, p, s string) {
 		t.Fatal(err)
 	}
 }
+
+func TestAfterLoginResync(t *testing.T) {
+	s, fs, _, changes := newService(t)
+	ctx := context.Background()
+	if err := s.Store.SetSetting(ctx, SettingResync, `["anna","bert"]`); err != nil {
+		t.Fatal(err)
+	}
+	s.AfterLogin(ctx, "zoe", "egal-egal-1")
+	if *changes != 0 {
+		t.Fatal("fremdes Konto abgeglichen")
+	}
+	s.AfterLogin(ctx, "anna", "geheim-geheim-1")
+	if _, ok := fs.Accounts()["anna"]; !ok {
+		t.Fatalf("Systemkonto fehlt: %v", fs.Accounts())
+	}
+	if v, _, _ := s.Store.Setting(ctx, SettingResync); v != `["bert"]` {
+		t.Fatalf("resync = %q", v)
+	}
+	if *changes != 1 {
+		t.Fatalf("changes = %d", *changes)
+	}
+}

@@ -33,6 +33,13 @@ func TestClassOfEveryBuilder(t *testing.T) {
 		}{c, err, want}
 	}
 	add("lsblk", ReadOnly, LsblkJSON(), nil)
+	add("hostname get", ReadOnly, HostnameGet(), nil)
+	add("timezone get", ReadOnly, TimezoneGet(), nil)
+	add("timezone list", ReadOnly, TimezoneList(), nil)
+	c0, err0 := HostnameSet("keller-nas")
+	add("hostname set", Change, c0, err0)
+	c0, err0 = TimezoneSet("Europe/Berlin")
+	add("timezone set", Change, c0, err0)
 	add("zfs list", ReadOnly, ZfsListAll(), nil)
 	add("zfs snapshots", ReadOnly, ZfsListSnapshots(), nil)
 	c, err := ZpoolScrub("tank")
@@ -144,6 +151,10 @@ func TestClassifyFailsClosed(t *testing.T) {
 		{Docker, []string{"volume", "rm", "x"}},
 		{Udevadm, []string{"trigger"}},
 		{Program("perl"), []string{"-e", "1"}},
+		{Hostnamectl, []string{"hostname", "neu"}},
+		{Hostnamectl, []string{"set-icon-name", "x"}},
+		{Timedatectl, []string{"set-time", "2020-01-01"}},
+		{Systemctl, []string{"start", "getty@tty1"}},
 	}
 	for _, tc := range cases {
 		if got := classify(tc.p, tc.args); got != Destroy {

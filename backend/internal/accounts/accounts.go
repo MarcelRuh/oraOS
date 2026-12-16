@@ -7,10 +7,12 @@ package accounts
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -495,4 +497,36 @@ func (s *Service) DeleteGroup(ctx context.Context, a plans.Actor, id int64) erro
 	_ = svc.Audit(ctx, s.Store, s.log(), a, "group.delete", "done", map[string]any{"id": id, "name": g.Name})
 	s.changed(ctx)
 	return nil
+}
+
+// SettingResync listet (als JSON) Konten, deren Systemkonto und
+// Samba-Passwort beim nächsten Anmelden neu gesetzt werden – z. B. nach
+// dem Wiederherstellen einer Sicherung (Passwörter stehen dort nur als Hash).
+const SettingResync = "accounts.resync"
+
+// AfterLogin gleicht nach erfolgreicher Anmeldung bei Bedarf das
+// Systemkonto ab. Fehler landen nur im Log.
+func (s *Service) AfterLogin(ctx context.Context, name, password string) {
+	v, ok, err := s.Store.Setting(ctx, SettingResync)
+	if err != nil || !ok || v == "" {
+		return
+	}
+	var names []string
+	if json.Unmarshal([]byte(v), &names) != nil {
+		return
+	}
+	i := slices.Index(names, name)
+	if i < 0 {
+		return
+	}
+	if err := s.ensureSystem(ctx, name, password); err != nil {
+		s.log().Error("Systemkonto nach Wiederherstellung nicht abgeglichen", "user", name, "err", err)
+		return
+	}
+	names = slices.Delete(names, i, i+1)
+	b, _ := json.Marshal(names)
+	if err := s.Store.SetSetting(ctx, SettingResync, string(b)); err != nil {
+		s.log().Warn("Abgleich nicht gespeichert", "err", err)
+	}
+	s.changed(ctx)
 }
