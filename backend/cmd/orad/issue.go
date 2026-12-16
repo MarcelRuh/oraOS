@@ -1,0 +1,75 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Am Bildschirm des Servers (Anmeldeaufforderung der Konsole) zeigt oraOS die
+// Adresse der Weboberfläche und – solange noch kein Admin angelegt ist – den
+// Einrichtungs-Code. agetty liest /etc/issue.d/*.issue bei jeder Anzeige;
+// \4 ist die IPv4-Adresse, \n der Rechnername.
+const (
+	issuePath    = "/etc/issue.d/oraos.issue"
+	agettyReload = "/run/agetty.reload"
+)
+
+// issueText baut den Text für die Konsole.
+func issueText(code string, expires time.Time) string {
+	var b strings.Builder
+	b.WriteString("\noraOS - Weboberfläche im Browser öffnen:\n")
+	b.WriteString("  https://\\4   oder   https://\\n.local\n")
+	if code != "" {
+		// Der Code enthält nur Buchstaben, Ziffern und Bindestriche; Backslashes
+		// würden von agetty als Platzhalter gelesen und werden entfernt.
+		code = strings.ReplaceAll(code, "\\", "")
+		fmt.Fprintf(&b, "\n  Einrichtungs-Code für den ersten Admin: %s\n", code)
+		fmt.Fprintf(&b, "  (gültig bis %s Uhr, danach erscheint hier ein neuer Code)\n", expires.Local().Format("15:04"))
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// writeIssue schreibt den Konsolentext atomar und lässt laufende agettys
+// die Anzeige erneuern (wie „agetty --reload“, ohne ein Programm zu starten).
+func writeIssue(path, reload, code string, expires time.Time) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".oraos-issue-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	_, err = tmp.WriteString(issueText(code, expires))
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	if reload == "" {
+		return nil
+	}
+	f, err := os.OpenFile(reload, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil // kein /run (z. B. Tests)
+		}
+		return err
+	}
+	f.Close()
+	now := time.Now()
+	return os.Chtimes(reload, now, now)
+}

@@ -176,12 +176,27 @@ func (u *Updater) StartCheck(a plans.Actor) (UpdateStatus, error) {
 
 // Check fragt die neueste Version ab (blockierend).
 func (u *Updater) Check(ctx context.Context) error {
+	return u.check(ctx, nil)
+}
+
+// check fragt die neueste Version ab. Mit prev (automatische Suche) bleibt
+// ein Fehlschlag still: nur ein Log-Eintrag, der vorherige Stand bleibt.
+func (u *Updater) check(ctx context.Context, prev *UpdateStatus) error {
 	rel, err := u.fetchRelease(ctx)
 	now := time.Now().UTC()
 	if u.S.nowFn != nil {
 		now = u.S.nowFn()
 	}
 	if err != nil {
+		if prev != nil {
+			u.S.log().Info("automatische Update-Suche fehlgeschlagen", "err", err)
+			u.mu.Lock()
+			if u.st.State == UpdateChecking {
+				u.st.State, u.st.Message = prev.State, prev.Message
+			}
+			u.mu.Unlock()
+			return err
+		}
 		u.S.log().Warn("Update-Suche fehlgeschlagen", "err", err)
 		u.set(func(st *UpdateStatus) {
 			st.State = UpdateFailed
@@ -200,13 +215,86 @@ func (u *Updater) Check(ctx context.Context) error {
 		st.Available = avail
 		st.CheckedAt = &now
 		st.Notes = shorten(rel.Body, 4000)
-		if avail {
+		switch {
+		case avail:
 			st.Message = "Version " + latest + " ist verfügbar."
-		} else {
+		case prev != nil && prev.State == UpdateDone:
+			// Die Meldung „Update installiert“ bleibt sichtbar.
+			st.State, st.Message = prev.State, prev.Message
+		default:
 			st.Message = "oraOS ist auf dem neuesten Stand."
 		}
 	})
 	return nil
+}
+
+// Notifier meldet eine neue Version (notify.Service erfüllt das).
+type Notifier interface {
+	Notify(ctx context.Context, level, title, msg, source string)
+}
+
+// notifiedFile merkt sich, welche Version schon gemeldet wurde – auch über
+// Neustarts hinweg, damit dieselbe Meldung nicht täglich erscheint.
+const notifiedFile = "notified-version"
+
+// RunAutoCheck sucht nach first und danach alle every nach einer neuen
+// Version und meldet jede neue Version genau einmal. Abgefragt wird nur die
+// öffentliche Release-Liste; es werden keine Gerätedaten übertragen.
+func (u *Updater) RunAutoCheck(ctx context.Context, first, every time.Duration, n Notifier) {
+	t := time.NewTimer(first)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if v := u.autoCheck(ctx); v != "" && n != nil && v != u.notified() {
+			n.Notify(ctx, "info", "Neue oraOS-Version",
+				"Version "+v+" ist verfügbar. Installieren unter System → Update.", "update")
+			u.setNotified(v)
+		}
+		t.Reset(every)
+	}
+}
+
+// autoCheck sucht still nach Updates und liefert die neue Version (oder "").
+func (u *Updater) autoCheck(ctx context.Context) string {
+	u.mu.Lock()
+	if u.busy() {
+		u.mu.Unlock()
+		return ""
+	}
+	prev := u.st
+	u.st.State = UpdateChecking
+	u.mu.Unlock()
+	cctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if u.check(cctx, &prev) != nil {
+		return ""
+	}
+	if st := u.Status(); st.Available {
+		return st.Latest
+	}
+	return ""
+}
+
+func (u *Updater) notified() string {
+	b, err := os.ReadFile(filepath.Join(u.Dir, notifiedFile))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func (u *Updater) setNotified(v string) {
+	if err := os.MkdirAll(u.Dir, 0o700); err != nil {
+		u.S.log().Warn("Update-Verzeichnis nicht anlegbar", "err", err)
+		return
+	}
+	if err := os.WriteFile(filepath.Join(u.Dir, notifiedFile), []byte(v+"\n"), 0o600); err != nil {
+		u.S.log().Warn("gemeldete Version nicht speicherbar", "err", err)
+	}
 }
 
 func shorten(s string, n int) string {

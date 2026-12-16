@@ -1,0 +1,80 @@
+#!/bin/sh
+# oraos-update – installiert ein von orad geprüftes oraOS-Update.
+#
+# Ablauf: orad lädt das Paket aus dem offiziellen Release, prüft die
+# SHA-256-Prüfsumme, legt es als /var/lib/oraos/updates/pending.deb ab und
+# startet oraos-update.service. Dieses Skript prüft das Paket noch einmal
+# (Name, Architektur, Version), installiert es mit apt und schreibt das
+# Ergebnis nach result.json – orad zeigt es nach dem Neustart an.
+#
+# Bewusst ein eigener Dienst: apt beendet beim Update auch orad; das Skript
+# läuft unabhängig davon weiter und startet orad am Ende neu.
+set -u
+umask 022
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+dir=${ORAOS_UPDATE_DIR:-/var/lib/oraos/updates}
+pending="$dir/pending.deb"
+work=/run/oraos-update
+version=""
+
+log() { echo "oraos-update: $*" >&2; }
+
+# result <state> <message> – schreibt result.json atomar (feste Texte, ohne
+# Anführungszeichen; die Version ist vorher geprüft).
+result() {
+	tmp=$(mktemp "$dir/.result-XXXXXX") || return 1
+	printf '{"state":"%s","version":"%s","message":"%s"}\n' "$1" "$version" "$2" >"$tmp"
+	chmod 0600 "$tmp"
+	mv -f "$tmp" "$dir/result.json"
+}
+
+finish() {
+	state=$1 msg=$2
+	result "$state" "$msg" || log "Ergebnis konnte nicht gespeichert werden"
+	rm -f "$pending" "$work/oraos.deb"
+	if [ "$state" = "done" ]; then
+		systemctl restart orad.service || log "orad startet nicht neu"
+	else
+		systemctl is-active --quiet orad.service || systemctl start orad.service || log "orad startet nicht"
+	fi
+	[ "$state" = "done" ]
+	exit $?
+}
+
+if [ ! -f "$pending" ]; then
+	log "kein Update vorhanden ($pending)"
+	finish failed "Kein Update-Paket vorhanden"
+fi
+
+pkg=$(dpkg-deb -f "$pending" Package 2>/dev/null) || pkg=""
+arch=$(dpkg-deb -f "$pending" Architecture 2>/dev/null) || arch=""
+ver=$(dpkg-deb -f "$pending" Version 2>/dev/null) || ver=""
+if [ "$pkg" != oraos ] || [ "$arch" != amd64 ]; then
+	log "falsches Paket: Package=$pkg Architecture=$arch"
+	finish failed "Das Paket ist kein oraOS-Paket"
+fi
+if ! printf '%s\n' "$ver" | grep -Eq '^[0-9][0-9A-Za-z.+~-]{0,63}$'; then
+	log "ungültige Version: $ver"
+	finish failed "Ungueltige Paketversion"
+fi
+version=$ver
+
+# apt lädt lokale Pakete als Nutzer _apt – daher eine lesbare Kopie in /run.
+mkdir -p "$work"
+chmod 0755 "$work"
+cp "$pending" "$work/oraos.deb"
+chmod 0644 "$work/oraos.deb"
+
+log "installiere oraOS $version"
+# ORAOS_NO_RESTART: postinst startet orad nicht selbst neu – das passiert
+# erst, wenn result.json geschrieben ist. Eigene Änderungen an
+# Konfigurationsdateien bleiben erhalten (confold).
+if ORAOS_NO_RESTART=1 DEBIAN_FRONTEND=noninteractive \
+	apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+	install -y "$work/oraos.deb"; then
+	finish "done" "installiert"
+else
+	log "apt-get ist fehlgeschlagen (Details oben im Journal)"
+	finish failed "apt-get ist fehlgeschlagen"
+fi

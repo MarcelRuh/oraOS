@@ -4,17 +4,58 @@
 # Installation/Aktualisierung aktiviert und (neu) gestartet.
 set -e
 
+SMB=/etc/samba/smb.conf
+SHARES=/etc/samba/oraos-shares.conf
+GLOBAL=/etc/samba/oraos-global.conf
+
+# Konto, als das Samba auf die Dateien der Freigaben zugreift.
+setup_share_user() {
+	if ! getent passwd oraos-share >/dev/null; then
+		useradd --system --user-group --no-create-home --home-dir /nonexistent \
+			--shell /usr/sbin/nologin --comment "oraOS Freigaben" oraos-share
+	fi
+}
+
+# Samba bindet die oraOS-Einstellungen ein: allgemeine Werte direkt nach
+# [global], die Freigaben am Ende der Datei. Eigene Einträge bleiben erhalten.
+setup_samba() {
+	[ -f "$SMB" ] || return 0
+	if ! grep -Eq "^[[:space:]]*include[[:space:]]*=[[:space:]]*${GLOBAL}[[:space:]]*$" "$SMB"; then
+		if grep -Eq '^[[:space:]]*\[global\]' "$SMB"; then
+			sed -i "0,/^[[:space:]]*\[global\].*/s||&\n   # oraOS\n   include = $GLOBAL|" "$SMB"
+		else
+			echo "oraos: Hinweis – [global] fehlt in $SMB, macOS-Einstellungen nicht eingebunden." >&2
+		fi
+	fi
+	if ! grep -Eq "^[[:space:]]*include[[:space:]]*=[[:space:]]*${SHARES}[[:space:]]*$" "$SMB"; then
+		printf '\n# oraOS: Freigaben (werden in der oraOS-Weboberfläche verwaltet)\ninclude = %s\n' "$SHARES" >>"$SMB"
+	fi
+	if [ ! -e "$SHARES" ]; then
+		printf '# Von oraOS erzeugt – bitte nicht von Hand ändern.\n' >"$SHARES"
+		chmod 0644 "$SHARES"
+	fi
+}
+
 case "$1" in
 configure)
+	setup_share_user
+	setup_samba
+
 	# Aktivieren klappt auch ohne laufendes systemd (z. B. im Container).
 	systemctl enable orad.service >/dev/null 2>&1 ||
 		echo "oraos: Hinweis – orad.service konnte nicht aktiviert werden." >&2
 
 	if [ -d /run/systemd/system ]; then
 		systemctl daemon-reload
-		# Ein Startfehler soll die Installation nicht abbrechen – die Ursache
-		# steht im Journal, und apt bleibt in einem sauberen Zustand.
-		if ! systemctl restart orad.service; then
+		systemctl try-reload-or-restart smbd.service >/dev/null 2>&1 || true
+		systemctl try-reload-or-restart avahi-daemon.service >/dev/null 2>&1 || true
+		if [ -n "${ORAOS_NO_RESTART:-}" ]; then
+			# Update über die Weboberfläche: oraos-update startet orad neu,
+			# sobald das Ergebnis gespeichert ist.
+			:
+		elif ! systemctl restart orad.service; then
+			# Ein Startfehler soll die Installation nicht abbrechen – die
+			# Ursache steht im Journal, und apt bleibt in einem sauberen Zustand.
 			echo "oraos: WARNUNG – orad startet nicht. Ursache anzeigen mit:" >&2
 			echo "       journalctl -u orad --no-pager -n 50" >&2
 		fi

@@ -14,3 +14,9 @@
 
 # Ausführlichkeit der Protokolle (journalctl -u orad): debug, info, warn, error
 #ORAD_LOG_LEVEL=info
+
+# Einmal am Tag nach einer neuen oraOS-Version suchen (Standard: an). Dabei
+# wird nur die öffentliche Release-Liste auf GitHub abgefragt – es werden
+# keine Daten über dieses Gerät übertragen. "off" schaltet die Suche ab;
+# von Hand suchen geht weiterhin unter System → Update.
+#ORAD_UPDATE_CHECK=on

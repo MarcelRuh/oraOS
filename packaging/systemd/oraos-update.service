@@ -1,0 +1,17 @@
+# oraos-update.service – installiert ein von orad heruntergeladenes und
+# geprüftes oraOS-Update (/var/lib/oraos/updates/pending.deb).
+#
+# Wird nur von orad gestartet (System → Update). Ohne Härtungsoptionen:
+# apt installiert Systempakete und braucht dafür das ganze System.
+[Unit]
+Description=oraOS-Update installieren
+Documentation=https://github.com/MarcelRuh/oraOS
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/oraos/oraos-update
+Environment=LC_ALL=C
+TimeoutStartSec=30min
+RuntimeDirectory=oraos-update
+RuntimeDirectoryMode=0755

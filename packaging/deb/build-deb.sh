@@ -45,14 +45,26 @@ install -D -m 0644 "$here/orad.default"                  "$root/etc/default/orad
 install -D -m 0644 "$here/copyright"                     "$root/usr/share/doc/oraos/copyright"
 install -D -m 0644 "$repo/README.md"                     "$root/usr/share/doc/oraos/README.md"
 install -D -m 0644 "$repo/ARCHITECTURE.md"               "$root/usr/share/doc/oraos/ARCHITECTURE.md"
+# Update über die Weboberfläche (orad lädt und prüft, der Dienst installiert).
+install -D -m 0755 "$repo/packaging/update/oraos-update"         "$root/usr/lib/oraos/oraos-update"
+install -D -m 0644 "$repo/packaging/systemd/oraos-update.service" "$root/usr/lib/systemd/system/oraos-update.service"
+# ZFS-Ereignisse (Plattenfehler, Scrub) an orad melden.
+install -D -m 0755 "$repo/packaging/zed/all-oraos.sh"            "$root/etc/zfs/zed.d/all-oraos.sh"
+# Samba: macOS-/Time-Machine-Einstellungen (Freigaben erzeugt orad).
+install -D -m 0644 "$repo/packaging/samba/oraos-global.conf"     "$root/etc/samba/oraos-global.conf"
+# Debian-Sicherheitsupdates automatisch (unattended-upgrades).
+install -D -m 0644 "$repo/packaging/apt/21oraos-auto-upgrades"   "$root/etc/apt/apt.conf.d/21oraos-auto-upgrades"
+# Weboberfläche im Heimnetz bekannt machen (Avahi/Bonjour).
+install -D -m 0644 "$repo/packaging/avahi/oraos.service"         "$root/etc/avahi/services/oraos.service"
 
 install -d -m 0755 "$root/DEBIAN"
 for script in postinst prerm postrm; do
 	install -m 0755 "$here/$script" "$root/DEBIAN/$script"
 done
-# /etc/default/orad gehört dem Nutzer: dpkg fragt bei Updates nach, statt
-# eigene Änderungen zu überschreiben.
-echo "/etc/default/orad" >"$root/DEBIAN/conffiles"
+# Alles unter /etc gehört dem Nutzer: dpkg fragt bei Updates nach (bzw.
+# behält bei Updates über die Weboberfläche die eigene Fassung), statt
+# Änderungen zu überschreiben.
+(cd "$root" && find etc -type f | sort | sed 's|^|/|') >"$root/DEBIAN/conffiles"
 
 installed_size=$(du -sk --exclude=DEBIAN "$root" | cut -f1)
 homepage=""
@@ -60,24 +72,28 @@ if [[ -n ${ORAOS_REPO:-} ]]; then
 	homepage="Homepage: https://github.com/${ORAOS_REPO}"
 fi
 
-# Feldreihenfolge wie bei Debian üblich; die Beschreibung ist absichtlich
-# deutlich: Das ist eine Vorschau, kein fertiges NAS-System.
+# Feldreihenfolge wie bei Debian üblich. ZFS und Docker sind nur empfohlen:
+# ZFS braucht contrib (zfs-dkms baut das Kernelmodul), und ohne Docker läuft
+# alles außer dem App-Store. Der Installer richtet beides ein.
 {
 	echo "Package: oraos"
 	echo "Version: $version"
 	echo "Architecture: amd64"
 	echo "Maintainer: oraOS-Projekt <dev@oraos.local>"
 	echo "Installed-Size: $installed_size"
-	echo "Depends: systemd"
+	echo "Depends: systemd, passwd, udev, util-linux, ca-certificates, samba, avahi-daemon, smartmontools"
+	echo "Recommends: zfsutils-linux, zfs-zed, docker.io, docker-cli, docker-compose, unattended-upgrades, libnss-mdns"
 	echo "Section: admin"
 	echo "Priority: optional"
 	[[ -n $homepage ]] && echo "$homepage"
 	echo "Description: oraOS - einfaches Betriebssystem fuer Heimserver und NAS"
 	echo " oraOS macht aus einem Debian-13-Rechner einen Heimserver mit ZFS,"
-	echo " Freigaben und App-Store, bedienbar ueber eine Weboberflaeche."
+	echo " Netzlaufwerken (Samba), App-Store (Docker) und automatischen Updates."
+	echo " Bedient wird alles ueber eine Weboberflaeche im Browser:"
+	echo " https://<Rechnername>.local"
 	echo " ."
-	echo " VORSCHAUVERSION: enthaelt bisher nur den Hintergrunddienst orad."
-	echo " Nicht fuer echte Daten verwenden."
+	echo " Testversion: Bitte noch nicht als einzigen Speicherort fuer wichtige"
+	echo " Daten verwenden."
 } >"$root/DEBIAN/control"
 
 # --- Bauen -------------------------------------------------------------------------

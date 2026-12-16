@@ -110,3 +110,24 @@ func TestHelpFlag(t *testing.T) {
 		t.Fatalf("flag.ErrHelp erwartet, bekam %v", err)
 	}
 }
+
+// Die tägliche Update-Suche ist an, lässt sich aber abschalten.
+func TestUpdateCheck(t *testing.T) {
+	if !Default().UpdateCheck {
+		t.Fatal("Update-Suche sollte standardmäßig an sein")
+	}
+	for _, v := range []string{"0", "off", "false", "no", "OFF"} {
+		cfg, _, err := Load(nil, env(map[string]string{"ORAD_UPDATE_CHECK": v}))
+		if err != nil || cfg.UpdateCheck {
+			t.Errorf("ORAD_UPDATE_CHECK=%q: an=%v err=%v", v, cfg.UpdateCheck, err)
+		}
+	}
+	cfg, _, err := Load(nil, env(map[string]string{"ORAD_UPDATE_CHECK": "on"}))
+	if err != nil || !cfg.UpdateCheck {
+		t.Errorf("ORAD_UPDATE_CHECK=on: an=%v err=%v", cfg.UpdateCheck, err)
+	}
+	cfg, _, err = Load([]string{"-update-check=false"}, env(nil))
+	if err != nil || cfg.UpdateCheck {
+		t.Errorf("Flag: an=%v err=%v", cfg.UpdateCheck, err)
+	}
+}

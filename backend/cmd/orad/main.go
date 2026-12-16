@@ -249,7 +249,11 @@ func run(args []string) int {
 	}
 
 	authMgr := auth.New(st, log, 2)
-	authMgr.OnSetupCode = setupCodeNotifier(log, filepath.Join(cfg.DataDir, SetupCodeFile))
+	issue := issuePath
+	if cfg.Dev {
+		issue = "" // im Entwicklungsmodus nichts unter /etc schreiben
+	}
+	authMgr.OnSetupCode = setupCodeNotifier(log, filepath.Join(cfg.DataDir, SetupCodeFile), issue)
 	if err := authMgr.EnsureSetupCode(ctx, true); err != nil {
 		log.Error("Einrichtungs-Code konnte nicht erzeugt werden", "err", err)
 		return 1
@@ -260,6 +264,11 @@ func run(args []string) int {
 	go purgeLoop(ctx, st, log, 10*time.Minute)
 	go storageSvc.RunScheduler(ctx, notifySvc)
 	go sampler.Run(ctx, 2*time.Second, hub.Count)
+	if !cfg.Dev && cfg.UpdateCheck {
+		// Einmal am Tag nach einer neuen Version suchen (nur die öffentliche
+		// Release-Liste, keine Gerätedaten). Abschaltbar: ORAD_UPDATE_CHECK=off.
+		go updater.RunAutoCheck(ctx, 10*time.Minute, 24*time.Hour, notifySvc)
+	}
 	socket := zevent.DefaultSocket
 	if cfg.Dev {
 		socket = filepath.Join(cfg.DataDir, "events.sock")
@@ -419,8 +428,9 @@ func restartSelf(run sysexec.Runner, log *slog.Logger) {
 }
 
 // setupCodeNotifier zeigt den Einrichtungs-Code im Journal und schreibt ihn
-// in eine Datei für Konsole/Bildschirm; code == "" löscht die Datei.
-func setupCodeNotifier(log *slog.Logger, path string) func(string, time.Time) {
+// in eine Datei; code == "" löscht die Datei. Ist issue gesetzt, erscheint
+// der Code (und immer die Adresse der Weboberfläche) am Bildschirm.
+func setupCodeNotifier(log *slog.Logger, path, issue string) func(string, time.Time) {
 	write := auth.CodeFile(path)
 	return func(code string, expires time.Time) {
 		if code != "" {
@@ -429,6 +439,11 @@ func setupCodeNotifier(log *slog.Logger, path string) func(string, time.Time) {
 		}
 		if err := write(code, expires); err != nil {
 			log.Error("Einrichtungs-Code-Datei konnte nicht geschrieben werden", "path", path, "err", err)
+		}
+		if issue != "" {
+			if err := writeIssue(issue, agettyReload, code, expires); err != nil {
+				log.Warn("Hinweis für den Bildschirm konnte nicht geschrieben werden", "path", issue, "err", err)
+			}
 		}
 	}
 }

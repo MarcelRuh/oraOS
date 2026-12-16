@@ -11,8 +11,20 @@ remove | purge)
 	if [ -d /run/systemd/system ]; then
 		systemctl daemon-reload || true
 	fi
-	if [ "$1" = purge ] && [ -d /var/lib/oraos ]; then
-		echo "oraos: Die Verwaltungsdaten unter /var/lib/oraos bleiben erhalten." >&2
+	# Hinweis am Bildschirm (von orad geschrieben) entfernen.
+	rm -f /etc/issue.d/oraos.issue
+	if [ "$1" = purge ]; then
+		# Samba-Einbindungen wieder austragen; die Freigaben-Datei bleibt.
+		if [ -f /etc/samba/smb.conf ]; then
+			sed -i -e '/^[[:space:]]*# oraOS$/d' \
+				-e '\|^[[:space:]]*include[[:space:]]*=[[:space:]]*/etc/samba/oraos-global.conf|d' \
+				-e '/^# oraOS: Freigaben/d' \
+				-e '\|^[[:space:]]*include[[:space:]]*=[[:space:]]*/etc/samba/oraos-shares.conf|d' \
+				/etc/samba/smb.conf || true
+		fi
+		if [ -d /var/lib/oraos ]; then
+			echo "oraos: Die Verwaltungsdaten unter /var/lib/oraos bleiben erhalten." >&2
+		fi
 	fi
 	;;
 upgrade | failed-upgrade | abort-install | abort-upgrade | disappear) ;;

@@ -39,6 +39,10 @@ type Config struct {
 	// Dev schaltet Komfortfunktionen für die Entwicklung ein (z. B. ausführlichere
 	// Fehlermeldungen). Darf nie auf einem echten System aktiv sein.
 	Dev bool
+	// UpdateCheck sucht einmal am Tag nach einer neuen oraOS-Version
+	// (Standard: an). Dabei wird nur die öffentliche Release-Liste abgefragt,
+	// es werden keine Gerätedaten übertragen.
+	UpdateCheck bool
 }
 
 // DefaultListen ist die Standardadresse der Weboberfläche (HTTPS).
@@ -47,12 +51,13 @@ const DefaultListen = ":443"
 // Default liefert die Standardwerte für ein installiertes System.
 func Default() Config {
 	return Config{
-		Listen:    DefaultListen,
-		TLS:       true,
-		Redirect:  ":80",
-		DataDir:   "/var/lib/oraos",
-		LogLevel:  "info",
-		LogFormat: "text",
+		Listen:      DefaultListen,
+		TLS:         true,
+		Redirect:    ":80",
+		DataDir:     "/var/lib/oraos",
+		LogLevel:    "info",
+		LogFormat:   "text",
+		UpdateCheck: true,
 	}
 }
 
@@ -71,6 +76,7 @@ func Load(args []string, getenv func(string) string) (Config, bool, error) {
 	fs.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "debug|info|warn|error (ORAD_LOG_LEVEL)")
 	fs.StringVar(&cfg.LogFormat, "log-format", cfg.LogFormat, "text|json (ORAD_LOG_FORMAT)")
 	fs.BoolVar(&cfg.Dev, "dev", cfg.Dev, "Entwicklungsmodus – nie auf echten Systemen (ORAD_DEV)")
+	fs.BoolVar(&cfg.UpdateCheck, "update-check", cfg.UpdateCheck, "täglich nach neuen Versionen suchen (ORAD_UPDATE_CHECK)")
 	showVersion := fs.Bool("version", false, "Version anzeigen und beenden")
 
 	if err := fs.Parse(args); err != nil {
@@ -109,6 +115,9 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	}
 	if v := getenv("ORAD_DEV"); v == "1" || strings.EqualFold(v, "true") {
 		cfg.Dev = true
+	}
+	if v, ok := lookup(getenv, "ORAD_UPDATE_CHECK"); ok {
+		cfg.UpdateCheck = !(v == "0" || strings.EqualFold(v, "false") || strings.EqualFold(v, "no") || strings.EqualFold(v, "off"))
 	}
 }
 

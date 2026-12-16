@@ -1,0 +1,5 @@
+// oraOS: Debian-Sicherheitsupdates automatisch einspielen (täglich).
+// unattended-upgrades installiert unter Debian standardmäßig nur
+// Sicherheitsupdates. Abschalten: beide Werte auf "0" setzen.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";

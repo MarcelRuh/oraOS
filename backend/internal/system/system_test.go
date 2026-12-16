@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -409,5 +410,74 @@ func TestUnpackRejectsBadNames(t *testing.T) {
 	}
 	if _, err := open("x", []byte("ORAOSBK1 zu kurz")); err == nil {
 		t.Fatal("kurze Datei akzeptiert")
+	}
+}
+
+type fakeNotifier struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (f *fakeNotifier) Notify(_ context.Context, level, title, msg, source string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.msgs = append(f.msgs, level+"|"+title+"|"+msg+"|"+source)
+}
+
+func (f *fakeNotifier) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.msgs)
+}
+
+// Die automatische Suche meldet eine neue Version genau einmal und bleibt
+// bei Fehlern still.
+func TestUpdaterAutoCheck(t *testing.T) {
+	s, _, _, dir := newService(t)
+	var fail atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() {
+			http.Error(w, "kaputt", http.StatusBadGateway)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": "v0.3.0", "body": "neu"})
+	}))
+	defer srv.Close()
+	u := NewUpdater(s, filepath.Join(dir, "updates"))
+	u.API, u.Client = srv.URL, srv.Client()
+	n := &fakeNotifier{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { u.RunAutoCheck(ctx, time.Millisecond, 5*time.Millisecond, n); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for n.count() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("keine Meldung")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // mehrere weitere Durchläufe
+	cancel()
+	<-done
+	if n.count() != 1 || !strings.Contains(n.msgs[0], "0.3.0") || !strings.HasPrefix(n.msgs[0], "info|") {
+		t.Fatalf("Meldungen = %v", n.msgs)
+	}
+	if st := u.Status(); !st.Available || st.Latest != "0.3.0" || st.State != UpdateIdle {
+		t.Fatalf("Status = %+v", st)
+	}
+	// Nach einem Neustart wird dieselbe Version nicht erneut gemeldet.
+	u2 := NewUpdater(s, filepath.Join(dir, "updates"))
+	u2.API, u2.Client = srv.URL, srv.Client()
+	if v := u2.autoCheck(context.Background()); v != "0.3.0" || u2.notified() != "0.3.0" {
+		t.Fatalf("autoCheck = %q, gemeldet = %q", v, u2.notified())
+	}
+	// Fehler bleiben still: Zustand wie vorher, keine Fehlermeldung.
+	fail.Store(true)
+	before := u2.Status()
+	if v := u2.autoCheck(context.Background()); v != "" {
+		t.Fatalf("autoCheck bei Fehler = %q", v)
+	}
+	if st := u2.Status(); st.State != before.State || st.Message != before.Message {
+		t.Fatalf("Status nach Fehler = %+v, vorher %+v", st, before)
 	}
 }
