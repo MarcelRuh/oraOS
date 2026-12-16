@@ -17,10 +17,12 @@ import (
 
 	apispec "oraos/api"
 	"oraos/internal/auth"
+	"oraos/internal/events"
 	"oraos/internal/fakesys"
 	"oraos/internal/plans"
 	"oraos/internal/smart"
 	"oraos/internal/store"
+	"oraos/internal/system"
 )
 
 // Die Tests hier laufen gegen den vollständigen HTTP-Stack (Middleware,
@@ -44,12 +46,15 @@ type env struct {
 	code string // aktueller Einrichtungs-Code
 
 	csrf string // CSRF-Token der aktuellen Sitzung
+
+	hub *events.Hub
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, t.TempDir(), nil)
+	dataDir := t.TempDir()
+	st, err := store.Open(ctx, dataDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +72,14 @@ func newEnv(t *testing.T) *env {
 	if err := am.EnsureSetupCode(ctx, true); err != nil {
 		t.Fatal(err)
 	}
+	e.hub = events.New()
+	sys := &system.Service{Store: st, Run: e.fs, Dev: true, Version: "0.1.0-test",
+		PowerDelay: time.Millisecond, Events: e.hub}
 	e.srv = New(Deps{
 		Store: st, Auth: am, Plans: svc, Disks: scanner,
 		SMART: smart.NewService(e.fs, 0, 0), Run: e.fs, Spec: apispec.Spec,
+		System: sys, Sampler: system.NewSampler(sys), Updater: system.NewUpdater(sys, t.TempDir()),
+		Backups: &system.Backups{S: sys, DataDir: dataDir}, Hub: e.hub,
 	})
 	e.ts = httptest.NewServer(e.srv.Handler())
 	t.Cleanup(e.ts.Close)

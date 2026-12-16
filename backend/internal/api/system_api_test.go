@@ -1,0 +1,168 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+func TestSystemAPI(t *testing.T) {
+	e := newEnv(t)
+	e.fail("GET", "/api/v1/system/info", nil, http.StatusUnauthorized, "unauthorized")
+	e.setup()
+
+	var info struct {
+		Hostname string   `json:"hostname"`
+		Version  string   `json:"version"`
+		DevMode  bool     `json:"devMode"`
+		URLs     []string `json:"urls"`
+	}
+	e.call("GET", "/api/v1/system/info", nil, http.StatusOK, &info)
+	if info.Version != "0.1.0-test" || !info.DevMode || info.Hostname == "" {
+		t.Fatalf("info = %+v", info)
+	}
+	var stats map[string]any
+	e.call("GET", "/api/v1/system/stats", nil, http.StatusOK, &stats)
+	for _, k := range []string{"at", "cpuPercent", "memTotalBytes", "net", "temps", "load"} {
+		if _, ok := stats[k]; !ok {
+			t.Errorf("stats ohne %q: %v", k, stats)
+		}
+	}
+	var tz struct {
+		Timezones []string `json:"timezones"`
+	}
+	e.call("GET", "/api/v1/system/timezones", nil, http.StatusOK, &tz)
+	if len(tz.Timezones) == 0 {
+		t.Fatal("keine Zeitzonen")
+	}
+	e.call("PUT", "/api/v1/system/settings", map[string]any{"hostname": "keller-nas", "wizardDone": true}, http.StatusOK, &info)
+	if info.Hostname != "keller-nas" {
+		t.Fatalf("Name nicht geändert: %+v", info)
+	}
+	e.fail("PUT", "/api/v1/system/settings", map[string]any{"hostname": "Böse Name"}, http.StatusBadRequest, "invalid_hostname")
+	e.fail("PUT", "/api/v1/system/settings", map[string]any{"hostname": "x"}, http.StatusForbidden, codeCSRF, noCSRF)
+	e.fail("POST", "/api/v1/system/power", map[string]string{"action": "halt"}, http.StatusBadRequest, "invalid_action")
+
+	// Updates gibt es im Entwicklungsmodus nicht.
+	var us struct {
+		Current string `json:"current"`
+		State   string `json:"state"`
+	}
+	e.call("GET", "/api/v1/system/update", nil, http.StatusOK, &us)
+	if us.State != "idle" || us.Current == "" {
+		t.Fatalf("update = %+v", us)
+	}
+	e.fail("POST", "/api/v1/system/update", map[string]string{"action": "install"}, http.StatusForbidden, "dev_mode")
+
+	// Sicherung herunterladen …
+	e.fail("POST", "/api/v1/system/backup", map[string]string{"passphrase": "kurz"}, http.StatusBadRequest, "weak_passphrase")
+	res := e.req("POST", "/api/v1/system/backup", map[string]string{"passphrase": "lange-geheime-phrase"})
+	backup, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || len(backup) < 100 {
+		t.Fatalf("Sicherung: %d %q", res.StatusCode, backup)
+	}
+	if cd := res.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") || !strings.Contains(cd, ".oraosbak") {
+		t.Fatalf("Content-Disposition = %q", cd)
+	}
+	if res.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("Content-Type = %q", res.Header.Get("Content-Type"))
+	}
+
+	// … und wiederherstellen (multipart).
+	restore := func(pass string, data []byte, opts ...opt) *http.Response {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		if pass != "" {
+			_ = mw.WriteField("passphrase", pass)
+		}
+		if data != nil {
+			fw, _ := mw.CreateFormFile("file", "sicherung.oraosbak")
+			_, _ = fw.Write(data)
+		}
+		_ = mw.Close()
+		opts = append([]opt{hdr("Content-Type", mw.FormDataContentType())}, opts...)
+		return e.req("POST", "/api/v1/system/restore", buf.String(), opts...)
+	}
+	if r := restore("falsche-phrase-123", backup); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("falsches Passwort: %d", r.StatusCode)
+	}
+	if r := restore("lange-geheime-phrase", nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("ohne Datei: %d", r.StatusCode)
+	}
+	e.fail("POST", "/api/v1/system/restore", `{"passphrase":"x"}`, http.StatusUnsupportedMediaType, codeUnsupportedType,
+		hdr("Content-Type", "application/json"))
+	r := restore("lange-geheime-phrase", backup)
+	raw, _ := io.ReadAll(r.Body)
+	if r.StatusCode != http.StatusAccepted || !strings.Contains(string(raw), `"hostname":"keller-nas"`) {
+		t.Fatalf("Wiederherstellen: %d %s", r.StatusCode, raw)
+	}
+	// Zu große Datei: abgewiesen, bevor sie gelesen wird.
+	big := bytes.Repeat([]byte{1}, int(maxRestoreBody)+1)
+	if r := restore("lange-geheime-phrase", big); r.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("zu groß: %d", r.StatusCode)
+	}
+}
+
+func TestWebSocket(t *testing.T) {
+	e := newEnv(t)
+	u, _ := url.Parse(e.ts.URL)
+	wsURL := "ws://" + u.Host + "/api/v1/ws"
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Ohne Anmeldung: abgelehnt.
+	if _, res, err := websocket.Dial(ctx, wsURL, nil); err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("ohne Anmeldung: %v %v", err, res)
+	}
+	e.setup()
+	cookies := e.c.Jar.Cookies(u)
+	h := http.Header{}
+	for _, c := range cookies {
+		h.Add("Cookie", c.Name+"="+c.Value)
+	}
+	// Fremde Seite: abgelehnt.
+	bad := h.Clone()
+	bad.Set("Origin", "https://boese.example")
+	if _, res, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: bad}); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+		t.Fatalf("fremde Seite: %v %v", err, res)
+	}
+	bad = h.Clone()
+	bad.Set("Sec-Fetch-Site", "cross-site")
+	if _, res, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: bad}); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site: %v %v", err, res)
+	}
+
+	good := h.Clone()
+	good.Set("Origin", e.ts.URL)
+	c, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: good})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	var m struct {
+		Type string         `json:"type"`
+		Data map[string]any `json:"data"`
+	}
+	if err := wsjson.Read(ctx, c, &m); err != nil || m.Type != "stats" {
+		t.Fatalf("erste Nachricht: %v %+v", err, m)
+	}
+	// Warten, bis das Abo steht, dann ein Ereignis schicken.
+	deadline := time.Now().Add(5 * time.Second)
+	for e.hub.Count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	e.hub.Publish("job", map[string]string{"id": "j1"})
+	if err := wsjson.Read(ctx, c, &m); err != nil || m.Type != "job" || m.Data["id"] != "j1" {
+		t.Fatalf("Ereignis: %v %+v", err, m)
+	}
+	_ = c.Close(websocket.StatusNormalClosure, "")
+}

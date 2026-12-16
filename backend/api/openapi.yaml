@@ -577,7 +577,8 @@ paths:
       tags: [system]
       operationId: createBackup
       summary: Einstellungen sichern (verschlüsselte Datei, nur Admin)
-      description: Antwortet mit der Datei oraos-backup-<datum>.tar.gz.enc (application/octet-stream).
+      description: Antwortet mit der Datei oraos-backup-<datum>.oraosbak (application/octet-stream,
+        verschlüsselt mit Argon2id + XChaCha20-Poly1305).
       security: [{ sessionCookie: [], csrfHeader: [] }]
       requestBody:
         required: true
@@ -600,7 +601,18 @@ paths:
           multipart/form-data:
             schema: { type: object, required: [file, passphrase], properties: { file: { type: string, format: binary }, passphrase: { type: string } } }
       responses:
-        "202": { description: Geprüft, wird nach dem Neustart übernommen }
+        "202":
+          description: Geprüft, wird nach dem Neustart übernommen
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [createdAt, hostname, version, apps]
+                properties:
+                  createdAt: { type: string, format: date-time }
+                  hostname: { type: string }
+                  version: { type: string }
+                  apps: { type: array, items: { type: string } }
         default: { $ref: "#/components/responses/Error" }
   /auth/password:
     put:

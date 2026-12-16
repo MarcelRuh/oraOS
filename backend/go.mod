@@ -5,6 +5,7 @@ module oraos
 go 1.24.0
 
 require (
+	github.com/coder/websocket v1.8.13
 	golang.org/x/crypto v0.48.0
 	modernc.org/sqlite v1.46.1
 )

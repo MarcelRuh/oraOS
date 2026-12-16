@@ -100,7 +100,11 @@ func validToken(t string) bool {
 // Körper jeder Anfrage auf maxBody begrenzt.
 func (s *Server) checkOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		limit := int64(maxBody)
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/restore" {
+			limit = maxRestoreBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if !safeMethod(r.Method) {
 			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
 				writeError(w, http.StatusForbidden, codeCSRF, "Anfrage von fremder Seite abgelehnt.")

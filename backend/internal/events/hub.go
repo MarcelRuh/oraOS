@@ -26,7 +26,8 @@ type Hub struct {
 // New erzeugt einen leeren Hub.
 func New() *Hub {
 	return &Hub{subs: map[chan Message]bool{}, admins: map[chan Message]bool{},
-		adminOnly: map[string]bool{"job": true, "disks.changed": true, "pool.changed": true}}
+		adminOnly: map[string]bool{"job": true, "disks.changed": true, "pool.changed": true,
+			"notification": true, "app.changed": true, "update": true}}
 }
 
 // Publish verteilt eine Nachricht. Daten, die sich nicht als JSON

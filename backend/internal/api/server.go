@@ -20,6 +20,7 @@ import (
 	"oraos/internal/accounts"
 	"oraos/internal/auth"
 	"oraos/internal/disks"
+	"oraos/internal/events"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -27,6 +28,7 @@ import (
 	"oraos/internal/storage"
 	"oraos/internal/store"
 	"oraos/internal/sysexec"
+	"oraos/internal/system"
 	"oraos/internal/version"
 )
 
@@ -52,6 +54,14 @@ type Deps struct {
 	Shares   *shares.Service
 	// Notify: Benachrichtigungswege und Meldungsverlauf.
 	Notify *notify.Service
+	// System: Geräteangaben und Einstellungen; Sampler: Auslastung;
+	// Updater: neue Versionen; Backups: Sicherung der Einstellungen.
+	System  *system.Service
+	Sampler *system.Sampler
+	Updater *system.Updater
+	Backups *system.Backups
+	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
+	Hub *events.Hub
 	// Spec ist die OpenAPI-Beschreibung (ausgeliefert unter /api/v1/openapi.yaml).
 	Spec []byte
 	// Now ist austauschbar für Tests.
@@ -113,6 +123,11 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/auth/logout", s.authed(s.handleLogout))
 	s.handle("PUT /api/v1/auth/password", s.authed(s.limited(s.loginLimit, s.handleOwnPassword)))
 	s.handle("GET /api/v1/shares", s.authed(s.handleShares))
+	s.handle("GET /api/v1/ws", s.authed(s.handleWS))
+	s.handle("GET /api/v1/system/info", s.authed(s.handleSystemInfo))
+	s.handle("GET /api/v1/system/stats", s.authed(s.handleSystemStats))
+	s.handle("GET /api/v1/system/timezones", s.authed(s.handleTimezones))
+	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
 
 	// Nur Administratoren.
 	s.handle("GET /api/v1/disks", s.admin(s.handleDisks))
@@ -156,6 +171,11 @@ func (s *Server) register() {
 	s.handle("DELETE /api/v1/notify/channels/{id}", s.admin(s.handleDeleteChannel))
 	s.handle("POST /api/v1/notify/channels/{id}/test", s.admin(s.limited(s.planLimit, s.handleTestChannel)))
 	s.handle("GET /api/v1/notify/log", s.admin(s.handleNotifyLog))
+	s.handle("PUT /api/v1/system/settings", s.admin(s.handleSystemSettings))
+	s.handle("POST /api/v1/system/power", s.admin(s.handlePower))
+	s.handle("POST /api/v1/system/update", s.admin(s.limited(s.planLimit, s.handleStartUpdate)))
+	s.handle("POST /api/v1/system/backup", s.admin(s.limited(s.execLimit, s.handleBackup)))
+	s.handle("POST /api/v1/system/restore", s.admin(s.limited(s.execLimit, s.handleRestore)))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 }

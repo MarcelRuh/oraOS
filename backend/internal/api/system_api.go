@@ -1,0 +1,244 @@
+package api
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"time"
+
+	"oraos/internal/system"
+)
+
+// Handler für Geräteangaben, Auslastung, Einstellungen, Ein/Aus, Updates
+// und die verschlüsselte Sicherung der Einstellungen.
+
+// maxRestoreBody begrenzt den Körper von POST /system/restore (Datei plus
+// Formularfelder). Alle anderen Anfragen bleiben bei maxBody.
+const maxRestoreBody = system.MaxBackupSize + 64<<10
+
+func unavailable(w http.ResponseWriter) {
+	writeError(w, http.StatusServiceUnavailable, "unavailable", "Diese Funktion ist gerade nicht verfügbar.")
+}
+
+// GET /system/info
+func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
+	if s.System == nil {
+		unavailable(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.System.Info(r.Context()))
+}
+
+// GET /system/stats
+func (s *Server) handleSystemStats(w http.ResponseWriter, _ *http.Request) {
+	if s.Sampler == nil {
+		unavailable(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Sampler.Latest())
+}
+
+// GET /system/timezones
+func (s *Server) handleTimezones(w http.ResponseWriter, r *http.Request) {
+	if s.System == nil {
+		unavailable(w)
+		return
+	}
+	zones, err := s.System.Timezones(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"timezones": zones})
+}
+
+// PUT /system/settings
+func (s *Server) handleSystemSettings(w http.ResponseWriter, r *http.Request) {
+	if s.System == nil {
+		unavailable(w)
+		return
+	}
+	var in system.SettingsInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	info, err := s.System.Update(r.Context(), actorOf(r), in)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// POST /system/power
+func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
+	if s.System == nil {
+		unavailable(w)
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := s.System.Power(r.Context(), actorOf(r), in.Action); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// GET /system/update
+func (s *Server) handleUpdateStatus(w http.ResponseWriter, _ *http.Request) {
+	if s.Updater == nil {
+		unavailable(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Updater.Status())
+}
+
+// POST /system/update
+func (s *Server) handleStartUpdate(w http.ResponseWriter, r *http.Request) {
+	if s.Updater == nil {
+		unavailable(w)
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	var (
+		st  system.UpdateStatus
+		err error
+	)
+	switch in.Action {
+	case "check":
+		st, err = s.Updater.StartCheck(actorOf(r))
+	case "install":
+		st, err = s.Updater.StartInstall(r.Context(), actorOf(r))
+	default:
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Unbekannte Aktion.")
+		return
+	}
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, st)
+}
+
+// POST /system/backup
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	if s.Backups == nil {
+		unavailable(w)
+		return
+	}
+	var in struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	data, name, err := s.Backups.Create(r.Context(), actorOf(r), in.Passphrase)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+// POST /system/restore (multipart/form-data: file, passphrase)
+func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
+	if s.Backups == nil {
+		unavailable(w)
+		return
+	}
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/form-data" {
+		writeError(w, http.StatusUnsupportedMediaType, codeUnsupportedType,
+			"Bitte die Sicherungsdatei als Formular senden (multipart/form-data).")
+		return
+	}
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Ungültige Anfrage.")
+		return
+	}
+	var (
+		data    []byte
+		pass    string
+		gotFile bool
+		gotPass bool
+	)
+	for {
+		p, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			s.restoreReadError(w, err)
+			return
+		}
+		switch p.FormName() {
+		case "file":
+			if gotFile {
+				writeError(w, http.StatusBadRequest, codeBadRequest, "Bitte nur eine Datei senden.")
+				return
+			}
+			data, err = io.ReadAll(io.LimitReader(p, system.MaxBackupSize+1))
+			if err == nil && len(data) > system.MaxBackupSize {
+				writeError(w, http.StatusRequestEntityTooLarge, codeTooLarge, "Die Sicherungsdatei ist zu groß.")
+				return
+			}
+			gotFile = true
+		case "passphrase":
+			var b []byte
+			b, err = io.ReadAll(io.LimitReader(p, 1025))
+			if err == nil && len(b) > 1024 {
+				writeError(w, http.StatusBadRequest, codeBadRequest, "Das Passwort ist zu lang.")
+				return
+			}
+			pass, gotPass = string(b), true
+		default:
+			_, err = io.Copy(io.Discard, io.LimitReader(p, 4096))
+		}
+		_ = p.Close()
+		if err != nil {
+			s.restoreReadError(w, err)
+			return
+		}
+	}
+	if !gotFile || !gotPass {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Bitte Sicherungsdatei und Passwort angeben.")
+		return
+	}
+	man, err := s.Backups.Restore(r.Context(), actorOf(r), data, pass)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"createdAt": man.CreatedAt.Format(time.RFC3339), "hostname": man.Hostname,
+		"version": man.Version, "apps": man.Apps,
+	})
+}
+
+func (s *Server) restoreReadError(w http.ResponseWriter, err error) {
+	var mbe *http.MaxBytesError
+	if errors.As(err, &mbe) {
+		writeError(w, http.StatusRequestEntityTooLarge, codeTooLarge, "Die Sicherungsdatei ist zu groß.")
+		return
+	}
+	s.log.Warn("Sicherung konnte nicht gelesen werden", "err", err)
+	writeError(w, http.StatusBadRequest, codeBadRequest, "Die Datei konnte nicht gelesen werden.")
+}
