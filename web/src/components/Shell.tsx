@@ -20,10 +20,10 @@ import { cx } from './ui'
 type Win = { key: string; path: string }
 type WinApp = Pick<SystemApp, 'path' | 'icon' | 'de' | 'en' | 'tile'>
 
-const desktopApp: WinApp = { path: '/', icon: 'home', de: 'Schreibtisch', en: 'Desktop', tile: 'from-brand-400 to-brand-700' }
+const desktopApp: WinApp = { path: '/', icon: 'home', de: 'Schreibtisch', en: 'Desktop', tile: 'brand' }
 
 function notFoundApp(path: string): WinApp {
-  return { path, icon: 'info', de: 'Nicht gefunden', en: 'Not found', tile: 'from-stone-400 to-stone-600' }
+  return { path, icon: 'info', de: 'Nicht gefunden', en: 'Not found', tile: 'stone' }
 }
 
 function normalise(p: string): string {
@@ -543,7 +543,7 @@ function Dock({ current, open, onLauncher }: { current?: string; open: Map<strin
     <nav aria-label={t('Dock', 'Dock')} className="relative z-20 hidden shrink-0 justify-center px-3 pt-2 pb-3 md:flex">
       <ul className="glass flex items-end gap-1.5 rounded-[1.6rem] p-2">
         <li>
-          <DockItem tile={{ icon: 'grid', tile: 'from-stone-500 to-stone-800' }} label={t('Alle Programme', 'All programs')} onClick={onLauncher} />
+          <DockItem tile={{ icon: 'grid', tile: 'graphite' }} label={t('Alle Programme', 'All programs')} onClick={onLauncher} />
         </li>
         <li>
           <DockItem tile={desktopApp} label={t('Schreibtisch', 'Desktop')} to="/" active={!current} />
@@ -605,7 +605,7 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
       label: a.name,
       desc: web ? t('Öffnet in neuem Tab', 'Opens in a new tab') : t('Verwalten unter „Apps“', 'Manage in “Apps”'),
       img: a.catalogId ? `/api/v1/apps/catalog/${a.catalogId}/icon` : undefined,
-      tile: a.catalogId ? undefined : { icon: 'apps', tile: 'from-violet-400 to-indigo-600' },
+      tile: a.catalogId ? undefined : { icon: 'apps', tile: 'violet' },
       href: web,
       to: web ? undefined : '/apps',
     }
@@ -689,11 +689,9 @@ function HitGrid({ title, hits, onPick }: { title: string; hits: Hit[]; onPick: 
       <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5">
         {hits.map((h) => {
           const icon = h.img ? (
-            <span aria-hidden="true" className="grid size-16 place-items-center rounded-[1.3rem] bg-white p-2.5 shadow-md ring-1 ring-stone-900/5">
-              <img src={h.img} alt="" className="size-full object-contain" />
-            </span>
+            <img src={h.img} alt="" className="app-tile size-16 shrink-0 transition-transform motion-safe:group-hover:scale-105" />
           ) : (
-            <AppTile app={h.tile ?? { icon: 'apps', tile: 'from-stone-400 to-stone-600' }} size="lg" className="shadow-md transition-transform motion-safe:group-hover:scale-105" />
+            <AppTile app={h.tile ?? { icon: 'apps', tile: 'stone' }} size="lg" className="transition-transform motion-safe:group-hover:scale-105" />
           )
           const body = (
             <>

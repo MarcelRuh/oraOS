@@ -67,7 +67,7 @@ function AppIcon({ id, name }: { id?: string; name: string }) {
         {name.slice(0, 1).toUpperCase()}
       </span>
     )
-  return <img src={`/api/v1/apps/catalog/${enc(id)}/icon`} alt="" className="size-12 shrink-0 rounded-xl" onError={() => setBroken(true)} />
+  return <img src={`/api/v1/apps/catalog/${enc(id)}/icon`} alt="" className="app-tile size-12 shrink-0" onError={() => setBroken(true)} />
 }
 
 // ---------- Installiert ----------

@@ -193,17 +193,10 @@
   }
 }
 
-/* App-Kachel: farbiger Verlauf + leichter Glanz */
+/* App-Kachel: Squircle-Grafik (SVG/Bild) mit weichem Schatten, folgt der Form */
 @utility app-tile {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.35),
-    inset 0 -1px 0 rgb(0 0 0 / 0.12),
-    0 6px 14px -6px rgb(12 10 9 / 0.45);
+  display: inline-block;
+  filter: drop-shadow(0 1px 1px rgb(12 10 9 / 0.18)) drop-shadow(0 6px 8px rgb(12 10 9 / 0.18));
 }
 
 /* ---------- Ausklapp-Menüs (Popover-API, kein JavaScript-Layout) ---------- */

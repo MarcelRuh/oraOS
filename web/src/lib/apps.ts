@@ -1,4 +1,5 @@
 // Die „Programme“ der Oberfläche: Jeder Bereich öffnet sich als eigenes Fenster.
+import type { TileColor } from '../components/AppIcon'
 import type { IconName } from '../components/icons'
 
 export type SystemApp = {
@@ -8,8 +9,8 @@ export type SystemApp = {
   en: string
   descDe: string
   descEn: string
-  // Farbverlauf der Kachel (Tailwind-Klassen, damit keine Inline-Styles nötig sind)
-  tile: string
+  // Farbe der Kachel (Palette in AppIcon.tsx)
+  tile: TileColor
   adminOnly: boolean
 }
 
@@ -21,7 +22,7 @@ export const systemApps: SystemApp[] = [
     en: 'Storage',
     descDe: 'Speicherbereiche, Ordner und Sicherungspunkte',
     descEn: 'Storage pools, folders and snapshots',
-    tile: 'from-teal-400 to-teal-700',
+    tile: 'teal',
     adminOnly: true,
   },
   {
@@ -31,7 +32,7 @@ export const systemApps: SystemApp[] = [
     en: 'Disks',
     descDe: 'Eingebaute Laufwerke und ihr Zustand',
     descEn: 'Installed drives and their health',
-    tile: 'from-slate-400 to-slate-700',
+    tile: 'slate',
     adminOnly: true,
   },
   {
@@ -41,7 +42,7 @@ export const systemApps: SystemApp[] = [
     en: 'Shares',
     descDe: 'Ordner im Netzwerk teilen',
     descEn: 'Share folders on your network',
-    tile: 'from-amber-300 to-orange-500',
+    tile: 'amber',
     adminOnly: false,
   },
   {
@@ -51,7 +52,7 @@ export const systemApps: SystemApp[] = [
     en: 'Apps',
     descDe: 'Programme installieren und verwalten',
     descEn: 'Install and manage applications',
-    tile: 'from-violet-400 to-indigo-600',
+    tile: 'violet',
     adminOnly: true,
   },
   {
@@ -61,7 +62,7 @@ export const systemApps: SystemApp[] = [
     en: 'Users',
     descDe: 'Wer darf was – Konten und Rechte',
     descEn: 'Who can do what – accounts and rights',
-    tile: 'from-sky-400 to-blue-600',
+    tile: 'blue',
     adminOnly: true,
   },
   {
@@ -71,7 +72,7 @@ export const systemApps: SystemApp[] = [
     en: 'Notifications',
     descDe: 'Hinweise per E-Mail und Verlauf',
     descEn: 'E-mail alerts and history',
-    tile: 'from-rose-400 to-red-600',
+    tile: 'rose',
     adminOnly: true,
   },
   {
@@ -81,7 +82,7 @@ export const systemApps: SystemApp[] = [
     en: 'System',
     descDe: 'Name, Updates, Sicherung, Neustart',
     descEn: 'Name, updates, backup, restart',
-    tile: 'from-stone-400 to-stone-700',
+    tile: 'stone',
     adminOnly: true,
   },
   {
@@ -91,7 +92,7 @@ export const systemApps: SystemApp[] = [
     en: 'My account',
     descDe: 'Passwort und Anmeldungen',
     descEn: 'Password and sign-ins',
-    tile: 'from-fuchsia-400 to-purple-600',
+    tile: 'fuchsia',
     adminOnly: false,
   },
 ]

@@ -1,1 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2f6fdb"/><text x="32" y="41" font-family="system-ui,sans-serif" font-size="24" font-weight="700" text-anchor="middle" fill="#fff">VW</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#94a3b8"/>
+      <stop offset="1" stop-color="#334155"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx=".3" cy="0" r="1">
+      <stop stop-color="#fff" stop-opacity=".45"/>
+      <stop offset=".6" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="fg" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#f1f5f9"/>
+    </linearGradient>
+    <clipPath id="clip"><path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z"/></clipPath>
+    <filter id="drop" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#0f172a" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#bg)"/>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#gloss)"/>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="none" stroke="url(#rim)" stroke-width="2" clip-path="url(#clip)"/>
+  <g filter="url(#drop)">
+    <path fill="#fff" fill-opacity=".38" d="M21.5 32v-6.3a10.5 10.5 0 0 1 21 0V32h-5.3v-6.3a5.2 5.2 0 0 0-10.4 0V32Z"/>
+    <rect fill="url(#fg)" x="17.7" y="28.4" width="28.6" height="19.6" rx="5"/>
+    <path fill="#334155" d="M28.6 35.6a3.4 3.4 0 1 1 5.4 2.8l.5 3.1a1 1 0 0 1-1 1.1h-3a1 1 0 0 1-1-1.1l.5-3.1a3.4 3.4 0 0 1-1.4-2.8Z"/>
+  </g>
+</svg>

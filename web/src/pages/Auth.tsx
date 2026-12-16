@@ -4,6 +4,7 @@ import { api, errorText, type S } from '../api/client'
 import { usePrefs } from '../lib/prefs'
 import { Alert, Button, ErrorText, TextField, Toggle } from '../components/ui'
 import { Icon } from '../components/icons'
+import { AppTile } from '../components/AppIcon'
 import { Logo, Wallpaper } from '../components/Screen'
 import { clock, longDate, useNow } from '../lib/useNow'
 
@@ -37,9 +38,7 @@ function AuthFrame({ title, subtitle, children, showClock }: { title: string; su
         )}
         <div className="glass-strong w-full max-w-md animate-window-in rounded-[1.75rem] p-6 sm:p-8">
           <div className="mb-6 flex items-center gap-4">
-            <span aria-hidden="true" className="app-tile size-12 shrink-0 rounded-2xl bg-linear-to-br from-brand-400 to-brand-700">
-              <Icon name="lock" className="size-6" />
-            </span>
+            <AppTile app={{ icon: 'lock', tile: 'brand' }} />
             <div className="min-w-0">
               <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
               <p className="text-stone-600 dark:text-stone-400">{subtitle}</p>

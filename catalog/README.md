@@ -44,3 +44,12 @@ App-Ordner, `pid`/`ipc: host`, gefährliche `cap_add`; `network_mode: host`
 nur für Apps auf der Erlaubnisliste (Home Assistant). Geprüft wird die
 Ausgabe von `docker compose config` – vor jedem Start und jedem Update.
 Details: ARCHITECTURE.md, Abschnitt 10.2.
+
+## Symbol (icon.svg)
+
+Nimm ein vorhandenes Katalogsymbol als Vorlage. Wähle eine eigene Farbe und ein einfaches Bild für die Hauptaufgabe der App. Verzichte auf Markenlogos, Buchstaben und dünne Linien. Prüfe, ob das Bild bei 16 Pixeln auf hellem und dunklem Grund erkennbar bleibt.
+
+- **Format:** gültiges SVG mit `xmlns="http://www.w3.org/2000/svg"`, `width="64"`, `height="64"` und `viewBox="0 0 64 64"`. Die Datei muss kleiner als 4096 Bytes sein.
+- **Kachel:** Übernimm den Umriss und die transparenten Ecken unverändert aus der Vorlage. Zuerst kommt der Farbverlauf von hell oben (Ton 300/400) nach kräftig unten (600–800), darüber der Glanz links oben und dann die feine, innen liegende Lichtkante.
+- **Motiv:** Zeichne zwei gefüllte Formen mittig im Bereich 15 bis 49. Die hintere ist milchig weiß (38 % Deckkraft). Die vordere verläuft von Weiß zum hellsten Farbton (50/100). Für Details eignen sich Aussparungen oder ein dunkler Ton (700/800). Behalte den gemeinsamen weichen Schatten bei und färbe ihn im dunkelsten Ton (900) der Kachel.
+- **Sicherheit:** Verwende Farben und Verläufe direkt als SVG-Attribute. Zulässig sind lokale Verweise wie `url(#fg)`. Verzichte auf `href`, Webadressen außerhalb der Namensraumangabe, CSS (`style`), Skripte, Ereignisattribute (`on…`), Text, eingebettete Bilder und `foreignObject`.

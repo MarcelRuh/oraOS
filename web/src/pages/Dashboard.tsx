@@ -130,7 +130,7 @@ function AppsTile() {
           return (
             <li key={a.id} className="flex items-center justify-between gap-2 rounded-2xl bg-white/60 px-3 py-2.5 dark:bg-white/5">
               <span className="flex min-w-0 items-center gap-2">
-                {a.catalogId ? <img src={`/api/v1/apps/catalog/${a.catalogId}/icon`} alt="" className="size-6 rounded" /> : <Icon name="apps" className="size-6" />}
+                {a.catalogId ? <img src={`/api/v1/apps/catalog/${a.catalogId}/icon`} alt="" className="size-6 shrink-0" /> : <Icon name="apps" className="size-6" />}
                 <span className="truncate font-medium">{a.name}</span>
               </span>
               {a.webUrl && a.state === 'running' ? (

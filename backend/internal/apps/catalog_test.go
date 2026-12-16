@@ -1,7 +1,8 @@
 package apps
 
 import (
-	"bytes"
+	"encoding/xml"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,12 +18,7 @@ func TestBuiltinCatalog(t *testing.T) {
 	var got []string
 	for _, m := range cat.Apps() {
 		got = append(got, m.ID)
-		if !bytes.Contains(m.IconData, []byte("<svg")) {
-			t.Errorf("%s: Symbol ist kein SVG", m.ID)
-		}
-		if bytes.Contains(bytes.ToLower(m.IconData), []byte("<script")) {
-			t.Errorf("%s: Symbol enthält Skript", m.ID)
-		}
+		checkCatalogIcon(t, m.ID, m.IconData)
 		if m.Web == nil {
 			t.Errorf("%s: keine Weboberfläche", m.ID)
 		}
@@ -43,6 +39,31 @@ func TestBuiltinCatalog(t *testing.T) {
 		if strings.ToLower(apps[i-1].Name) > strings.ToLower(apps[i].Name) {
 			t.Errorf("nicht nach Namen sortiert: %s vor %s", apps[i-1].Name, apps[i].Name)
 		}
+	}
+}
+
+var forbiddenIconContent = regexp.MustCompile(`(?i)<(script|text|foreignobject|image|style)|(\s|:)(style|href|on[a-z]+)\s*=|https?://`)
+
+func checkCatalogIcon(t *testing.T, id string, data []byte) {
+	t.Helper()
+	if len(data) >= 4096 {
+		t.Errorf("%s: Symbol ist %d Bytes groß, erlaubt sind weniger als 4096", id, len(data))
+	}
+	var svg struct {
+		XMLName xml.Name `xml:"http://www.w3.org/2000/svg svg"`
+		ViewBox string   `xml:"viewBox,attr"`
+	}
+	if err := xml.Unmarshal(data, &svg); err != nil {
+		t.Errorf("%s: ungültiges SVG: %v", id, err)
+		return
+	}
+	if svg.ViewBox != "0 0 64 64" {
+		t.Errorf("%s: viewBox ist %q, erwartet 0 0 64 64", id, svg.ViewBox)
+	}
+	// Nur die SVG-Namensraumangabe darf eine Webadresse enthalten.
+	body := strings.Replace(string(data), `xmlns="http://www.w3.org/2000/svg"`, "", 1)
+	if match := forbiddenIconContent.FindString(body); match != "" {
+		t.Errorf("%s: unzulässiger Inhalt im Symbol: %q", id, match)
 	}
 }
 

@@ -1,1 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f6fb8"/><text x="32" y="41" font-family="system-ui,sans-serif" font-size="24" font-weight="700" text-anchor="middle" fill="#fff">NC</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#0369a1"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx=".3" cy="0" r="1">
+      <stop stop-color="#fff" stop-opacity=".45"/>
+      <stop offset=".6" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="fg" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#f0f9ff"/>
+    </linearGradient>
+    <clipPath id="clip"><path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z"/></clipPath>
+    <filter id="drop" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#0c4a6e" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#bg)"/>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#gloss)"/>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="none" stroke="url(#rim)" stroke-width="2" clip-path="url(#clip)"/>
+  <g filter="url(#drop)">
+    <path fill="#fff" fill-opacity=".38" d="M23 40.2a7.5 7.5 0 0 1-.5-15 10.7 10.7 0 0 1 20.7 1.6 6.8 6.8 0 0 1-1.6 13.4Z"/>
+    <path fill="url(#fg)" d="m30.5 27.1-7.1 7.2c-1.2 1.2-.3 3.2 1.3 3.2h4v7.4a2.3 2.3 0 0 0 2.3 2.3h2a2.3 2.3 0 0 0 2.3-2.3v-7.4h4c1.6 0 2.5-2 1.3-3.2l-7.1-7.2a2.1 2.1 0 0 0-3 0Z"/>
+  </g>
+</svg>
