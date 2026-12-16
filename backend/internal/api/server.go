@@ -20,6 +20,7 @@ import (
 	"oraos/internal/accounts"
 	"oraos/internal/auth"
 	"oraos/internal/disks"
+	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
 	"oraos/internal/smart"
@@ -49,6 +50,8 @@ type Deps struct {
 	// Accounts: Benutzer und Gruppen; Shares: Netzlaufwerke (Samba).
 	Accounts *accounts.Service
 	Shares   *shares.Service
+	// Notify: Benachrichtigungswege und Meldungsverlauf.
+	Notify *notify.Service
 	// Spec ist die OpenAPI-Beschreibung (ausgeliefert unter /api/v1/openapi.yaml).
 	Spec []byte
 	// Now ist austauschbar für Tests.
@@ -147,6 +150,12 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/shares", s.admin(s.handleCreateShare))
 	s.handle("PUT /api/v1/shares/{id}", s.admin(s.handleUpdateShare))
 	s.handle("DELETE /api/v1/shares/{id}", s.admin(s.handleDeleteShare))
+	s.handle("GET /api/v1/notify/channels", s.admin(s.handleChannels))
+	s.handle("POST /api/v1/notify/channels", s.admin(s.handleCreateChannel))
+	s.handle("PUT /api/v1/notify/channels/{id}", s.admin(s.handleUpdateChannel))
+	s.handle("DELETE /api/v1/notify/channels/{id}", s.admin(s.handleDeleteChannel))
+	s.handle("POST /api/v1/notify/channels/{id}/test", s.admin(s.limited(s.planLimit, s.handleTestChannel)))
+	s.handle("GET /api/v1/notify/log", s.admin(s.handleNotifyLog))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 }
