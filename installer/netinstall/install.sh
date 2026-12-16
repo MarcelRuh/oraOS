@@ -132,7 +132,10 @@ install_zfs() {
 		if apt-cache show "linux-headers-$kver" >/dev/null 2>&1; then
 			pkgs+=("linux-headers-$kver")
 		fi
-		echo "zfs-dkms zfs-dkms/note-incompatible-licenses seen true" | debconf-set-selections
+		# Kein debconf-Preseed für den Lizenzhinweis von zfs-dkms: Vor der
+		# Installation gibt es die Frage noch nicht, debconf-set-selections
+		# bricht dann ab. Mit DEBIAN_FRONTEND=noninteractive (siehe main)
+		# erscheint der Hinweis ohnehin nicht.
 		echo "   Das ZFS-Kernelmodul wird jetzt gebaut – das dauert einige Minuten."
 	fi
 	apt-get install -y -q "${pkgs[@]}"

@@ -90,11 +90,10 @@ unless ($base) {
 }
 PERL
 
+# noninteractive unterdrückt auch den Lizenzhinweis von zfs-dkms; ein
+# "seen"-Preseed dafür scheitert, solange das Paket fehlt.
 export DEBIAN_FRONTEND=noninteractive
-debconf-set-selections <<'DEBCONF'
-zfs-dkms zfs-dkms/note-incompatible-licenses seen true
-mdadm mdadm/mail_to string root
-DEBCONF
+echo "mdadm mdadm/mail_to string root" | debconf-set-selections
 apt-get update
 # Kernel und Header als Paar mitführen, falls der Installer-Kernel älter ist.
 apt-get install -y linux-image-amd64 linux-headers-amd64 zfs-dkms zfsutils-linux zfs-zed \
