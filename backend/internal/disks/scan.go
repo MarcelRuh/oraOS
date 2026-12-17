@@ -181,7 +181,8 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	case errors.Is(err, sysexec.ErrZFSUnavailable):
 		// Ohne /dev/zfs kann kein Pool eingehängt sein – also auch keine
 		// Systemplatte auf ZFS. Kein Grund, alles zu sperren.
-		if inv.Container == "" {
+		// Im Installer (Live-System) fehlt das Modul absichtlich.
+		if inv.Container == "" && s.LiveMedium == "" {
 			inv.Warnings = append(inv.Warnings, "ZFS ist installiert, aber das ZFS-Kernelmodul ist nicht geladen.")
 		}
 	case err != nil:

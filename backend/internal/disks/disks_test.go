@@ -807,6 +807,7 @@ func TestScanLiveMediumDVD(t *testing.T) {
 	)
 	e.mounts = append(e.mounts, mountEntry{Target: "/run/live/medium", Source: "/dev/sr0", FSType: "iso9660", MajMin: "11:0"})
 	e.links = map[string]string{by + "virtio-ORATEST1": "/dev/vda"}
+	e.statusErr = sysexec.ErrZFSUnavailable // Live-System: Modul absichtlich entfernt
 	s, _ := e.build(t)
 	s.LiveMedium = "/run/live/medium"
 	inv, err := s.Identify(t.Context())
@@ -815,6 +816,9 @@ func TestScanLiveMediumDVD(t *testing.T) {
 	}
 	if inv.FailClosed {
 		t.Fatalf("DVD-Start: FailClosed, Warnungen %v", inv.Warnings)
+	}
+	if len(inv.Warnings) != 0 {
+		t.Errorf("DVD-Start: unerwartete Warnungen %v", inv.Warnings)
 	}
 	wantRole(t, inv, "/dev/vda", RoleAvailable, "")
 	for _, d := range inv.Disks {

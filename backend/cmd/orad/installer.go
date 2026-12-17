@@ -151,7 +151,7 @@ func runInstaller(args []string) int {
 		runner := sysexec.NewExec(log)
 		env = installer.Env{
 			Run:         runner,
-			Disks:       disks.NewScanner(runner, false, log),
+			Disks:       installerScanner(runner, log),
 			ZoneinfoDir: installerZoneinfo,
 			WaitParts:   func(ctx context.Context, d sysexec.ByID) error { return waitParts(ctx, d, partWaitTimeout) },
 			Used:        statfsUsed,
@@ -412,4 +412,13 @@ func waitParts(ctx context.Context, d sysexec.ByID, timeout time.Duration) error
 		case <-tick.C:
 		}
 	}
+}
+
+// installerScanner ist die Platteninventur im Live-System: / ist dort ein
+// overlay, die Systemplatte ist das Installationsmedium unter
+// sysexec.LiveMedium. Ohne diese Angabe wäre jede Platte gesperrt.
+func installerScanner(run sysexec.Runner, log *slog.Logger) *disks.Scanner {
+	s := disks.NewScanner(run, false, log)
+	s.LiveMedium = sysexec.LiveMedium
+	return s
 }

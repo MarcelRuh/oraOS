@@ -14,6 +14,12 @@ import (
 	"oraos/internal/sysexec"
 )
 
+func TestInstallerScannerLiveMedium(t *testing.T) {
+	if s := installerScanner(sysexec.NewExec(nil), nil); s.LiveMedium != sysexec.LiveMedium || s.DevMode {
+		t.Fatalf("installerScanner: LiveMedium=%q DevMode=%v", s.LiveMedium, s.DevMode)
+	}
+}
+
 func TestParseCmdline(t *testing.T) {
 	o := parseCmdline("BOOT_IMAGE=/live/vmlinuz boot=live oraos.install oraos.code=abcd-2345 quiet\n")
 	if o.code != "abcd-2345" || o.noRemote {
