@@ -36,6 +36,16 @@ export const systemApps: SystemApp[] = [
     adminOnly: true,
   },
   {
+    path: '/files',
+    icon: 'folder',
+    de: 'Dateien',
+    en: 'Files',
+    descDe: 'Ordner durchsuchen, hoch- und herunterladen',
+    descEn: 'Browse folders, upload and download',
+    tile: 'orange',
+    adminOnly: true,
+  },
+  {
     path: '/shares',
     icon: 'share',
     de: 'Freigaben',

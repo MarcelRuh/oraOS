@@ -1,32 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="bg" x1=".2" y1="0" x2=".8" y2="1">
-      <stop stop-color="#818cf8"/>
-      <stop offset="1" stop-color="#4338ca"/>
-    </linearGradient>
-    <radialGradient id="gloss" cx=".3" cy="0" r="1">
-      <stop stop-color="#fff" stop-opacity=".45"/>
-      <stop offset=".6" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="rim" x2="0" y2="1">
-      <stop stop-color="#fff" stop-opacity=".55"/>
-      <stop offset=".5" stop-color="#fff" stop-opacity=".08"/>
-      <stop offset="1" stop-color="#fff" stop-opacity=".22"/>
-    </linearGradient>
-    <linearGradient id="fg" x2="0" y2="1">
-      <stop stop-color="#fff"/>
-      <stop offset="1" stop-color="#eef2ff"/>
-    </linearGradient>
-    <clipPath id="clip"><path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z"/></clipPath>
-    <filter id="drop" x="-25%" y="-25%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#312e81" flood-opacity=".35"/>
-    </filter>
+    <linearGradient id="oraos-bg" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eceef4"/></linearGradient>
   </defs>
-  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#bg)"/>
-  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#gloss)"/>
-  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="none" stroke="url(#rim)" stroke-width="2" clip-path="url(#clip)"/>
-  <g filter="url(#drop)">
-    <path fill="#fff" fill-opacity=".38" d="M16.1 29.5C17.8 22 24.4 16.8 32.4 16.8c4.5 0 8.6 1.7 11.6 4.9l2.7-2.2c.9-.7 2.1 0 2 1.1l-.9 9c-.1 1.1-1 1.7-2.1 1.4l-8.8-2.4c-1.1-.3-1.3-1.6-.4-2.3l2.8-2.1c-1.9-1.5-4.3-2.4-6.9-2.4-5.3 0-9.8 3.4-11.2 8.4-.5 1.6-1.8 2.6-3.3 2.2-1.4-.4-2.1-1.5-1.8-2.9Z"/>
-    <path fill="url(#fg)" transform="rotate(180 32 32)" d="M16.1 29.5C17.8 22 24.4 16.8 32.4 16.8c4.5 0 8.6 1.7 11.6 4.9l2.7-2.2c.9-.7 2.1 0 2 1.1l-.9 9c-.1 1.1-1 1.7-2.1 1.4l-8.8-2.4c-1.1-.3-1.3-1.6-.4-2.3l2.8-2.1c-1.9-1.5-4.3-2.4-6.9-2.4-5.3 0-9.8 3.4-11.2 8.4-.5 1.6-1.8 2.6-3.3 2.2-1.4-.4-2.1-1.5-1.8-2.9Z"/>
-  </g>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#oraos-bg)"/>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="none" stroke="#0f172a" stroke-opacity=".1" stroke-width="1"/>
+  <svg x="9" y="9" width="46" height="46" viewBox="0 0 118 118"><linearGradient id="SVGID_1_" x1="59.05" x2="59.05" y1="2.95" y2="120.35" gradientTransform="matrix(1 0 0 -1 0 120.7)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0882c8"/><stop offset="1" stop-color="#26b6db"/></linearGradient><circle cx="59" cy="59" r="58.7" fill="url(#SVGID_1_)"/><circle cx="59" cy="58.8" r="43.7" fill="none" stroke="#fff" stroke-width="6" stroke-miterlimit="10"/><path d="M95 48.1c4.7 1.6 9.8-.9 11.4-5.6s-.9-9.8-5.6-11.4-9.8.9-11.4 5.7.9 9.7 5.6 11.3" fill="#fff"/><path d="m97.9 39.8-30.1 25" fill="none" stroke="#fff" stroke-width="6" stroke-miterlimit="10"/><path d="M77.9 91.3c-.4 4.9 3.2 9.3 8.2 9.8 5 .4 9.3-3.2 9.8-8.2.4-4.9-3.2-9.3-8.2-9.8-4.9-.3-9.4 3.2-9.8 8.2" fill="#fff"/><path d="m86.8 92.2-19-27.4" fill="none" stroke="#fff" stroke-width="6" stroke-miterlimit="10"/><path d="M60.3 69.7c2.7 4.2 8.3 5.4 12.4 2.7 4.2-2.7 5.4-8.3 2.7-12.4-2.7-4.2-8.3-5.4-12.4-2.7-4.2 2.5-5.4 8.1-2.7 12.4m-38.8-7.9c-4.3-2.5-9.8-1.1-12.3 3.1-2.5 4.3-1.1 9.8 3.1 12.3 4.3 2.5 9.8 1.1 12.3-3.1 2.5-4.3 1.1-9.8-3.1-12.3" fill="#fff"/><path d="m16.9 69.4 50.9-4.6" fill="none" stroke="#fff" stroke-width="6" stroke-miterlimit="10"/></svg>
 </svg>

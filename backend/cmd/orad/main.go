@@ -37,6 +37,7 @@ import (
 	"oraos/internal/disks"
 	"oraos/internal/events"
 	"oraos/internal/fakesys"
+	"oraos/internal/files"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -195,16 +196,18 @@ func run(args []string) int {
 	// App-Store.
 	appsSvc := &apps.Service{
 		Store: st, Run: runner, Storage: storageSvc, Log: log, Events: hub,
-		OnJob:     func(j store.Job) { hub.Publish("job", j) },
-		Dir:       filepath.Join(cfg.DataDir, "apps"),
-		SystemDir: filepath.Join(cfg.DataDir, "appdata"),
-		CertDir:   filepath.Join(cfg.DataDir, "tls"),
-		Hostname:  hostname,
-		Timezone:  sysSvc.Timezone,
-		Reserved:  reservedPorts(cfg),
+		OnJob:           func(j store.Job) { hub.Publish("job", j) },
+		Dir:             filepath.Join(cfg.DataDir, "apps"),
+		SystemDir:       apps.AppDataDir,
+		LegacySystemDir: filepath.Join(cfg.DataDir, "appdata"),
+		CertDir:         filepath.Join(cfg.DataDir, "tls"),
+		Hostname:        hostname,
+		Timezone:        sysSvc.Timezone,
+		Reserved:        reservedPorts(cfg),
 	}
 	if cfg.Dev {
 		devfs := filepath.Join(cfg.DataDir, "devfs")
+		appsSvc.SystemDir = filepath.Join(devfs, apps.AppDataDir)
 		appsSvc.HostPath = func(p string) string { return filepath.Join(devfs, p) }
 		appsSvc.Prepare = func(string) error { return nil }
 		appsSvc.DeviceExists = func(string) bool { return false }
@@ -213,6 +216,17 @@ func run(args []string) int {
 		appsSvc.Addresses = func() []string { return ipStrings(tlsutil.LocalIPs()) }
 		appsSvc.Prepare = shares.PrepareDir
 		appsSvc.ShareIDs = shareIDs
+	}
+	// Dateien-Modul: /DATA, alter App-Datenordner und die Speicherbereiche.
+	filesSvc := &files.Service{
+		SystemRoot: filepath.Dir(appsSvc.SystemDir),
+		LegacyRoot: appsSvc.LegacySystemDir,
+		Datasets:   storageSvc.Datasets,
+		HostPath:   appsSvc.HostPath,
+		Protected:  appsSvc.DataDirs,
+		Chown:      !cfg.Dev && os.Geteuid() == 0,
+		Store:      st,
+		Log:        log,
 	}
 	planSvc.AppInfo = appsSvc.AppRef
 	planSvc.InUse = func(ctx context.Context, target string) []string {
@@ -298,6 +312,7 @@ func run(args []string) int {
 		Shares:   shareSvc,
 		Notify:   notifySvc,
 		Apps:     appsSvc,
+		Files:    filesSvc,
 		System:   sysSvc,
 		Sampler:  sampler,
 		Updater:  updater,

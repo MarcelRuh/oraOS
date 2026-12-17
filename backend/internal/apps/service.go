@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -72,9 +73,12 @@ type Service struct {
 
 	// Dir ist der Ordner mit den Compose-Projekten (DataDir/apps).
 	Dir string
-	// SystemDir ist der Ordner für App-Daten auf der Systemplatte
-	// (DataDir/appdata). Leer = Apps nur auf einem Speicher-Pool.
+	// SystemDir ist der AppData-Ordner für App-Daten auf der Systemplatte
+	// (/DATA/AppData). Leer = Apps nur auf einem Speicher-Pool.
 	SystemDir string
+	// LegacySystemDir ist der Ordner aus oraOS 0.3 (DataDir/appdata). Apps,
+	// deren Daten dort schon liegen, nutzen ihn weiter. Leer = keiner.
+	LegacySystemDir string
 	// CertDir enthält cert.pem und key.pem von oraOS (für Apps mit HTTPS).
 	CertDir string
 	// HostPath wandelt einen Einhängepunkt in einen Ordner auf dem Rechner um
@@ -82,6 +86,9 @@ type Service struct {
 	HostPath func(string) string
 	// Prepare richtet einen geteilten Ordner ein (Besitzer, Rechte).
 	Prepare func(dir string) error
+	// IconClient lädt Bilder eigener Apps (nil = Client, der nur öffentliche
+	// Adressen erreicht).
+	IconClient *http.Client
 	// Timezone liefert die Zeitzone (z. B. Europe/Berlin).
 	Timezone func(ctx context.Context) string
 	// Hostname liefert den Rechnernamen.
@@ -187,6 +194,9 @@ type App struct {
 	Message         string         `json:"message,omitempty"`
 	Busy            bool           `json:"busy"`
 	CreatedAt       time.Time      `json:"createdAt"`
+	// HasIcon: Die eigene App hat ein geladenes Original-Bild
+	// (GET /apps/{id}/icon).
+	HasIcon bool `json:"hasIcon"`
 }
 
 // InstallInput ist die Eingabe für eine App aus dem Katalog.
@@ -201,6 +211,7 @@ type InstallInput struct {
 type CustomInput struct {
 	Name    string `json:"name"`
 	Compose string `json:"compose"`
+	Env     string `json:"env"` // Inhalt einer .env-Datei (optional)
 	Pool    string `json:"pool"`
 }
 
@@ -673,6 +684,9 @@ func (s *Service) view(ctx context.Context, a store.App, host string) App {
 		Version: a.Version, Ports: map[string]int{}, Links: []Link{}, Containers: []Container{},
 		Message: a.Message, Busy: s.isBusy(a.ID), CreatedAt: time.Unix(a.CreatedAt, 0).UTC(),
 	}
+	if a.Custom {
+		_, _, v.HasIcon = s.iconFile(a.ID)
+	}
 	for k, p := range a.Ports {
 		v.Ports[k] = p
 	}
@@ -839,17 +853,24 @@ func appDataset(pool, id string) string {
 	if pool == SystemDisk {
 		return ""
 	}
-	return pool + "/apps/" + id
+	return pool + "/appdata/" + id
 }
 
 // validID prüft eine App-Kennung (Katalog oder eigene App) – sie wird Teil
 // eines Pfads.
 func validID(id string) bool { return idRe.MatchString(id) || customNameRe.MatchString(id) }
 
-// systemDataDir ist der Datenordner einer App auf der Systemplatte.
+// systemDataDir ist der Datenordner einer App auf der Systemplatte:
+// AppData/<id>, bei Apps aus oraOS 0.3 weiter der alte Ordner appdata/<id>.
 func (s *Service) systemDataDir(id string) (string, error) {
 	if !filepath.IsAbs(s.SystemDir) || !validID(id) {
 		return "", svc.Internal("", fmt.Errorf("kein Datenordner auf der Systemplatte für %q", id))
+	}
+	if filepath.IsAbs(s.LegacySystemDir) {
+		old := filepath.Join(s.LegacySystemDir, id)
+		if fi, err := os.Lstat(old); err == nil && fi.IsDir() {
+			return old, nil
+		}
 	}
 	return filepath.Join(s.SystemDir, id), nil
 }
@@ -862,7 +883,7 @@ func (s *Service) dataDir(ctx context.Context, a plans.Actor, app store.App) (st
 		if err != nil {
 			return "", err
 		}
-		if err := ensureDir(s.SystemDir, 0o755); err != nil {
+		if err := ensureDir(filepath.Dir(dir), 0o755); err != nil {
 			return "", err
 		}
 		return dir, ensureDir(dir, 0o755)
@@ -1268,25 +1289,34 @@ func (s *Service) verify(ctx context.Context, id string, pol Policy, ports map[s
 	return err
 }
 
-func (s *Service) checkProject(ctx context.Context, id string, pol Policy, ports map[string]int, anyPorts bool) (Checked, error) {
+// composeConfig lässt docker compose die Projektdatei auflösen (JSON).
+func (s *Service) composeConfig(ctx context.Context, id string) ([]byte, error) {
 	p, err := s.project(id)
 	if err != nil {
-		return Checked{}, err
+		return nil, err
 	}
 	c, err := sysexec.ComposeConfig(p)
 	if err != nil {
-		return Checked{}, err
+		return nil, err
 	}
 	res, err := s.Run.Run(ctx, c)
 	if err != nil {
 		if errors.Is(err, sysexec.ErrProgramMissing) {
-			return Checked{}, err
+			return nil, err
 		}
 		msg := strings.TrimSpace(string(res.Stderr))
 		s.log().Warn("docker compose config fehlgeschlagen", "app", id, "stderr", msg, "err", err)
-		return Checked{}, &ComposeError{Msg: "Die Compose-Datei ist fehlerhaft: " + shortLine(msg)}
+		return nil, &ComposeError{Msg: "Die Compose-Datei ist fehlerhaft: " + shortLine(msg)}
 	}
-	chk, err := CheckConfig(res.Stdout, pol)
+	return res.Stdout, nil
+}
+
+func (s *Service) checkProject(ctx context.Context, id string, pol Policy, ports map[string]int, anyPorts bool) (Checked, error) {
+	cfg, err := s.composeConfig(ctx, id)
+	if err != nil {
+		return Checked{}, err
+	}
+	chk, err := CheckConfig(cfg, pol)
 	if err != nil {
 		return Checked{}, err
 	}
@@ -1352,6 +1382,10 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	if err := Precheck([]byte(in.Compose)); err != nil {
 		return store.Job{}, userErr(err)
 	}
+	userEnv, err := ParseEnv(in.Env)
+	if err != nil {
+		return store.Job{}, userErr(err)
+	}
 	if err := s.checkPool(ctx, in.Pool); err != nil {
 		return store.Job{}, err
 	}
@@ -1373,11 +1407,11 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	s.publish(app.ID)
 	compose := []byte(in.Compose)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runCustom(ctx, a, app, compose, progress)
+		return nil, s.runCustom(ctx, a, app, compose, userEnv, progress)
 	}, "Die Installation hat nicht geklappt. Details stehen im Systemprotokoll.")
 }
 
-func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, progress progressFn) error {
+func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, userEnv map[string]string, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
@@ -1385,7 +1419,7 @@ func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, c
 		return err
 	}
 	progress(0.15, "Compose-Datei wird geprüft …")
-	ports, err := s.renderCustom(ctx, app, compose, dir)
+	ports, err := s.renderCustom(ctx, a, app, compose, userEnv, dir)
 	if err != nil {
 		s.abortInstall(app.ID)
 		return err
@@ -1394,6 +1428,8 @@ func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, c
 		s.abortInstall(app.ID)
 		return err
 	}
+	progress(0.2, "App-Bild wird geladen …")
+	s.fetchIcon(ctx, app.ID, compose)
 	if err := s.deploy(ctx, app.ID, JobInstall, progress); err != nil {
 		s.failApp(app.ID, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
 		return err
@@ -1401,13 +1437,67 @@ func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, c
 	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
 }
 
-// renderCustom schreibt die eigene Compose-Datei, prüft sie und liefert die
-// veröffentlichten Ports.
-func (s *Service) renderCustom(ctx context.Context, app store.App, compose []byte, hostMount string) (map[string]int, error) {
+// customVars sind die Variablen einer eigenen App: die Angaben aus „.env“
+// und Vorgaben, wie sie Compose-Dateien aus CasaOS/ZimaOS erwarten.
+func (s *Service) customVars(ctx context.Context, id, hostMount string, user map[string]string) map[string]string {
+	vars := make(map[string]string, len(user)+5)
+	for k, v := range user {
+		vars[k] = v
+	}
+	uid, gid := "1000", "1000"
+	if s.ShareIDs != nil {
+		if u, g := s.ShareIDs(); u != "" && g != "" {
+			uid, gid = u, g
+		}
+	}
+	for k, v := range map[string]string{"TZ": s.timezone(ctx), "PUID": uid, "PGID": gid} {
+		if vars[k] == "" {
+			vars[k] = v
+		}
+	}
+	vars["ORAOS_DATA"] = hostMount
+	vars["AppID"] = id
+	return vars
+}
+
+// renderCustom schreibt die eigene Compose-Datei, lässt Docker sie auflösen,
+// biegt Ordner in den AppData-Ordner um, prüft das Ergebnis und liefert die
+// veröffentlichten Ports. Gespeichert wird die aufgelöste Fassung (JSON) –
+// ein späteres Update liest sie wieder ein und ändert dann nichts mehr.
+func (s *Service) renderCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, userEnv map[string]string, hostMount string) (map[string]int, error) {
 	if err := ensureDir(hostMount, 0o755); err != nil {
 		return nil, err
 	}
-	if err := s.writeProject(app.ID, compose, map[string]string{"TZ": s.timezone(ctx), "ORAOS_DATA": hostMount}); err != nil {
+	envFiles, err := EnvFiles(compose)
+	if err != nil {
+		return nil, err
+	}
+	vars := s.customVars(ctx, app.ID, hostMount, userEnv)
+	if err := s.writeProject(app.ID, compose, vars); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(s.Dir, app.ID)
+	// env_file-Einträge bekommen dieselben Variablen wie .env.
+	env, err := envFile(vars)
+	if err != nil {
+		return nil, err
+	}
+	var extra []string
+	for _, f := range envFiles {
+		if f == ".env" {
+			continue
+		}
+		p := filepath.Join(dir, f)
+		if err := writeFileAtomic(p, env, 0o600); err != nil {
+			return nil, err
+		}
+		extra = append(extra, p)
+	}
+	cfg, err := s.composeConfig(ctx, app.ID)
+	for _, p := range extra {
+		_ = os.Remove(p)
+	}
+	if err != nil {
 		return nil, err
 	}
 	roots := []string{hostMount}
@@ -1418,7 +1508,18 @@ func (s *Service) renderCustom(ctx context.Context, app store.App, compose []byt
 			}
 		}
 	}
-	pol := Policy{Project: "oraos-" + app.ID, Dir: filepath.Join(s.Dir, app.ID), Roots: roots}
+	pol := Policy{Project: "oraos-" + app.ID, Dir: dir, Roots: roots, Custom: true}
+	normalized, moved, err := NormalizeCustom(cfg, pol, hostMount)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomic(filepath.Join(dir, "compose.yaml"), normalized, 0o600); err != nil {
+		return nil, err
+	}
+	if len(moved) > 0 {
+		s.log().Info("Ordner der eigenen App in AppData umgelenkt", "app", app.ID, "moved", moved)
+		s.audit(ctx, a, JobInstall, "paths_moved", map[string]any{"id": app.ID, "moved": moved})
+	}
 	chk, err := s.checkProject(ctx, app.ID, pol, nil, true)
 	if err != nil {
 		return nil, err
@@ -1545,7 +1646,14 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		if err != nil {
 			return restore(svc.Conflict("app_files_missing", "Die Compose-Datei dieser App fehlt. Bitte die App entfernen und neu einrichten."))
 		}
-		ports, err := s.renderCustom(ctx, app, raw, dir)
+		// Eigene Angaben aus .env übernehmen (ältere Fassungen haben keine).
+		userEnv := map[string]string{}
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(p.File()), ".env")); err == nil {
+			if e, err := ParseEnv(string(b)); err == nil {
+				userEnv = e
+			}
+		}
+		ports, err := s.renderCustom(ctx, a, app, raw, userEnv, dir)
 		if err != nil {
 			return restore(err)
 		}
@@ -1692,7 +1800,7 @@ func (s *Service) AfterRemovePlan(ctx context.Context, p store.Plan) error {
 		return nil
 	}
 	if params.DeleteData && params.DataDir != "" {
-		// Nur genau den eigenen Datenordner unter SystemDir löschen.
+		// Nur genau den eigenen Datenordner (AppData bzw. alter Ordner) löschen.
 		dir, err := s.systemDataDir(params.ID)
 		if err != nil || filepath.Clean(params.DataDir) != dir {
 			s.log().Error("Datenordner passt nicht zur App, wird nicht gelöscht", "app", params.ID, "dir", params.DataDir)

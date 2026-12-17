@@ -16,6 +16,7 @@ import { StoragePage } from './pages/Storage'
 import { SharesPage } from './pages/Shares'
 import { AccountsPage } from './pages/Accounts'
 import { AppsPage } from './pages/Apps'
+import { FilesPage } from './pages/Files'
 import { NotificationsPage } from './pages/Notifications'
 import { SystemPage } from './pages/System'
 import { MePage } from './pages/Me'
@@ -136,6 +137,8 @@ function pageFor(path: string, isAdmin: boolean) {
         return <AccountsPage />
       case '/apps':
         return <AppsPage />
+      case '/files':
+        return <FilesPage />
       case '/notifications':
         return <NotificationsPage />
       case '/system':

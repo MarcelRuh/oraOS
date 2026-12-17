@@ -46,8 +46,9 @@ var forbiddenIconContent = regexp.MustCompile(`(?i)<(script|text|foreignobject|i
 
 func checkCatalogIcon(t *testing.T, id string, data []byte) {
 	t.Helper()
-	if len(data) >= 4096 {
-		t.Errorf("%s: Symbol ist %d Bytes groß, erlaubt sind weniger als 4096", id, len(data))
+	// Original-Logos (z. B. Vaultwarden) sind etwas größer als einfache Symbole.
+	if len(data) >= 8192 {
+		t.Errorf("%s: Symbol ist %d Bytes groß, erlaubt sind weniger als 8192", id, len(data))
 	}
 	var svg struct {
 		XMLName xml.Name `xml:"http://www.w3.org/2000/svg svg"`

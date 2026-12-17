@@ -396,7 +396,7 @@ func TestActionsAndLogs(t *testing.T) {
 	}
 	e.s.release("jellyfin")
 	ref, err := e.s.AppRef(ctx, "jellyfin")
-	if err != nil || ref.Dataset != "tank/apps/jellyfin" || ref.Project.File() == "" {
+	if err != nil || ref.Dataset != "tank/appdata/jellyfin" || ref.Project.File() == "" {
 		t.Errorf("AppRef = %+v, %v", ref, err)
 	}
 }
@@ -405,7 +405,7 @@ func TestRemoveKeepsData(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "nextcloud", Pool: "tank", Settings: settingsFor["nextcloud"]}))
-	ds, err := e.stor.Dataset(ctx, "tank/apps/nextcloud")
+	ds, err := e.stor.Dataset(ctx, "tank/appdata/nextcloud")
 	if err != nil || ds.Kind != "app" {
 		t.Fatalf("Dataset = %+v, %v", ds, err)
 	}
@@ -423,7 +423,7 @@ func TestRemoveKeepsData(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.s.Dir, "nextcloud")); !errors.Is(err, os.ErrNotExist) {
 		t.Error("Projektordner noch vorhanden")
 	}
-	if _, err := e.stor.Dataset(ctx, "tank/apps/nextcloud"); err != nil {
+	if _, err := e.stor.Dataset(ctx, "tank/appdata/nextcloud"); err != nil {
 		t.Error("Daten wurden gelöscht")
 	}
 	// Neu installieren nutzt dieselben Geheimnisse (Datenbank passt weiter).
@@ -452,7 +452,7 @@ func TestSystemDisk(t *testing.T) {
 	if a.Pool != SystemDisk || a.Dataset != "" || a.State != StateRunning {
 		t.Fatalf("App = %+v", a)
 	}
-	if _, err := e.stor.Dataset(ctx, "tank/apps/nextcloud"); status(err) != 404 {
+	if _, err := e.stor.Dataset(ctx, "tank/appdata/nextcloud"); status(err) != 404 {
 		t.Errorf("Dataset angelegt: %v", err)
 	}
 	secrets, err := os.ReadFile(filepath.Join(dir, secretsFile))
@@ -573,6 +573,130 @@ func TestCustomApp(t *testing.T) {
 				t.Error("abgelehnte App wurde gestartet")
 			}
 		})
+	}
+}
+
+// Apps aus oraOS 0.3 behalten ihren alten Ordner, neue landen in AppData.
+func TestSystemDiskLegacyDir(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.s.SystemDir = filepath.Join(e.tmp, "DATA", "AppData")
+	e.s.LegacySystemDir = filepath.Join(e.tmp, "appdata")
+	old := filepath.Join(e.s.LegacySystemDir, "nextcloud")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, secretsFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "nextcloud", Pool: SystemDisk, Settings: settingsFor["nextcloud"]}))
+	if ref, err := e.s.AppRef(ctx, "nextcloud"); err != nil || ref.DataDir != old {
+		t.Errorf("alte App: %+v, %v", ref, err)
+	}
+	e.mustDone(t)(e.s.InstallCustom(ctx, admin, CustomInput{Name: "neu", Compose: customCompose, Pool: SystemDisk}))
+	if ref, err := e.s.AppRef(ctx, "neu"); err != nil || ref.DataDir != filepath.Join(e.s.SystemDir, "neu") {
+		t.Errorf("neue App: %+v, %v", ref, err)
+	}
+}
+
+// casaCompose ist eine Compose-Datei, wie sie in CasaOS- oder Portainer-
+// Vorlagen üblich ist: env_file, relative Pfade, /DATA/AppData, Zeitzone.
+const casaCompose = `name: big-bear-kino
+services:
+  app:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: kino
+    env_file:
+      - .env
+      - ./stack.env
+    environment:
+      - PUID=${PUID}
+      - TZ=${TZ}
+      - SECRET=$${KEEP}
+    ports:
+      - "8096:8096"
+    volumes:
+      - ./config:/config
+      - /DATA/AppData/$AppID/cache:/cache
+      - /etc/localtime:/etc/localtime:ro
+      - /DATA/Media:/media
+    restart: unless-stopped
+`
+
+func TestCustomAppRealCompose(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	in := CustomInput{Name: "kino", Compose: casaCompose, Env: "DB_PASS=\"geh eim\"\nPUID=1234\n", Pool: "tank"}
+	e.mustDone(t)(e.s.InstallCustom(ctx, admin, in))
+	a := e.app(t, "kino")
+	if a.State != StateRunning || a.Ports["p8096"] != 8096 || e.fs.Project("oraos-kino") == "" {
+		t.Fatalf("App = %+v", a)
+	}
+	dir := filepath.Join(e.tmp, "apps", "kino")
+	read := func() string {
+		b, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	first := read()
+	var doc struct {
+		Services map[string]struct {
+			ContainerName string            `json:"container_name"`
+			Environment   map[string]string `json:"environment"`
+			Volumes       []struct {
+				Source   string `json:"source"`
+				ReadOnly bool   `json:"read_only"`
+			} `json:"volumes"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal([]byte(first), &doc); err != nil {
+		t.Fatalf("compose.yaml: %v", err)
+	}
+	app := doc.Services["app"]
+	if app.ContainerName != "kino" || app.Environment["DB_PASS"] != "geh eim" || app.Environment["PUID"] != "1234" ||
+		app.Environment["TZ"] == "" || app.Environment["SECRET"] != "$${KEEP}" {
+		t.Errorf("Dienst = %+v", app)
+	}
+	host := filepath.Join(e.tmp, "host") + string(filepath.Separator)
+	if len(app.Volumes) != 4 {
+		t.Fatalf("Volumes = %+v", app.Volumes)
+	}
+	for i, v := range app.Volumes {
+		if v.Source == "/etc/localtime" {
+			if !v.ReadOnly {
+				t.Error("/etc/localtime beschreibbar")
+			}
+			continue
+		}
+		if !strings.HasPrefix(v.Source, host) {
+			t.Errorf("Volume %d liegt nicht im Datenordner der App: %s", i, v.Source)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "stack.env")); !os.IsNotExist(err) {
+		t.Errorf("Hilfsdatei stack.env liegt noch im Projektordner: %v", err)
+	}
+
+	// Ein Update rendert dieselbe Datei wieder.
+	e.mustDone(t)(e.s.Action(ctx, admin, "kino", "update"))
+	if got := read(); got != first {
+		t.Errorf("Update ändert compose.yaml:\n%s\n---\n%s", first, got)
+	}
+
+	for name, c := range map[string]CustomInput{
+		"env kaputt":    {Name: "zwei", Compose: casaCompose, Env: "nur text", Pool: "tank"},
+		"env_file pfad": {Name: "drei", Compose: "services:\n  a:\n    image: x:1\n    env_file: /etc/shadow\n", Pool: "tank"},
+	} {
+		if _, err := e.s.InstallCustom(ctx, admin, c); status(err) < 400 || status(err) >= 500 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Fremde Container-Namen anderer oraOS-Apps bleiben tabu.
+	j := e.finish(t)(e.s.InstallCustom(ctx, admin, CustomInput{Name: "vier", Pool: "tank",
+		Compose: "services:\n  a:\n    image: x:1\n    container_name: oraos-kino\n"}))
+	if j.State != store.JobFailed {
+		t.Errorf("fremder Container-Name: %s", j.State)
 	}
 }
 

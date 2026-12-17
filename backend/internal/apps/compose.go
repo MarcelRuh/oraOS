@@ -58,7 +58,7 @@ func Precheck(raw []byte) error {
 		if !ok {
 			return composeErr("Dienst „%s“ ist ungültig.", safeName(name))
 		}
-		for _, k := range []string{"build", "env_file", "extends", "develop", "provider", "label_file", "use_api_socket"} {
+		for _, k := range []string{"build", "extends", "develop", "provider", "label_file", "use_api_socket"} {
 			if _, ok := svc[k]; ok {
 				return composeErr("Dienst „%s“: „%s“ wird aus Sicherheitsgründen nicht unterstützt.", safeName(name), k)
 			}
@@ -66,6 +66,10 @@ func Precheck(raw []byte) error {
 		if img, _ := svc["image"].(string); img == "" {
 			return composeErr("Dienst „%s“ braucht ein Image.", safeName(name))
 		}
+	}
+	// env_file nur als Datei neben der Compose-Datei (legt oraOS selbst an).
+	if _, err := EnvFiles(raw); err != nil {
+		return err
 	}
 	return nil
 }
@@ -77,6 +81,10 @@ type Policy struct {
 	Roots       []string // erlaubte Host-Ordner für Bind-Mounts
 	Devices     []string // von orad eingetragene Geräte (Host-Seite)
 	HostNetwork bool     // network_mode: host erlaubt
+	// Custom: eigene App aus dem Netz. Erlaubt zusätzlich network_mode: host,
+	// NET_ADMIN, freie Container-/Netzwerknamen (außer oraos-…), externe
+	// Netzwerke und übliche Geräte (Grafik, USB-Seriell, Ton, Kamera, tun).
+	Custom bool
 }
 
 // PortUse ist ein veröffentlichter Port.
@@ -200,7 +208,7 @@ func checkService(name string, svc map[string]any, pol Policy, res *Checked) err
 			s := str(v)
 			switch {
 			case s == "" || s == "bridge" || s == "none" || strings.HasPrefix(s, "service:"):
-			case s == "host" && pol.HostNetwork:
+			case s == "host" && (pol.HostNetwork || pol.Custom):
 			default:
 				return fail("Dieses Netzwerk (network_mode) ist nicht erlaubt.")
 			}
@@ -213,7 +221,7 @@ func checkService(name string, svc map[string]any, pol Policy, res *Checked) err
 		case "cap_add":
 			for _, c := range strList(v) {
 				c = strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(c)), "CAP_")
-				if !slices.Contains(allowedCaps, c) {
+				if !slices.Contains(allowedCaps, c) && !(pol.Custom && slices.Contains(customCaps, c)) {
 					return fail("Das Recht „%s“ (cap_add) ist nicht erlaubt.", safeName(c))
 				}
 			}
@@ -238,7 +246,11 @@ func checkService(name string, svc map[string]any, pol Policy, res *Checked) err
 			}
 		case "container_name":
 			s := str(v)
-			if s != pol.Project && !strings.HasPrefix(s, pol.Project+"-") {
+			if pol.Custom {
+				if err := customName(s, pol.Project); err != nil {
+					return fail("%s", err.Error())
+				}
+			} else if s != pol.Project && !strings.HasPrefix(s, pol.Project+"-") {
 				return fail("Der Container-Name muss mit „%s“ beginnen.", pol.Project)
 			}
 		case "labels":
@@ -249,7 +261,10 @@ func checkService(name string, svc map[string]any, pol Policy, res *Checked) err
 			}
 		case "devices":
 			for _, d := range deviceSources(v) {
-				if !slices.Contains(pol.Devices, d) {
+				if !slices.Contains(pol.Devices, d) && !(pol.Custom && safeDevice(d)) {
+					if pol.Custom {
+						return fail("Das Gerät „%s“ ist nicht erlaubt (erlaubt: /dev/dri, /dev/ttyUSB…, /dev/ttyACM…, /dev/serial, /dev/bus/usb, /dev/snd, /dev/video…, /dev/net/tun).", safeName(d))
+					}
 					return fail("Geräte (devices) dürfen nur von oraOS eingetragen werden.")
 				}
 			}
@@ -267,7 +282,7 @@ func checkService(name string, svc map[string]any, pol Policy, res *Checked) err
 				}
 			}
 		case "ports":
-			if pol.HostNetwork && str(svc["network_mode"]) == "host" {
+			if (pol.HostNetwork || pol.Custom) && str(svc["network_mode"]) == "host" {
 				if list, _ := v.([]any); len(list) > 0 {
 					return fail("Mit network_mode host sind keine Ports erlaubt.")
 				}
@@ -301,6 +316,7 @@ func checkDeploy(v any) error {
 func checkVolume(item any, pol Policy) error {
 	var typ, src string
 	propagation := ""
+	readOnly := false
 	switch x := item.(type) {
 	case string:
 		parts := strings.Split(x, ":")
@@ -318,10 +334,14 @@ func checkVolume(item any, pol Policy) error {
 				if strings.Contains(o, "shared") || strings.Contains(o, "slave") {
 					propagation = o
 				}
+				if o == "ro" {
+					readOnly = true
+				}
 			}
 		}
 	case map[string]any:
 		typ, src = str(x["type"]), str(x["source"])
+		readOnly, _ = x["read_only"].(bool)
 		if b, ok := x["bind"].(map[string]any); ok {
 			propagation = str(b["propagation"])
 		}
@@ -343,6 +363,9 @@ func checkVolume(item any, pol Policy) error {
 	}
 	if !filepath.IsAbs(src) {
 		src = filepath.Join(pol.Dir, src)
+	}
+	if readOnly && isTimeFile(src) {
+		return nil // Zeitzone des Rechners, nur lesend
 	}
 	if !AllowedHostPath(src, pol.Roots) {
 		return fmt.Errorf("Der Ordner „%s“ liegt außerhalb der App-Daten. Erlaubt sind nur die eigenen Daten und gewählte Freigaben.", safeName(filepath.Clean(src)))
@@ -405,7 +428,17 @@ func checkTopLevel(what, key string, v any, pol Policy, drivers []string) error 
 			continue
 		}
 		if b, _ := e["external"].(bool); b {
-			return composeErr("%s „%s“: externe Einträge (external) sind nicht erlaubt.", what, safeName(name))
+			if !pol.Custom {
+				return composeErr("%s „%s“: externe Einträge (external) sind nicht erlaubt.", what, safeName(name))
+			}
+			n := str(e["name"])
+			if n == "" {
+				n = name
+			}
+			if err := customName(n, pol.Project); err != nil {
+				return composeErr("%s „%s“: %s", what, safeName(name), err.Error())
+			}
+			continue
 		}
 		if !slices.Contains(drivers, str(e["driver"])) {
 			return composeErr("%s „%s“: dieser Treiber ist nicht erlaubt.", what, safeName(name))
@@ -413,7 +446,11 @@ func checkTopLevel(what, key string, v any, pol Policy, drivers []string) error 
 		if o, ok := e["driver_opts"].(map[string]any); ok && len(o) > 0 {
 			return composeErr("%s „%s“: Treiber-Optionen (driver_opts) sind nicht erlaubt.", what, safeName(name))
 		}
-		if n := str(e["name"]); n != "" && !strings.HasPrefix(n, pol.Project+"_") {
+		if n := str(e["name"]); pol.Custom && n != "" {
+			if err := customName(n, pol.Project); err != nil {
+				return composeErr("%s „%s“: %s", what, safeName(name), err.Error())
+			}
+		} else if n != "" && !strings.HasPrefix(n, pol.Project+"_") {
 			return composeErr("%s „%s“: der Name muss mit „%s_“ beginnen.", what, safeName(name), pol.Project)
 		}
 		_ = key

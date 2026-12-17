@@ -5,7 +5,8 @@ import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { appState } from '../lib/labels'
-import { Alert, Badge, Button, Card, cx, Details, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextArea, TextField, Toggle } from '../components/ui'
+import { appIconUrl } from '../lib/appIcon'
+import { Alert, Badge, Button, Card, cx, Details, Empty, ErrorText, Field, Input, Loading, Modal, PageHeader, Select, Tabs, TextArea, TextField, Toggle } from '../components/ui'
 import { Icon } from '../components/icons'
 import { JobProgress } from '../components/JobProgress'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
@@ -62,15 +63,15 @@ export function AppsPage() {
   )
 }
 
-function AppIcon({ id, name }: { id?: string; name: string }) {
-  const [broken, setBroken] = useState(false)
-  if (!id || broken)
+function AppIcon({ src, name }: { src?: string; name: string }) {
+  const [broken, setBroken] = useState<string>()
+  if (!src || broken === src)
     return (
       <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-brand-100 font-display text-lg font-bold text-brand-700 ring-1 ring-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300" aria-hidden="true">
         {name.slice(0, 1).toUpperCase()}
       </span>
     )
-  return <img src={`/api/v1/apps/catalog/${enc(id)}/icon`} alt="" className="app-tile size-12 shrink-0" onError={() => setBroken(true)} />
+  return <img src={src} alt="" className="app-tile size-12 shrink-0 object-contain" onError={() => setBroken(src)} />
 }
 
 // ---------- Installiert ----------
@@ -114,7 +115,7 @@ function Installed({ apps, reload }: { apps: S['App'][]; reload: () => void }) {
             <Card key={a.id}>
               <div className="space-y-4">
                 <div className="flex items-start gap-4">
-                  <AppIcon id={a.custom ? undefined : a.catalogId} name={a.name} />
+                  <AppIcon src={appIconUrl(a)} name={a.name} />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-lg font-semibold">
                       {a.name} <Badge tone={st.tone}>{st.text}</Badge>
@@ -333,7 +334,7 @@ function Store({ onInstalled }: { onInstalled: () => void }) {
           <Card key={a.id} className="flex flex-col">
             <div className="flex h-full flex-col gap-3">
               <div className="flex items-start gap-3">
-                <AppIcon id={a.id} name={a.name} />
+                <AppIcon src={`/api/v1/apps/catalog/${enc(a.id)}/icon`} name={a.name} />
                 <div className="min-w-0">
                   <p className="text-lg font-semibold">{a.name}</p>
                   <p className="text-xs text-stone-500">{a.category.map((c) => t(catNames[c][0], catNames[c][1])).join(' · ')}</p>
@@ -465,21 +466,54 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
   )
 }
 
+// appSlug macht aus einem Projekt- oder Dateinamen einen gültigen App-Namen.
+function appSlug(v: string): string {
+  const s = v
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^[^a-z]+/, '')
+    .replace(/-+/g, '-')
+    .slice(0, 31)
+    .replace(/-+$/, '')
+  return s.length >= 2 ? s : ''
+}
+
+// composeName liest „name:“ aus einer Compose-Datei, sonst den Dateinamen.
+function composeName(text: string, file = ''): string {
+  const m = /^name:\s*["']?([^"'#\s]+)/m.exec(text)
+  if (m && !m[1].includes('$')) return appSlug(m[1])
+  const base = file.replace(/\.(ya?ml)$/i, '')
+  return /^(docker-)?compose$/i.test(base) ? '' : appSlug(base)
+}
+
 function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClose: () => void; onDone: () => void }) {
   const { t } = usePrefs()
   const [name, setName] = useState('')
   const [compose, setCompose] = useState('')
+  const [env, setEnv] = useState('')
   const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [jobId, setJobId] = useState('')
   const [done, setDone] = useState<boolean | null>(null)
   const ok = /^[a-z][a-z0-9-]{1,30}$/.test(name) && compose.trim() !== '' && pool !== ''
+  // Datei aus dem Rechner laden (Compose bis 64 KB, .env bis 32 KB).
+  const load = async (f: File | undefined, max: number, set: (v: string) => void) => {
+    if (!f) return
+    if (f.size > max) {
+      setErr(t(`Die Datei ${f.name} ist zu groß.`, `The file ${f.name} is too large.`))
+      return
+    }
+    setErr('')
+    const text = await f.text()
+    set(text)
+    return text
+  }
   const run = async () => {
     setBusy(true)
     setErr('')
     try {
-      const r = await api.post<S['JobStarted']>('/apps/custom', { name, compose, pool })
+      const r = await api.post<S['JobStarted']>('/apps/custom', { name, compose, env, pool })
       setJobId(r.jobId)
     } catch (e) {
       setErr(errorText(e))
@@ -522,9 +556,55 @@ function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClose: () 
             onChange={(e) => setName(e.target.value.toLowerCase())}
           />
           <StoragePicker id="custom-pool" pools={pools} value={pool} onChange={setPool} />
-          <Field label="docker-compose.yml" htmlFor="custom-compose" hint={t('Ordner-Angaben wie ./data werden in den App-Ordner auf dem Speicher gelegt.', 'Paths like ./data are placed in the app folder on the storage.')}>
-            <TextArea id="custom-compose" rows={14} spellCheck={false} className="font-mono text-xs" value={compose} onChange={(e) => setCompose(e.target.value)} />
+          <Field label={t('Compose-Datei hochladen (optional)', 'Upload compose file (optional)')} htmlFor="custom-compose-file">
+            <Input
+              id="custom-compose-file"
+              type="file"
+              accept=".yml,.yaml,text/yaml,application/x-yaml"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                void load(f, 64 << 10, setCompose).then((text) => {
+                  if (text !== undefined && name === '') setName(composeName(text, f?.name))
+                })
+              }}
+            />
           </Field>
+          <Field
+            label="docker-compose.yml"
+            htmlFor="custom-compose"
+            hint={t(
+              'Ordner wie ./config, /DATA/AppData/… oder /opt/… legt oraOS in den AppData-Ordner der App. Vorbelegt: TZ, PUID, PGID, AppID, ORAOS_DATA.',
+              'Folders like ./config, /DATA/AppData/… or /opt/… are placed in the app’s AppData folder. Preset: TZ, PUID, PGID, AppID, ORAOS_DATA.',
+            )}
+          >
+            <TextArea
+              id="custom-compose"
+              rows={14}
+              spellCheck={false}
+              className="font-mono text-xs"
+              value={compose}
+              onChange={(e) => setCompose(e.target.value)}
+              onBlur={() => {
+                if (name === '') setName(composeName(compose))
+              }}
+            />
+          </Field>
+          <Details summary={t('Variablen (.env)', 'Variables (.env)')}>
+            <div className="space-y-3 pt-2">
+              <Input id="custom-env-file" type="file" accept=".env,text/plain" aria-label={t('.env-Datei hochladen', 'Upload .env file')} onChange={(e) => void load(e.target.files?.[0], 32 << 10, setEnv)} />
+              <TextArea
+                id="custom-env"
+                rows={6}
+                spellCheck={false}
+                className="font-mono text-xs"
+                placeholder={'DB_PASSWORD=geheim\nPUID=1000'}
+                aria-label={t('Inhalt der .env-Datei', 'Contents of the .env file')}
+                value={env}
+                onChange={(e) => setEnv(e.target.value)}
+              />
+              <p className="text-xs text-stone-500">{t('Eine Variable je Zeile (KEY=wert). Gilt für ${VAR} in der Datei und für env_file: .env.', 'One variable per line (KEY=value). Used for ${VAR} in the file and for env_file: .env.')}</p>
+            </div>
+          </Details>
           <ErrorText error={err} />
         </>
       )}

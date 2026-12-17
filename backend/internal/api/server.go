@@ -22,6 +22,7 @@ import (
 	"oraos/internal/auth"
 	"oraos/internal/disks"
 	"oraos/internal/events"
+	"oraos/internal/files"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -57,6 +58,8 @@ type Deps struct {
 	Notify *notify.Service
 	// Apps: App-Store (Katalog, Installation, Start/Stopp, Updates).
 	Apps *apps.Service
+	// Files: Dateien-Modul (Ordner durchsuchen, hoch- und herunterladen).
+	Files *files.Service
 	// System: Geräteangaben und Einstellungen; Sampler: Auslastung;
 	// Updater: neue Versionen; Backups: Sicherung der Einstellungen.
 	System  *system.Service
@@ -190,6 +193,14 @@ func (s *Server) register() {
 	s.handle("DELETE /api/v1/apps/{id}", s.admin(s.limited(s.execLimit, s.handleRemoveApp)))
 	s.handle("POST /api/v1/apps/{id}/actions", s.admin(s.limited(s.execLimit, s.handleAppAction)))
 	s.handle("GET /api/v1/apps/{id}/logs", s.admin(s.handleAppLogs))
+	s.handle("GET /api/v1/apps/{id}/icon", s.admin(s.handleInstalledAppIcon))
+	s.handle("GET /api/v1/files/roots", s.admin(s.handleFileRoots))
+	s.handle("GET /api/v1/files", s.admin(s.handleFiles))
+	s.handle("GET /api/v1/files/download", s.admin(s.handleFileDownload))
+	s.handle("POST /api/v1/files/folder", s.admin(s.handleFileMkdir))
+	s.handle("POST /api/v1/files/upload", s.admin(s.handleFileUpload))
+	s.handle("POST /api/v1/files/rename", s.admin(s.handleFileRename))
+	s.handle("POST /api/v1/files/delete", s.admin(s.handleFileDelete))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 

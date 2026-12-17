@@ -4,6 +4,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type ToggleEvent } from 'react'
 import type { S } from '../api/client'
 import { appForPath, appsFor, type SystemApp } from '../lib/apps'
+import { appIconUrl } from '../lib/appIcon'
 import { useEvents } from '../lib/events'
 import { usePrefs, wallpapers, type Theme, type Wallpaper as WallpaperName } from '../lib/prefs'
 import { Link, navigate, usePath } from '../lib/router'
@@ -613,8 +614,8 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
       key: `app-${a.id}`,
       label: a.name,
       desc: web ? t('Öffnet in neuem Tab', 'Opens in a new tab') : t('Verwalten unter „Apps“', 'Manage in “Apps”'),
-      img: a.catalogId ? `/api/v1/apps/catalog/${a.catalogId}/icon` : undefined,
-      tile: a.catalogId ? undefined : { icon: 'apps', tile: 'violet' },
+      img: appIconUrl(a),
+      tile: appIconUrl(a) ? undefined : { icon: 'apps', tile: 'violet' },
       href: web,
       to: web ? undefined : '/apps',
     }

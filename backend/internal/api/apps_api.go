@@ -67,6 +67,26 @@ func (s *Server) handleAppIcon(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// GET /apps/{id}/icon – Original-Bild einer eigenen App (bei der Installation
+// aus x-casaos.icon/x-oraos.icon geladen). Auch hier verhindern sandbox-CSP
+// und nosniff, dass ein SVG Skripte ausführt oder als HTML gedeutet wird.
+func (s *Server) handleInstalledAppIcon(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	data, ct, err := s.Apps.AppIcon(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 // GET /apps
 func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	if !s.appsReady(w) {
@@ -124,7 +144,7 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 	s.jobAccepted(w, r)(s.Apps.Action(r.Context(), actorOf(r), r.PathValue("id"), in.Action))
 }
 
-// DELETE /apps/{id} – Daten bleiben erhalten (Ordner apps/<id> im Pool bzw. appdata/<id> auf der Systemplatte).
+// DELETE /apps/{id} – Daten bleiben erhalten (Dataset appdata/<id> im Pool bzw. /DATA/AppData/<id> auf der Systemplatte).
 func (s *Server) handleRemoveApp(w http.ResponseWriter, r *http.Request) {
 	if !s.appsReady(w) {
 		return

@@ -19,7 +19,7 @@ func TestEnvFile(t *testing.T) {
 		t.Fatalf("envFile = %q", s)
 	}
 	for _, bad := range []map[string]string{
-		{"A": "it's"}, {"A": "a\nB=1"}, {"a": "1"}, {"A-B": "1"}, {"A": "x\x7f"},
+		{"A": "it's"}, {"A": "a\nB=1"}, {"1a": "1"}, {"A-B": "1"}, {"A": "x\x7f"},
 	} {
 		if _, err := envFile(bad); err == nil {
 			t.Errorf("envFile(%q) sollte scheitern", bad)

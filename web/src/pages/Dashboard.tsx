@@ -8,6 +8,7 @@ import { useSession } from '../lib/session'
 import { Link } from '../lib/router'
 import { bytes, dateTime, duration, percent, rate } from '../lib/format'
 import { appState, levelTone, poolHealth } from '../lib/labels'
+import { appIconUrl } from '../lib/appIcon'
 import { longDate, useNow } from '../lib/useNow'
 import { Alert, Badge, Bar, Card, Empty } from '../components/ui'
 import { HomeGrid } from '../components/AppIcon'
@@ -127,10 +128,11 @@ function AppsTile() {
       <ul className="grid gap-2 sm:grid-cols-2">
         {list.map((a) => {
           const st = appState(a.state, t)
+          const img = appIconUrl(a)
           return (
             <li key={a.id} className="flex items-center justify-between gap-2 rounded-md bg-white/60 px-3 py-2.5 ring-1 ring-stone-900/5 dark:bg-ink/60 dark:ring-ora-purple/15">
               <span className="flex min-w-0 items-center gap-2">
-                {a.catalogId ? <img src={`/api/v1/apps/catalog/${a.catalogId}/icon`} alt="" className="size-6 shrink-0" /> : <Icon name="apps" className="size-6" />}
+                {img ? <img src={img} alt="" className="size-6 shrink-0 rounded object-contain" /> : <Icon name="apps" className="size-6" />}
                 <span className="truncate font-medium">{a.name}</span>
               </span>
               {a.webUrl && a.state === 'running' ? (

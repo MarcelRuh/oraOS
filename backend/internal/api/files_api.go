@@ -1,0 +1,229 @@
+package api
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"time"
+
+	"oraos/internal/files"
+)
+
+// maxUploadBody begrenzt POST /files/upload (1 TiB – der freie Platz setzt
+// die eigentliche Grenze).
+const maxUploadBody = 1 << 40
+
+// uploadIdle: so lange darf ein Upload ohne neue Daten bleiben.
+const uploadIdle = 2 * time.Minute
+
+func (s *Server) filesReady(w http.ResponseWriter) bool {
+	if s.Files == nil {
+		unavailable(w)
+		return false
+	}
+	return true
+}
+
+// GET /files/roots
+func (s *Server) handleFileRoots(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	roots, err := s.Files.Roots(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	if roots == nil {
+		roots = []files.Root{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"roots": roots})
+}
+
+// GET /files?path=
+func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	l, err := s.Files.List(r.Context(), r.URL.Query().Get("path"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, l)
+}
+
+// GET /files/download?path=
+func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	f, fi, err := s.Files.Open(r.Context(), r.URL.Query().Get("path"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer f.Close()
+	disp := mime.FormatMediaType("attachment", map[string]string{"filename": fi.Name()})
+	if disp == "" {
+		disp = "attachment"
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Disposition", disp)
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+type fileNameReq struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
+// POST /files/folder
+func (s *Server) handleFileMkdir(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	var req fileNameReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p, err := s.Files.Mkdir(r.Context(), actorOf(r), req.Path, req.Name)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"path": p})
+}
+
+// POST /files/rename
+func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	var req fileNameReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p, err := s.Files.Rename(r.Context(), actorOf(r), req.Path, req.Name)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": p})
+}
+
+// POST /files/delete
+func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.Files.Delete(r.Context(), actorOf(r), req.Path); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// idleReader verlängert die Lesefrist der Verbindung, solange Daten kommen:
+// Große Uploads dürfen länger als ReadTimeout dauern, hängende nicht.
+type idleReader struct {
+	r    io.Reader
+	rc   *http.ResponseController
+	last time.Time
+}
+
+func (i *idleReader) Read(p []byte) (int, error) {
+	if now := time.Now(); now.Sub(i.last) > 10*time.Second {
+		_ = i.rc.SetReadDeadline(now.Add(uploadIdle))
+		i.last = now
+	}
+	return i.r.Read(p)
+}
+
+type uploadedFile struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+// POST /files/upload?path= (multipart/form-data: ein oder mehrere „file“)
+func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/form-data" {
+		writeError(w, http.StatusUnsupportedMediaType, codeUnsupportedType,
+			"Bitte die Dateien als Formular senden (multipart/form-data).")
+		return
+	}
+	dir := r.URL.Query().Get("path")
+	r.Body = io.NopCloser(&idleReader{r: r.Body, rc: http.NewResponseController(w)})
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Ungültige Anfrage.")
+		return
+	}
+	out := []uploadedFile{}
+	for {
+		p, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			s.uploadReadError(w, err)
+			return
+		}
+		if p.FormName() != "file" {
+			_, err = io.Copy(io.Discard, io.LimitReader(p, 4096))
+			_ = p.Close()
+			if err != nil {
+				s.uploadReadError(w, err)
+				return
+			}
+			continue
+		}
+		name := p.FileName()
+		if name == "" {
+			_ = p.Close()
+			writeError(w, http.StatusBadRequest, codeBadRequest, "Jede Datei braucht einen Namen.")
+			return
+		}
+		path, n, err := s.Files.Upload(r.Context(), actorOf(r), dir, name, p)
+		_ = p.Close()
+		if err != nil {
+			var re *files.ReadError
+			if errors.As(err, &re) {
+				s.uploadReadError(w, re.Err)
+				return
+			}
+			s.writeErr(w, r, err)
+			return
+		}
+		out = append(out, uploadedFile{Path: path, Size: n})
+	}
+	if len(out) == 0 {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Bitte mindestens eine Datei senden.")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"files": out})
+}
+
+func (s *Server) uploadReadError(w http.ResponseWriter, err error) {
+	var mbe *http.MaxBytesError
+	if errors.As(err, &mbe) {
+		writeError(w, http.StatusRequestEntityTooLarge, codeTooLarge, "Die Datei ist zu groß.")
+		return
+	}
+	s.log.Info("Upload abgebrochen", "err", err)
+	writeError(w, http.StatusBadRequest, codeBadRequest, "Der Upload wurde unterbrochen.")
+}

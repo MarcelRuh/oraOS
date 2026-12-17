@@ -1,0 +1,445 @@
+// Package files ist das Dateien-Modul: Ordner auf der Systemplatte (/DATA)
+// und in den Speicher-Pools ansehen, Dateien hoch- und herunterladen,
+// Ordner anlegen, umbenennen und löschen.
+//
+// Alle Zugriffe bleiben in einem der freigegebenen Hauptordner (Roots).
+// Pfade werden über os.Root aufgelöst; Änderungen laufen über das Handle des
+// Elternordners (openat/renameat2/unlinkat mit O_NOFOLLOW). So führen weder
+// „..“ noch symbolische Links aus dem Hauptordner hinaus.
+package files
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"oraos/internal/plans"
+	"oraos/internal/storage"
+	"oraos/internal/store"
+	"oraos/internal/svc"
+)
+
+// SystemPath ist der angezeigte Pfad des Datenordners auf der Systemplatte.
+const SystemPath = "/DATA"
+
+// MaxEntries begrenzt die Einträge, die für einen Ordner geliefert werden.
+const MaxEntries = 5000
+
+// Arten von Hauptordnern und Einträgen.
+const (
+	RootSystem = "system"
+	RootLegacy = "legacy"
+	RootPool   = "pool"
+
+	KindDir   = "dir"
+	KindFile  = "file"
+	KindOther = "other"
+)
+
+// Service stellt das Dateien-Modul bereit.
+type Service struct {
+	// SystemRoot ist der Ordner /DATA auf dem Rechner (im Entwicklermodus
+	// unter devfs). Er wird als „/DATA“ angezeigt.
+	SystemRoot string
+	// LegacyRoot ist der App-Datenordner aus oraOS 0.3 (nur wenn vorhanden).
+	LegacyRoot string
+	// Datasets liefert die ZFS-Datasets; ihre Einhängepunkte werden zu
+	// Hauptordnern.
+	Datasets func(ctx context.Context) ([]storage.Dataset, error)
+	// HostPath bildet einen Einhängepunkt auf den Pfad auf dem Rechner ab
+	// (nur im Entwicklermodus gesetzt).
+	HostPath func(string) string
+	// Protected liefert Ordner (Pfad auf dem Rechner → Grund), die nicht
+	// gelöscht oder umbenannt werden dürfen, z. B. Datenordner von Apps.
+	Protected func(ctx context.Context) map[string]string
+	// Chown: neue Dateien und Ordner bekommen den Eigentümer des
+	// Elternordners (nur sinnvoll, wenn oraOS als root läuft).
+	Chown bool
+
+	Store *store.Store
+	Log   *slog.Logger
+}
+
+// Root ist ein freigegebener Hauptordner.
+type Root struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	host string
+}
+
+// Entry ist ein Eintrag in einem Ordner.
+type Entry struct {
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Link       bool   `json:"link"`
+	Size       int64  `json:"size"`
+	ModifiedAt string `json:"modifiedAt"`
+	// Protected: darf nicht gelöscht oder umbenannt werden (eigener
+	// Speicherbereich oder Datenordner einer App).
+	Protected bool `json:"protected"`
+}
+
+// Listing ist der Inhalt eines Ordners.
+type Listing struct {
+	Path      string  `json:"path"`
+	Root      Root    `json:"root"`
+	Entries   []Entry `json:"entries"`
+	Truncated bool    `json:"truncated"`
+}
+
+func (s *Service) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
+}
+
+func (s *Service) host(p string) string {
+	if s.HostPath != nil {
+		return s.HostPath(p)
+	}
+	return p
+}
+
+// systemDirs sind Ordner des Betriebssystems; Datasets, die dort eingehängt
+// sind (z. B. bei ZFS als Wurzel-Dateisystem), werden nie freigegeben.
+var systemDirs = map[string]bool{
+	"bin": true, "boot": true, "dev": true, "etc": true, "lib": true,
+	"lib32": true, "lib64": true, "libx32": true, "proc": true, "root": true,
+	"run": true, "sbin": true, "sys": true, "tmp": true, "usr": true, "var": true,
+}
+
+func systemMount(mp string) bool {
+	if mp == "/" {
+		return true
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(mp, "/"), "/")
+	return systemDirs[first]
+}
+
+func within(p, root string) bool {
+	return p == root || strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/")
+}
+
+// Roots liefert die freigegebenen Hauptordner: /DATA, den alten
+// App-Datenordner (falls vorhanden) und die Einhängepunkte der Pools.
+func (s *Service) Roots(ctx context.Context) ([]Root, error) {
+	var out []Root
+	add := func(r Root) {
+		fi, err := os.Stat(r.host)
+		if err != nil || !fi.IsDir() {
+			return
+		}
+		for _, o := range out {
+			if within(r.Path, o.Path) {
+				return
+			}
+		}
+		out = append(out, r)
+	}
+	if filepath.IsAbs(s.SystemRoot) {
+		add(Root{Path: SystemPath, Name: "Systemplatte", Kind: RootSystem, host: filepath.Clean(s.SystemRoot)})
+	}
+	if filepath.IsAbs(s.LegacyRoot) {
+		p := filepath.Clean(s.LegacyRoot)
+		add(Root{Path: p, Name: "App-Daten (oraOS 0.3)", Kind: RootLegacy, host: p})
+	}
+	if s.Datasets != nil {
+		ds, err := s.Datasets(ctx)
+		if err != nil {
+			// Ohne Pools bleibt die Systemplatte trotzdem erreichbar.
+			s.log().Warn("Datasets für das Dateien-Modul nicht lesbar", "err", err)
+		}
+		sort.Slice(ds, func(i, j int) bool {
+			if len(ds[i].Mountpoint) != len(ds[j].Mountpoint) {
+				return len(ds[i].Mountpoint) < len(ds[j].Mountpoint)
+			}
+			return ds[i].Name < ds[j].Name
+		})
+		for _, d := range ds {
+			if !path.IsAbs(d.Mountpoint) {
+				continue // none, legacy, -
+			}
+			mp := path.Clean(d.Mountpoint)
+			if systemMount(mp) {
+				continue
+			}
+			add(Root{Path: mp, Name: d.Name, Kind: RootPool, host: filepath.Clean(s.host(mp))})
+		}
+	}
+	return out, nil
+}
+
+// resolve findet den Hauptordner zu einem angezeigten Pfad und den Pfad
+// darin ("." für den Hauptordner selbst).
+func (s *Service) resolve(ctx context.Context, p string) (Root, string, error) {
+	if p == "" || !strings.HasPrefix(p, "/") || len(p) > 4096 || strings.ContainsRune(p, 0) || !utf8.ValidString(p) {
+		return Root{}, "", svc.Bad("bad_path", "Ungültiger Pfad.")
+	}
+	p = path.Clean(p)
+	roots, err := s.Roots(ctx)
+	if err != nil {
+		return Root{}, "", err
+	}
+	best := -1
+	for i, r := range roots {
+		if within(p, r.Path) && (best < 0 || len(r.Path) > len(roots[best].Path)) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return Root{}, "", svc.NotFound("path_not_found", "Diesen Ordner gibt es nicht oder er ist nicht freigegeben.")
+	}
+	r := roots[best]
+	rel := strings.TrimPrefix(strings.TrimPrefix(p, r.Path), "/")
+	if rel == "" {
+		rel = "."
+	}
+	return r, rel, nil
+}
+
+func display(r Root, rel string) string {
+	if rel == "." {
+		return r.Path
+	}
+	return path.Join(r.Path, rel)
+}
+
+// openDir öffnet einen Ordner innerhalb des Hauptordners.
+func openDir(root *os.Root, rel string) (*os.File, error) {
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, mapErr(err)
+	}
+	if !fi.IsDir() {
+		f.Close()
+		return nil, svc.Bad("not_a_folder", "Das ist kein Ordner.")
+	}
+	return f, nil
+}
+
+// List liefert den Inhalt eines Ordners (Ordner zuerst, dann nach Name).
+func (s *Service) List(ctx context.Context, p string) (Listing, error) {
+	r, rel, err := s.resolve(ctx, p)
+	if err != nil {
+		return Listing{}, err
+	}
+	root, err := os.OpenRoot(r.host)
+	if err != nil {
+		return Listing{}, mapErr(err)
+	}
+	defer root.Close()
+	d, err := openDir(root, rel)
+	if err != nil {
+		return Listing{}, err
+	}
+	defer d.Close()
+	dirDev := devOf(d)
+	prot := s.protected(ctx)
+	dirHost := realDir(d, filepath.Join(r.host, filepath.FromSlash(rel)))
+	out := Listing{Path: display(r, rel), Root: r, Entries: []Entry{}}
+	for {
+		batch, err := d.ReadDir(256)
+		for _, de := range batch {
+			if len(out.Entries) >= MaxEntries {
+				out.Truncated = true
+				break
+			}
+			out.Entries = append(out.Entries, entry(root, rel, de, dirDev, dirHost, prot))
+		}
+		if out.Truncated || err != nil || len(batch) == 0 {
+			break
+		}
+	}
+	sort.Slice(out.Entries, func(i, j int) bool {
+		a, b := out.Entries[i], out.Entries[j]
+		if (a.Kind == KindDir) != (b.Kind == KindDir) {
+			return a.Kind == KindDir
+		}
+		la, lb := strings.ToLower(a.Name), strings.ToLower(b.Name)
+		if la != lb {
+			return la < lb
+		}
+		return a.Name < b.Name
+	})
+	return out, nil
+}
+
+func entry(root *os.Root, rel string, de fs.DirEntry, dirDev uint64, dirHost string, prot map[string]string) Entry {
+	e := Entry{Name: de.Name(), Kind: KindOther}
+	if !utf8.ValidString(e.Name) {
+		e.Name = strings.ToValidUTF8(e.Name, "�")
+	}
+	fi, err := de.Info()
+	if err != nil {
+		return e
+	}
+	e.ModifiedAt = fi.ModTime().UTC().Format(time.RFC3339)
+	mode := fi.Mode()
+	if mode&fs.ModeSymlink != 0 {
+		e.Link = true
+		// Ziel nur innerhalb des Hauptordners auflösen: os.Root lehnt
+		// Links ab, die hinausführen (die bleiben „other“).
+		if st, err := root.Stat(path.Join(rel, de.Name())); err == nil {
+			fi = st
+			mode = st.Mode()
+		}
+	}
+	switch {
+	case mode.IsDir():
+		e.Kind = KindDir
+	case mode.IsRegular():
+		e.Kind = KindFile
+		e.Size = fi.Size()
+	}
+	if !e.Link && e.Kind == KindDir {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && uint64(st.Dev) != dirDev {
+			e.Protected = true // eigener Speicherbereich (Dataset/Einhängepunkt)
+		}
+	}
+	if !e.Link {
+		if _, ok := protectedReason(filepath.Join(dirHost, de.Name()), prot); ok {
+			e.Protected = true
+		}
+	}
+	return e
+}
+
+// protected sammelt die geschützten Ordner (Pfad auf dem Rechner → Grund).
+func (s *Service) protected(ctx context.Context) map[string]string {
+	m := map[string]string{}
+	if s.Protected != nil {
+		for k, v := range s.Protected(ctx) {
+			if !filepath.IsAbs(k) {
+				continue
+			}
+			if real, err := filepath.EvalSymlinks(k); err == nil {
+				k = real
+			}
+			m[filepath.Clean(k)] = v
+		}
+	}
+	return m
+}
+
+// protectedReason prüft, ob host selbst geschützt ist.
+func protectedReason(host string, prot map[string]string) (string, bool) {
+	r, ok := prot[filepath.Clean(host)]
+	return r, ok
+}
+
+// containsProtected prüft, ob unter host ein geschützter Ordner liegt.
+func containsProtected(host string, prot map[string]string) (string, bool) {
+	host = filepath.Clean(host)
+	for k, v := range prot {
+		if within(k, host) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// Open öffnet eine Datei zum Herunterladen.
+func (s *Service) Open(ctx context.Context, p string) (*os.File, fs.FileInfo, error) {
+	r, rel, err := s.resolve(ctx, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	root, err := os.OpenRoot(r.host)
+	if err != nil {
+		return nil, nil, mapErr(err)
+	}
+	defer root.Close()
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, nil, mapErr(err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, mapErr(err)
+	}
+	if !fi.Mode().IsRegular() {
+		f.Close()
+		return nil, nil, svc.Bad("not_a_file", "Nur Dateien lassen sich herunterladen.")
+	}
+	return f, fi, nil
+}
+
+// ValidName prüft einen Datei- oder Ordnernamen (ein einzelner Bestandteil).
+func ValidName(name string) bool {
+	if name == "" || name == "." || name == ".." || len(name) > 255 || !utf8.ValidString(name) {
+		return false
+	}
+	if strings.TrimSpace(name) == "" {
+		return false
+	}
+	for _, c := range name {
+		if c == '/' || c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func badName() error {
+	return svc.Bad("bad_name", "Ungültiger Name. Erlaubt ist ein Name ohne „/“, höchstens 255 Bytes.")
+}
+
+// mapErr übersetzt Dateisystemfehler in verständliche Meldungen.
+func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var se *svc.Error
+	if errors.As(err, &se) {
+		return err
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOENT):
+		return svc.NotFound("path_not_found", "Diesen Ordner oder diese Datei gibt es nicht (mehr).")
+	case errors.Is(err, fs.ErrExist), errors.Is(err, syscall.EEXIST), errors.Is(err, syscall.ENOTEMPTY):
+		return svc.Conflict("name_taken", "Hier gibt es schon etwas mit diesem Namen.")
+	case errors.Is(err, syscall.ENOTDIR):
+		return svc.Bad("not_a_folder", "Das ist kein Ordner.")
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return svc.Conflict("no_space", "Nicht genug freier Speicher (oder das Kontingent des Ordners ist voll).")
+	case errors.Is(err, syscall.EROFS):
+		return svc.Conflict("read_only", "Dieser Speicher ist schreibgeschützt.")
+	case errors.Is(err, syscall.EBUSY):
+		return svc.Conflict("busy", "Der Ordner wird gerade benutzt (z. B. als eigener Speicherbereich).")
+	case errors.Is(err, syscall.EXDEV):
+		return svc.Bad("cross_device", "Verschieben zwischen Speicherbereichen ist nicht möglich.")
+	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
+		return svc.Forbidden("permission_denied", "Dafür fehlen oraOS die Rechte auf dem Rechner.")
+	case errors.Is(err, syscall.ENAMETOOLONG):
+		return badName()
+	case strings.Contains(err.Error(), "path escapes"):
+		return svc.Forbidden("outside_root", "Dieser Pfad führt aus dem freigegebenen Ordner hinaus.")
+	}
+	return svc.Internal("", err)
+}
+
+func (s *Service) audit(ctx context.Context, a plans.Actor, action string, err error, detail map[string]any) {
+	ev := "done"
+	if err != nil {
+		ev = "failed"
+		detail["error"] = err.Error()
+	}
+	_ = svc.Audit(ctx, s.Store, s.log(), a, action, ev, detail)
+}

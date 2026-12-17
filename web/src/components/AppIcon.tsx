@@ -22,6 +22,7 @@ const palette = {
   stone: ['#c0c0d0', '#6a6a85'],
   graphite: ['#8a8aa0', '#3a3a50'],
   fuchsia: ['#f15bff', '#b000d8'],
+  orange: ['#ffb070', '#ff5400'],
 } as const
 
 export type TileColor = keyof typeof palette
@@ -69,6 +70,15 @@ const glyphs: Partial<Record<IconName, Glyph>> = {
       <circle cx="26.5" cy="35.5" r="2.7" fill={dk} />
       <circle cx="37.5" cy="30.6" r="2.5" fill={dk} />
       <circle cx="37.5" cy="40.4" r="2.5" fill={dk} />
+    </>
+  ),
+  // Dateien: Ordner mit herausschauendem Blatt
+  folder: (fg, dk) => (
+    <>
+      <path fill={dk} fillOpacity={0.75} d="M16 21.5a4 4 0 0 1 4-4h6.6a3 3 0 0 1 2.12.88L31 20.6h13a4 4 0 0 1 4 4V42a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4Z" />
+      <rect {...back} x="23" y="14.5" width="20" height="17" rx="2.5" />
+      <path fill={fg} d="M16 28a3.5 3.5 0 0 1 3.5-3.5h25A3.5 3.5 0 0 1 48 28v14.5a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4Z" />
+      <rect x="21.5" y="38.5" width="12" height="2.6" rx="1.3" fill={dk} fillOpacity={0.55} />
     </>
   ),
   // Apps: Raster mit „Hinzufügen“

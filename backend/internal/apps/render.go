@@ -78,7 +78,7 @@ func validSecret(v string) bool {
 func envFile(vars map[string]string) ([]byte, error) {
 	keys := make([]string, 0, len(vars))
 	for k := range vars {
-		if !envNameRe.MatchString(k) {
+		if !envKeyRe.MatchString(k) {
 			return nil, fmt.Errorf("ungültiger Variablenname %q", k)
 		}
 		keys = append(keys, k)

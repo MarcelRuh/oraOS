@@ -920,7 +920,7 @@ export interface paths {
         put?: never;
         /**
          * Eigene Compose-Datei installieren (Erweitert)
-         * @description Die Datei wird streng geprüft (keine privilegierten Container, kein Docker-Socket, keine Systempfade, keine Geräte).
+         * @description Nimmt eine echte docker-compose.yml an (env_file, relative Pfade, ${VAR}). Variablen kommen aus „env“ (Inhalt einer .env-Datei) und den Vorgaben TZ, PUID, PGID, AppID und ORAOS_DATA. Ordner werden in den AppData-Ordner der App umgelenkt. Weiter verboten: privilegierte Container, Docker-Socket, Systemordner, Festplatten-Geräte.
          */
         post: operations["installCustomApp"];
         delete?: never;
@@ -971,6 +971,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apps/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Original-Bild einer eigenen App (PNG, JPEG, GIF, WebP oder SVG) */
+        get: operations["getAppIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/{id}/logs": {
         parameters: {
             query?: never;
@@ -990,10 +1009,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/roots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Freigegebene Hauptordner des Dateien-Moduls (nur Admin)
+         * @description /DATA (Systemplatte), der alte App-Datenordner aus oraOS 0.3 und die Einhängepunkte der Speicherbereiche.
+         */
+        get: operations["getFileRoots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inhalt eines Ordners (höchstens 5000 Einträge) */
+        get: operations["listFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Datei herunterladen (Content-Disposition attachment, Range möglich) */
+        get: operations["downloadFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ordner anlegen */
+        post: operations["createFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dateien in einen Ordner hochladen
+         * @description multipart/form-data mit einem oder mehreren Feldern file. Vorhandene Dateien
+         *     werden nie überschrieben – bei gleichem Namen entsteht „name (2).ext“.
+         */
+        post: operations["uploadFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Datei oder Ordner umbenennen (im selben Ordner, ohne zu überschreiben) */
+        post: operations["renameFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Datei oder Ordner samt Inhalt löschen
+         * @description Speicherbereiche, Einhängepunkte und Datenordner von Apps sind geschützt (protected).
+         */
+        post: operations["deleteFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        FileRoot: {
+            path: string;
+            name: string;
+            /** @enum {string} */
+            kind: "system" | "legacy" | "pool";
+        };
+        FileEntry: {
+            name: string;
+            /** @enum {string} */
+            kind: "dir" | "file" | "other";
+            /** @description Symbolischer Link */
+            link: boolean;
+            /** Format: int64 */
+            size: number;
+            /** @description RFC 3339 (UTC), leer wenn unbekannt */
+            modifiedAt: string;
+            /** @description Darf nicht umbenannt oder gelöscht werden */
+            protected: boolean;
+        };
+        FileListing: {
+            path: string;
+            root: components["schemas"]["FileRoot"];
+            entries: components["schemas"]["FileEntry"][];
+            truncated: boolean;
+        };
+        FileNameRequest: {
+            /** @description Ordner (folder) bzw. Datei/Ordner (rename) */
+            path: string;
+            name: string;
+        };
+        FilePath: {
+            path: string;
+        };
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -1614,7 +1795,7 @@ export interface components {
             /** @description Version im App-Store */
             latestVersion?: string;
             updateAvailable: boolean;
-            /** @description Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter appdata/<id> im Datenordner von orad) */
+            /** @description Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter /DATA/AppData/<id>; Apps aus 0.3 behalten appdata/<id> im Datenordner von orad) */
             pool: string;
             /** @description ZFS-Dataset der App-Daten; leer bei Apps auf der Systemplatte */
             dataset: string;
@@ -1640,6 +1821,8 @@ export interface components {
             busy: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** @description Eigene App mit Original-Bild (aus x-casaos.icon bzw. x-oraos.icon der Compose-Datei, bei der Installation geladen) – abrufbar unter /apps/{id}/icon */
+            hasIcon: boolean;
         };
         AppInstall: {
             catalogId: string;
@@ -1655,6 +1838,8 @@ export interface components {
         CustomAppInstall: {
             name: string;
             compose: string;
+            /** @description Inhalt einer .env-Datei (KEY=wert je Zeile), optional */
+            env?: string;
             /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte */
             pool: string;
         };
@@ -3537,6 +3722,33 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getAppIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bild */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/gif": string;
+                    "image/webp": string;
+                    "image/svg+xml": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getAppLogs: {
         parameters: {
             query?: {
@@ -3560,6 +3772,196 @@ export interface operations {
                         lines: string[];
                     };
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getFileRoots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        roots: components["schemas"]["FileRoot"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listFiles: {
+        parameters: {
+            query: {
+                /** @description Absoluter Pfad innerhalb eines Hauptordners */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileListing"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadFile: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dateiinhalt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Teil der Datei (Range) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileNameRequest"];
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilePath"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadFiles: {
+        parameters: {
+            query: {
+                /** @description Zielordner */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        files: {
+                            path: string;
+                            /** Format: int64 */
+                            size: number;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    renameFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileNameRequest"];
+            };
+        };
+        responses: {
+            /** @description Umbenannt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilePath"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    path: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Gelöscht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

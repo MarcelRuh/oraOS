@@ -17,6 +17,8 @@ const CAMERA = 'M21 19.5H3a1.5 1.5 0 0 1-1.5-1.5V8.5A1.5 1.5 0 0 1 3 7h3.5l2-3h7
 const SHIELD = 'M12 21.5s7.5-3.6 7.5-9.5V5.6L12 3 4.5 5.6V12c0 5.9 7.5 9.5 7.5 9.5z'
 const TRASH_BODY = 'M5 6.5h14l-.9 12.6A2 2 0 0 1 16.1 21H7.9a2 2 0 0 1-2-1.9z'
 const PLAY = 'M7 5.2v13.6a1.2 1.2 0 0 0 1.8 1l10.9-6.8a1.2 1.2 0 0 0 0-2L8.8 4.2A1.2 1.2 0 0 0 7 5.2z'
+const FOLDER = 'M3 7a2 2 0 0 1 2-2h3.6a1.5 1.5 0 0 1 1.06.44L11.2 7H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'
+const FILE = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'
 const MOON = 'M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z'
 
 const icons = {
@@ -83,6 +85,11 @@ const icons = {
   minus: { d: 'M5 12h14' },
   maximize: { d: 'M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4' },
   restore: { d: 'M9 4v4a1 1 0 0 1-1 1H4m11-5v4a1 1 0 0 0 1 1h4M9 20v-4a1 1 0 0 0-1-1H4m11 5v-4a1 1 0 0 1 1-1h4' },
+  folder: { d: FOLDER, f: FOLDER },
+  folderPlus: { d: FOLDER + 'M9 13h6m-3-3v6', f: FOLDER },
+  file: { d: FILE + 'M14 3v5h5M9 13h6M9 17h4', f: FILE },
+  link: { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' },
+  up: { d: 'M12 19V5M5.5 11.5 12 5l6.5 6.5' },
   search: { d: circ(11, 11, 7) + 'M20 20l-4-4', f: circ(11, 11, 7) },
   grid: {
     d: [4, 10, 16].flatMap((y) => [4, 10, 16].map((x) => rr(x, y, 4, 4, 1.2))).join(''),

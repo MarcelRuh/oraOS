@@ -51,7 +51,7 @@ type AppRef struct {
 	ID      string
 	Name    string
 	Pool    string // leer = App ohne Daten-Dataset
-	Dataset string // pool/apps/<id>
+	Dataset string // pool/appdata/<id> (vor 0.4: pool/apps/<id>)
 	// DataDir ist der Datenordner einer App auf der Systemplatte (leer =
 	// keiner vorhanden), DataBytes seine Größe.
 	DataDir   string

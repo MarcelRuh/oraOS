@@ -33,6 +33,7 @@ tags:
   - name: shares
   - name: notify
   - name: apps
+  - name: files
 paths:
   /health:
     get:
@@ -974,7 +975,11 @@ paths:
       tags: [apps]
       operationId: installCustomApp
       summary: Eigene Compose-Datei installieren (Erweitert)
-      description: Die Datei wird streng geprüft (keine privilegierten Container, kein Docker-Socket, keine Systempfade, keine Geräte).
+      description: >-
+        Nimmt eine echte docker-compose.yml an (env_file, relative Pfade, ${VAR}).
+        Variablen kommen aus „env“ (Inhalt einer .env-Datei) und den Vorgaben TZ, PUID, PGID,
+        AppID und ORAOS_DATA. Ordner werden in den AppData-Ordner der App umgelenkt.
+        Weiter verboten: privilegierte Container, Docker-Socket, Systemordner, Festplatten-Geräte.
       security: [{ sessionCookie: [], csrfHeader: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CustomAppInstall" } } } }
       responses:
@@ -1013,6 +1018,23 @@ paths:
       responses:
         "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/icon:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getAppIcon
+      summary: Original-Bild einer eigenen App (PNG, JPEG, GIF, WebP oder SVG)
+      responses:
+        "200":
+          description: Bild
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            image/svg+xml: { schema: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
   /apps/{id}/logs:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -1026,6 +1048,114 @@ paths:
         "200":
           description: OK
           content: { application/json: { schema: { type: object, required: [lines], properties: { lines: { type: array, items: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/roots:
+    get:
+      tags: [files]
+      operationId: getFileRoots
+      summary: Freigegebene Hauptordner des Dateien-Moduls (nur Admin)
+      description: /DATA (Systemplatte), der alte App-Datenordner aus oraOS 0.3 und die Einhängepunkte der Speicherbereiche.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [roots], properties: { roots: { type: array, items: { $ref: "#/components/schemas/FileRoot" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files:
+    get:
+      tags: [files]
+      operationId: listFiles
+      summary: Inhalt eines Ordners (höchstens 5000 Einträge)
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string }, description: Absoluter Pfad innerhalb eines Hauptordners }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/FileListing" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/download:
+    get:
+      tags: [files]
+      operationId: downloadFile
+      summary: Datei herunterladen (Content-Disposition attachment, Range möglich)
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Dateiinhalt
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "206":
+          description: Teil der Datei (Range)
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/folder:
+    post:
+      tags: [files]
+      operationId: createFolder
+      summary: Ordner anlegen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FileNameRequest" } } }
+      responses:
+        "201":
+          description: Angelegt
+          content: { application/json: { schema: { $ref: "#/components/schemas/FilePath" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/upload:
+    post:
+      tags: [files]
+      operationId: uploadFiles
+      summary: Dateien in einen Ordner hochladen
+      description: |
+        multipart/form-data mit einem oder mehreren Feldern file. Vorhandene Dateien
+        werden nie überschrieben – bei gleichem Namen entsteht „name (2).ext“.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string }, description: Zielordner }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: array, items: { type: string, format: binary } } } }
+      responses:
+        "201":
+          description: Gespeichert
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files]
+                properties:
+                  files:
+                    type: array
+                    items: { type: object, required: [path, size], properties: { path: { type: string }, size: { type: integer, format: int64 } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/rename:
+    post:
+      tags: [files]
+      operationId: renameFile
+      summary: Datei oder Ordner umbenennen (im selben Ordner, ohne zu überschreiben)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FileNameRequest" } } }
+      responses:
+        "200":
+          description: Umbenannt
+          content: { application/json: { schema: { $ref: "#/components/schemas/FilePath" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/delete:
+    post:
+      tags: [files]
+      operationId: deleteFile
+      summary: Datei oder Ordner samt Inhalt löschen
+      description: Speicherbereiche, Einhängepunkte und Datenordner von Apps sind geschützt (protected).
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [path], additionalProperties: false, properties: { path: { type: string } } } } }
+      responses:
+        "204": { description: Gelöscht }
         default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -1101,6 +1231,43 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    FileRoot:
+      type: object
+      required: [path, name, kind]
+      properties:
+        path: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [system, legacy, pool] }
+    FileEntry:
+      type: object
+      required: [name, kind, link, size, modifiedAt, protected]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [dir, file, other] }
+        link: { type: boolean, description: Symbolischer Link }
+        size: { type: integer, format: int64 }
+        modifiedAt: { type: string, description: "RFC 3339 (UTC), leer wenn unbekannt" }
+        protected: { type: boolean, description: Darf nicht umbenannt oder gelöscht werden }
+    FileListing:
+      type: object
+      required: [path, root, entries, truncated]
+      properties:
+        path: { type: string }
+        root: { $ref: "#/components/schemas/FileRoot" }
+        entries: { type: array, items: { $ref: "#/components/schemas/FileEntry" } }
+        truncated: { type: boolean }
+    FileNameRequest:
+      type: object
+      required: [path, name]
+      additionalProperties: false
+      properties:
+        path: { type: string, description: "Ordner (folder) bzw. Datei/Ordner (rename)" }
+        name: { type: string, minLength: 1, maxLength: 255 }
+    FilePath:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string }
     Health:
       type: object
       required: [status, uptimeSeconds]
@@ -1770,7 +1937,7 @@ components:
         required: { type: boolean }
     App:
       type: object
-      required: [id, name, custom, state, pool, dataset, version, updateAvailable, ports, links, containers, busy, createdAt]
+      required: [id, name, custom, state, pool, dataset, version, updateAvailable, ports, links, containers, busy, createdAt, hasIcon]
       properties:
         id: { type: string }
         catalogId: { type: string }
@@ -1780,7 +1947,7 @@ components:
         version: { type: string }
         latestVersion: { type: string, description: Version im App-Store, wenn neuer }
         updateAvailable: { type: boolean }
-        pool: { type: string, description: "Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter appdata/<id> im Datenordner von orad)" }
+        pool: { type: string, description: "Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter /DATA/AppData/<id>; Apps aus 0.3 behalten appdata/<id> im Datenordner von orad)" }
         dataset: { type: string, description: ZFS-Dataset der App-Daten; leer bei Apps auf der Systemplatte }
         ports: { type: object, additionalProperties: { type: integer } }
         webUrl: { type: string, description: Adresse der Weboberfläche der App }
@@ -1799,6 +1966,7 @@ components:
         message: { type: string }
         busy: { type: boolean, description: Ein Auftrag für diese App läuft gerade }
         createdAt: { type: string, format: date-time }
+        hasIcon: { type: boolean, description: "Eigene App mit Original-Bild (aus x-casaos.icon bzw. x-oraos.icon der Compose-Datei, bei der Installation geladen) – abrufbar unter /apps/{id}/icon" }
     AppInstall:
       type: object
       required: [catalogId, pool]
@@ -1815,6 +1983,7 @@ components:
       properties:
         name: { type: string, pattern: "^[a-z][a-z0-9-]{1,30}$" }
         compose: { type: string, maxLength: 65536 }
+        env: { type: string, maxLength: 32768, description: "Inhalt einer .env-Datei (KEY=wert je Zeile), optional" }
         pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte" }
     JobStarted:
       type: object

@@ -36,10 +36,20 @@ async function ensureCsrf(): Promise<string> {
 const NETWORK_MSG = 'oraOS ist gerade nicht erreichbar. Bitte kurz warten und erneut versuchen.'
 
 async function toError(r: Response): Promise<ApiError> {
-  let code = 'http_' + r.status
+  let text = ''
+  try {
+    text = await r.text()
+  } catch {
+    // Antwort nicht lesbar – Standardtext unten
+  }
+  return errorFrom(r.status, text)
+}
+
+function errorFrom(status: number, text: string): ApiError {
+  let code = 'http_' + status
   let msg = ''
   try {
-    const body = (await r.json()) as Partial<S['Error']>
+    const body = JSON.parse(text) as Partial<S['Error']>
     if (body.error) {
       code = body.error.code
       msg = body.error.message
@@ -48,15 +58,15 @@ async function toError(r: Response): Promise<ApiError> {
     // kein JSON – Standardtext unten
   }
   if (!msg) {
-    if (r.status === 401) msg = 'Bitte melde dich erneut an.'
-    else if (r.status === 403) msg = 'Dafür fehlen dir die Rechte.'
-    else if (r.status === 404) msg = 'Nicht gefunden.'
-    else if (r.status === 413) msg = 'Die Datei ist zu groß.'
-    else if (r.status === 429) msg = 'Zu viele Versuche. Bitte einen Moment warten.'
-    else if (r.status >= 500) msg = 'Auf dem Server ist ein Fehler passiert. Details stehen im Protokoll.'
+    if (status === 401) msg = 'Bitte melde dich erneut an.'
+    else if (status === 403) msg = 'Dafür fehlen dir die Rechte.'
+    else if (status === 404) msg = 'Nicht gefunden.'
+    else if (status === 413) msg = 'Die Datei ist zu groß.'
+    else if (status === 429) msg = 'Zu viele Versuche. Bitte einen Moment warten.'
+    else if (status >= 500) msg = 'Auf dem Server ist ein Fehler passiert. Details stehen im Protokoll.'
     else msg = 'Die Anfrage hat nicht geklappt.'
   }
-  return new ApiError(r.status, code, msg)
+  return new ApiError(status, code, msg)
 }
 
 type Body = object | FormData | undefined
@@ -100,6 +110,40 @@ export const api = {
   patch: <T>(path: string, body?: Body) => json<T>('PATCH', path, body ?? {}),
   del: <T>(path: string) => json<T>('DELETE', path),
   raw: send,
+}
+
+// upload schickt Formulardaten per XHR, damit der Fortschritt sichtbar ist
+// (fetch kann das beim Hochladen nicht). Abbruch über signal.
+export function upload<T>(path: string, form: FormData, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<T> {
+  const once = async (retry: boolean): Promise<T> => {
+    if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
+    const token = await ensureCsrf()
+    const res = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const x = new XMLHttpRequest()
+      const stop = () => x.abort()
+      x.open('POST', BASE + path)
+      x.setRequestHeader('Accept', 'application/json')
+      x.setRequestHeader('X-CSRF-Token', token)
+      x.upload.onprogress = (e) => {
+        if (e.lengthComputable) onProgress?.(e.loaded, e.total)
+      }
+      x.onload = () => resolve({ status: x.status, text: x.responseText })
+      x.onerror = () => reject(new ApiError(0, 'network', NETWORK_MSG))
+      x.onabort = () => reject(new ApiError(0, 'aborted', 'Abgebrochen.'))
+      x.onloadend = () => signal?.removeEventListener('abort', stop)
+      signal?.addEventListener('abort', stop, { once: true })
+      x.send(form)
+    })
+    if (res.status >= 200 && res.status < 300) return (res.text ? JSON.parse(res.text) : undefined) as T
+    const err = errorFrom(res.status, res.text)
+    if (err.code === 'csrf_failed' && retry) {
+      csrf = ''
+      return once(false)
+    }
+    if (res.status === 401) onUnauthorized?.()
+    throw err
+  }
+  return once(true)
 }
 
 export function enc(s: string): string {

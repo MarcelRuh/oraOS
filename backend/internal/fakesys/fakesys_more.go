@@ -636,7 +636,7 @@ func composeConfig(name, dir string) (sysexec.Result, error) {
 		}
 		return def
 	})
-	text = strings.ReplaceAll(text, "\x00", "$")
+	text = strings.ReplaceAll(text, "\x00", "$$") // wie docker compose config: $$ bleibt stehen
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
 		return fail(15, "yaml: "+err.Error())
@@ -645,6 +645,53 @@ func composeConfig(name, dir string) (sysexec.Result, error) {
 		doc = map[string]any{}
 	}
 	doc["name"] = name
+	// env_file wird wie bei docker compose in environment übernommen.
+	services, _ := doc["services"].(map[string]any)
+	for _, v := range services {
+		svc, _ := v.(map[string]any)
+		ef, ok := svc["env_file"]
+		if !ok {
+			continue
+		}
+		delete(svc, "env_file")
+		var files []string
+		switch x := ef.(type) {
+		case string:
+			files = []string{x}
+		case []any:
+			for _, i := range x {
+				switch y := i.(type) {
+				case string:
+					files = append(files, y)
+				case map[string]any:
+					p, _ := y["path"].(string)
+					files = append(files, p)
+				}
+			}
+		}
+		envMap := map[string]any{}
+		if list, ok := svc["environment"].([]any); ok {
+			for _, i := range list {
+				k, v, _ := strings.Cut(fmt.Sprint(i), "=")
+				envMap[k] = v
+			}
+		} else if m, ok := svc["environment"].(map[string]any); ok {
+			envMap = m
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(filepath.Join(dir, f))
+			if err != nil {
+				return fail(1, "env file "+f+" not found")
+			}
+			for _, line := range strings.Split(string(b), "\n") {
+				k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+				if _, set := envMap[k]; ok && k != "" && !strings.HasPrefix(k, "#") && !set {
+					envMap[k] = strings.Trim(v, `"'`)
+				}
+			}
+		}
+		svc["environment"] = envMap
+	}
 	b, err := json.Marshal(doc)
 	if err != nil {
 		return fail(15, "json: "+err.Error())
