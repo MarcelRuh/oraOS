@@ -124,7 +124,7 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 	s.jobAccepted(w, r)(s.Apps.Action(r.Context(), actorOf(r), r.PathValue("id"), in.Action))
 }
 
-// DELETE /apps/{id} – Daten bleiben erhalten (Ordner apps/<id> im Pool).
+// DELETE /apps/{id} – Daten bleiben erhalten (Ordner apps/<id> im Pool bzw. appdata/<id> auf der Systemplatte).
 func (s *Server) handleRemoveApp(w http.ResponseWriter, r *http.Request) {
 	if !s.appsReady(w) {
 		return

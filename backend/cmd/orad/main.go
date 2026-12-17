@@ -195,12 +195,13 @@ func run(args []string) int {
 	// App-Store.
 	appsSvc := &apps.Service{
 		Store: st, Run: runner, Storage: storageSvc, Log: log, Events: hub,
-		OnJob:    func(j store.Job) { hub.Publish("job", j) },
-		Dir:      filepath.Join(cfg.DataDir, "apps"),
-		CertDir:  filepath.Join(cfg.DataDir, "tls"),
-		Hostname: hostname,
-		Timezone: sysSvc.Timezone,
-		Reserved: reservedPorts(cfg),
+		OnJob:     func(j store.Job) { hub.Publish("job", j) },
+		Dir:       filepath.Join(cfg.DataDir, "apps"),
+		SystemDir: filepath.Join(cfg.DataDir, "appdata"),
+		CertDir:   filepath.Join(cfg.DataDir, "tls"),
+		Hostname:  hostname,
+		Timezone:  sysSvc.Timezone,
+		Reserved:  reservedPorts(cfg),
 	}
 	if cfg.Dev {
 		devfs := filepath.Join(cfg.DataDir, "devfs")

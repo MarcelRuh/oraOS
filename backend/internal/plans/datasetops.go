@@ -52,7 +52,11 @@ type AppRef struct {
 	Name    string
 	Pool    string // leer = App ohne Daten-Dataset
 	Dataset string // pool/apps/<id>
-	Project sysexec.ComposeProject
+	// DataDir ist der Datenordner einer App auf der Systemplatte (leer =
+	// keiner vorhanden), DataBytes seine Größe.
+	DataDir   string
+	DataBytes uint64
+	Project   sysexec.ComposeProject
 }
 
 // AppPlanParams wird im Plan gespeichert.
@@ -61,6 +65,7 @@ type AppPlanParams struct {
 	Name       string `json:"name"`
 	Pool       string `json:"pool,omitempty"`
 	Dataset    string `json:"dataset,omitempty"`
+	DataDir    string `json:"dataDir,omitempty"`
 	DeleteData bool   `json:"deleteData"`
 }
 
@@ -334,8 +339,14 @@ func (s *Service) PreviewAppRemove(ctx context.Context, a Actor, in AppRemovePar
 	cmds := []sysexec.Cmd{down}
 	locks := []string{"app:" + ref.ID}
 	sum := OpSummary{Target: ref.Name}
-	params := AppPlanParams{ID: ref.ID, Name: ref.Name, DeleteData: in.DeleteData && ref.Dataset != ""}
-	if params.DeleteData {
+	params := AppPlanParams{ID: ref.ID, Name: ref.Name, DeleteData: in.DeleteData && (ref.Dataset != "" || ref.DataDir != "")}
+	if params.DeleteData && ref.Dataset == "" {
+		// Daten auf der Systemplatte: Der App-Dienst löscht den Ordner nach
+		// dem erfolgreichen Plan (AfterSuccess).
+		params.DataDir = ref.DataDir
+		sum.Text = fmt.Sprintf("Die App „%s“ wird gestoppt und entfernt. Ihre Daten auf der Systemplatte (%s) werden unwiderruflich gelöscht.", ref.Name, layout.Size(ref.DataBytes))
+		sum.Warnings = []string{"Das lässt sich nicht rückgängig machen."}
+	} else if params.DeleteData {
 		ds, err := sysexec.ParseDatasetName(ref.Dataset)
 		if err != nil || ds.IsPool() {
 			return nil, errInternal(fmt.Errorf("App-Dataset %q ungültig", ref.Dataset))
@@ -385,7 +396,11 @@ func (s *Service) recheckAppRemove(ctx context.Context, p store.Plan) *Error {
 	if e != nil {
 		return e
 	}
-	if params.DeleteData {
+	if params.DeleteData && params.DataDir != "" {
+		if ref.DataDir != params.DataDir {
+			return newErr(CodeAppNotFound, http.StatusConflict, "Die App hat sich seit der Vorschau verändert. Bitte neu planen.", nil)
+		}
+	} else if params.DeleteData {
 		if ref.Dataset != params.Dataset {
 			return newErr(CodeAppNotFound, http.StatusConflict, "Die App hat sich seit der Vorschau verändert. Bitte neu planen.", nil)
 		}

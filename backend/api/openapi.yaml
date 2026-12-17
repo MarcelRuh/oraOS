@@ -1780,8 +1780,8 @@ components:
         version: { type: string }
         latestVersion: { type: string, description: Version im App-Store, wenn neuer }
         updateAvailable: { type: boolean }
-        pool: { type: string }
-        dataset: { type: string }
+        pool: { type: string, description: "Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter appdata/<id> im Datenordner von orad)" }
+        dataset: { type: string, description: ZFS-Dataset der App-Daten; leer bei Apps auf der Systemplatte }
         ports: { type: object, additionalProperties: { type: integer } }
         webUrl: { type: string, description: Adresse der Weboberfläche der App }
         links:
@@ -1805,7 +1805,7 @@ components:
       additionalProperties: false
       properties:
         catalogId: { type: string }
-        pool: { type: string }
+        pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte" }
         ports: { type: object, additionalProperties: { type: integer } }
         settings: { type: object, additionalProperties: { type: string } }
     CustomAppInstall:
@@ -1815,7 +1815,7 @@ components:
       properties:
         name: { type: string, pattern: "^[a-z][a-z0-9-]{1,30}$" }
         compose: { type: string, maxLength: 65536 }
-        pool: { type: string }
+        pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte" }
     JobStarted:
       type: object
       required: [jobId, job]

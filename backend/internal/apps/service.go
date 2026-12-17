@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -47,6 +48,10 @@ const (
 // EventChanged meldet der Oberfläche geänderte Apps.
 const EventChanged = "apps.changed"
 
+// SystemDisk ist der Speicherort „Systemplatte“: Die Daten liegen dann im
+// Ordner SystemDir/<id> statt in einem ZFS-Dataset (Dataset bleibt leer).
+const SystemDisk = "@system"
+
 // jobTimeout begrenzt einen App-Auftrag (Herunterladen kann dauern).
 const jobTimeout = 90 * time.Minute
 
@@ -67,6 +72,9 @@ type Service struct {
 
 	// Dir ist der Ordner mit den Compose-Projekten (DataDir/apps).
 	Dir string
+	// SystemDir ist der Ordner für App-Daten auf der Systemplatte
+	// (DataDir/appdata). Leer = Apps nur auf einem Speicher-Pool.
+	SystemDir string
 	// CertDir enthält cert.pem und key.pem von oraOS (für Apps mit HTTPS).
 	CertDir string
 	// HostPath wandelt einen Einhängepunkt in einen Ordner auf dem Rechner um
@@ -806,6 +814,12 @@ func (s *Service) checkPool(ctx context.Context, pool string) error {
 	if pool == "" {
 		return svc.Bad("invalid_pool", "Bitte einen Speicherbereich wählen.")
 	}
+	if pool == SystemDisk {
+		if !filepath.IsAbs(s.SystemDir) {
+			return svc.Bad("invalid_pool", "Apps auf der Systemplatte sind hier nicht möglich. Bitte einen Speicherbereich wählen.")
+		}
+		return nil
+	}
 	ds, err := s.Storage.Dataset(ctx, pool)
 	if err != nil {
 		var se *svc.Error
@@ -818,6 +832,49 @@ func (s *Service) checkPool(ctx context.Context, pool string) error {
 		return svc.Bad("invalid_pool", "Bitte einen Speicherbereich (Pool) wählen.")
 	}
 	return nil
+}
+
+// appDataset liefert das Daten-Dataset einer App (leer = Systemplatte).
+func appDataset(pool, id string) string {
+	if pool == SystemDisk {
+		return ""
+	}
+	return pool + "/apps/" + id
+}
+
+// validID prüft eine App-Kennung (Katalog oder eigene App) – sie wird Teil
+// eines Pfads.
+func validID(id string) bool { return idRe.MatchString(id) || customNameRe.MatchString(id) }
+
+// systemDataDir ist der Datenordner einer App auf der Systemplatte.
+func (s *Service) systemDataDir(id string) (string, error) {
+	if !filepath.IsAbs(s.SystemDir) || !validID(id) {
+		return "", svc.Internal("", fmt.Errorf("kein Datenordner auf der Systemplatte für %q", id))
+	}
+	return filepath.Join(s.SystemDir, id), nil
+}
+
+// dataDir legt den Datenordner einer App an (Dataset im Pool oder Ordner
+// auf der Systemplatte) und liefert ihn als Pfad auf dem Rechner.
+func (s *Service) dataDir(ctx context.Context, a plans.Actor, app store.App) (string, error) {
+	if app.Pool == SystemDisk {
+		dir, err := s.systemDataDir(app.ID)
+		if err != nil {
+			return "", err
+		}
+		if err := ensureDir(s.SystemDir, 0o755); err != nil {
+			return "", err
+		}
+		return dir, ensureDir(dir, 0o755)
+	}
+	ds, err := s.Storage.CreateDatasetKind(ctx, a, app.Dataset, 0, "app")
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(ds.Mountpoint) {
+		return "", svc.Internal("", fmt.Errorf("Dataset %s ohne Einhängepunkt", app.Dataset))
+	}
+	return s.hostPath(ds.Mountpoint), nil
 }
 
 // folderPath prüft einen gewählten Ordner (Dataset der Art folder).
@@ -949,7 +1006,7 @@ func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInp
 		return store.App{}, err
 	}
 	app, err := s.Store.CreateApp(ctx, store.App{
-		ID: m.ID, CatalogID: m.ID, Name: m.Name, Pool: in.Pool, Dataset: in.Pool + "/apps/" + m.ID,
+		ID: m.ID, CatalogID: m.ID, Name: m.Name, Pool: in.Pool, Dataset: appDataset(in.Pool, m.ID),
 		Ports: ports, Settings: settings, State: StateInstalling,
 	})
 	if errors.Is(err, store.ErrExists) {
@@ -981,17 +1038,13 @@ func (s *Service) failApp(id, msg string) {
 
 func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
-	ds, err := s.Storage.CreateDatasetKind(ctx, a, app.Dataset, 0, "app")
+	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
 		s.abortInstall(app.ID)
 		return err
 	}
-	if !filepath.IsAbs(ds.Mountpoint) {
-		s.abortInstall(app.ID)
-		return svc.Internal("", fmt.Errorf("Dataset %s ohne Einhängepunkt", app.Dataset))
-	}
 	progress(0.15, "Einstellungen werden geschrieben …")
-	pol, err := s.renderCatalog(ctx, m, app, ds.Mountpoint)
+	pol, err := s.renderCatalog(ctx, m, app, dir)
 	if err == nil {
 		err = s.verify(ctx, app.ID, pol, app.Ports)
 	}
@@ -1083,8 +1136,8 @@ func (s *Service) timezone(ctx context.Context) string {
 }
 
 // renderCatalog legt die Ordner an und schreibt compose.yaml und .env.
-func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App, mount string) (Policy, error) {
-	hostMount := s.hostPath(mount)
+// hostMount ist der Datenordner der App auf dem Rechner.
+func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App, hostMount string) (Policy, error) {
 	if err := ensureDir(hostMount, 0o755); err != nil {
 		return Policy{}, err
 	}
@@ -1306,7 +1359,7 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 		return store.Job{}, err
 	}
 	app, err := s.Store.CreateApp(ctx, store.App{
-		ID: in.Name, Name: in.Name, Custom: true, Pool: in.Pool, Dataset: in.Pool + "/apps/" + in.Name,
+		ID: in.Name, Name: in.Name, Custom: true, Pool: in.Pool, Dataset: appDataset(in.Pool, in.Name),
 		Ports: map[string]int{}, Settings: map[string]string{}, Version: "custom", State: StateInstalling,
 	})
 	if err != nil {
@@ -1326,17 +1379,13 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 
 func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
-	ds, err := s.Storage.CreateDatasetKind(ctx, a, app.Dataset, 0, "app")
+	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
 		s.abortInstall(app.ID)
 		return err
 	}
-	if !filepath.IsAbs(ds.Mountpoint) {
-		s.abortInstall(app.ID)
-		return svc.Internal("", fmt.Errorf("Dataset %s ohne Einhängepunkt", app.Dataset))
-	}
 	progress(0.15, "Compose-Datei wird geprüft …")
-	ports, err := s.renderCustom(ctx, app, compose, s.hostPath(ds.Mountpoint))
+	ports, err := s.renderCustom(ctx, app, compose, dir)
 	if err != nil {
 		s.abortInstall(app.ID)
 		return err
@@ -1481,12 +1530,9 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		return err
 	}
 	progress(0.05, "Speicherplatz wird geprüft …")
-	ds, err := s.Storage.CreateDatasetKind(ctx, a, app.Dataset, 0, "app")
+	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
 		return restore(err)
-	}
-	if !filepath.IsAbs(ds.Mountpoint) {
-		return restore(svc.Internal("", fmt.Errorf("Dataset %s ohne Einhängepunkt", app.Dataset)))
 	}
 	version := app.Version
 	progress(0.15, "Einstellungen werden geschrieben …")
@@ -1499,7 +1545,7 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		if err != nil {
 			return restore(svc.Conflict("app_files_missing", "Die Compose-Datei dieser App fehlt. Bitte die App entfernen und neu einrichten."))
 		}
-		ports, err := s.renderCustom(ctx, app, raw, s.hostPath(ds.Mountpoint))
+		ports, err := s.renderCustom(ctx, app, raw, dir)
 		if err != nil {
 			return restore(err)
 		}
@@ -1524,7 +1570,7 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
 			return restore(err)
 		}
-		pol, err := s.renderCatalog(ctx, m, app, ds.Mountpoint)
+		pol, err := s.renderCatalog(ctx, m, app, dir)
 		if err == nil {
 			err = s.verify(ctx, app.ID, pol, ports)
 		}
@@ -1645,6 +1691,15 @@ func (s *Service) AfterRemovePlan(ctx context.Context, p store.Plan) error {
 	if params.ID == "" {
 		return nil
 	}
+	if params.DeleteData && params.DataDir != "" {
+		// Nur genau den eigenen Datenordner unter SystemDir löschen.
+		dir, err := s.systemDataDir(params.ID)
+		if err != nil || filepath.Clean(params.DataDir) != dir {
+			s.log().Error("Datenordner passt nicht zur App, wird nicht gelöscht", "app", params.ID, "dir", params.DataDir)
+		} else if err := os.RemoveAll(dir); err != nil {
+			s.log().Error("Datenordner konnte nicht gelöscht werden", "app", params.ID, "err", err)
+		}
+	}
 	return s.forget(ctx, params.ID)
 }
 
@@ -1664,7 +1719,33 @@ func (s *Service) AppRef(ctx context.Context, id string) (plans.AppRef, error) {
 	if err != nil {
 		return plans.AppRef{}, err
 	}
-	return plans.AppRef{ID: app.ID, Name: app.Name, Pool: app.Pool, Dataset: app.Dataset, Project: p}, nil
+	ref := plans.AppRef{ID: app.ID, Name: app.Name, Pool: app.Pool, Dataset: app.Dataset, Project: p}
+	if app.Pool == SystemDisk {
+		ref.Pool, ref.Dataset = "", ""
+		if dir, err := s.systemDataDir(app.ID); err == nil {
+			if fi, err := os.Lstat(dir); err == nil && fi.IsDir() {
+				ref.DataDir, ref.DataBytes = dir, dirSize(dir)
+			}
+		}
+	}
+	return ref, nil
+}
+
+// dirSize zählt die Bytes aller Dateien unter dir (Fehler werden übergangen).
+func dirSize(dir string) uint64 {
+	var n uint64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.Type().IsRegular() {
+			if fi, err := d.Info(); err == nil {
+				n += uint64(fi.Size())
+			}
+		}
+		return nil
+	})
+	return n
 }
 
 // InUse nennt die Apps, die einen Pool, ein Dataset oder einen Ordner nutzen

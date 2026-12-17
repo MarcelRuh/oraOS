@@ -1614,7 +1614,9 @@ export interface components {
             /** @description Version im App-Store */
             latestVersion?: string;
             updateAvailable: boolean;
+            /** @description Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter appdata/<id> im Datenordner von orad) */
             pool: string;
+            /** @description ZFS-Dataset der App-Daten; leer bei Apps auf der Systemplatte */
             dataset: string;
             ports: {
                 [key: string]: number;
@@ -1641,6 +1643,7 @@ export interface components {
         };
         AppInstall: {
             catalogId: string;
+            /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte */
             pool: string;
             ports?: {
                 [key: string]: number;
@@ -1652,6 +1655,7 @@ export interface components {
         CustomAppInstall: {
             name: string;
             compose: string;
+            /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte */
             pool: string;
         };
         JobStarted: {

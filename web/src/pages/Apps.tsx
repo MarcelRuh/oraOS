@@ -11,6 +11,9 @@ import { JobProgress } from '../components/JobProgress'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
 
 type Tab = 'installed' | 'store'
+
+// Speicherort „Systemplatte“ (statt eines ZFS-Pools), siehe apps.SystemDisk im Backend.
+const SYSTEM_DISK = '@system'
 type Cat = S['CatalogApp']['category'][number]
 
 const catNames: Record<Cat, [string, string]> = {
@@ -119,7 +122,7 @@ function Installed({ apps, reload }: { apps: S['App'][]; reload: () => void }) {
                       {a.updateAvailable && <Badge tone="info">{t('Update verfügbar', 'Update available')}</Badge>}
                     </p>
                     <p className="text-sm text-stone-500">
-                      {t('Version', 'Version')} {a.version || '–'} · {t('Speicher', 'Storage')} {a.pool}
+                      {t('Version', 'Version')} {a.version || '–'} · {t('Speicher', 'Storage')} {a.pool === SYSTEM_DISK ? t('Systemplatte', 'System disk') : a.pool}
                     </p>
                     {a.message && <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">{a.message}</p>}
                   </div>
@@ -310,7 +313,7 @@ function Store({ onInstalled }: { onInstalled: () => void }) {
 
   return (
     <div className="space-y-4">
-      {pools.data && poolNames.length === 0 && <Alert tone="warn">{t('Apps brauchen einen Speicher für ihre Daten. Lege zuerst unter „Speicher“ einen an.', 'Apps need storage for their data. Create storage first.')}</Alert>}
+      {pools.data && poolNames.length === 0 && <Alert tone="info">{t('Noch kein Speicher-Pool angelegt – Apps speichern ihre Daten dann auf der Systemplatte. Für Schnappschüsse und Ausfallsicherheit lege unter „Speicher“ einen Pool an.', 'No storage pool yet – apps then keep their data on the system disk. Create a pool under “Storage” for snapshots and redundancy.')}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setFilter('')} className={cx('ora-press rounded-sm px-3 py-1.5 font-display text-[0.7rem] tracking-[0.12em] uppercase ring-1', filter === '' ? 'ora-fill text-white ring-transparent shadow-[0_0_14px_-4px_rgb(255_0_110/0.7)]' : 'ring-stone-300 hover:bg-stone-100 dark:ring-ora-purple/30 dark:hover:bg-ora-purple/15')}>
           {t('Alle', 'All')}
@@ -321,7 +324,7 @@ function Store({ onInstalled }: { onInstalled: () => void }) {
           </button>
         ))}
         <span className="flex-1" />
-        <Button size="sm" icon="plus" disabled={poolNames.length === 0} onClick={() => setCustom(true)}>
+        <Button size="sm" icon="plus" disabled={pools.loading} onClick={() => setCustom(true)}>
           {t('Eigene App (Compose)', 'Custom app (Compose)')}
         </Button>
       </div>
@@ -346,7 +349,7 @@ function Store({ onInstalled }: { onInstalled: () => void }) {
                 ) : !a.supported ? (
                   <Badge tone="warn">{t('Auf diesem Gerät nicht möglich', 'Not possible on this device')}</Badge>
                 ) : (
-                  <Button size="sm" variant="primary" icon="download" disabled={poolNames.length === 0} onClick={() => setInstall(a)}>
+                  <Button size="sm" variant="primary" icon="download" disabled={pools.loading} onClick={() => setInstall(a)}>
                     {t('Installieren', 'Install')}
                   </Button>
                 )}
@@ -366,7 +369,7 @@ function Store({ onInstalled }: { onInstalled: () => void }) {
 
 function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; pools: string[]; onClose: () => void; onDone: () => void }) {
   const { t, lang } = usePrefs()
-  const [pool, setPool] = useState(pools[0] ?? '')
+  const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
   const [ports, setPorts] = useState<Record<string, string>>(() => Object.fromEntries(app.ports.filter((p) => !p.fixed).map((p) => [p.name, String(p.suggested || p.default)])))
   const [settings, setSettings] = useState<Record<string, string>>(() => Object.fromEntries(app.settings.filter((s) => !s.generate).map((s) => [s.key, s.default])))
   const [busy, setBusy] = useState(false)
@@ -426,15 +429,7 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
         <>
           <p className="text-sm text-stone-600 dark:text-stone-400">{lang === 'en' ? app.descriptionEn : app.description}</p>
           {(lang === 'en' ? app.notesEn : app.notes) && <Alert tone="info">{lang === 'en' ? app.notesEn : app.notes}</Alert>}
-          {pools.length > 1 && (
-            <Field label={t('Daten speichern auf', 'Store data on')} htmlFor="app-pool">
-              <Select id="app-pool" value={pool} onChange={(e) => setPool(e.target.value)}>
-                {pools.map((p) => (
-                  <option key={p}>{p}</option>
-                ))}
-              </Select>
-            </Field>
-          )}
+          <StoragePicker id="app-pool" pools={pools} value={pool} onChange={setPool} />
           {app.settings.filter((s) => !s.generate).map((s) => (
             <TextField
               key={s.key}
@@ -474,7 +469,7 @@ function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClose: () 
   const { t } = usePrefs()
   const [name, setName] = useState('')
   const [compose, setCompose] = useState('')
-  const [pool, setPool] = useState(pools[0] ?? '')
+  const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [jobId, setJobId] = useState('')
@@ -526,15 +521,7 @@ function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClose: () 
             maxLength={31}
             onChange={(e) => setName(e.target.value.toLowerCase())}
           />
-          {pools.length > 1 && (
-            <Field label={t('Daten speichern auf', 'Store data on')} htmlFor="custom-pool">
-              <Select id="custom-pool" value={pool} onChange={(e) => setPool(e.target.value)}>
-                {pools.map((p) => (
-                  <option key={p}>{p}</option>
-                ))}
-              </Select>
-            </Field>
-          )}
+          <StoragePicker id="custom-pool" pools={pools} value={pool} onChange={setPool} />
           <Field label="docker-compose.yml" htmlFor="custom-compose" hint={t('Ordner-Angaben wie ./data werden in den App-Ordner auf dem Speicher gelegt.', 'Paths like ./data are placed in the app folder on the storage.')}>
             <TextArea id="custom-compose" rows={14} spellCheck={false} className="font-mono text-xs" value={compose} onChange={(e) => setCompose(e.target.value)} />
           </Field>
@@ -542,5 +529,29 @@ function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClose: () 
         </>
       )}
     </Modal>
+  )
+}
+
+// Auswahl, wo die App ihre Daten ablegt: ein Speicher-Pool oder die Systemplatte.
+function StoragePicker({ id, pools, value, onChange }: { id: string; pools: string[]; value: string; onChange: (v: string) => void }) {
+  const { t } = usePrefs()
+  const options = [...pools, SYSTEM_DISK]
+  return (
+    <>
+      <Field label={t('Daten speichern auf', 'Store data on')} htmlFor={id}>
+        <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+          {options.map((p) => (
+            <option key={p} value={p}>
+              {p === SYSTEM_DISK ? t('Systemplatte', 'System disk') : p}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {value === SYSTEM_DISK && (
+        <p className="text-xs text-stone-500">
+          {t('Auf der Systemplatte gibt es keine Schnappschüsse und keine Ausfallsicherheit – für wichtige Daten besser einen Speicher-Pool nutzen.', 'The system disk has no snapshots and no redundancy – better use a storage pool for important data.')}
+        </p>
+      )}
+    </>
   )
 }

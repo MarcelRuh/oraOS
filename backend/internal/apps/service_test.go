@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -433,6 +434,91 @@ func TestRemoveKeepsData(t *testing.T) {
 	}
 	if _, err := e.s.Remove(ctx, admin, "nope"); status(err) != 404 {
 		t.Errorf("unbekannte App: %v", err)
+	}
+}
+
+func TestSystemDisk(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	in := InstallInput{CatalogID: "nextcloud", Pool: SystemDisk, Settings: settingsFor["nextcloud"]}
+	if _, err := e.s.Install(ctx, admin, in); status(err) != 400 {
+		t.Fatalf("ohne SystemDir: %v", err)
+	}
+	e.s.SystemDir = filepath.Join(e.tmp, "appdata")
+	dir := filepath.Join(e.s.SystemDir, "nextcloud")
+
+	e.mustDone(t)(e.s.Install(ctx, admin, in))
+	a := e.app(t, "nextcloud")
+	if a.Pool != SystemDisk || a.Dataset != "" || a.State != StateRunning {
+		t.Fatalf("App = %+v", a)
+	}
+	if _, err := e.stor.Dataset(ctx, "tank/apps/nextcloud"); status(err) != 404 {
+		t.Errorf("Dataset angelegt: %v", err)
+	}
+	secrets, err := os.ReadFile(filepath.Join(dir, secretsFile))
+	if err != nil || len(secrets) == 0 {
+		t.Fatalf("Geheimnisse: %v", err)
+	}
+	env, _ := os.ReadFile(filepath.Join(e.s.Dir, "nextcloud", ".env"))
+	if !strings.Contains(string(env), dir+"/") {
+		t.Errorf(".env nutzt den Ordner nicht:\n%s", env)
+	}
+	e.mustDone(t)(e.s.Action(ctx, admin, "nextcloud", "update"))
+
+	// Entfernen ohne Daten: Ordner bleibt, Neuinstallation nutzt ihn weiter.
+	e.mustDone(t)(e.s.Remove(ctx, admin, "nextcloud"))
+	e.mustDone(t)(e.s.Install(ctx, admin, in))
+	if again, _ := os.ReadFile(filepath.Join(dir, secretsFile)); string(again) != string(secrets) {
+		t.Error("Geheimnisse haben sich geändert")
+	}
+
+	ref, err := e.s.AppRef(ctx, "nextcloud")
+	if err != nil || ref.DataDir != dir || ref.DataBytes == 0 || ref.Dataset != "" || ref.Pool != "" {
+		t.Fatalf("AppRef = %+v, %v", ref, err)
+	}
+
+	// Ein fremder Ordner im Plan wird nie gelöscht.
+	other := filepath.Join(e.tmp, "fremd")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(dataDir string) store.Plan {
+		b, _ := json.Marshal(plans.AppPlanParams{ID: "nextcloud", Name: "Nextcloud", DataDir: dataDir, DeleteData: true})
+		return store.Plan{Action: plans.ActionAppRemove, Params: b}
+	}
+	if err := e.s.composeDown(ctx, "nextcloud"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.AfterRemovePlan(ctx, plan(other)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("fremder Ordner wurde gelöscht")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Error("Datenordner wurde trotz falschem Plan gelöscht")
+	}
+
+	// Mit passendem Plan sind die Daten weg.
+	e.mustDone(t)(e.s.Install(ctx, admin, in))
+	if err := e.s.composeDown(ctx, "nextcloud"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.AfterRemovePlan(ctx, plan(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Datenordner noch da: %v", err)
+	}
+	if _, err := e.s.Get(ctx, "nextcloud", ""); status(err) != 404 {
+		t.Errorf("App noch eingetragen: %v", err)
+	}
+
+	// Eigene App auf der Systemplatte.
+	e.mustDone(t)(e.s.InstallCustom(ctx, admin, CustomInput{Name: "meine-seite", Compose: customCompose, Pool: SystemDisk}))
+	env, _ = os.ReadFile(filepath.Join(e.s.Dir, "meine-seite", ".env"))
+	if !strings.Contains(string(env), filepath.Join(e.s.SystemDir, "meine-seite")) {
+		t.Errorf(".env der eigenen App:\n%s", env)
 	}
 }
 

@@ -367,3 +367,60 @@ func TestAppRemove(t *testing.T) {
 		t.Fatalf("Auftrag %s: %s", j.State, j.Error)
 	}
 }
+
+func TestAppRemoveSystemDisk(t *testing.T) {
+	e := newEnv(t)
+	e.withDatasets()
+	ctx := context.Background()
+
+	proj, err := sysexec.ParseComposeProject("oraos-jellyfin", "/var/lib/oraos/apps/jellyfin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := "/var/lib/oraos/appdata/jellyfin"
+	e.svc.AppInfo = func(_ context.Context, id string) (AppRef, error) {
+		return AppRef{ID: id, Name: "Jellyfin", DataDir: dir, DataBytes: 2048, Project: proj}, nil
+	}
+	pv, err := e.svc.PreviewAppRemove(ctx, e.admin, AppRemoveParams{ID: "jellyfin", DeleteData: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmds := strs(e.planCmds(pv.ID), false)
+	if !contains(cmds, "down") || contains(cmds, "destroy") {
+		t.Errorf("Befehle %v", cmds)
+	}
+	var params AppPlanParams
+	if err := json.Unmarshal(e.plan(pv.ID).Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if !params.DeleteData || params.DataDir != dir || params.Dataset != "" {
+		t.Errorf("Parameter %+v", params)
+	}
+	if !strings.Contains(string(pv.Summary), "Systemplatte") {
+		t.Errorf("Zusammenfassung %s", pv.Summary)
+	}
+
+	// Der Ordner hat sich seit der Vorschau geändert: neu planen.
+	dir = "/var/lib/oraos/appdata/anders"
+	if rerr := e.svc.recheckAppRemove(ctx, e.plan(pv.ID)); rerr == nil {
+		t.Error("geänderter Datenordner wurde nicht bemerkt")
+	}
+	dir = "/var/lib/oraos/appdata/jellyfin"
+	if j := e.run(pv); j.State != store.JobDone {
+		t.Fatalf("Auftrag %s: %s", j.State, j.Error)
+	}
+
+	// Ohne Daten-Ordner gibt es nichts zu löschen.
+	dir = ""
+	pv, err = e.svc.PreviewAppRemove(ctx, e.admin, AppRemoveParams{ID: "jellyfin", DeleteData: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	params = AppPlanParams{}
+	if err := json.Unmarshal(e.plan(pv.ID).Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if params.DeleteData || params.DataDir != "" {
+		t.Errorf("Parameter ohne Ordner %+v", params)
+	}
+}
