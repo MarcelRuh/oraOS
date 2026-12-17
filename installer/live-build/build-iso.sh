@@ -9,11 +9,17 @@
 #   oraos-<VERSION>-amd64.iso.sha256   – Prüfsumme
 #
 # Inhalt der ISO:
-#   - Debian 13 mit oraOS, Samba, Avahi, Docker und ZFS (Modul vorab übersetzt)
-#   - Debian-Installer (grafisch), Standard-Eintrag im Startmenü:
-#     „oraOS installieren“. Er kopiert das fertige System auf die gewählte Platte.
+#   - Debian 13 mit oraOS, Samba, Avahi, Docker und ZFS (Quelltext, übersetzt
+#     wird auf dem Zielrechner)
+#   - eigener oraOS-Installer (Standard-Eintrag im Startmenü „oraOS
+#     installieren“, Kernel-Parameter oraos.install): orad installer zeigt die
+#     Installer-Oberfläche auf dem Bildschirm (Kiosk: cage + cog) und – mit
+#     Zugangscode – per HTTPS im Netzwerk. Er kopiert das fertige System auf
+#     die gewählte Platte.
 #   - „Rettungssystem“ (Live-System ohne Installation): nur Konsole,
 #     orad und SSH starten dort nicht (Test: Kernel-Parameter oraos.live).
+#   - Startmenüs (GRUB für UEFI, syslinux für BIOS) und Startbild im ora-Stil:
+#     config/bootloaders/
 #
 # Braucht: root, live-build, ca. 8 GB freien Platz und Internet (Debian-Spiegel).
 # ORAOS_ISO_CONFIG_ONLY=1 erzeugt nur die live-build-Konfiguration (Prüfung).
@@ -46,6 +52,10 @@ if [[ -d $work/config ]]; then
 	rm -rf "$work/config"
 fi
 
+# Kernel-Parameter aller Einträge im Startmenü (oraos.install fügen die
+# Menüs selbst hinzu: config/bootloaders/).
+append="boot=live components hostname=oraos username=oraos locales=de_DE.UTF-8 keyboard-layouts=de timezone=Europe/Berlin"
+
 cd "$work"
 say "live-build-Konfiguration in $work (oraOS $version)"
 lb config \
@@ -56,8 +66,7 @@ lb config \
 	--security true \
 	--updates true \
 	--binary-images iso-hybrid \
-	--debian-installer live \
-	--debian-installer-gui true \
+	--debian-installer none \
 	--apt-recommends false \
 	--apt-indices false \
 	--linux-packages "linux-image linux-headers" \
@@ -66,14 +75,15 @@ lb config \
 	--memtest none \
 	--checksums sha256 \
 	--zsync false \
-	--bootappend-live "boot=live components hostname=oraos username=oraos locales=de_DE.UTF-8 keyboard-layouts=de timezone=Europe/Berlin" \
+	--bootappend-live "$append" \
+	--bootappend-live-failsafe "$append nomodeset noapic noapm nomce nosplash" \
 	--iso-application "oraOS" \
 	--iso-publisher "oraOS-Projekt" \
 	--iso-volume "oraOS ${version:0:26}" \
 	--image-name "oraos-$version" \
 	>/dev/null
 
-# Eigene Dateien: Paketliste, Installer-Antworten (preseed), Hook.
+# Eigene Dateien: Paketliste, Hooks, Startmenüs und Startbild.
 cp -a "$here/config/." "$work/config/"
 chmod 0755 "$work"/config/hooks/normal/*.hook.*
 
@@ -82,31 +92,22 @@ mkdir -p "$work/config/packages.chroot"
 cp "$deb" "$work/config/packages.chroot/"
 
 # --- Startmenü: „oraOS installieren“ ist der Standard ----------------------
-# Vorlagen von live-build kopieren und anpassen. Jede Änderung wird geprüft,
-# damit eine neue live-build-Version nicht unbemerkt das Menü verändert.
+# Die Menüs liegen fertig in config/bootloaders/ (ersetzen die Vorlagen von
+# live-build). Hier nur die Version ins Startbild schreiben und prüfen, dass
+# der Installer der Standard ist.
 bl="$work/config/bootloaders"
-mkdir -p "$bl"
-cp -a /usr/share/live/build/bootloaders/{isolinux,syslinux_common,grub-pc} "$bl/"
-
-edit() { # edit DATEI SED-AUSDRUCK ERWARTETER-TEXT
-	sed -i -e "$2" "$1"
-	grep -qF -- "$3" "$1" || die "Startmenü-Vorlage hat sich geändert: $1 (erwartet: $3)"
+sed -i "s|@ORAOS_VERSION@|$version|g" "$bl/splash.svg"
+need() { # need DATEI TEXT
+	grep -qF -- "$2" "$1" || die "Startmenü: $1 enthält nicht: $2"
 }
-# BIOS (syslinux/isolinux) – ohne Umlaute, die Schrift dort kennt keine.
-edit "$bl/syslinux_common/live.cfg.in" \
-	'/menu default/d; s/\^Live system (@FLAVOUR@)/^Rettungssystem (ohne Installation)/; s/Live system (@FLAVOUR@ fail-safe mode)/Rettungssystem (abgesicherter Modus)/' \
-	'Rettungssystem (ohne Installation)'
-if grep -q 'menu default' "$bl/syslinux_common/live.cfg.in"; then die "live.cfg.in: Standard-Eintrag nicht entfernt"; fi
-edit "$bl/syslinux_common/install_gui.cfg" \
-	'0,/menu label Start ^installer$/s//menu label oraOS ^installieren\n\tmenu default/; s/menu label Start installer with ^speech synthesis/menu label oraOS installieren mit ^Sprachausgabe/' \
-	'menu label oraOS ^installieren'
-grep -q 'menu default' "$bl/syslinux_common/install_gui.cfg" || die "install_gui.cfg: Standard-Eintrag fehlt"
-edit "$bl/syslinux_common/menu.cfg" "s/^menu title Boot menu/menu title oraOS $version/" "menu title oraOS"
-# UEFI (GRUB)
-edit "$bl/grub-pc/install_start_gui.cfg" \
-	"s/^menuentry 'Start installer' --hotkey=i {/menuentry 'oraOS installieren' --hotkey=i --id oraos-install {/; s/^menuentry 'Start installer with speech synthesis'/menuentry 'oraOS installieren mit Sprachausgabe'/" \
-	"--id oraos-install"
-edit "$bl/grub-pc/config.cfg" 's/^set default=0$/set default=oraos-install/' 'set default=oraos-install'
+need "$bl/grub-pc/grub.cfg" "--id oraos-install "
+need "$bl/grub-pc/grub.cfg" "oraos.install"
+need "$bl/grub-pc/config.cfg" "set default=oraos-install"
+need "$bl/syslinux_common/live.cfg.in" "oraos.install"
+need "$bl/syslinux_common/live.cfg.in" "menu default"
+need "$bl/isolinux/isolinux.cfg" "include menu.cfg"
+need "$bl/splash.svg" "$version"
+if grep -q "@ORAOS_VERSION@" "$bl/splash.svg"; then die "Startbild: Version nicht eingesetzt"; fi
 
 # --- Bauen -------------------------------------------------------------------
 if [[ -n ${ORAOS_ISO_CONFIG_ONLY:-} ]]; then

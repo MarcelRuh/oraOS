@@ -14,7 +14,7 @@
       `ORAOS_BASE_URL=file:///pfad/zu/dist bash install.sh`
   - `render.sh` – setzt den Repository-Namen ein und ergänzt `SHA256SUMS`
     (`make install-script REPO=owner/name`).
-- `live-build/` – Installations-ISO mit grafischem Debian-Installer (siehe live-build/README.md)
+- `live-build/` – Installations-ISO mit eigenem grafischem oraOS-Installer (siehe live-build/README.md)
   (`make iso VERSION=X.Y.Z`; im Release automatisch über `.github/workflows/iso.yml`)
 
 Test: `make test-package VERSION=X.Y.Z` installiert Paket und Skript in einem

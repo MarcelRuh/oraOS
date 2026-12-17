@@ -879,8 +879,9 @@ func (in *Installer) stepCopy(ctx context.Context, j *job) error {
 	return err
 }
 
-// imageSize liest die entpackte Größe des Systemabbilds (live-build legt
-// sie als live/filesystem.size ab; 0 = unbekannt).
+// imageSize liest die entpackte Größe des Systemabbilds aus
+// live/filesystem.size (legt der Binary-Hook 7100-oraos-size an, live-build
+// selbst nur bei ext-Abbildern); 0 = unbekannt.
 func (in *Installer) imageSize() uint64 {
 	b, err := os.ReadFile(filepath.Join(in.env.Medium, "live", "filesystem.size"))
 	if err != nil {

@@ -1,0 +1,70 @@
+# oraOS GRUB-Theme (800x600, ora-Design).
+# Hintergrund: splash.png, von live-build aus config/bootloaders/splash.svg
+# gerendert. Menue-Rahmen und Auswahl sind 9-teilige Pixmaps (menu_*.png,
+# select_*.png). Nur ASCII-Texte, Schrift ist die Unifont aus dem ISO.
+
+desktop-image: "../splash.png"
+desktop-color: "#0a0a0f"
+title-text: ""
+title-font: "Unifont Regular 16"
+title-color: "#ffffff"
+message-font: "Unifont Regular 16"
+message-color: "#c8c8da"
+message-bg-color: "#0a0a0f"
+terminal-font: "Unifont Regular 16"
+terminal-box: "menu_*.png"
+
++ boot_menu {
+	left = 50%-220
+	width = 440
+	top = 246
+	height = 220
+	item_font = "Unifont Regular 16"
+	selected_item_font = "Unifont Regular 16"
+	item_color = "#a0a0b8"
+	selected_item_color = "#ffffff"
+	item_height = 28
+	item_padding = 4
+	item_spacing = 6
+	icon_width = 0
+	icon_height = 0
+	item_icon_space = 10
+	menu_pixmap_style = "menu_*.png"
+	selected_item_pixmap_style = "select_*.png"
+	scrollbar = false
+}
+
++ progress_bar {
+	id = "__timeout__"
+	left = 50%-160
+	top = 484
+	width = 320
+	height = 4
+	show_text = false
+	fg_color = "#ff006e"
+	bg_color = "#1c1c2b"
+	border_color = "#1c1c2b"
+}
+
++ label {
+	id = "__timeout__"
+	left = 0
+	top = 496
+	width = 100%
+	height = 20
+	align = "center"
+	color = "#8888aa"
+	font = "Unifont Regular 16"
+	text = "Automatischer Start in %d s"
+}
+
++ label {
+	left = 0
+	top = 540
+	width = 100%
+	height = 20
+	align = "center"
+	color = "#5e5e7c"
+	font = "Unifont Regular 16"
+	text = "Pfeiltasten: Auswahl  |  Enter: Starten  |  e: Bearbeiten  |  c: Konsole"
+}

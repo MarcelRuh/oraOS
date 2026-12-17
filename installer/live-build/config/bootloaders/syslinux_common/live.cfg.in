@@ -1,0 +1,24 @@
+label oraos-install
+	menu label oraOS ^installieren
+	menu default
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ oraos.install quiet
+
+label oraos-install-safe
+	menu label oraOS installieren (sicherer ^Grafikmodus)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ oraos.install nomodeset
+
+label oraos-rescue
+	menu label ^Rettungssystem (ohne Installation)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@
+
+label oraos-rescue-safe
+	menu label Rettungssystem (^abgesicherter Modus)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE_FAILSAFE@

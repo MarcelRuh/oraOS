@@ -93,9 +93,11 @@ jobs:
           1. \`oraos-${VERSION}-amd64.iso\` und \`oraos-${VERSION}-amd64.iso.sha256\` laden
              und prüfen: \`sha256sum -c oraos-${VERSION}-amd64.iso.sha256\`
           2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher).
-          3. Vom Stick starten und **„oraOS installieren“** wählen. Gefragt werden nur
-             Benutzerkonto und Zielplatte – **die Zielplatte wird komplett gelöscht.**
-             Ein Netzwerkkabel muss stecken.
+          3. Vom Stick starten – **„oraOS installieren“** ist vorausgewählt. Der
+             oraOS-Installer erscheint auf dem Bildschirm (oder im Browser eines anderen
+             Rechners unter \`https://<IP>\` mit dem angezeigten Zugangscode). Gefragt
+             werden Rechnername, Benutzerkonto und Zielplatte – **die Zielplatte wird
+             komplett gelöscht.**
 
           Die ISO wird etwa eine Stunde nach diesem Release automatisch ergänzt.
           Secure Boot bitte ausschalten (oder den Schlüssel freigeben, siehe

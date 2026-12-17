@@ -130,6 +130,16 @@ make itest-clean        # Image und Protokolle löschen
 
 Einzelheiten zum Prüfumfang stehen in [`tests/integration/README.md`](../../tests/integration/README.md).
 
+## Installations-ISO testen (`oraos-isotest.sh`)
+
+`oraos-isotest.sh ISO [ARBEITSORDNER]` prüft die fertige ISO von Anfang bis Ende. Die CI führt den Test nach jedem ISO-Bau aus (`.github/workflows/iso.yml`).
+
+1. **Installer starten:** QEMU startet die ISO mit `oraos.install` und dem festen Zugangscode `ABCD-2345`. Als Ziel dient eine leere 12-GiB-Platte (virtio, Seriennummer `ORATEST1`).
+2. **Installieren:** Der Test spricht die Installer-API aus der Ferne an, genau wie die Weboberfläche. Er prüft, dass Anfragen ohne Sitzung, mit falschem Code oder mit falscher Bestätigung abgewiesen werden. Danach installiert er oraOS und gibt das Protokoll fortlaufend aus.
+3. **Installiertes System starten:** Die Platte startet ohne ISO, zuerst mit BIOS und, wenn OVMF vorhanden ist, auch mit UEFI. In beiden Fällen muss `/api/v1/health` antworten.
+
+Gebraucht werden `qemu-system-x86`, `qemu-utils`, `xorriso`, `curl` und `python3`, für UEFI zusätzlich `ovmf`. Mit KVM dauert ein Lauf etwa 10 Minuten, unter TCG deutlich länger. `ORAOS_ISOTEST_BOOT="bios"` beschränkt Schritt 3 auf das BIOS, ein leerer Wert lässt ihn weg. Protokolle (Konsole, Installationsprotokoll, API-Antworten) bleiben im Arbeitsordner.
+
 ## Was die Provisionierung prüft
 
 `provision-guest.sh` läuft als root im Gast, prüft Debian-Version, Virtualisierung und die sechs sichtbaren Festplatten. Es ergänzt die Paketquellen, installiert die NAS-Werkzeuge und lädt das ZFS-Kernelmodul. Das kann beim ersten Mal einige Minuten dauern. Falls Debian inzwischen einen neueren Kernel installiert hat und sich ZFS im laufenden Kernel nicht laden lässt, den Gast neu starten und denselben Provisionierungsbefehl wiederholen.

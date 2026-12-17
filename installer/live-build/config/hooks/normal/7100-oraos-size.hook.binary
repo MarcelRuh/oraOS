@@ -1,0 +1,45 @@
+#!/bin/sh
+# Schreibt live/filesystem.size: den Platzbedarf des Systemabbilds auf ext4
+# (Dateigrößen auf 4-KiB-Blöcke gerundet, je Ordner ein Block). Der Installer
+# zeigt damit beim Kopieren den Fortschritt an. live-build legt die Datei nur
+# für ext-Abbilder an, nicht für squashfs.
+# Läuft im Ordner binary/; unsquashfs gibt es im Live-System (../chroot),
+# nicht unbedingt auf dem Build-Rechner.
+set -e
+
+fail() {
+	echo "oraos-hook: $*" >&2
+	exit 1
+}
+
+img=live/filesystem.squashfs
+[ -s "$img" ] || fail "$img fehlt"
+
+if command -v unsquashfs >/dev/null 2>&1; then
+	list=$(unsquashfs -lln "$img")
+else
+	[ -x ../chroot/usr/bin/unsquashfs ] || fail "unsquashfs fehlt (weder Build-Rechner noch ../chroot)"
+	# Hardlink statt Kopie oder Mount: gleicher Ordnerbaum, kostet keinen Platz.
+	link=../chroot/oraos-size.squashfs
+	rm -f "$link"
+	ln "$img" "$link"
+	list=$(chroot ../chroot unsquashfs -lln /oraos-size.squashfs) || {
+		rm -f "$link"
+		fail "unsquashfs im Chroot fehlgeschlagen"
+	}
+	rm -f "$link"
+fi
+
+size=$(printf '%s\n' "$list" | awk '
+	$1 ~ /^-/ { s += int(($3 + 4095) / 4096) * 4096; n++; next }
+	$1 ~ /^d/ { s += 4096 }
+	END { if (n > 0) printf "%.0f\n", s }')
+
+# Plausibel: mindestens 256 MiB (ein Debian-Grundsystem ist deutlich größer).
+case "$size" in
+'' | *[!0-9]*) fail "Größe des Systemabbilds nicht bestimmbar" ;;
+esac
+[ "$size" -ge 268435456 ] || fail "Systemabbild unplausibel klein ($size Bytes)"
+
+echo "$size" >live/filesystem.size
+echo "oraos-hook: live/filesystem.size = $size Bytes"

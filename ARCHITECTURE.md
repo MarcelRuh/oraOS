@@ -720,11 +720,22 @@ pro App snapshotten.
   `ORAOS_NO_ZFS=1`, `ORAOS_NO_DOCKER=1`, `ORAOS_BASE_URL=…` (Tests).
   Aktualisieren geht auch, indem man das Skript erneut ausführt.
 - **Installations-ISO** (`installer/live-build/`): Debian 13 mit oraOS, gebaut
-  mit live-build. Startmenü „oraOS installieren“ (Debian-Installer mit
-  Preseed: fragt nur Konto, Passwort und Zielplatte; die Zielplatte wird nie
-  vorbelegt) und „Rettungssystem“ (Live-Konsole, ohne `orad`/SSH). Das
-  ZFS-Modul wird nicht mitgeliefert (CDDL), sondern am Ende der Installation
-  per DKMS auf dem Rechner gebaut. SSH-Schlüssel, Maschinen-ID und
+  mit live-build, ohne Debian-Installer. Startmenüs (GRUB für UEFI, isolinux
+  für BIOS) und Startbild im ora-Stil (`config/bootloaders/`). Standard ist
+  „oraOS installieren“: Kernel-Parameter `oraos.install` startet
+  `orad installer` (`backend/internal/installer/`, Oberfläche
+  `web/src/installer/`) – am Bildschirm in einem Kiosk-Browser (cage + cog,
+  `http://127.0.0.1:8090`, nur Loopback), im Netzwerk über HTTPS (Port 443,
+  eigenes Zertifikat) mit Zugangscode (≈ 40 Bit, Rate-Limit; `oraos.code=`
+  gibt ihn vor, `oraos.noremote` schaltet den Fernzugriff ab). Gefragt werden
+  Rechnername, Zeitzone, Tastatur, Konto und Zielplatte; die Zielplatte wird
+  nie vorbelegt und per Seriennummer bestätigt (Regel 2). Ablauf: GPT
+  (BIOS-Boot, ESP, ext4) → squashfs des Mediums kopieren → Konfiguration,
+  Live-Pakete/Kiosk entfernen, Konto anlegen → DKMS, initramfs, GRUB für BIOS
+  und UEFI (`--removable`). Kein Internet nötig. „Rettungssystem“ ist eine
+  Live-Konsole ohne `orad`/SSH/Installer. Das ZFS-Modul wird nicht
+  mitgeliefert (CDDL), sondern am Ende der Installation per DKMS auf dem
+  Rechner gebaut. SSH-Schlüssel, Maschinen-ID und
   dkms-Schlüssel werden beim Bauen entfernt und auf jedem Rechner neu erzeugt.
   `.github/workflows/iso.yml` baut die ISO im Release und startet sie in QEMU
   (Gesundheitsprüfung der Weboberfläche, Prüfung des Startmenüs).

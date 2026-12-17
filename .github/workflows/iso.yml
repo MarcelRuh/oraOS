@@ -169,11 +169,23 @@ jobs:
         run: |
           set -euo pipefail
           iso=$(ls dist/oraos-*-amd64.iso)
-          xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg /tmp/grub.cfg \
-            -extract /boot/grub/config.cfg /tmp/config.cfg -extract /boot/grub/install_start.cfg /tmp/install_start.cfg 2>/dev/null
+          xorriso -osirrox on -indev "$iso" \
+            -extract /boot/grub/grub.cfg /tmp/grub.cfg \
+            -extract /boot/grub/config.cfg /tmp/config.cfg \
+            -extract /isolinux/live.cfg /tmp/live.cfg \
+            -extract /boot/grub/splash.png /tmp/grub-splash.png \
+            -extract /isolinux/splash.png /tmp/isolinux-splash.png 2>/dev/null
           grep -q 'set default=oraos-install' /tmp/config.cfg
-          grep -q "menuentry 'oraOS installieren' --hotkey=i --id oraos-install" /tmp/install_start.cfg
+          grep -q "menuentry 'oraOS installieren' --hotkey=i --id oraos-install" /tmp/grub.cfg
+          grep -q 'oraos.install' /tmp/grub.cfg
           grep -q 'Rettungssystem (ohne Installation)' /tmp/grub.cfg
+          grep -q 'oraos.install' /tmp/live.cfg
+          if grep -qi 'live system' /tmp/grub.cfg /tmp/live.cfg; then
+            echo "::error::Startmenü enthält noch Einträge von live-build"; exit 1
+          fi
+          if xorriso -indev "$iso" -find /boot/grub /isolinux -name 'install*.cfg' 2>/dev/null | grep -q .; then
+            echo "::error::Debian-Installer-Menü in der ISO"; exit 1
+          fi
           echo "Startmenü in Ordnung."
 
       - name: QEMU beenden
@@ -181,11 +193,20 @@ jobs:
         run: |
           if [ -f qemu.pid ]; then kill "$(cat qemu.pid)" 2>/dev/null || true; fi
 
+      - name: Test – oraOS installieren, danach mit BIOS und UEFI starten
+        timeout-minutes: 75
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -q --no-install-recommends qemu-utils ovmf >/dev/null
+          sudo mkdir -p "$WORK/isotest" && sudo chown "$(id -u):$(id -g)" "$WORK/isotest"
+          scripts/vm/oraos-isotest.sh "$(ls dist/oraos-*-amd64.iso)" "$WORK/isotest"
+
       - name: Protokolle sichern (bei Fehler)
         if: failure()
         run: |
           mkdir -p logs
           cp serial.log logs/ 2>/dev/null || true
+          cp "$WORK"/isotest/*.log "$WORK"/isotest/*.json logs/ 2>/dev/null || true
           sudo cp "$WORK/w/build.log" logs/ 2>/dev/null || true
           sudo chmod -R a+r logs
 

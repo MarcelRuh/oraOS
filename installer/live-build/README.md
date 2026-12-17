@@ -2,7 +2,8 @@
 
 Baut ein startfähiges Abbild (`oraos-<VERSION>-amd64.iso`) für USB-Sticks und
 virtuelle Maschinen. Es enthält Debian 13 „Trixie“ mit oraOS und allem, was
-oraOS braucht: Samba, Avahi, Docker und ZFS.
+oraOS braucht: Samba, Avahi, Docker und ZFS – und den **eigenen grafischen
+oraOS-Installer** (kein Debian-Installer).
 
 ## Benutzen
 
@@ -11,37 +12,75 @@ oraOS braucht: Samba, Avahi, Docker und ZFS.
 2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher oder
    `sudo dd if=oraos-….iso of=/dev/sdX bs=4M status=progress conv=fsync`).
    **Achtung:** Alles auf dem Stick wird gelöscht.
-3. Vom Stick starten. Im Startmenü ist **„oraOS installieren“** vorausgewählt –
-   mit Enter bestätigen.
-4. Der Installer fragt nur noch:
-   - den Namen und das Passwort für Ihr Konto (bekommt Administratorrechte),
+3. Vom Stick starten (BIOS oder UEFI). Im Startmenü ist
+   **„oraOS installieren“** vorausgewählt – mit Enter bestätigen oder kurz
+   warten.
+4. Der oraOS-Installer erscheint direkt auf dem Bildschirm (Maus und Tastatur
+   genügen). Alternativ von einem anderen Rechner im Netzwerk:
+   `https://<IP-Adresse>` öffnen und den **Zugangscode** eingeben – Adresse,
+   Code und Fingerabdruck des Zertifikats stehen auf dem Bildschirm.
+5. Der Installer fragt:
+   - den Namen des Rechners (Vorschlag `oraos`), Zeitzone und Tastatur,
+   - Name und Passwort Ihres Kontos (Vorschlag `sysadmin`, bekommt `sudo`),
    - die Platte, auf die oraOS kommt – **diese Platte wird vollständig gelöscht**.
-     Nehmen Sie die Systemplatte (z. B. eine kleine SSD), nicht die Datenplatten.
-     Die Datenplatten richten Sie später in der Weboberfläche ein.
-5. Nach dem Neustart zeigt der Bildschirm die Adresse der Weboberfläche
-   (`https://oraos.local` oder die IP-Adresse) und den Einrichtungscode.
+     Zur Bestätigung tippen Sie ihre Seriennummer ein. Nehmen Sie die
+     Systemplatte (z. B. eine kleine SSD, mindestens 8 GB), nicht die
+     Datenplatten – die richten Sie später in der Weboberfläche ein.
+6. Am Ende **„Neu starten“** wählen und den Stick abziehen. Danach zeigt der
+   Bildschirm die Adresse der Weboberfläche (`https://oraos.local` oder die
+   IP-Adresse) und den Einrichtungscode.
 
-Während der Installation braucht der Rechner **Internet per Netzwerkkabel**
-(Debian-Spiegel für Sicherheitsupdates). Sprache, Tastatur (deutsch) und
-Zeitzone (Europe/Berlin) sind fest eingestellt.
-
+Die Installation braucht **kein Internet**: Das System wird vom Stick kopiert.
 Am Ende übersetzt der Installer das ZFS-Modul für den Rechner. Das dauert
 einige Minuten – bitte nicht abbrechen.
 
+Aufteilung der Zielplatte (GPT): 1 MiB BIOS-Boot, 512 MiB EFI-Systempartition,
+Rest ext4 für das System. Eine Swap-Partition gibt es nicht. GRUB wird für
+BIOS und UEFI eingerichtet; die Platte startet also in beiden Modi.
+
+### Startmenü
+
+| Eintrag | Wirkung |
+|---|---|
+| **oraOS installieren** | Standard: grafischer Installer (`oraos.install`) |
+| oraOS installieren (sicherer Grafikmodus) | dasselbe mit `nomodeset` u. a. für schwierige Grafikkarten |
+| Rettungssystem (ohne Installation / abgesicherter Modus) | Konsole vom Stick, siehe unten |
+| Werkzeuge … | UEFI: Firmware-Einstellungen, Medium prüfen · BIOS: Hardware-Erkennung · beide: Neu starten, Ausschalten |
+
+Zusätzliche Kernel-Parameter (im Menü mit `e` bzw. `Tab` ergänzen):
+
+- `oraos.code=ABCD-2345` – Zugangscode vorgeben (8–32 Buchstaben/Ziffern,
+  Bindestriche zählen nicht). Ohne Angabe würfelt der Installer einen.
+- `oraos.noremote` – Fernzugriff abschalten; der Installer ist dann nur am
+  Bildschirm bedienbar.
+
+### Virtuelle Maschinen
+
+Der Installer erkennt Platten an ihrer Seriennummer. VirtIO-Platten haben
+von sich aus keine – bitte eine setzen, sonst sind sie gesperrt:
+
+- Proxmox: Hardware → Festplatte → Erweitert → „Seriennummer“
+- QEMU: `-drive file=disk.qcow2,if=none,id=d0 -device virtio-blk-pci,drive=d0,serial=ORA0001`
+- libvirt: `<serial>ORA0001</serial>` im `<disk>`-Element
+
+SATA- und SCSI-Platten (auch virtuelle) melden meist selbst eine Seriennummer.
+
 ### Secure Boot
 
-Das ZFS-Modul wird auf dem Rechner selbst übersetzt und ist nicht von Debian
-signiert. Bei eingeschaltetem Secure Boot lädt der Kernel es nicht. Entweder
-Secure Boot im BIOS/UEFI ausschalten oder den Schlüssel unter
-`/var/lib/dkms/mok.pub` mit `sudo mokutil --import /var/lib/dkms/mok.pub`
-eintragen (nach dem Neustart im blauen MOK-Menü bestätigen).
+Der Stick und das installierte System starten mit shim und dem von Debian
+signierten GRUB. Das ZFS-Modul wird aber auf dem Rechner selbst übersetzt und
+ist nicht von Debian signiert – bei eingeschaltetem Secure Boot lädt der Kernel
+es nicht. Entweder Secure Boot im BIOS/UEFI ausschalten oder im installierten
+System den Schlüssel eintragen:
+`sudo mokutil --import /var/lib/dkms/mok.pub` (nach dem Neustart im blauen
+MOK-Menü bestätigen).
 
 ### Rettungssystem
 
 Die Einträge **„Rettungssystem“** starten das System direkt vom Stick, ohne
 etwas zu installieren – nur eine Konsole (Benutzer `oraos`, Passwort `live`)
-für Notfälle. oraOS-Dienst und SSH laufen dort nicht. ZFS lässt sich bei
-Bedarf mit `sudo dkms autoinstall && sudo modprobe zfs` nachladen
+für Notfälle. oraOS-Dienst, Installer und SSH laufen dort nicht. ZFS lässt
+sich bei Bedarf mit `sudo dkms autoinstall && sudo modprobe zfs` nachladen
 (braucht einige Minuten).
 
 ## Bauen
@@ -55,26 +94,39 @@ Direkt: `sudo installer/live-build/build-iso.sh dist/oraos_0.1.0_amd64.deb [AUSG
 Mit `ORAOS_ISO_CONFIG_ONLY=1` entsteht nur die live-build-Konfiguration (schnelle Prüfung).
 
 Im Release baut der Workflow `.github/workflows/iso.yml` die ISO in einem
-Debian-13-Container und startet sie testweise in QEMU (Rettungssystem mit
-`oraos.live=1`, Prüfung von `/api/v1/health`).
+Debian-13-Container, prüft die Startmenüs und startet sie testweise in QEMU
+(Rettungssystem mit `oraos.live=1`, Prüfung von `/api/v1/health`).
 
 ## Aufbau
 
 | Datei | Zweck |
 |---|---|
-| `build-iso.sh` | `lb config` mit festen Werten, Startmenü anpassen, `lb build` |
-| `config/package-lists/oraos.list.chroot` | Pakete des Systems (Recommends sind aus) |
-| `config/hooks/normal/7000-oraos.hook.chroot` | prüft das ZFS-Modul, entfernt es und den dkms-Schlüssel, sperrt orad/SSH im Rettungssystem |
-| `config/hooks/normal/7000-oraos-menu.hook.binary` | GRUB-Menü (UEFI) auf Deutsch |
-| `config/includes.installer/preseed.cfg` | Antworten für den Debian-Installer |
+| `build-iso.sh` | `lb config` mit festen Werten (ohne Debian-Installer), Version ins Startbild, `lb build` |
+| `config/package-lists/oraos.list.chroot` | Pakete des Systems und des Installers (Recommends sind aus) |
+| `config/bootloaders/` | Startmenüs im ora-Stil: GRUB (UEFI), isolinux (BIOS), Startbild `splash.svg` |
+| `config/hooks/normal/7000-oraos.hook.chroot` | prüft das ZFS-Modul, entfernt es und den dkms-Schlüssel, sperrt orad/SSH im Rettungssystem, richtet Installer- und Kiosk-Dienst ein |
+| `config/hooks/normal/7000-oraos-menu.hook.binary` | prüft die fertigen Startmenüs (Einträge, Startbild, keine Reste des Debian-Installers) |
+| `config/hooks/normal/7100-oraos-size.hook.binary` | schreibt `live/filesystem.size` (entpackte Größe des Systemabbilds) – daraus berechnet der Installer den Kopierfortschritt; live-build legt die Datei bei squashfs nicht an |
+
+Der Installer selbst ist Teil von orad (`orad installer`, Quelltext in
+`backend/internal/installer/`, Oberfläche in `web/src/installer/`). Er läuft
+nur, wenn die Kernel-Kommandozeile `oraos.install` enthält. Am Bildschirm
+zeigt ihn ein Kiosk-Browser (cage + cog) über `http://127.0.0.1:8090`.
+Im installierten System entfernt der Installer Kiosk, Live-Pakete und seine
+Dienste wieder.
 
 ### Sicherheit
 
 - Keine gemeinsamen Geheimnisse im Abbild: SSH-Schlüssel, Maschinen-ID und der
   dkms-Signaturschlüssel werden beim Bauen entfernt und auf jedem Rechner neu
   erzeugt. TLS-Zertifikat und Einrichtungscode erzeugt orad beim ersten Start.
+- Der Installer erzeugt bei jedem Start ein eigenes TLS-Zertifikat und einen
+  zufälligen Zugangscode (40 Bit). Anmeldeversuche über das Netzwerk sind
+  begrenzt (5 pro Minute je Adresse). Am Bildschirm ist keine Anmeldung nötig –
+  der Kiosk ist nur über Loopback erreichbar.
 - Kein root-Passwort; das erste Konto bekommt `sudo`.
-- Die Zielplatte und das Löschen bestätigt immer die Person selbst – das ist
-  nicht vorbelegt.
+- Die Zielplatte und das Löschen bestätigt immer die Person selbst (Eingabe
+  der Seriennummer) – das ist nicht vorbelegt. Die Platte, von der der
+  Installer läuft, und Platten, die gerade benutzt werden, sind gesperrt.
 - Das fertige ZFS-Modul wird nicht verteilt (Lizenz: ZFS steht unter CDDL,
   Linux unter GPL – wie bei Debian wird nur der Quelltext ausgeliefert).

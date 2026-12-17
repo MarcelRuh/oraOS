@@ -1,24 +1,42 @@
 #!/bin/sh
-# Startmenü (UEFI/GRUB) eindeutschen. Die Einträge des Live-Systems erzeugt
-# live-build im Programmcode, nicht aus einer Vorlage – deshalb hier.
-# Läuft im Ordner binary/ (Inhalt der ISO). Nur ASCII: Die GRUB-Schrift kennt
-# nicht überall Umlaute.
+# Prüft die fertigen Startmenüs der ISO (läuft im Ordner binary/, nachdem
+# live-build GRUB, syslinux und das Startbild eingerichtet hat).
+# Die Menüs selbst liegen in config/bootloaders/ – hier wird nur geprüft,
+# dass „oraOS installieren“ der Standard ist und alle Platzhalter ersetzt sind.
 set -e
 
-cfg=boot/grub/grub.cfg
-if [ ! -f "$cfg" ]; then
-	echo "oraos-hook: $cfg fehlt" >&2
+fail() {
+	echo "oraos-hook: $*" >&2
 	exit 1
+}
+
+need() { # need DATEI TEXT
+	[ -f "$1" ] || fail "$1 fehlt"
+	grep -qF -- "$2" "$1" || fail "$1 enthält nicht: $2"
+}
+
+# UEFI (und BIOS-Rückfall): GRUB
+need boot/grub/grub.cfg "--id oraos-install "
+need boot/grub/grub.cfg "oraos.install"
+need boot/grub/config.cfg "set default=oraos-install"
+[ -f boot/grub/splash.png ] || fail "boot/grub/splash.png fehlt (Startbild)"
+
+# BIOS: syslinux
+need isolinux/live.cfg "oraos.install"
+need isolinux/live.cfg "menu default"
+[ -f isolinux/splash.png ] || fail "isolinux/splash.png fehlt (Startbild)"
+# Module kommen aus der live-build-Vorlage (unsere Dateien überlagern sie nur)
+for m in isolinux.bin ldlinux.c32 vesamenu.c32 libcom32.c32 libutil.c32 reboot.c32 poweroff.c32; do
+	[ -s "isolinux/$m" ] || fail "isolinux/$m fehlt (BIOS-Start)"
+done
+
+# Kein Debian-Installer, keine übrig gebliebenen Platzhalter
+for f in boot/grub/install.cfg boot/grub/install_start.cfg isolinux/install.cfg; do
+	[ ! -e "$f" ] || fail "$f sollte nicht da sein (Debian-Installer)"
+done
+if grep -l '@[A-Z_]*@' boot/grub/*.cfg isolinux/*.cfg 2>/dev/null; then
+	fail "nicht ersetzte Platzhalter in den Dateien oben"
 fi
-
-sed -i \
-	-e 's/^menuentry "Live system (amd64 fail-safe mode)"/menuentry "Rettungssystem (abgesicherter Modus)"/' \
-	-e 's/^menuentry "Live system (amd64)"/menuentry "Rettungssystem (ohne Installation)"/' \
-	-e "s/^submenu 'Advanced install options \.\.\.'/submenu 'Weitere Installationsoptionen ...'/" \
-	-e "s/^submenu 'Utilities\.\.\.'/submenu 'Werkzeuge ...'/" \
-	"$cfg"
-
-if ! grep -q 'Rettungssystem (ohne Installation)' "$cfg"; then
-	echo "oraos-hook: GRUB-Eintrag des Live-Systems nicht gefunden (live-build geändert?)" >&2
-	exit 1
+if grep -qi 'live system' boot/grub/grub.cfg isolinux/*.cfg; then
+	fail "Startmenü enthält noch Einträge von live-build (Live system)"
 fi

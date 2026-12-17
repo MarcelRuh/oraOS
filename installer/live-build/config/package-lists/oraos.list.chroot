@@ -29,6 +29,31 @@ parted
 gdisk
 mokutil
 
+# oraOS-Installer: Werkzeuge, die orad installer auf dem Live-System braucht
+# (Partitionen, Dateisysteme, Entpacken des Systems).
+squashfs-tools
+dosfstools
+e2fsprogs
+
+# Bootloader des installierten Systems. Sie werden mit dem Live-System auf die
+# Zielplatte kopiert; grub-install läuft dort in der Chroot. shim-signed und
+# grub-efi-amd64-signed: das installierte System startet auch mit Secure Boot.
+grub2-common
+grub-pc-bin
+grub-efi-amd64-bin
+grub-efi-amd64-signed
+shim-signed
+initramfs-tools
+
+# Bildschirm des Installers (Kiosk auf tty1). Der Installer entfernt cage und
+# cog im installierten System wieder. Grafiktreiber (Mesa) und Schrift kommen
+# als Abhängigkeiten mit – nicht hier eintragen, sonst bleiben sie nach
+# "apt-get autoremove" im installierten System liegen.
+cage
+cog
+dbus
+libpam-systemd
+
 # oraOS-Dienste
 avahi-daemon
 libnss-mdns

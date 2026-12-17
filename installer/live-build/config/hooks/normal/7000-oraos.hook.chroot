@@ -1,12 +1,21 @@
 #!/bin/sh
 # oraOS-Anpassungen der ISO (läuft in der Chroot, nach der Paketinstallation).
+#
+# Die ISO startet entweder den oraOS-Installer (Kernel-Parameter
+# oraos.install, Standard im Startmenü) oder das Rettungssystem (ohne
+# oraos.install). Alle Dateien, die hier für das Live-System entstehen,
+# entfernt der Installer im installierten System wieder
+# (backend/internal/installer: liveFiles, liveDirs, livePackages, KioskUser).
+# Neue Live-Dateien deshalb immer auch dort eintragen.
 set -e
+
+fail() { echo "oraos-hook: $*" >&2; exit 1; }
 
 # 1) ZFS muss sich für den ISO-Kernel übersetzen lassen – sonst ist die ISO
 #    wertlos. Das fertige Modul wird aber NICHT ausgeliefert (Lizenz: ZFS steht
 #    unter CDDL, der Kernel unter GPL – Debian verteilt deshalb nur den
-#    Quelltext). Der Installer übersetzt es auf dem Zielrechner (preseed.cfg).
-fail() { echo "oraos-hook: $*" >&2; exit 1; }
+#    Quelltext). Der oraOS-Installer übersetzt es auf dem Zielrechner
+#    (dkms autoinstall).
 mods=$(find /lib/modules -name 'zfs.ko*' 2>/dev/null)
 [ -n "$mods" ] || fail "ZFS-Modul wurde nicht übersetzt (zfs-dkms)"
 ver=$(dkms status -m zfs 2>/dev/null | sed -n 's|^zfs/\([^,]*\),.*|\1|p' | head -n 1)
@@ -21,27 +30,112 @@ for k in /lib/modules/*; do depmod "$(basename "$k")"; done
 #    Übersetzen ein Schlüsselpaar. Jede Installation bekommt ihr eigenes.
 rm -f /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
 
-# 3) Im Rettungssystem (Live-Start, Kernel-Parameter boot=live) starten
-#    weder orad noch SSH. Ausnahme für Tests: Kernel-Parameter oraos.live.
-#    Der Installer entfernt diese Dateien auf dem installierten System.
+# 3) Auf der ISO (Kernel-Parameter boot=live) starten weder orad noch SSH –
+#    weder im Installer noch im Rettungssystem. Ausnahme für Tests:
+#    Kernel-Parameter oraos.live (dann läuft orad im Rettungssystem, aber
+#    nie neben dem Installer, der dieselben Platten anfasst).
 mkdir -p /etc/systemd/system/orad.service.d /etc/systemd/system/ssh.service.d
 cat >/etc/systemd/system/orad.service.d/oraos-live.conf <<'EOF'
-# oraOS-ISO: nur im Rettungssystem wirksam (wird bei der Installation entfernt)
+# oraOS-ISO: nur im Live-System wirksam (wird bei der Installation entfernt)
 [Unit]
 ConditionKernelCommandLine=|!boot=live
 ConditionKernelCommandLine=|oraos.live
+ConditionKernelCommandLine=!oraos.install
 EOF
 cat >/etc/systemd/system/ssh.service.d/oraos-live.conf <<'EOF'
-# oraOS-ISO: kein SSH im Rettungssystem (wird bei der Installation entfernt)
+# oraOS-ISO: kein SSH im Live-System (wird bei der Installation entfernt)
 [Unit]
 ConditionKernelCommandLine=!boot=live
 EOF
 
-# 4) Hinweis auf der Konsole des Rettungssystems.
+# 4) Hinweis auf den Konsolen der ISO (tty2 ff., im Rettungssystem auch tty1).
+#    Im Installer ergänzt orad die Datei /etc/issue.d/oraos.issue mit Adresse
+#    und Zugangscode.
 mkdir -p /etc/issue.d
 cat >/etc/issue.d/zz-oraos-live.issue <<'EOF'
-Rettungssystem der oraOS-ISO - hier wird nichts installiert.
-Zum Installieren neu starten und im Startmenue "oraOS installieren" waehlen.
+oraOS-ISO (Live-System) - auf dieser Konsole wird nichts installiert.
+Installieren: im Startmenue "oraOS installieren" waehlen.
 Anmelden: Benutzer oraos, Passwort live
 
 EOF
+
+# 5) Installer-Oberfläche: orad im Installer-Modus (Weboberfläche auf
+#    127.0.0.1:8090 und – mit Zugangscode – per HTTPS auf Port 443) und ein
+#    Kiosk-Browser (cage + cog) auf tty1. Beides nur mit oraos.install.
+for g in video render input; do
+	getent group "$g" >/dev/null || fail "Gruppe $g fehlt"
+done
+if ! getent passwd oraos-kiosk >/dev/null; then
+	useradd --system --create-home --home-dir /home/oraos-kiosk \
+		--shell /usr/sbin/nologin --comment "oraOS Installer" \
+		--groups video,render,input oraos-kiosk
+fi
+
+cat >/etc/systemd/system/oraos-installer.service <<'EOF'
+# oraOS-ISO: Installer (wird bei der Installation entfernt)
+[Unit]
+Description=oraOS-Installer
+Documentation=https://github.com/MarcelRuh/oraos
+ConditionKernelCommandLine=oraos.install
+# Das HTTPS-Zertifikat enthält die IP-Adressen beim Start.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/orad installer
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat >/etc/systemd/system/oraos-kiosk.service <<'EOF'
+# oraOS-ISO: Kiosk-Browser auf tty1 (wird bei der Installation entfernt)
+[Unit]
+Description=oraOS-Installer (Bildschirm)
+ConditionKernelCommandLine=oraos.install
+Wants=oraos-installer.service dbus.socket systemd-logind.service
+After=oraos-installer.service systemd-user-sessions.service dbus.socket systemd-logind.service getty@tty1.service
+Conflicts=getty@tty1.service
+# Startet der Browser immer wieder nicht (Grafik), bleibt tty1 eine Konsole
+# mit Adresse und Zugangscode für den Fernzugriff.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+OnFailure=getty@tty1.service
+
+[Service]
+Type=simple
+User=oraos-kiosk
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XKB_DEFAULT_LAYOUT=de
+Environment=WLR_NO_HARDWARE_CURSORS=1
+# Warten, bis die Oberfläche antwortet (höchstens etwa 60 s).
+ExecStartPre=-/usr/bin/curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused --max-time 90 http://127.0.0.1:8090/
+ExecStart=/usr/bin/cage -s -- /usr/bin/cog --platform=wl http://127.0.0.1:8090/
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# Beide Dienste beim Start einschalten (wirken nur mit oraos.install).
+mkdir -p /etc/systemd/system/multi-user.target.wants
+ln -sf ../oraos-installer.service /etc/systemd/system/multi-user.target.wants/oraos-installer.service
+ln -sf ../oraos-kiosk.service /etc/systemd/system/multi-user.target.wants/oraos-kiosk.service
+
+[ -x /usr/sbin/orad ] || fail "/usr/sbin/orad fehlt (oraos-Paket nicht installiert?)"
+[ -x /usr/bin/cage ] || fail "cage fehlt"
+[ -x /usr/bin/cog ] || fail "cog fehlt"
+[ -x /usr/bin/unsquashfs ] || fail "unsquashfs fehlt (squashfs-tools)"
