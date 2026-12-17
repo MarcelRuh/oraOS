@@ -1,6 +1,9 @@
 # oraOS – Release bauen und veröffentlichen, sobald ein Tag vX.Y.Z gepusht wird.
 # Ergebnis: GitHub-Release mit oraos_X.Y.Z_amd64.deb, install.sh und SHA256SUMS;
 # danach baut und testet der Job „iso“ die Installations-ISO und hängt sie an.
+# Steht „[ohne ISO]“ in der Nachricht des getaggten Commits, entfällt die ISO;
+# die Release-Notes verweisen dann auf die letzte ISO (nachholen: Workflow „ISO“
+# von Hand mit dem Tag starten).
 name: Release
 
 on:
@@ -21,6 +24,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    outputs:
+      iso: ${{ steps.iso.outputs.iso }}
     steps:
       - name: Tag prüfen
         env:
@@ -38,6 +43,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: ISO gewünscht?
+        id: iso
+        run: |
+          set -euo pipefail
+          if git log -1 --format=%B "$GITHUB_SHA" | grep -qF '[ohne ISO]'; then
+            echo "iso=false" >> "$GITHUB_OUTPUT"
+            echo "Dieses Release erscheint ohne ISO."
+          else
+            echo "iso=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Go einrichten
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -77,11 +93,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+          WITH_ISO: ${{ steps.iso.outputs.iso }}
         run: |
           set -euo pipefail
           base="https://github.com/${REPO}"
+          news=""
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            news="### Neu in ${TAG}"$'\n\n'"$(cat "docs/releases/${TAG}.md")"$'\n'
+          fi
+          if [ "$WITH_ISO" = "true" ]; then
+            iso_steps="1. \`oraos-${VERSION}-amd64.iso\` und \`oraos-${VERSION}-amd64.iso.sha256\` laden
+             und prüfen: \`sha256sum -c oraos-${VERSION}-amd64.iso.sha256\`"
+            iso_note="Die ISO wird etwa eine Stunde nach diesem Release automatisch ergänzt."
+          else
+            last_iso="$(gh api "repos/${REPO}/releases" --jq '[.[] | select(any(.assets[]; .name | endswith(".iso")))][0].tag_name // empty')"
+            if [ -n "$last_iso" ]; then
+              iso_steps="1. Diese Version hat keine eigene ISO. Die ISO von
+             [${last_iso}](${base}/releases/tag/${last_iso}) laden, prüfen und installieren –
+             danach in der Weboberfläche unter **System → Update** auf ${TAG} aktualisieren."
+            else
+              iso_steps="1. Diese Version hat keine eigene ISO – bitte Variante 2 nutzen."
+            fi
+            iso_note="Vorhandene oraOS-Installationen melden das Update selbst unter **System → Update**."
+          fi
           cat > release-notes.md <<NOTES
           **Testversion – bitte noch nicht für wichtige Daten ohne Sicherung verwenden.**
+
+          ${news}
 
           oraOS macht aus einem PC einen Heimserver: Festplatten sicher einrichten,
           Ordner im Netzwerk freigeben, Apps mit einem Klick installieren, Updates und
@@ -90,8 +128,7 @@ jobs:
 
           ### Variante 1: Neuinstallation mit der ISO
 
-          1. \`oraos-${VERSION}-amd64.iso\` und \`oraos-${VERSION}-amd64.iso.sha256\` laden
-             und prüfen: \`sha256sum -c oraos-${VERSION}-amd64.iso.sha256\`
+          ${iso_steps}
           2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher).
           3. Vom Stick starten – **„oraOS installieren“** ist vorausgewählt. Der
              oraOS-Installer erscheint auf dem Bildschirm (oder im Browser eines anderen
@@ -99,7 +136,7 @@ jobs:
              werden Rechnername, Benutzerkonto und Zielplatte – **die Zielplatte wird
              komplett gelöscht.**
 
-          Die ISO wird etwa eine Stunde nach diesem Release automatisch ergänzt.
+          ${iso_note}
           Secure Boot bitte ausschalten (oder den Schlüssel freigeben, siehe
           [Anleitung](${base}/blob/${TAG}/installer/live-build/README.md)).
 
@@ -136,6 +173,7 @@ jobs:
   iso:
     name: Installations-ISO
     needs: release
+    if: needs.release.outputs.iso == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/iso.yml
