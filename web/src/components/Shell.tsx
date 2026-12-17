@@ -10,13 +10,14 @@ import { usePrefs, wallpapers, type Theme, type Wallpaper as WallpaperName } fro
 import { Link, navigate, usePath } from '../lib/router'
 import { useSession } from '../lib/session'
 import { useApi } from '../lib/useApi'
+import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
 import { clock, longDate, shortDate, useNow } from '../lib/useNow'
 import { dateTime } from '../lib/format'
 import { levelTone } from '../lib/labels'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
 import { Logo, Wallpaper } from './Screen'
-import { cx } from './ui'
+import { Button, cx } from './ui'
 
 type Win = { key: string; path: string }
 type WinApp = Pick<SystemApp, 'path' | 'icon' | 'de' | 'en' | 'tile'>
@@ -90,6 +91,7 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
       </a>
 
       <TopBar title={title} onLauncher={() => setLauncher(true)} />
+      <UpdateBanner />
 
       <main className="relative min-h-0 flex-1">
         <Desktop active={!current}>{render('/')}</Desktop>
@@ -114,6 +116,33 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
       <Dock current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} />
       <Launcher open={launcher} onClose={() => setLauncher(false)} />
     </Wallpaper>
+  )
+}
+
+/* ---------------------------------------------------------------- Neue Version */
+
+// Nach einem Update läuft im Tab noch die alte Oberfläche – Hinweis mit „Neu laden“.
+function UpdateBanner() {
+  const { t } = usePrefs()
+  useUiWatch()
+  const stale = useUiStale()
+  return (
+    <div role="status" className="relative z-20 shrink-0">
+      {stale && (
+        <div className="flex animate-fade-in flex-wrap items-center justify-center gap-x-4 gap-y-2 border-b border-ora-purple/25 bg-white/70 px-3 py-2 text-sm backdrop-blur-2xl dark:bg-ink/80">
+          <span className="ora-fill-3 hidden size-7 shrink-0 place-items-center rounded-full sm:grid text-white shadow-[0_0_12px_rgb(255_0_110/0.55)]">
+            <Icon name="download" className="size-4" />
+          </span>
+          <p className="min-w-0">
+            <strong className="font-semibold">{t('oraOS wurde aktualisiert.', 'oraOS has been updated.')}</strong>{' '}
+            <span className="hidden text-stone-600 sm:inline dark:text-stone-300">{t('Lade die Oberfläche neu, um die neue Version zu nutzen.', 'Reload the interface to use the new version.')}</span>
+          </p>
+          <Button variant="primary" size="sm" icon="refresh" onClick={reloadUi}>
+            {t('Neu laden', 'Reload')}
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }
 

@@ -1,7 +1,8 @@
 // System: Gerät, Updates, Sicherung, Protokoll, Über oraOS.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
+import { checkUi, reloadUi, useUiStale } from '../lib/uiVersion'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, dateTime, duration } from '../lib/format'
@@ -215,6 +216,11 @@ function Update() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState('')
   useEvents(['update'], () => void up.reload())
+  const stale = useUiStale()
+  const done = up.data?.state === 'done'
+  useEffect(() => {
+    if (done) void checkUi(true)
+  }, [done])
   const start = async (action: 'check' | 'install') => {
     setBusy(action)
     setErr('')
@@ -272,6 +278,11 @@ function Update() {
             {u.available && (
               <Button variant="primary" icon="download" busy={busy === 'install'} disabled={working} onClick={() => void start('install')}>
                 {t('Jetzt installieren', 'Install now')}
+              </Button>
+            )}
+            {stale && (
+              <Button variant="primary" icon="refresh" onClick={reloadUi}>
+                {t('Oberfläche neu laden', 'Reload interface')}
               </Button>
             )}
           </div>
