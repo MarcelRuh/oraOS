@@ -85,6 +85,42 @@ type Policy struct {
 	// NET_ADMIN, freie Container-/Netzwerknamen (außer oraos-…), externe
 	// Netzwerke und übliche Geräte (Grafik, USB-Seriell, Ton, Kamera, tun).
 	Custom bool
+	// Shared sind die Hauptordner aus „Dateien“ (Pfade auf dem Rechner).
+	// Ordner darin sind erlaubt, solange sie keine App-Daten berühren.
+	Shared []string
+	// Deny sind Ordner mit Daten von Apps und oraOS (nie über Shared).
+	Deny []string
+}
+
+// Allowed prüft, ob ein Ordner auf dem Rechner eingebunden werden darf:
+// in den eigenen Wurzeln oder in einem Hauptordner aus „Dateien“, ohne
+// Daten von Apps zu berühren.
+func (pol Policy) Allowed(src string) bool {
+	if AllowedHostPath(src, pol.Roots) {
+		return true
+	}
+	if !AllowedHostPath(src, pol.Shared) {
+		return false
+	}
+	return !Overlaps(src, pol.Deny)
+}
+
+// Overlaps meldet, ob p in einem der Ordner liegt oder einen davon enthält
+// (auch nach Auflösen symbolischer Links).
+func Overlaps(p string, dirs []string) bool {
+	p = filepath.Clean(p)
+	rp := resolveExisting(p)
+	for _, d := range dirs {
+		if !filepath.IsAbs(d) {
+			continue
+		}
+		d = filepath.Clean(d)
+		rd := resolveExisting(d)
+		if within(p, d) || within(d, p) || within(rp, rd) || within(rd, rp) {
+			return true
+		}
+	}
+	return false
 }
 
 // PortUse ist ein veröffentlichter Port.
@@ -367,8 +403,8 @@ func checkVolume(item any, pol Policy) error {
 	if readOnly && isTimeFile(src) {
 		return nil // Zeitzone des Rechners, nur lesend
 	}
-	if !AllowedHostPath(src, pol.Roots) {
-		return fmt.Errorf("Der Ordner „%s“ liegt außerhalb der App-Daten. Erlaubt sind nur die eigenen Daten und gewählte Freigaben.", safeName(filepath.Clean(src)))
+	if !pol.Allowed(src) {
+		return fmt.Errorf("Der Ordner „%s“ ist nicht erlaubt. Erlaubt sind die eigenen Daten der App und Ordner aus „Dateien“, die keine Daten anderer Apps enthalten.", safeName(filepath.Clean(src)))
 	}
 	return nil
 }

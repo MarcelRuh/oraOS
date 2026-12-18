@@ -293,7 +293,9 @@ export function Modal({
     <dialog
       ref={ref}
       onCancel={(e) => {
+        // Bei verschachtelten Fenstern nur das oberste schließen
         e.preventDefault()
+        e.stopPropagation()
         onClose()
       }}
       className={cx(

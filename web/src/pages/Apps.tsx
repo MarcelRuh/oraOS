@@ -9,15 +9,18 @@ import { usePrefs } from '../lib/prefs'
 import { navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Select, TextArea, TextField, Toggle } from '../components/ui'
+import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Select, Tabs, TextArea, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { JobProgress } from '../components/JobProgress'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
+import { FolderField } from '../components/FolderPicker'
 
 type T = (de: string, en: string) => string
 type App = S['App']
 type CatalogApp = S['CatalogApp']
+type ConfigPort = S['AppConfig']['ports'][number]
+type ConfigSetting = S['AppConfig']['settings'][number]
 type View = 'discover' | 'installed' | 'updates' | 'cat'
 
 // Speicherort „Systemplatte“ (statt eines ZFS-Pools), siehe apps.SystemDisk im Backend.
@@ -72,7 +75,7 @@ export function AppsPage() {
   const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : isCat(catQ) ? 'cat' : 'discover'
   const cat = view === 'cat' ? (catQ as Cat) : undefined
   const poolNames = (pools.data?.pools ?? []).map((p) => p.name)
-  const instFor = (c: CatalogApp) => installed.find((a) => !a.custom && a.catalogId === c.id)
+  const instFor = (c: CatalogApp) => installed.find((a) => a.catalogId === c.id)
 
   const q = search.trim().toLocaleLowerCase()
   const hit = (...v: (string | undefined)[]) => !q || v.some((s) => s?.toLocaleLowerCase().includes(q))
@@ -426,6 +429,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
   const [logs, setLogs] = useState<App | null>(null)
   const [remove, setRemove] = useState<App | null>(null)
+  const [edit, setEdit] = useState<App | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState('')
 
@@ -510,6 +514,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                       <IconButton icon="play" label={t('Starten', 'Start')} disabled={off} onClick={() => void act(a, 'start', t(`${a.name} wird gestartet`, `Starting ${a.name}`))} />
                     )}
                     <IconButton icon="refresh" label={t('Neu starten', 'Restart')} disabled={off} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))} />
+                    <IconButton icon="edit" label={t('Bearbeiten', 'Edit')} disabled={off} onClick={() => setEdit(a)} />
                     <IconButton icon="log" label={t('Protokoll', 'Log')} onClick={() => setLogs(a)} />
                     <IconButton icon="trash" label={t('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
                   </div>
@@ -539,6 +544,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
         {job && <JobProgress jobId={job.id} onDone={() => reload()} />}
       </Modal>
       {logs && <LogsModal app={logs} onClose={() => setLogs(null)} />}
+      {edit && <EditModal app={edit} onClose={() => setEdit(null)} onDone={reload} />}
       {remove && (
         <RemoveModal
           app={remove}
@@ -644,6 +650,240 @@ function RemoveModal({ app, onClose, onJob, onDone }: { app: S['App']; onClose: 
   )
 }
 
+const portOk = (v: string) => /^\d+$/.test(v) && Number(v) >= 1024 && Number(v) <= 65535
+
+type EditTab = 'settings' | 'compose'
+
+function EditSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <h3 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+// Eine installierte App bearbeiten – wie bei ZimaOS: Einstellungen (Ports,
+// Ordner, Werte) oder direkt die Compose-Datei samt .env. Gespeichert wird der
+// offene Reiter; danach startet die App mit den neuen Werten neu.
+function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; onDone: () => void }) {
+  const { t } = usePrefs()
+  const cfg = useApi<S['AppConfig']>(`/apps/${enc(app.id)}/config`)
+  const c = cfg.data
+  const [tab, setTab] = useState<EditTab>('settings')
+  // Gemerkt werden nur Änderungen – sonst gilt der Wert vom Server.
+  const [ports, setPorts] = useState<Record<string, string>>({})
+  const [settings, setSettings] = useState<Record<string, string>>({})
+  const [compose, setCompose] = useState<string | null>(null)
+  const [env, setEnv] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [jobId, setJobId] = useState('')
+  const [done, setDone] = useState<boolean | null>(null)
+
+  const custom = c ? c.custom : app.custom
+  const view: EditTab = custom ? 'compose' : tab
+  const portVal = (p: ConfigPort) => ports[p.name] ?? String(p.value)
+  const setVal = (st: ConfigSetting) => settings[st.key] ?? st.value
+  const folders = c?.settings.filter((st) => st.type === 'folder') ?? []
+  const values = c?.settings.filter((st) => st.type !== 'folder') ?? []
+  const changedPorts = c?.ports.filter((p) => !p.fixed && ports[p.name] !== undefined && ports[p.name] !== String(p.value)) ?? []
+  const changedSettings = c?.settings.filter((st) => settings[st.key] !== undefined && (st.type === 'password' ? settings[st.key] !== '' : settings[st.key] !== st.value)) ?? []
+  const settingsOk = changedPorts.every((p) => portOk(ports[p.name])) && values.every((st) => !st.required || (st.type === 'password' ? st.set || setVal(st) !== '' : setVal(st).trim() !== ''))
+  const composeText = compose ?? c?.compose ?? ''
+  const envText = env ?? c?.env ?? ''
+  const composeChanged = !!c && (composeText !== c.compose || envText !== c.env)
+  const canSave = !!c && (view === 'settings' ? changedPorts.length + changedSettings.length > 0 && settingsOk : composeChanged && composeText.trim() !== '')
+
+  const save = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      let r: S['JobStarted']
+      if (view === 'settings') {
+        const body: S['AppSettingsEdit'] = {
+          ports: Object.fromEntries(changedPorts.map((p) => [p.name, Number(ports[p.name])])),
+          settings: Object.fromEntries(changedSettings.map((st) => [st.key, settings[st.key]])),
+        }
+        r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/settings`, body)
+      } else {
+        const body: S['AppComposeEdit'] = { compose: composeText, env: envText }
+        r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/compose`, body)
+      }
+      setDone(null)
+      setJobId(r.jobId)
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={t(`${app.name} bearbeiten`, `Edit ${app.name}`)}
+      footer={
+        jobId ? (
+          <>
+            {done === false && (
+              <Button
+                icon="back"
+                onClick={() => {
+                  setJobId('')
+                  void cfg.reload()
+                }}
+              >
+                {t('Zurück zum Bearbeiten', 'Back to editing')}
+              </Button>
+            )}
+            <Button variant={done ? 'primary' : 'secondary'} onClick={onClose}>
+              {t('Schließen', 'Close')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button variant="primary" icon="check" busy={busy} disabled={!canSave} onClick={() => void save()}>
+              {view === 'compose' && !custom ? t('Als eigene App speichern', 'Save as custom app') : t('Speichern und neu starten', 'Save and restart')}
+            </Button>
+          </>
+        )
+      }
+    >
+      {jobId ? (
+        <JobProgress
+          jobId={jobId}
+          onDone={(ok) => {
+            setDone(ok)
+            onDone()
+          }}
+        />
+      ) : (
+        <>
+          <div className="flex items-center gap-3">
+            <AppIcon src={appIconUrl(app)} name={app.name} />
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{app.name}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                {custom ? t('Eigene App', 'Custom app') : t('Aus dem App-Store', 'From the app store')} · {t('Version', 'Version')} {app.version || '–'} · {storageName(app.pool, t)}
+              </p>
+            </div>
+          </div>
+          {!c && cfg.loading && <Loading />}
+          <ErrorText error={cfg.error} />
+          {c && !custom && (
+            <Tabs<EditTab>
+              tabs={[
+                { id: 'settings', label: t('Einstellungen', 'Settings') },
+                { id: 'compose', label: 'Docker Compose' },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+          )}
+          {c && view === 'settings' && (
+            <>
+              <Alert tone="info">{t('Beim Speichern startet die App mit den neuen Werten neu. Ihre Daten bleiben erhalten.', 'Saving restarts the app with the new values. Its data is kept.')}</Alert>
+              {folders.length > 0 && (
+                <EditSection title={t('Ordner', 'Folders')}>
+                  {folders.map((st) => (
+                    <FolderField
+                      key={st.key}
+                      label={t(st.title, st.titleEn)}
+                      empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
+                      hint={t('Die App sieht danach den Inhalt dieses Ordners. Vorhandene Dateien werden nicht verschoben.', 'The app then sees the contents of this folder. Existing files are not moved.')}
+                      value={setVal(st)}
+                      onChange={(v) => setSettings({ ...settings, [st.key]: v })}
+                    />
+                  ))}
+                </EditSection>
+              )}
+              {values.length > 0 && (
+                <EditSection title={t('Werte', 'Values')}>
+                  {values.map((st) => (
+                    <TextField
+                      key={st.key}
+                      label={t(st.title, st.titleEn) + (st.required ? '' : t(' (optional)', ' (optional)'))}
+                      type={st.type === 'password' ? 'password' : st.type === 'number' ? 'number' : 'text'}
+                      autoComplete={st.type === 'password' ? 'new-password' : 'off'}
+                      placeholder={st.type === 'password' && st.set ? '••••••••' : undefined}
+                      hint={st.type === 'password' && st.set ? t('Leer lassen, um das bisherige Passwort zu behalten.', 'Leave empty to keep the current password.') : undefined}
+                      value={setVal(st)}
+                      onChange={(e) => setSettings({ ...settings, [st.key]: e.target.value })}
+                    />
+                  ))}
+                </EditSection>
+              )}
+              {c.ports.length > 0 && (
+                <EditSection title={t('Anschlüsse (Ports)', 'Ports')}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {c.ports.map((p) => (
+                      <TextField
+                        key={p.name}
+                        label={`${t(p.title, p.titleEn)} (${p.protocol.toUpperCase()})`}
+                        hint={p.fixed ? t('Fest vorgegeben', 'Fixed') : p.web ? t('Über diesen Port öffnest du die App.', 'You open the app on this port.') : undefined}
+                        inputMode="numeric"
+                        disabled={p.fixed}
+                        value={portVal(p)}
+                        onChange={(e) => setPorts({ ...ports, [p.name]: e.target.value })}
+                        error={!p.fixed && !portOk(portVal(p)) ? t('Zahl zwischen 1024 und 65535', 'Number between 1024 and 65535') : undefined}
+                      />
+                    ))}
+                  </div>
+                </EditSection>
+              )}
+              {folders.length + values.length + c.ports.length === 0 && (
+                <p className="text-sm text-stone-500">{t('Diese App hat keine Einstellungen. Du kannst sie unter „Docker Compose“ bearbeiten.', 'This app has no settings. You can edit it under “Docker Compose”.')}</p>
+              )}
+            </>
+          )}
+          {c && view === 'compose' && (
+            <>
+              {custom ? (
+                <Alert tone="info">{t('Beim Speichern prüft oraOS die Datei erneut auf gefährliche Einstellungen und startet die App damit neu. Die Daten bleiben erhalten.', 'On saving, oraOS checks the file again for dangerous settings and restarts the app with it. The data is kept.')}</Alert>
+              ) : (
+                <Alert tone="warn" title={t('Danach ist es eine eigene App', 'It then becomes a custom app')}>
+                  {t(
+                    `Speicherst du hier Änderungen, verwaltest du ${app.name} danach selbst: Es kommen keine Updates mehr aus dem App-Store und der Reiter „Einstellungen“ entfällt. Daten und Ordner bleiben erhalten.`,
+                    `If you save changes here, you manage ${app.name} yourself from then on: no more updates from the app store, and the “Settings” tab goes away. Data and folders are kept.`,
+                  )}
+                </Alert>
+              )}
+              <Field
+                label="docker-compose.yml"
+                htmlFor="edit-compose"
+                hint={t('Ordner wie ./config legt oraOS in den AppData-Ordner der App. Vorbelegt: TZ, PUID, PGID, AppID, ORAOS_DATA.', 'Folders like ./config are placed in the app’s AppData folder. Preset: TZ, PUID, PGID, AppID, ORAOS_DATA.')}
+              >
+                <TextArea id="edit-compose" rows={18} spellCheck={false} className="text-xs" value={composeText} onChange={(e) => setCompose(e.target.value)} />
+              </Field>
+              <Field label={t('Variablen (.env)', 'Variables (.env)')} htmlFor="edit-env" hint={t('Eine Variable je Zeile (KEY=wert). Gilt für ${VAR} in der Datei.', 'One variable per line (KEY=value). Used for ${VAR} in the file.')}>
+                <TextArea id="edit-env" rows={6} spellCheck={false} className="text-xs" value={envText} onChange={(e) => setEnv(e.target.value)} />
+              </Field>
+              {composeChanged && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="undo"
+                  onClick={() => {
+                    setCompose(null)
+                    setEnv(null)
+                  }}
+                >
+                  {t('Änderungen verwerfen', 'Discard changes')}
+                </Button>
+              )}
+            </>
+          )}
+          <ErrorText error={err} />
+        </>
+      )}
+    </Modal>
+  )
+}
+
 function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; pools: string[]; onClose: () => void; onDone: () => void }) {
   const { t, lang } = usePrefs()
   const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
@@ -654,7 +894,6 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
   const [jobId, setJobId] = useState('')
   const [done, setDone] = useState<boolean | null>(null)
 
-  const portOk = (v: string) => /^\d+$/.test(v) && Number(v) >= 1024 && Number(v) <= 65535
   const allOk = Object.values(ports).every(portOk) && app.settings.filter((s) => s.required && !s.generate).every((s) => (settings[s.key] ?? '').trim() !== '') && pool !== ''
 
   const run = async () => {
@@ -727,7 +966,17 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
           <p className="text-sm text-stone-600 dark:text-stone-400">{describe(app, lang)}</p>
           {(lang === 'en' ? app.notesEn : app.notes) && <Alert tone="info">{lang === 'en' ? app.notesEn : app.notes}</Alert>}
           <StoragePicker id="app-pool" pools={pools} value={pool} onChange={setPool} />
-          {app.settings.filter((s) => !s.generate).map((s) => (
+          {app.settings.filter((s) => s.type === 'folder').map((s) => (
+            <FolderField
+              key={s.key}
+              label={t(s.title, s.titleEn)}
+              empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
+              hint={t('Optional: z. B. deinen Medien-Ordner aus „Dateien“ wählen, damit die App ihn nutzt.', 'Optional: e.g. choose your media folder from “Files” so the app uses it.')}
+              value={settings[s.key] ?? ''}
+              onChange={(v) => setSettings({ ...settings, [s.key]: v })}
+            />
+          ))}
+          {app.settings.filter((s) => !s.generate && s.type !== 'folder').map((s) => (
             <TextField
               key={s.key}
               label={t(s.title, s.titleEn) + (s.required ? '' : t(' (optional)', ' (optional)'))}

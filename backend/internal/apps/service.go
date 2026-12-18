@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"oraos/internal/plans"
 	"oraos/internal/storage"
@@ -103,7 +104,12 @@ type Service struct {
 	Listening func() map[PortUse]bool
 	// DeviceExists prüft, ob ein Gerät vorhanden ist (nil = Dateisystem).
 	DeviceExists func(string) bool
-	Now          func() time.Time
+	// Folder wandelt einen Ordner aus „Dateien“ (z. B. /DATA/Media) in den
+	// Pfad auf dem Rechner um und prüft, ob es ihn gibt (nil = keine Ordner).
+	Folder func(ctx context.Context, p string) (string, error)
+	// FolderRoots liefert die Hauptordner aus „Dateien“ (Pfade auf dem Rechner).
+	FolderRoots func(ctx context.Context) []string
+	Now         func() time.Time
 
 	once    sync.Once
 	catErr  error
@@ -898,13 +904,47 @@ func (s *Service) dataDir(ctx context.Context, a plans.Actor, app store.App) (st
 	return s.hostPath(ds.Mountpoint), nil
 }
 
-// folderPath prüft einen gewählten Ordner (Dataset der Art folder).
+// folderPath prüft einen gewählten Ordner: einen Pfad aus „Dateien“
+// (z. B. /DATA/Media) oder – wie in älteren Fassungen – den Namen eines
+// Datasets der Art folder. Ordner mit Daten von Apps sind nie erlaubt.
 func (s *Service) folderPath(ctx context.Context, name string) (string, error) {
+	if strings.HasPrefix(name, "/") {
+		if s.Folder == nil {
+			return "", &InputError{Msg: "Ordner aus „Dateien“ sind hier nicht verfügbar."}
+		}
+		if strings.ContainsAny(name, "':") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return "", &InputError{Msg: "Der Ordnername enthält Zeichen, die Docker nicht versteht (' oder :). Bitte den Ordner umbenennen oder einen anderen wählen."}
+		}
+		host, err := s.Folder(ctx, name)
+		if err != nil {
+			return "", &InputError{Msg: fmt.Sprintf("Den Ordner „%s“ gibt es nicht (mehr). Bitte einen anderen wählen.", safeName(name))}
+		}
+		if strings.ContainsAny(host, "':") || strings.IndexFunc(host, unicode.IsControl) >= 0 {
+			return "", &InputError{Msg: "Der Ordnername enthält Zeichen, die Docker nicht versteht (' oder :). Bitte den Ordner umbenennen oder einen anderen wählen."}
+		}
+		if Overlaps(host, s.denyDirs(ctx)) {
+			return "", &InputError{Msg: fmt.Sprintf("Der Ordner „%s“ enthält Daten von Apps oder liegt darin. Bitte einen anderen Ordner wählen.", safeName(name))}
+		}
+		return host, nil
+	}
 	ds, err := s.Storage.Dataset(ctx, name)
 	if err != nil || ds.Kind != "folder" || !filepath.IsAbs(ds.Mountpoint) {
 		return "", &InputError{Msg: "Den gewählten Ordner gibt es nicht (mehr). Bitte einen anderen wählen."}
 	}
 	return s.hostPath(ds.Mountpoint), nil
+}
+
+// denyDirs sind die Ordner mit Daten von Apps und oraOS.
+func (s *Service) denyDirs(ctx context.Context) []string {
+	return sortedKeys(s.DataDirs(ctx))
+}
+
+// sharedRoots sind die Hauptordner aus „Dateien“ (Pfade auf dem Rechner).
+func (s *Service) sharedRoots(ctx context.Context) []string {
+	if s.FolderRoots == nil {
+		return nil
+	}
+	return s.FolderRoots(ctx)
 }
 
 // checkSettings prüft die Einstellungen und ergänzt Standardwerte.
@@ -1407,11 +1447,11 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	s.publish(app.ID)
 	compose := []byte(in.Compose)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runCustom(ctx, a, app, compose, userEnv, progress)
+		return nil, s.runCustom(ctx, a, app, compose, in.Env, userEnv, progress)
 	}, "Die Installation hat nicht geklappt. Details stehen im Systemprotokoll.")
 }
 
-func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, userEnv map[string]string, progress progressFn) error {
+func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
@@ -1428,6 +1468,7 @@ func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, c
 		s.abortInstall(app.ID)
 		return err
 	}
+	s.saveOriginal(app.ID, compose, envText)
 	progress(0.2, "App-Bild wird geladen …")
 	s.fetchIcon(ctx, app.ID, compose)
 	if err := s.deploy(ctx, app.ID, JobInstall, progress); err != nil {
@@ -1508,7 +1549,8 @@ func (s *Service) renderCustom(ctx context.Context, a plans.Actor, app store.App
 			}
 		}
 	}
-	pol := Policy{Project: "oraos-" + app.ID, Dir: dir, Roots: roots, Custom: true}
+	pol := Policy{Project: "oraos-" + app.ID, Dir: dir, Roots: roots, Custom: true,
+		Shared: s.sharedRoots(ctx), Deny: s.denyDirs(ctx)}
 	normalized, moved, err := NormalizeCustom(cfg, pol, hostMount)
 	if err != nil {
 		return nil, err

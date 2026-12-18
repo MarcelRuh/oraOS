@@ -1,0 +1,55 @@
+// Gemeinsame Helfer für Orte aus „Dateien“: Hauptordner (Systemplatte,
+// Speicher-Pools), Favoriten und Pfade. Genutzt von „Dateien“ und der
+// Ordnerauswahl im App-Store.
+import type { S } from '../api/client'
+import type { IconName } from '../components/icons'
+
+export type Root = S['FileRoot']
+export type Fav = S['FileFavorite']
+export type FavKey = NonNullable<Fav['key']>
+export type RootsResponse = { roots: Root[]; favorites?: Fav[] }
+type T = (de: string, en: string) => string
+
+export const join = (dir: string, name: string) => (dir.endsWith('/') ? dir + name : dir + '/' + name)
+export const parentOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), 1))
+export const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1) || p
+
+export const inside = (p: string, root: string) => p === root || p.startsWith(root.endsWith('/') ? root : root + '/')
+
+export function rootFor(p: string, roots: Root[]): Root | undefined {
+  let best: Root | undefined
+  for (const r of roots) if (inside(p, r.path) && (!best || r.path.length > best.path.length)) best = r
+  return best
+}
+
+export function rootLabel(r: Root, t: T): string {
+  if (r.kind === 'system') return t('Systemplatte', 'System disk')
+  if (r.kind === 'legacy') return t('App-Daten (oraOS 0.3)', 'App data (oraOS 0.3)')
+  return r.name
+}
+
+export const rootIcon: Record<Root['kind'], { icon: IconName; tone: string }> = {
+  system: { icon: 'disk', tone: 'text-ora-cyan' },
+  pool: { icon: 'server', tone: 'text-ora-purple dark:text-[#a98bff]' },
+  legacy: { icon: 'apps', tone: 'text-amber-500 dark:text-amber-300' },
+}
+
+export const favLook: Record<FavKey, { icon: IconName; tone: string; de: string; en: string }> = {
+  documents: { icon: 'file', tone: 'text-ora-orange', de: 'Dokumente', en: 'Documents' },
+  downloads: { icon: 'download', tone: 'text-ora-cyan', de: 'Downloads', en: 'Downloads' },
+  gallery: { icon: 'image', tone: 'text-brand-500', de: 'Galerie', en: 'Gallery' },
+  media: { icon: 'media', tone: 'text-ora-purple dark:text-[#a98bff]', de: 'Medien', en: 'Media' },
+  backup: { icon: 'backup', tone: 'text-ora-green', de: 'Sicherungen', en: 'Backup' },
+}
+
+// favView: so erscheint ein Favorit – Standardordner mit eigenem Symbol,
+// Hauptordner wie unter „Speicher“, alle anderen als Ordner mit ihrem Namen.
+export function favView(f: Fav, roots: Root[], t: T): { icon: IconName; tone: string; label: string } {
+  if (f.key) {
+    const l = favLook[f.key]
+    return { icon: l.icon, tone: l.tone, label: t(l.de, l.en) }
+  }
+  const r = roots.find((x) => x.path === f.path)
+  if (r) return { ...rootIcon[r.kind], label: rootLabel(r, t) }
+  return { icon: 'folder', tone: 'text-ora-purple dark:text-[#a98bff]', label: f.name }
+}

@@ -231,6 +231,9 @@ func run(args []string) int {
 	if err := filesSvc.EnsureDefaults(ctx); err != nil {
 		log.Warn("Standardordner auf der Systemplatte nicht angelegt", "err", err)
 	}
+	// Apps dürfen Ordner aus „Dateien“ einbinden (ohne Daten anderer Apps).
+	appsSvc.Folder = filesSvc.HostDir
+	appsSvc.FolderRoots = filesSvc.HostRoots
 	planSvc.AppInfo = appsSvc.AppRef
 	planSvc.InUse = func(ctx context.Context, target string) []string {
 		var out []string

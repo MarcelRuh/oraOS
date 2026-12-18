@@ -990,6 +990,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apps/{id}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Konfiguration einer installierten App zum Bearbeiten
+         * @description Compose-Datei und .env (bei eigenen Apps die eingegebene Fassung), bei Apps aus dem Katalog zusätzlich Ports, Ordner und Einstellungen. Passwörter werden nie zurückgegeben (nur „set“).
+         */
+        get: operations["getAppConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/compose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Compose-Datei und .env einer App ändern und die App damit neu starten
+         * @description Gleiche Prüfung wie bei POST /apps/custom. Eine App aus dem Katalog wird dabei zur eigenen App und bekommt keine Updates aus dem Katalog mehr. Schlägt etwas vor dem Start fehl, bleibt alles beim Alten.
+         */
+        put: operations["editAppCompose"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ports, Ordner und Einstellungen einer App aus dem Katalog ändern
+         * @description Fehlende Angaben bleiben unverändert, ein leeres Passwort behält das bisherige. Die App wird neu gestartet und dabei auf die Version aus dem Katalog gebracht.
+         */
+        put: operations["editAppSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/{id}/logs": {
         parameters: {
             query?: never;
@@ -1934,8 +2000,11 @@ export interface components {
             key: string;
             title: string;
             titleEn: string;
-            /** @enum {string} */
-            type: "text" | "password" | "number";
+            /**
+             * @description folder = geteilter Ordner, Wert ist ein Pfad aus „Dateien“ (z. B. /DATA/Media)
+             * @enum {string}
+             */
+            type: "text" | "password" | "number" | "folder";
             default: string;
             /** @description Bleibt das Feld leer */
             generate: boolean;
@@ -1999,6 +2068,44 @@ export interface components {
             env?: string;
             /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte */
             pool: string;
+        };
+        AppConfig: {
+            custom: boolean;
+            compose: string;
+            env: string;
+            ports: {
+                name: string;
+                title: string;
+                titleEn: string;
+                /** @enum {string} */
+                protocol: "tcp" | "udp";
+                fixed: boolean;
+                web: boolean;
+                value: number;
+            }[];
+            settings: {
+                key: string;
+                title: string;
+                titleEn: string;
+                /** @description folder, text, number, password … */
+                type: string;
+                /** @description Bei Passwörtern immer leer */
+                value: string;
+                set: boolean;
+                required: boolean;
+            }[];
+        };
+        AppComposeEdit: {
+            compose: string;
+            env?: string;
+        };
+        AppSettingsEdit: {
+            ports?: {
+                [key: string]: number;
+            };
+            settings?: {
+                [key: string]: string;
+            };
         };
         JobStarted: {
             jobId: string;
@@ -3901,6 +4008,83 @@ export interface operations {
                     "image/gif": string;
                     "image/webp": string;
                     "image/svg+xml": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAppConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppConfig"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    editAppCompose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppComposeEdit"];
+            };
+        };
+        responses: {
+            /** @description Auftrag gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    editAppSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppSettingsEdit"];
+            };
+        };
+        responses: {
+            /** @description Auftrag gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
                 };
             };
             default: components["responses"]["Error"];

@@ -73,6 +73,9 @@ func validSecret(v string) bool {
 	return len(v) >= 16 && strings.Trim(v, secretChars) == ""
 }
 
+// generatedEnvHeader steht über jeder .env, die oraOS für Katalog-Apps schreibt.
+const generatedEnvHeader = "# Von oraOS erzeugt – Änderungen werden überschrieben.\n"
+
 // envFile erzeugt den Inhalt einer .env-Datei. Alle Werte stehen in
 // Hochkommas; darin ersetzt docker compose nichts ($ bleibt $).
 func envFile(vars map[string]string) ([]byte, error) {
@@ -85,7 +88,7 @@ func envFile(vars map[string]string) ([]byte, error) {
 	}
 	sort.Strings(keys)
 	var b bytes.Buffer
-	b.WriteString("# Von oraOS erzeugt – Änderungen werden überschrieben.\n")
+	b.WriteString(generatedEnvHeader)
 	for _, k := range keys {
 		v := vars[k]
 		for _, r := range v {

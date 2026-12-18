@@ -10,7 +10,7 @@ import (
 // Handler für den App-Store (Phase 4). Die Fachlogik – Katalog, Prüfung der
 // Compose-Dateien, Ports, Aufträge und Audit – steckt in internal/apps.
 
-// maxCustomBody begrenzt POST /apps/custom (Compose-Datei bis 64 KiB, als
+// maxCustomBody begrenzt POST /apps/custom und PUT /apps/{id}/compose (Compose-Datei bis 64 KiB, als
 // JSON-Zeichenkette maskiert mitunter deutlich länger).
 const maxCustomBody = 256 << 10
 
@@ -129,6 +129,39 @@ func (s *Server) handleInstallCustom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.jobAccepted(w, r)(s.Apps.InstallCustom(r.Context(), actorOf(r), in))
+}
+
+// GET /apps/{id}/config – Compose-Datei, .env, Ports und Einstellungen zum
+// Bearbeiten. Enthält Geheimnisse aus der .env, deshalb nicht zwischenspeichern.
+func (s *Server) handleAppConfig(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	cfg, err := s.Apps.Config(r.Context(), actorOf(r), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+// PUT /apps/{id}/compose
+func (s *Server) handleEditCompose(w http.ResponseWriter, r *http.Request) {
+	var in apps.ComposeInput
+	if !s.appsReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	s.jobAccepted(w, r)(s.Apps.EditCompose(r.Context(), actorOf(r), r.PathValue("id"), in))
+}
+
+// PUT /apps/{id}/settings
+func (s *Server) handleEditSettings(w http.ResponseWriter, r *http.Request) {
+	var in apps.SettingsInput
+	if !s.appsReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	s.jobAccepted(w, r)(s.Apps.EditSettings(r.Context(), actorOf(r), r.PathValue("id"), in))
 }
 
 type appActionRequest struct {

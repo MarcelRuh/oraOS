@@ -246,7 +246,7 @@ func NormalizeCustom(cfgJSON []byte, pol Policy, appData string) ([]byte, []Move
 			case isTimeFile(src):
 				v["source"], v["read_only"] = src, true
 				continue
-			case AllowedHostPath(src, pol.Roots):
+			case pol.Allowed(src):
 				continue
 			}
 			var rel string

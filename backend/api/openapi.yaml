@@ -1035,6 +1035,49 @@ paths:
             image/webp: { schema: { type: string, format: binary } }
             image/svg+xml: { schema: { type: string } }
         default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/config:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getAppConfig
+      summary: Konfiguration einer installierten App zum Bearbeiten
+      description: >-
+        Compose-Datei und .env (bei eigenen Apps die eingegebene Fassung), bei Apps aus dem Katalog
+        zusätzlich Ports, Ordner und Einstellungen. Passwörter werden nie zurückgegeben (nur „set“).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AppConfig" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/compose:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [apps]
+      operationId: editAppCompose
+      summary: Compose-Datei und .env einer App ändern und die App damit neu starten
+      description: >-
+        Gleiche Prüfung wie bei POST /apps/custom. Eine App aus dem Katalog wird dabei zur eigenen App
+        und bekommt keine Updates aus dem Katalog mehr. Schlägt etwas vor dem Start fehl, bleibt alles beim Alten.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppComposeEdit" } } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/settings:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [apps]
+      operationId: editAppSettings
+      summary: Ports, Ordner und Einstellungen einer App aus dem Katalog ändern
+      description: >-
+        Fehlende Angaben bleiben unverändert, ein leeres Passwort behält das bisherige.
+        Die App wird neu gestartet und dabei auf die Version aus dem Katalog gebracht.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppSettingsEdit" } } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /apps/{id}/logs:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -2069,7 +2112,7 @@ components:
         key: { type: string }
         title: { type: string }
         titleEn: { type: string }
-        type: { type: string, enum: [text, password, number] }
+        type: { type: string, enum: [text, password, number, folder], description: "folder = geteilter Ordner, Wert ist ein Pfad aus „Dateien“ (z. B. /DATA/Media)" }
         default: { type: string }
         generate: { type: boolean, description: Bleibt das Feld leer, erzeugt oraOS ein sicheres Passwort }
         required: { type: boolean }
@@ -2123,6 +2166,52 @@ components:
         compose: { type: string, maxLength: 65536 }
         env: { type: string, maxLength: 32768, description: "Inhalt einer .env-Datei (KEY=wert je Zeile), optional" }
         pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte" }
+    AppConfig:
+      type: object
+      required: [custom, compose, env, ports, settings]
+      properties:
+        custom: { type: boolean }
+        compose: { type: string }
+        env: { type: string }
+        ports:
+          type: array
+          items:
+            type: object
+            required: [name, title, titleEn, protocol, fixed, web, value]
+            properties:
+              name: { type: string }
+              title: { type: string }
+              titleEn: { type: string }
+              protocol: { type: string, enum: [tcp, udp] }
+              fixed: { type: boolean }
+              web: { type: boolean }
+              value: { type: integer }
+        settings:
+          type: array
+          items:
+            type: object
+            required: [key, title, titleEn, type, value, set, required]
+            properties:
+              key: { type: string }
+              title: { type: string }
+              titleEn: { type: string }
+              type: { type: string, description: "folder, text, number, password …" }
+              value: { type: string, description: Bei Passwörtern immer leer }
+              set: { type: boolean }
+              required: { type: boolean }
+    AppComposeEdit:
+      type: object
+      required: [compose]
+      additionalProperties: false
+      properties:
+        compose: { type: string, maxLength: 65536 }
+        env: { type: string, maxLength: 32768 }
+    AppSettingsEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        ports: { type: object, additionalProperties: { type: integer } }
+        settings: { type: object, additionalProperties: { type: string } }
     JobStarted:
       type: object
       required: [jobId, job]

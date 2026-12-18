@@ -443,6 +443,39 @@ func (s *Store) UpdateAppPorts(ctx context.Context, id string, ports map[string]
 	return nil
 }
 
+// UpdateAppSettings speichert Ports und Einstellungen einer App.
+func (s *Store) UpdateAppSettings(ctx context.Context, id string, ports map[string]int, settings map[string]string) error {
+	rawPorts, err := json.Marshal(ports)
+	if err != nil {
+		return err
+	}
+	rawSettings, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE apps SET ports = ?, settings = ?, updated_at = unixepoch() WHERE id = ?",
+		string(rawPorts), string(rawSettings), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetAppCustom macht aus einer Katalog-App eine eigene App (oder umgekehrt beim Rückbau).
+func (s *Store) SetAppCustom(ctx context.Context, id string, custom bool, version string) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE apps SET custom = ?, version = ?, updated_at = unixepoch() WHERE id = ?", custom, version, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteApp entfernt den Eintrag einer App.
 func (s *Store) DeleteApp(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM apps WHERE id = ?", id)
