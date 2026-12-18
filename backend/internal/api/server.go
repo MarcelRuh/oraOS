@@ -201,6 +201,10 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/files/upload", s.admin(s.handleFileUpload))
 	s.handle("POST /api/v1/files/rename", s.admin(s.handleFileRename))
 	s.handle("POST /api/v1/files/delete", s.admin(s.handleFileDelete))
+	s.handle("GET /api/v1/files/trash", s.admin(s.handleTrash))
+	s.handle("POST /api/v1/files/trash/restore", s.admin(s.handleTrashRestore))
+	s.handle("POST /api/v1/files/trash/delete", s.admin(s.handleTrashDelete))
+	s.handle("POST /api/v1/files/trash/empty", s.admin(s.limited(s.execLimit, s.handleTrashEmpty)))
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 

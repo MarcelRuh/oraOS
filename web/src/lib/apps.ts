@@ -12,6 +12,9 @@ export type SystemApp = {
   // Farbe der Kachel (Palette in AppIcon.tsx)
   tile: TileColor
   adminOnly: boolean
+  // Fenster ohne Innenabstand: Die Seite füllt den ganzen Fensterinhalt selbst aus
+  // (eigene Seitenleiste, eigene Scrollbereiche).
+  bleed?: boolean
 }
 
 export const systemApps: SystemApp[] = [
@@ -44,6 +47,7 @@ export const systemApps: SystemApp[] = [
     descEn: 'Browse folders, upload and download',
     tile: 'orange',
     adminOnly: true,
+    bleed: true,
   },
   {
     path: '/shares',
@@ -64,6 +68,7 @@ export const systemApps: SystemApp[] = [
     descEn: 'Install and manage applications',
     tile: 'violet',
     adminOnly: true,
+    bleed: true,
   },
   {
     path: '/accounts',

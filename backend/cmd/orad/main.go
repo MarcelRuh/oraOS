@@ -228,6 +228,9 @@ func run(args []string) int {
 		Store:      st,
 		Log:        log,
 	}
+	if err := filesSvc.EnsureDefaults(ctx); err != nil {
+		log.Warn("Standardordner auf der Systemplatte nicht angelegt", "err", err)
+	}
 	planSvc.AppInfo = appsSvc.AppRef
 	planSvc.InUse = func(ctx context.Context, target string) []string {
 		var out []string

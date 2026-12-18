@@ -1128,10 +1128,83 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Datei oder Ordner samt Inhalt löschen
-         * @description Speicherbereiche, Einhängepunkte und Datenordner von Apps sind geschützt (protected).
+         * Datei oder Ordner in den Papierkorb verschieben oder endgültig löschen
+         * @description Ohne permanent landet der Eintrag im Papierkorb. Liegt er auf einem anderen
+         *     Dateisystem als der Papierkorb, kommt 409 no_trash – dann nur endgültig löschbar.
+         *     Speicherbereiche, Einhängepunkte und Datenordner von Apps sind geschützt (protected).
          */
         post: operations["deleteFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inhalt aller Papierkörbe (neueste zuerst) */
+        get: operations["listTrash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/trash/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Eintrag aus dem Papierkorb wiederherstellen
+         * @description Zurück an den alten Ort (fehlt der Ordner, in den Ordner des Papierkorbs); bei gleichem Namen „name (2)“.
+         */
+        post: operations["restoreTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/trash/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Eintrag im Papierkorb endgültig löschen */
+        post: operations["deleteTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/trash/empty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Alle Papierkörbe endgültig leeren */
+        post: operations["emptyTrash"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1147,6 +1220,16 @@ export interface components {
             name: string;
             /** @enum {string} */
             kind: "system" | "legacy" | "pool";
+            /**
+             * Format: int64
+             * @description Gesamter Speicherplatz (0 = unbekannt)
+             */
+            totalBytes: number;
+            /**
+             * Format: int64
+             * @description Freier Speicherplatz
+             */
+            availableBytes: number;
         };
         FileEntry: {
             name: string;
@@ -1174,6 +1257,31 @@ export interface components {
         };
         FilePath: {
             path: string;
+        };
+        TrashRef: {
+            /** @description Ordner */
+            base: string;
+            id: string;
+        };
+        TrashItem: {
+            base: string;
+            id: string;
+            name: string;
+            /** @description Ursprünglicher Pfad */
+            path: string;
+            /** @enum {string} */
+            kind: "dir" | "file" | "other";
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            deletedAt: string;
+        };
+        TrashListing: {
+            items: components["schemas"]["TrashItem"][];
+            /** Format: int64 */
+            totalBytes: number;
+            /** @description Größen wegen sehr vieler Einträge nur teilweise gezählt */
+            truncated: boolean;
         };
         Health: {
             /** @enum {string} */
@@ -3793,6 +3901,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         roots: components["schemas"]["FileRoot"][];
+                        /** @description Vorhandene Standardordner unter /DATA (Documents, Downloads, Gallery, Media, Backup). */
+                        favorites: {
+                            /** @enum {string} */
+                            key: "documents" | "downloads" | "gallery" | "media" | "backup";
+                            name: string;
+                            path: string;
+                        }[];
                     };
                 };
             };
@@ -3952,11 +4067,104 @@ export interface operations {
             content: {
                 "application/json": {
                     path: string;
+                    /**
+                     * @description Endgültig löschen statt in den Papierkorb
+                     * @default false
+                     */
+                    permanent?: boolean;
                 };
             };
         };
         responses: {
+            /** @description Gelöscht bzw. im Papierkorb */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashListing"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashRef"];
+            };
+        };
+        responses: {
+            /** @description Wiederhergestellt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilePath"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashRef"];
+            };
+        };
+        responses: {
             /** @description Gelöscht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    emptyTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Geleert */
             204: {
                 headers: {
                     [name: string]: unknown;

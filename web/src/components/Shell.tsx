@@ -7,7 +7,7 @@ import { appForPath, appsFor, type SystemApp } from '../lib/apps'
 import { appIconUrl } from '../lib/appIcon'
 import { useEvents } from '../lib/events'
 import { usePrefs, wallpapers, type Theme, type Wallpaper as WallpaperName } from '../lib/prefs'
-import { Link, navigate, usePath } from '../lib/router'
+import { Link, navigate, useHref } from '../lib/router'
 import { useSession } from '../lib/session'
 import { useApi } from '../lib/useApi'
 import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
@@ -19,8 +19,8 @@ import { Icon, type IconName } from './icons'
 import { Logo, Wallpaper } from './Screen'
 import { Button, cx } from './ui'
 
-type Win = { key: string; path: string }
-type WinApp = Pick<SystemApp, 'path' | 'icon' | 'de' | 'en' | 'tile'>
+type Win = { key: string; path: string; href: string }
+type WinApp = Pick<SystemApp, 'path' | 'icon' | 'de' | 'en' | 'tile' | 'bleed'>
 
 const desktopApp: WinApp = { path: '/', icon: 'home', de: 'Schreibtisch', en: 'Desktop', tile: 'brand' }
 
@@ -35,7 +35,10 @@ function normalise(p: string): string {
 export function Shell({ render }: { render: (path: string) => ReactNode }) {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
-  const path = normalise(usePath())
+  const here = useHref()
+  const cut = here.indexOf('?')
+  const path = normalise(cut < 0 ? here : here.slice(0, cut))
+  const href = cut < 0 ? path : path + here.slice(cut)
   const current: WinApp | undefined = path === '/' ? undefined : (appForPath(path, isAdmin) ?? notFoundApp(path))
 
   const [wins, setWins] = useState<Win[]>([])
@@ -47,8 +50,8 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
   let list = wins
   if (current) {
     const i = wins.findIndex((w) => w.key === current.path)
-    if (i < 0) list = [...wins, { key: current.path, path }]
-    else if (wins[i].path !== path) list = wins.map((w, j) => (j === i ? { ...w, path } : w))
+    if (i < 0) list = [...wins, { key: current.path, path, href }]
+    else if (wins[i].href !== href) list = wins.map((w, j) => (j === i ? { ...w, path, href } : w))
     if (list !== wins) setWins(list)
   }
 
@@ -75,7 +78,7 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
     setWins((ws) => ws.filter((w) => w.key !== key))
     setMaxed((m) => ({ ...m, [key]: false }))
   }
-  const openPaths = new Map(list.map((w) => [w.key, w.path]))
+  const openPaths = new Map(list.map((w) => [w.key, w.href]))
 
   return (
     <Wallpaper fixed className="flex flex-col">
@@ -155,7 +158,7 @@ function Desktop({ active, children }: { active: boolean; children: ReactNode })
   }, [active])
   return (
     <div ref={ref} id={active ? 'content' : undefined} tabIndex={-1} hidden={!active} className="scroll-thin absolute inset-0 animate-fade-in overflow-y-auto outline-none">
-      <div className="mx-auto max-w-6xl px-4 py-6 md:py-10">{children}</div>
+      <div className="mx-auto max-w-7xl px-4 py-6 md:py-10">{children}</div>
     </div>
   )
 }
@@ -225,9 +228,15 @@ function Window({
           <WinButton icon="x" label={t('Schließen', 'Close')} onClick={onClose} danger />
         </div>
       </header>
-      <div id={active ? 'content' : undefined} tabIndex={-1} className="scroll-thin min-h-0 flex-1 overflow-y-auto bg-stone-100/70 outline-none dark:bg-ink/55">
-        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
-      </div>
+      {app.bleed ? (
+        <div id={active ? 'content' : undefined} tabIndex={-1} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-stone-100/70 outline-none dark:bg-ink/55">
+          {children}
+        </div>
+      ) : (
+        <div id={active ? 'content' : undefined} tabIndex={-1} className="scroll-thin min-h-0 flex-1 overflow-y-auto bg-stone-100/70 outline-none dark:bg-ink/55">
+          <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
+        </div>
+      )}
     </section>
   )
 }
@@ -646,7 +655,7 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
       img: appIconUrl(a),
       tile: appIconUrl(a) ? undefined : { icon: 'apps', tile: 'violet' },
       href: web,
-      to: web ? undefined : '/apps',
+      to: web ? undefined : '/apps?view=installed',
     }
   })
   const needle = q.trim().toLowerCase()

@@ -1,90 +1,435 @@
-// App-Store: installierte Apps steuern, Katalog, eigene Compose-Apps.
+// App-Store: Apps entdecken und installieren, installierte Apps steuern,
+// eigene Compose-Apps. Aufbau wie Dateien: Seitenleiste (Bereiche und
+// Kategorien), Kopfzeile mit Suche, Inhalt.
 import { useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
+import { navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Badge, Button, Card, cx, Details, Empty, ErrorText, Field, Input, Loading, Modal, PageHeader, Select, Tabs, TextArea, TextField, Toggle } from '../components/ui'
-import { Icon } from '../components/icons'
+import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Select, TextArea, TextField, Toggle } from '../components/ui'
+import { Icon, type IconName } from '../components/icons'
+import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { JobProgress } from '../components/JobProgress'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
 
-type Tab = 'installed' | 'store'
+type T = (de: string, en: string) => string
+type App = S['App']
+type CatalogApp = S['CatalogApp']
+type View = 'discover' | 'installed' | 'updates' | 'cat'
 
 // Speicherort „Systemplatte“ (statt eines ZFS-Pools), siehe apps.SystemDisk im Backend.
 const SYSTEM_DISK = '@system'
-type Cat = S['CatalogApp']['category'][number]
+type Cat = CatalogApp['category'][number]
 
-const catNames: Record<Cat, [string, string]> = {
-  media: ['Filme & Musik', 'Media'],
-  photos: ['Fotos', 'Photos'],
-  files: ['Dateien', 'Files'],
-  security: ['Sicherheit', 'Security'],
-  smarthome: ['Smart Home', 'Smart home'],
-  network: ['Netzwerk', 'Network'],
-  documents: ['Dokumente', 'Documents'],
-  sync: ['Abgleich', 'Sync'],
-  productivity: ['Büro', 'Productivity'],
-  development: ['Entwicklung', 'Development'],
-  other: ['Sonstiges', 'Other'],
+const catLook: Record<Cat, { de: string; en: string; icon: IconName; tone: string }> = {
+  media: { de: 'Filme & Musik', en: 'Media', icon: 'media', tone: 'text-brand-500' },
+  photos: { de: 'Fotos', en: 'Photos', icon: 'image', tone: 'text-ora-cyan' },
+  files: { de: 'Dateien', en: 'Files', icon: 'folder', tone: 'text-amber-500' },
+  security: { de: 'Sicherheit', en: 'Security', icon: 'shield', tone: 'text-ora-green' },
+  smarthome: { de: 'Smart Home', en: 'Smart home', icon: 'home', tone: 'text-ora-orange' },
+  network: { de: 'Netzwerk', en: 'Network', icon: 'network', tone: 'text-sky-500' },
+  documents: { de: 'Dokumente', en: 'Documents', icon: 'file', tone: 'text-ora-purple dark:text-[#a98bff]' },
+  sync: { de: 'Abgleich', en: 'Sync', icon: 'refresh', tone: 'text-ora-cyan' },
+  productivity: { de: 'Büro', en: 'Productivity', icon: 'edit', tone: 'text-brand-500' },
+  development: { de: 'Entwicklung', en: 'Development', icon: 'server', tone: 'text-stone-500 dark:text-stone-400' },
+  other: { de: 'Sonstiges', en: 'Other', icon: 'grid', tone: 'text-stone-500 dark:text-stone-400' },
 }
+const CATS = Object.keys(catLook) as Cat[]
+const isCat = (v: string): v is Cat => (CATS as string[]).includes(v)
+const catName = (c: Cat, t: T) => t(catLook[c].de, catLook[c].en)
+const catLine = (a: CatalogApp, t: T) => a.category.map((c) => catName(c, t)).join(' · ')
+const catalogIcon = (id: string) => `/api/v1/apps/catalog/${enc(id)}/icon`
+const describe = (a: CatalogApp, lang: string) => (lang === 'en' ? a.descriptionEn : a.description)
+const ram = (mb: number, lang: string) => (mb >= 1024 ? `${(mb / 1024).toLocaleString(lang, { maximumFractionDigits: 1 })} GB` : `${mb} MB`)
+const storageName = (pool: string, t: T) => (pool === SYSTEM_DISK ? t('Systemplatte', 'System disk') : pool)
+
+const INSTALLED_HREF = '/apps?view=installed'
 
 export function AppsPage() {
-  const { t } = usePrefs()
-  const apps = useApi<{ apps: S['App'][] }>('/apps')
-  const [tab, setTab] = useState<Tab>('installed')
+  const { t, lang } = usePrefs()
+  const apps = useApi<{ apps: App[] }>('/apps')
+  const catalog = useApi<{ apps: CatalogApp[] }>('/apps/catalog')
+  const pools = useApi<{ pools: S['Pool'][] }>('/pools')
   useEvents(['apps.changed', 'job'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
     void apps.reload()
+    void catalog.reload()
   })
-  const list = apps.data?.apps ?? []
-  const shown: Tab = apps.data && list.length === 0 && tab === 'installed' ? 'store' : tab
+  const viewQ = useQuery('view')
+  const catQ = useQuery('cat')
+  const [drawer, setDrawer] = useState(false)
+  const [search, setSearch] = useState('')
+  const [install, setInstall] = useState<CatalogApp | null>(null)
+  const [custom, setCustom] = useState(false)
+
+  const installed = apps.data?.apps ?? []
+  const store = catalog.data?.apps ?? []
+  const updates = installed.filter((a) => a.updateAvailable)
+  const cats = CATS.filter((c) => store.some((a) => a.category.includes(c)))
+  const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : isCat(catQ) ? 'cat' : 'discover'
+  const cat = view === 'cat' ? (catQ as Cat) : undefined
+  const poolNames = (pools.data?.pools ?? []).map((p) => p.name)
+  const instFor = (c: CatalogApp) => installed.find((a) => !a.custom && a.catalogId === c.id)
+
+  const q = search.trim().toLocaleLowerCase()
+  const hit = (...v: (string | undefined)[]) => !q || v.some((s) => s?.toLocaleLowerCase().includes(q))
+  const storeShown = store.filter((a) => (!cat || a.category.includes(cat)) && hit(a.name, a.description, a.descriptionEn))
+  const appsShown = (view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId))
+
+  const title = view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
+  const shownCount = view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
+
+  const reload = () => {
+    void apps.reload()
+    void catalog.reload()
+  }
+  const installedDone = () => {
+    reload()
+    navigate(INSTALLED_HREF)
+  }
+
+  const side = (close?: () => void) => (
+    <StoreSidebar
+      view={view}
+      cat={cat}
+      cats={cats}
+      store={store}
+      installedCount={apps.data ? installed.length : undefined}
+      updateCount={updates.length}
+      onCustom={() => {
+        close?.()
+        setCustom(true)
+      }}
+      onNav={close}
+      t={t}
+    />
+  )
+
   return (
-    <>
-      <PageHeader title={t('Apps', 'Apps')} subtitle={t('Zusätzliche Programme mit einem Klick installieren – jede App läuft abgeschottet in ihrem eigenen Bereich.', 'Install extra programs with one click – every app runs isolated in its own space.')} />
-      <Tabs<Tab>
-        value={shown}
-        onChange={setTab}
-        tabs={[
-          { id: 'installed', label: t('Installiert', 'Installed'), count: list.length },
-          { id: 'store', label: t('App-Store', 'App store') },
-        ]}
-      />
-      {apps.loading && <Loading />}
-      {apps.error && <Alert tone="crit">{apps.error}</Alert>}
-      {apps.data && shown === 'installed' && <Installed apps={list} reload={() => void apps.reload()} />}
-      {apps.data && shown === 'store' && <Store onInstalled={() => {
-        void apps.reload()
-        setTab('installed')
-      }} />}
-    </>
+    <SplitLayout side={side} drawer={drawer} onDrawerClose={() => setDrawer(false)}>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-stone-200/80 px-2 py-2 sm:px-3 dark:border-ora-purple/15">
+          <IconButton icon="menu" label={t('Bereiche anzeigen', 'Show sections')} className="lg:hidden" onClick={() => setDrawer(true)} />
+          <div className="flex min-w-0 flex-1 items-center gap-3 pl-1">
+            <h1 className="truncate text-xl font-bold tracking-tight sm:text-2xl">{title}</h1>
+            {shownCount !== undefined && <CountChip>{shownCount === 1 ? t('1 App', '1 app') : t(`${shownCount} Apps`, `${shownCount} apps`)}</CountChip>}
+          </div>
+          <div className="flex items-center gap-1">
+            <IconButton icon="refresh" label={t('Neu laden', 'Reload')} onClick={reload} />
+            <Button variant="primary" size="sm" icon="plus" className="ml-1" disabled={pools.loading} onClick={() => setCustom(true)} aria-label={t('Eigene App installieren', 'Install custom app')}>
+              <span className="hidden sm:inline">{t('Eigene App', 'Custom app')}</span>
+            </Button>
+          </div>
+          <div className="relative order-last w-full sm:order-none sm:w-64">
+            <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
+            <Input
+              type="search"
+              className="min-h-10! pl-9"
+              placeholder={t('Apps suchen', 'Search apps')}
+              aria-label={t('Apps suchen', 'Search apps')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && search) {
+                  e.preventDefault()
+                  setSearch('')
+                }
+              }}
+            />
+          </div>
+        </header>
+
+        <div className="scroll-thin @container min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-6xl space-y-6 p-4 @xl:p-6">
+            {(view === 'installed' || view === 'updates') && (
+              <>
+                {apps.loading && <Loading />}
+                {apps.error && <Alert tone="crit">{apps.error}</Alert>}
+                {apps.data && (
+                  <Installed
+                    apps={appsShown}
+                    empty={
+                      q ? (
+                        <p className="py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>
+                      ) : view === 'updates' ? (
+                        <Empty icon="check" title={t('Alles auf dem neuesten Stand', 'Everything is up to date')}>
+                          {t('Sobald es für eine App eine neue Version gibt, erscheint sie hier.', 'As soon as an app has a new version, it shows up here.')}
+                        </Empty>
+                      ) : (
+                        <Empty icon="apps" title={t('Noch keine Apps installiert', 'No apps installed yet')}>
+                          <p>{t('Im App-Store findest du z. B. eine Fotoverwaltung oder einen Medienserver.', 'The app store offers e.g. photo management or a media server.')}</p>
+                          <Button variant="primary" icon="sparkle" className="mt-4" onClick={() => navigate('/apps')}>
+                            {t('Apps entdecken', 'Discover apps')}
+                          </Button>
+                        </Empty>
+                      )
+                    }
+                    reload={reload}
+                  />
+                )}
+              </>
+            )}
+
+            {(view === 'discover' || view === 'cat') && (
+              <>
+                {catalog.loading && <Loading />}
+                {catalog.error && <Alert tone="crit">{catalog.error}</Alert>}
+                {pools.data && poolNames.length === 0 && view === 'discover' && (
+                  <Alert tone="info">
+                    {t(
+                      'Noch kein Speicher-Pool angelegt – Apps speichern ihre Daten dann auf der Systemplatte. Für Schnappschüsse und Ausfallsicherheit lege unter „Speicher“ einen Pool an.',
+                      'No storage pool yet – apps then keep their data on the system disk. Create a pool under “Storage” for snapshots and redundancy.',
+                    )}
+                  </Alert>
+                )}
+                {catalog.data && view === 'discover' && !q && <Hero apps={store} instFor={instFor} onInstall={setInstall} busy={pools.loading} />}
+                {catalog.data && (
+                  <section aria-labelledby="store-all" className="space-y-3">
+                    <h2 id="store-all" className="flex items-center gap-2 text-lg font-semibold">
+                      {q ? t('Suchergebnisse', 'Search results') : view === 'cat' ? t('Apps in dieser Kategorie', 'Apps in this category') : t('Alle Apps', 'All apps')}
+                    </h2>
+                    {storeShown.length === 0 ? (
+                      <p className="py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>
+                    ) : (
+                      <ul className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
+                        {storeShown.map((a) => (
+                          <li key={a.id} className="flex">
+                            <StoreCard app={a} inst={instFor(a)} onInstall={() => setInstall(a)} busy={pools.loading} t={t} lang={lang} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {install && <InstallModal app={install} pools={poolNames} onClose={() => setInstall(null)} onDone={installedDone} />}
+      {custom && <CustomModal pools={poolNames} onClose={() => setCustom(false)} onDone={installedDone} />}
+    </SplitLayout>
   )
 }
 
-function AppIcon({ src, name }: { src?: string; name: string }) {
+/* ---------------------------------------------------------------- Seitenleiste */
+
+function StoreSidebar({
+  view,
+  cat,
+  cats,
+  store,
+  installedCount,
+  updateCount,
+  onCustom,
+  onNav,
+  t,
+}: {
+  view: View
+  cat?: Cat
+  cats: Cat[]
+  store: CatalogApp[]
+  installedCount?: number
+  updateCount: number
+  onCustom: () => void
+  onNav?: () => void
+  t: T
+}) {
+  return (
+    <nav aria-label={t('App-Store', 'App store')} className="scroll-thin flex h-full flex-col gap-5 overflow-y-auto px-3 pt-4 pb-6">
+      <div className="flex min-h-10 items-center justify-between gap-2 pl-2">
+        <h2 className="font-display text-base font-bold tracking-wider">{t('App-Store', 'App Store')}</h2>
+        {onNav && <IconButton icon="x" label={t('Schließen', 'Close')} autoFocus onClick={onNav} />}
+      </div>
+
+      <ul className="space-y-0.5">
+        <li>
+          <NavItem to="/apps" icon="sparkle" tone="text-brand-500" label={t('Entdecken', 'Discover')} active={view === 'discover'} onNav={onNav} />
+        </li>
+        <li>
+          <NavItem
+            to={INSTALLED_HREF}
+            icon="apps"
+            tone="text-ora-purple dark:text-[#a98bff]"
+            label={t('Installiert', 'Installed')}
+            badge={installedCount !== undefined ? String(installedCount) : undefined}
+            active={view === 'installed'}
+            onNav={onNav}
+          />
+        </li>
+        <li>
+          <NavItem to="/apps?view=updates" icon="download" tone="text-ora-cyan" label={t('Updates', 'Updates')} badge={updateCount > 0 ? String(updateCount) : undefined} active={view === 'updates'} onNav={onNav} />
+        </li>
+      </ul>
+
+      {cats.length > 0 && (
+        <NavGroup title={t('Kategorien', 'Categories')}>
+          {cats.map((c) => (
+            <li key={c}>
+              <NavItem
+                to={'/apps?cat=' + c}
+                icon={catLook[c].icon}
+                tone={catLook[c].tone}
+                label={catName(c, t)}
+                badge={String(store.filter((a) => a.category.includes(c)).length)}
+                active={view === 'cat' && cat === c}
+                onNav={onNav}
+              />
+            </li>
+          ))}
+        </NavGroup>
+      )}
+
+      <NavGroup title={t('Eigene Apps', 'Custom apps')}>
+        <li>
+          <NavButton icon="plus" tone="text-brand-500" label={t('Compose installieren', 'Install Compose')} sub="docker-compose.yml" onClick={onCustom} />
+        </li>
+      </NavGroup>
+    </nav>
+  )
+}
+
+/* ---------------------------------------------------------------- Entdecken */
+
+const iconSizes = {
+  sm: { box: 'size-10', text: 'text-base' },
+  md: { box: 'size-14', text: 'text-xl' },
+  lg: { box: 'size-16', text: 'text-2xl' },
+  xl: { box: 'size-20 @xl:size-28', text: 'text-3xl @xl:text-4xl' },
+}
+
+function AppIcon({ src, name, size = 'md' }: { src?: string; name: string; size?: keyof typeof iconSizes }) {
   const [broken, setBroken] = useState<string>()
+  const s = iconSizes[size]
   if (!src || broken === src)
     return (
-      <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-brand-100 font-display text-lg font-bold text-brand-700 ring-1 ring-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300" aria-hidden="true">
+      <span className={cx('flex shrink-0 items-center justify-center rounded-xl bg-brand-100 font-display font-bold text-brand-700 ring-1 ring-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300', s.box, s.text)} aria-hidden="true">
         {name.slice(0, 1).toUpperCase()}
       </span>
     )
-  return <img src={src} alt="" className="app-tile size-12 shrink-0 object-contain" onError={() => setBroken(src)} />
+  return <img src={src} alt="" className={cx('app-tile shrink-0 object-contain', s.box)} onError={() => setBroken(src)} />
 }
 
-// ---------- Installiert ----------
+// Aktion zu einer Katalog-App: öffnen (installiert), Hinweis oder Installieren.
+function StoreAction({ app, inst, onInstall, busy, t, hero }: { app: CatalogApp; inst?: App; onInstall: () => void; busy?: boolean; t: T; hero?: boolean }) {
+  if (inst?.webUrl)
+    return (
+      <a
+        href={inst.webUrl}
+        target="_blank"
+        rel="noreferrer noopener"
+        className={cx(
+          'ora-press inline-flex min-h-9 items-center gap-2 rounded-md px-4 text-sm font-semibold',
+          hero ? 'bg-white text-ink hover:bg-stone-100' : 'bg-stone-900/[0.06] text-stone-800 ring-1 ring-stone-300 hover:ring-ora-purple/50 dark:bg-white/[0.06] dark:text-white dark:ring-white/15 dark:hover:ring-ora-purple/60',
+        )}
+      >
+        <Icon name="external" className="size-4" /> {t('Öffnen', 'Open')}
+      </a>
+    )
+  if (inst) return <Badge tone="ok">{t('Installiert', 'Installed')}</Badge>
+  if (!app.supported) return <Badge tone="warn">{t('Auf diesem Gerät nicht möglich', 'Not possible on this device')}</Badge>
+  return (
+    <Button size="sm" variant="primary" icon="download" className="px-4" disabled={busy} onClick={onInstall}>
+      {t('Installieren', 'Install')}
+    </Button>
+  )
+}
 
-function Installed({ apps, reload }: { apps: S['App'][]; reload: () => void }) {
+// Großes Banner oben mit empfohlenen Apps (noch nicht installiert), zum Durchblättern.
+function Hero({ apps, instFor, onInstall, busy }: { apps: CatalogApp[]; instFor: (a: CatalogApp) => App | undefined; onInstall: (a: CatalogApp) => void; busy?: boolean }) {
+  const { t, lang } = usePrefs()
+  const fresh = apps.filter((a) => a.supported && !instFor(a))
+  const list = fresh.length > 0 ? fresh : apps
+  const [i, setI] = useState(0)
+  if (list.length === 0) return null
+  const a = list[i % list.length]
+  const inst = instFor(a)
+  return (
+    <section aria-roledescription={t('Karussell', 'carousel')} aria-label={t('Empfohlene Apps', 'Featured apps')} className="relative isolate overflow-hidden rounded-2xl bg-linear-to-br from-[#2b0a3d] via-[#150f2c] to-ink text-white shadow-[0_20px_50px_-28px_rgb(131_56_236/0.8)] ring-1 ring-ora-purple/30">
+      <div aria-hidden="true" className="pointer-events-none absolute -top-28 -right-16 -z-10 size-80 rounded-full bg-brand-500/30 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/4 -z-10 size-80 rounded-full bg-ora-cyan/15 blur-3xl" />
+      <div key={a.id} className="flex animate-fade-in flex-col-reverse gap-6 p-6 pb-12 @xl:flex-row @xl:items-center @xl:px-8 @xl:pt-8 @4xl:px-10 @4xl:pt-10">
+        <div className="min-w-0 flex-1 space-y-3">
+          <p className="font-display text-[0.7rem] tracking-[0.22em] text-brand-300 uppercase">{fresh.length > 0 ? t('Empfohlen', 'Featured') : t('Im App-Store', 'In the app store')}</p>
+          <h2 className="text-3xl font-bold tracking-tight @xl:text-4xl">{a.name}</h2>
+          <p className="line-clamp-3 max-w-xl text-sm leading-relaxed text-stone-300 @xl:text-base">{describe(a, lang)}</p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
+            {a.category.map((c) => (
+              <span key={c} className="rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/10">
+                {catName(c, t)}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1 px-1">
+              <Icon name="cpu" className="size-3.5" />
+              {t('ca.', 'approx.')} {ram(a.memoryMB, lang)} RAM
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <StoreAction app={a} inst={inst} onInstall={() => onInstall(a)} busy={busy} t={t} hero />
+            {a.website && (
+              <a href={a.website} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm text-stone-300 hover:bg-white/10 hover:text-white">
+                <Icon name="globe" className="size-4" /> {t('Webseite', 'Website')}
+              </a>
+            )}
+          </div>
+        </div>
+        <div className="relative grid shrink-0 place-items-center self-start @xl:mr-4 @xl:self-auto">
+          <div aria-hidden="true" className="absolute size-24 rounded-full bg-ora-purple/50 blur-2xl @xl:size-36" />
+          <AppIcon src={catalogIcon(a.id)} name={a.name} size="xl" />
+        </div>
+      </div>
+      {list.length > 1 && (
+        <div className="absolute right-4 bottom-3 flex items-center gap-0.5 @xl:right-6 @xl:bottom-4">
+          {list.map((x, n) => (
+            <button key={x.id} type="button" aria-label={x.name} aria-current={n === i % list.length ? 'true' : undefined} onClick={() => setI(n)} className="group grid h-6 place-items-center px-1">
+              <span className={cx('block h-1.5 rounded-full transition-all', n === i % list.length ? 'w-6 bg-white' : 'w-1.5 bg-white/35 group-hover:bg-white/70')} />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+const cardClass = 'flex w-full flex-col gap-3 rounded-xl bg-white/80 p-4 ring-1 ring-stone-200/90 transition-shadow dark:bg-white/[0.035] dark:ring-white/[0.07]'
+
+function StoreCard({ app, inst, onInstall, busy, t, lang }: { app: CatalogApp; inst?: App; onInstall: () => void; busy?: boolean; t: T; lang: string }) {
+  return (
+    <article className={cx(cardClass, 'hover:shadow-[0_10px_30px_-18px_rgb(131_56_236/0.6)] hover:ring-ora-purple/40 dark:hover:bg-white/[0.055] dark:hover:ring-ora-purple/40')}>
+      <div className="flex items-center gap-3">
+        <AppIcon src={catalogIcon(app.id)} name={app.name} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-semibold">{app.name}</h3>
+          <p className="truncate text-xs text-stone-500 dark:text-stone-400">{catLine(app, t)}</p>
+        </div>
+      </div>
+      <p className="line-clamp-2 flex-1 text-sm text-stone-600 dark:text-stone-400">{describe(app, lang)}</p>
+      <div className="flex min-h-9 items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1 text-xs text-stone-500 dark:text-stone-400">
+          <Icon name="cpu" className="size-3.5" />
+          {ram(app.memoryMB, lang)} RAM
+        </span>
+        <StoreAction app={app} inst={inst} onInstall={onInstall} busy={busy} t={t} />
+      </div>
+    </article>
+  )
+}
+
+/* ---------------------------------------------------------------- Installiert */
+
+function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNode; reload: () => void }) {
   const { t } = usePrefs()
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
-  const [logs, setLogs] = useState<S['App'] | null>(null)
-  const [remove, setRemove] = useState<S['App'] | null>(null)
+  const [logs, setLogs] = useState<App | null>(null)
+  const [remove, setRemove] = useState<App | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState('')
 
-  const act = async (a: S['App'], action: 'start' | 'stop' | 'restart' | 'update', title: string) => {
+  const act = async (a: App, action: 'start' | 'stop' | 'restart' | 'update', title: string) => {
     setBusy(a.id + action)
     setErr('')
     try {
@@ -97,96 +442,99 @@ function Installed({ apps, reload }: { apps: S['App'][]; reload: () => void }) {
     }
   }
 
-  if (apps.length === 0)
-    return (
-      <Empty icon="apps" title={t('Noch keine Apps installiert', 'No apps installed yet')}>
-        {t('Im App-Store findest du z. B. eine Fotoverwaltung oder einen Medienserver.', 'The app store offers e.g. photo management or a media server.')}
-      </Empty>
-    )
-
   return (
     <div className="space-y-4">
       <ErrorText error={err} />
-      <div className="grid gap-4 lg:grid-cols-2">
-        {apps.map((a) => {
-          const st = appState(a.state, t)
-          const running = a.state === 'running' || a.state === 'partial'
-          return (
-            <Card key={a.id}>
-              <div className="space-y-4">
-                <div className="flex items-start gap-4">
-                  <AppIcon src={appIconUrl(a)} name={a.name} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-lg font-semibold">
-                      {a.name} <Badge tone={st.tone}>{st.text}</Badge>
-                      {a.custom && <Badge>{t('Eigene App', 'Custom app')}</Badge>}
-                      {a.updateAvailable && <Badge tone="info">{t('Update verfügbar', 'Update available')}</Badge>}
-                    </p>
-                    <p className="text-sm text-stone-500">
-                      {t('Version', 'Version')} {a.version || '–'} · {t('Speicher', 'Storage')} {a.pool === SYSTEM_DISK ? t('Systemplatte', 'System disk') : a.pool}
-                    </p>
-                    {a.message && <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">{a.message}</p>}
+      {apps.length === 0 ? (
+        empty
+      ) : (
+        <ul className="grid gap-3 @2xl:grid-cols-2 @6xl:grid-cols-3">
+          {apps.map((a) => {
+            const st = appState(a.state, t)
+            const running = a.state === 'running' || a.state === 'partial'
+            const off = a.busy || busy.startsWith(a.id)
+            return (
+              <li key={a.id} className="flex">
+                <article className={cardClass}>
+                  <div className="flex items-start gap-3">
+                    <AppIcon src={appIconUrl(a)} name={a.name} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="truncate font-semibold">{a.name}</h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={st.tone}>{st.text}</Badge>
+                        {a.custom && <Badge>{t('Eigene App', 'Custom app')}</Badge>}
+                        {a.updateAvailable && <Badge tone="info">{t('Update verfügbar', 'Update available')}</Badge>}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                {(a.webUrl || a.links.length > 0) && (
-                  <div className="flex flex-wrap gap-2">
+                  <dl className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
+                      <dt className="text-stone-500 dark:text-stone-400">{t('Version', 'Version')}</dt>
+                      <dd className="truncate font-medium" title={a.version}>
+                        {a.version || '–'}
+                        {a.updateAvailable && a.latestVersion ? ` → ${a.latestVersion}` : ''}
+                      </dd>
+                    </div>
+                    <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
+                      <dt className="text-stone-500 dark:text-stone-400">{t('Speicher', 'Storage')}</dt>
+                      <dd className="truncate font-medium">{storageName(a.pool, t)}</dd>
+                    </div>
+                  </dl>
+                  {a.message && <p className="text-sm text-amber-700 dark:text-amber-400">{a.message}</p>}
+                  {a.links.some((l) => l.url !== a.webUrl) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {a.links
+                        .filter((l) => l.url !== a.webUrl)
+                        .map((l) => (
+                          <a key={l.name} href={l.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1 ring-stone-300 hover:bg-stone-100 dark:ring-white/15 dark:hover:bg-white/[0.06]">
+                            <Icon name="external" className="size-3.5" /> {t(l.title, l.titleEn)}
+                          </a>
+                        ))}
+                    </div>
+                  )}
+                  <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-stone-200/80 pt-3 dark:border-white/[0.07]">
                     {a.webUrl && (
-                      <a href={a.webUrl} target="_blank" rel="noreferrer noopener" className="ora-press inline-flex items-center gap-2 rounded-md bg-linear-to-r from-brand-600 to-ora-purple px-4 py-2 text-sm font-semibold text-white shadow-[0_0_18px_-6px_rgb(255_0_110/0.7)] hover:brightness-110">
+                      <a href={a.webUrl} target="_blank" rel="noreferrer noopener" className="ora-press mr-1 inline-flex min-h-9 items-center gap-2 rounded-md bg-linear-to-r from-brand-600 to-ora-purple px-4 text-sm font-semibold text-white shadow-[0_0_18px_-6px_rgb(255_0_110/0.7)] hover:brightness-110">
                         <Icon name="external" className="size-4" /> {t('Öffnen', 'Open')}
                       </a>
                     )}
-                    {a.links
-                      .filter((l) => l.url !== a.webUrl)
-                      .map((l) => (
-                        <a key={l.name} href={l.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm ring-1 ring-stone-300 hover:bg-stone-100 dark:ring-stone-700 dark:hover:bg-stone-800">
-                          <Icon name="external" className="size-4" /> {t(l.title, l.titleEn)}
-                        </a>
-                      ))}
+                    {a.updateAvailable && (
+                      <Button size="sm" variant={a.webUrl ? 'secondary' : 'primary'} icon="download" className="mr-1" disabled={off} busy={busy === a.id + 'update'} onClick={() => void act(a, 'update', t(`${a.name} wird aktualisiert`, `Updating ${a.name}`))}>
+                        {t('Aktualisieren', 'Update')}
+                      </Button>
+                    )}
+                    <span className="flex-1" />
+                    {running ? (
+                      <IconButton icon="stop" label={t('Stoppen', 'Stop')} disabled={off} onClick={() => void act(a, 'stop', t(`${a.name} wird gestoppt`, `Stopping ${a.name}`))} />
+                    ) : (
+                      <IconButton icon="play" label={t('Starten', 'Start')} disabled={off} onClick={() => void act(a, 'start', t(`${a.name} wird gestartet`, `Starting ${a.name}`))} />
+                    )}
+                    <IconButton icon="refresh" label={t('Neu starten', 'Restart')} disabled={off} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))} />
+                    <IconButton icon="log" label={t('Protokoll', 'Log')} onClick={() => setLogs(a)} />
+                    <IconButton icon="trash" label={t('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
                   </div>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {running ? (
-                    <Button size="sm" icon="stop" disabled={a.busy} busy={busy === a.id + 'stop'} onClick={() => void act(a, 'stop', t(`${a.name} wird gestoppt`, `Stopping ${a.name}`))}>
-                      {t('Stoppen', 'Stop')}
-                    </Button>
-                  ) : (
-                    <Button size="sm" icon="play" disabled={a.busy} busy={busy === a.id + 'start'} onClick={() => void act(a, 'start', t(`${a.name} wird gestartet`, `Starting ${a.name}`))}>
-                      {t('Starten', 'Start')}
-                    </Button>
+                  {a.containers.length > 0 && (
+                    <Details summary={t('Technische Details', 'Technical details')}>
+                      <ul className="space-y-1 text-xs">
+                        {a.containers.map((c) => (
+                          <li key={c.name} className="flex flex-wrap gap-2">
+                            <span className="font-mono">{c.name}</span>
+                            <span className="text-stone-500">
+                              {c.state}
+                              {c.health ? ` · ${c.health}` : ''}
+                            </span>
+                            <span className="font-mono break-all text-stone-400">{c.image}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Details>
                   )}
-                  <Button size="sm" icon="refresh" disabled={a.busy} busy={busy === a.id + 'restart'} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))}>
-                    {t('Neu starten', 'Restart')}
-                  </Button>
-                  {a.updateAvailable && (
-                    <Button size="sm" variant="primary" icon="download" disabled={a.busy} busy={busy === a.id + 'update'} onClick={() => void act(a, 'update', t(`${a.name} wird aktualisiert`, `Updating ${a.name}`))}>
-                      {t('Aktualisieren', 'Update')}
-                    </Button>
-                  )}
-                  <Button size="sm" icon="log" onClick={() => setLogs(a)}>
-                    {t('Protokoll', 'Log')}
-                  </Button>
-                  <Button size="sm" variant="danger" icon="trash" disabled={a.busy} onClick={() => setRemove(a)}>
-                    {t('Entfernen', 'Remove')}
-                  </Button>
-                </div>
-                {a.containers.length > 0 && (
-                  <Details summary={t('Technische Details', 'Technical details')}>
-                    <ul className="space-y-1 text-xs">
-                      {a.containers.map((c) => (
-                        <li key={c.name} className="flex flex-wrap gap-2">
-                          <span className="font-mono">{c.name}</span>
-                          <span className="text-stone-500">{c.state}{c.health ? ` · ${c.health}` : ''}</span>
-                          <span className="font-mono break-all text-stone-400">{c.image}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Details>
-                )}
-              </div>
-            </Card>
-          )
-        })}
-      </div>
+                </article>
+              </li>
+            )
+          })}
+        </ul>
+      )}
       <Modal open={!!job} onClose={() => setJob(null)} title={job?.title ?? ''} footer={<Button onClick={() => setJob(null)}>{t('Schließen', 'Close')}</Button>}>
         {job && <JobProgress jobId={job.id} onDone={() => reload()} />}
       </Modal>
@@ -296,78 +644,6 @@ function RemoveModal({ app, onClose, onJob, onDone }: { app: S['App']; onClose: 
   )
 }
 
-// ---------- Store ----------
-
-function Store({ onInstalled }: { onInstalled: () => void }) {
-  const { t, lang } = usePrefs()
-  const cat = useApi<{ apps: S['CatalogApp'][] }>('/apps/catalog')
-  const pools = useApi<{ pools: S['Pool'][] }>('/pools')
-  const [filter, setFilter] = useState<Cat | ''>('')
-  const [install, setInstall] = useState<S['CatalogApp'] | null>(null)
-  const [custom, setCustom] = useState(false)
-  if (cat.loading) return <Loading />
-  if (cat.error) return <Alert tone="crit">{cat.error}</Alert>
-  const list = cat.data?.apps ?? []
-  const cats = [...new Set(list.flatMap((a) => a.category))]
-  const shown = filter ? list.filter((a) => a.category.includes(filter)) : list
-  const poolNames = (pools.data?.pools ?? []).map((p) => p.name)
-
-  return (
-    <div className="space-y-4">
-      {pools.data && poolNames.length === 0 && <Alert tone="info">{t('Noch kein Speicher-Pool angelegt – Apps speichern ihre Daten dann auf der Systemplatte. Für Schnappschüsse und Ausfallsicherheit lege unter „Speicher“ einen Pool an.', 'No storage pool yet – apps then keep their data on the system disk. Create a pool under “Storage” for snapshots and redundancy.')}</Alert>}
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setFilter('')} className={cx('ora-press rounded-sm px-3 py-1.5 font-display text-[0.7rem] tracking-[0.12em] uppercase ring-1', filter === '' ? 'ora-fill text-white ring-transparent shadow-[0_0_14px_-4px_rgb(255_0_110/0.7)]' : 'ring-stone-300 hover:bg-stone-100 dark:ring-ora-purple/30 dark:hover:bg-ora-purple/15')}>
-          {t('Alle', 'All')}
-        </button>
-        {cats.map((c) => (
-          <button key={c} type="button" onClick={() => setFilter(c)} className={cx('ora-press rounded-sm px-3 py-1.5 font-display text-[0.7rem] tracking-[0.12em] uppercase ring-1', filter === c ? 'ora-fill text-white ring-transparent shadow-[0_0_14px_-4px_rgb(255_0_110/0.7)]' : 'ring-stone-300 hover:bg-stone-100 dark:ring-ora-purple/30 dark:hover:bg-ora-purple/15')}>
-            {t(catNames[c][0], catNames[c][1])}
-          </button>
-        ))}
-        <span className="flex-1" />
-        <Button size="sm" icon="plus" disabled={pools.loading} onClick={() => setCustom(true)}>
-          {t('Eigene App (Compose)', 'Custom app (Compose)')}
-        </Button>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {shown.map((a) => (
-          <Card key={a.id} className="flex flex-col">
-            <div className="flex h-full flex-col gap-3">
-              <div className="flex items-start gap-3">
-                <AppIcon src={`/api/v1/apps/catalog/${enc(a.id)}/icon`} name={a.name} />
-                <div className="min-w-0">
-                  <p className="text-lg font-semibold">{a.name}</p>
-                  <p className="text-xs text-stone-500">{a.category.map((c) => t(catNames[c][0], catNames[c][1])).join(' · ')}</p>
-                </div>
-              </div>
-              <p className="flex-1 text-sm text-stone-600 dark:text-stone-400">{lang === 'en' ? a.descriptionEn : a.description}</p>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-stone-500">
-                  {t('braucht ca.', 'needs approx.')} {a.memoryMB >= 1024 ? `${(a.memoryMB / 1024).toLocaleString(lang)} GB` : `${a.memoryMB} MB`} RAM
-                </span>
-                {a.installed ? (
-                  <Badge tone="ok">{t('Installiert', 'Installed')}</Badge>
-                ) : !a.supported ? (
-                  <Badge tone="warn">{t('Auf diesem Gerät nicht möglich', 'Not possible on this device')}</Badge>
-                ) : (
-                  <Button size="sm" variant="primary" icon="download" disabled={pools.loading} onClick={() => setInstall(a)}>
-                    {t('Installieren', 'Install')}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </Card>
-        ))}
-      </div>
-      {install && <InstallModal app={install} pools={poolNames} onClose={() => setInstall(null)} onDone={() => {
-        void cat.reload()
-        onInstalled()
-      }} />}
-      {custom && <CustomModal pools={poolNames} onClose={() => setCustom(false)} onDone={onInstalled} />}
-    </div>
-  )
-}
-
 function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; pools: string[]; onClose: () => void; onDone: () => void }) {
   const { t, lang } = usePrefs()
   const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
@@ -428,7 +704,27 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
         <JobProgress jobId={jobId} onDone={(ok) => setDone(ok)} />
       ) : (
         <>
-          <p className="text-sm text-stone-600 dark:text-stone-400">{lang === 'en' ? app.descriptionEn : app.description}</p>
+          <div className="flex items-center gap-4 rounded-xl bg-linear-to-br from-brand-500/10 via-ora-purple/10 to-transparent p-4 ring-1 ring-ora-purple/20">
+            <AppIcon src={catalogIcon(app.id)} name={app.name} size="lg" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="truncate text-lg font-semibold">{app.name}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                {t('Version', 'Version')} {app.version} · {catLine(app, t)}
+              </p>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
+                <span className="inline-flex items-center gap-1">
+                  <Icon name="cpu" className="size-3.5" />
+                  {t('braucht ca.', 'needs approx.')} {ram(app.memoryMB, lang)} RAM
+                </span>
+                {app.website && (
+                  <a href={app.website} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-brand-600 hover:underline dark:text-brand-300">
+                    <Icon name="globe" className="size-3.5" /> {t('Webseite', 'Website')}
+                  </a>
+                )}
+              </p>
+            </div>
+          </div>
+          <p className="text-sm text-stone-600 dark:text-stone-400">{describe(app, lang)}</p>
           {(lang === 'en' ? app.notesEn : app.notes) && <Alert tone="info">{lang === 'en' ? app.notesEn : app.notes}</Alert>}
           <StoragePicker id="app-pool" pools={pools} value={pool} onChange={setPool} />
           {app.settings.filter((s) => !s.generate).map((s) => (

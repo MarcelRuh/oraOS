@@ -133,6 +133,9 @@ func (s *Service) Mkdir(ctx context.Context, a plans.Actor, p, name string) (str
 	if err != nil {
 		return "", err
 	}
+	if reserved(name) {
+		return "", reservedErr()
+	}
 	root, err := os.OpenRoot(r.host)
 	if err != nil {
 		return "", mapErr(err)
@@ -198,6 +201,9 @@ func (s *Service) Upload(ctx context.Context, a plans.Actor, p, name string, src
 	r, rel, err := s.resolve(ctx, p)
 	if err != nil {
 		return "", 0, err
+	}
+	if reserved(name) {
+		name = "_" + name
 	}
 	root, err := os.OpenRoot(r.host)
 	if err != nil {
@@ -268,6 +274,12 @@ func (s *Service) upload(d *os.File, name string, src io.Reader) (string, int64,
 // placeNoReplace benennt tmp in name um, ohne etwas zu überschreiben; ist
 // name belegt, wird „name (2).ext“, „name (3).ext“ … versucht.
 func placeNoReplace(dfd int, tmp, name string) (string, error) {
+	return moveNoReplace(dfd, tmp, dfd, name)
+}
+
+// moveNoReplace verschiebt from (in Ordner sfd) als name in Ordner dfd, ohne
+// etwas zu überschreiben; ist name belegt, wird „name (2).ext“ … versucht.
+func moveNoReplace(sfd int, from string, dfd int, name string) (string, error) {
 	ext := path.Ext(name)
 	base := name[:len(name)-len(ext)]
 	if base == "" {
@@ -281,7 +293,7 @@ func placeNoReplace(dfd int, tmp, name string) (string, error) {
 				break
 			}
 		}
-		err := renameNoReplace(dfd, tmp, cand)
+		err := renameNoReplaceAt(sfd, from, dfd, cand)
 		if err == nil {
 			return cand, nil
 		}
@@ -296,7 +308,11 @@ func placeNoReplace(dfd int, tmp, name string) (string, error) {
 // überschreiben. Kennt das Dateisystem RENAME_NOREPLACE nicht, wird vorher
 // geprüft.
 func renameNoReplace(dfd int, from, to string) error {
-	err := unix.Renameat2(dfd, from, dfd, to, unix.RENAME_NOREPLACE)
+	return renameNoReplaceAt(dfd, from, dfd, to)
+}
+
+func renameNoReplaceAt(sfd int, from string, dfd int, to string) error {
+	err := unix.Renameat2(sfd, from, dfd, to, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
 		var st unix.Stat_t
 		if e := unix.Fstatat(dfd, to, &st, unix.AT_SYMLINK_NOFOLLOW); e == nil {
@@ -304,7 +320,7 @@ func renameNoReplace(dfd int, from, to string) error {
 		} else if !errors.Is(e, unix.ENOENT) {
 			return e
 		}
-		return unix.Renameat(dfd, from, dfd, to)
+		return unix.Renameat(sfd, from, dfd, to)
 	}
 	return err
 }
@@ -324,6 +340,9 @@ func (s *Service) Rename(ctx context.Context, a plans.Actor, p, name string) (st
 	to := path.Join(path.Dir(from), name)
 	if name == t.name {
 		return to, nil
+	}
+	if reserved(name) {
+		return "", reservedErr()
 	}
 	if err := s.guard(ctx, t, false); err != nil {
 		return "", err

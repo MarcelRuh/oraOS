@@ -1058,7 +1058,23 @@ paths:
       responses:
         "200":
           description: OK
-          content: { application/json: { schema: { type: object, required: [roots], properties: { roots: { type: array, items: { $ref: "#/components/schemas/FileRoot" } } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roots, favorites]
+                properties:
+                  roots: { type: array, items: { $ref: "#/components/schemas/FileRoot" } }
+                  favorites:
+                    type: array
+                    description: Vorhandene Standardordner unter /DATA (Documents, Downloads, Gallery, Media, Backup).
+                    items:
+                      type: object
+                      required: [key, name, path]
+                      properties:
+                        key: { type: string, enum: [documents, downloads, gallery, media, backup] }
+                        name: { type: string }
+                        path: { type: string }
         default: { $ref: "#/components/responses/Error" }
   /files:
     get:
@@ -1148,14 +1164,71 @@ paths:
     post:
       tags: [files]
       operationId: deleteFile
-      summary: Datei oder Ordner samt Inhalt löschen
-      description: Speicherbereiche, Einhängepunkte und Datenordner von Apps sind geschützt (protected).
+      summary: Datei oder Ordner in den Papierkorb verschieben oder endgültig löschen
+      description: |
+        Ohne permanent landet der Eintrag im Papierkorb. Liegt er auf einem anderen
+        Dateisystem als der Papierkorb, kommt 409 no_trash – dann nur endgültig löschbar.
+        Speicherbereiche, Einhängepunkte und Datenordner von Apps sind geschützt (protected).
       security: [{ sessionCookie: [], csrfHeader: [] }]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [path], additionalProperties: false, properties: { path: { type: string } } } } }
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              additionalProperties: false
+              properties:
+                path: { type: string }
+                permanent: { type: boolean, default: false, description: Endgültig löschen statt in den Papierkorb }
+      responses:
+        "204": { description: Gelöscht bzw. im Papierkorb }
+        default: { $ref: "#/components/responses/Error" }
+  /files/trash:
+    get:
+      tags: [files]
+      operationId: listTrash
+      summary: Inhalt aller Papierkörbe (neueste zuerst)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrashListing" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/trash/restore:
+    post:
+      tags: [files]
+      operationId: restoreTrash
+      summary: Eintrag aus dem Papierkorb wiederherstellen
+      description: Zurück an den alten Ort (fehlt der Ordner, in den Ordner des Papierkorbs); bei gleichem Namen „name (2)“.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TrashRef" } } }
+      responses:
+        "200":
+          description: Wiederhergestellt
+          content: { application/json: { schema: { $ref: "#/components/schemas/FilePath" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/trash/delete:
+    post:
+      tags: [files]
+      operationId: deleteTrash
+      summary: Eintrag im Papierkorb endgültig löschen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TrashRef" } } }
       responses:
         "204": { description: Gelöscht }
+        default: { $ref: "#/components/responses/Error" }
+  /files/trash/empty:
+    post:
+      tags: [files]
+      operationId: emptyTrash
+      summary: Alle Papierkörbe endgültig leeren
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Geleert }
         default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -1233,11 +1306,13 @@ components:
   schemas:
     FileRoot:
       type: object
-      required: [path, name, kind]
+      required: [path, name, kind, totalBytes, availableBytes]
       properties:
         path: { type: string }
         name: { type: string }
         kind: { type: string, enum: [system, legacy, pool] }
+        totalBytes: { type: integer, format: int64, description: Gesamter Speicherplatz (0 = unbekannt) }
+        availableBytes: { type: integer, format: int64, description: Freier Speicherplatz }
     FileEntry:
       type: object
       required: [name, kind, link, size, modifiedAt, protected]
@@ -1268,6 +1343,31 @@ components:
       required: [path]
       properties:
         path: { type: string }
+    TrashRef:
+      type: object
+      required: [base, id]
+      additionalProperties: false
+      properties:
+        base: { type: string, description: Ordner, in dessen Papierkorb der Eintrag liegt }
+        id: { type: string }
+    TrashItem:
+      type: object
+      required: [base, id, name, path, kind, size, deletedAt]
+      properties:
+        base: { type: string }
+        id: { type: string }
+        name: { type: string }
+        path: { type: string, description: Ursprünglicher Pfad }
+        kind: { type: string, enum: [dir, file, other] }
+        size: { type: integer, format: int64 }
+        deletedAt: { type: string, format: date-time }
+    TrashListing:
+      type: object
+      required: [items, totalBytes, truncated]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/TrashItem" } }
+        totalBytes: { type: integer, format: int64 }
+        truncated: { type: boolean, description: Größen wegen sehr vieler Einträge nur teilweise gezählt }
     Health:
       type: object
       required: [status, uptimeSeconds]

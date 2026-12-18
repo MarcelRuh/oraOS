@@ -26,21 +26,40 @@ export function usePath(): string {
   return path
 }
 
-const readQuery = (name: string) => new URLSearchParams(location.search).get(name) ?? ''
-
-// useQuery liefert einen Wert aus der Adresszeile (?name=…) und folgt
-// navigate() sowie Vor/Zurück im Browser.
-export function useQuery(name: string): string {
-  const [value, setValue] = useState(() => readQuery(name))
+// useHref liefert Pfad samt Suchteil (/files?path=…) und folgt jeder Navigation.
+export function useHref(): string {
+  const [href, setHref] = useState(location.pathname + location.search)
   useEffect(() => {
-    const on = () => setValue(readQuery(name))
+    const on = () => setHref(location.pathname + location.search)
     window.addEventListener('popstate', on)
     window.addEventListener(EVENT, on)
     return () => {
       window.removeEventListener('popstate', on)
       window.removeEventListener(EVENT, on)
     }
-  }, [name])
+  }, [])
+  return href
+}
+
+const readQuery = (name: string) => new URLSearchParams(location.search).get(name) ?? ''
+
+// useQuery liefert einen Wert aus der Adresszeile (?name=…) und folgt
+// navigate() sowie Vor/Zurück im Browser – aber nur, solange die Seite vorne
+// ist: Ein Fenster im Hintergrund behält seinen Stand.
+export function useQuery(name: string): string {
+  const [scope] = useState(() => location.pathname)
+  const [value, setValue] = useState(() => readQuery(name))
+  useEffect(() => {
+    const on = () => {
+      if (location.pathname === scope) setValue(readQuery(name))
+    }
+    window.addEventListener('popstate', on)
+    window.addEventListener(EVENT, on)
+    return () => {
+      window.removeEventListener('popstate', on)
+      window.removeEventListener(EVENT, on)
+    }
+  }, [name, scope])
   return value
 }
 

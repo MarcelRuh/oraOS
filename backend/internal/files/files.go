@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sys/unix"
+
 	"oraos/internal/plans"
 	"oraos/internal/storage"
 	"oraos/internal/store"
@@ -74,7 +76,21 @@ type Root struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
-	host string
+	// Speicherplatz des Dateisystems bzw. Speicherbereichs (0 = unbekannt).
+	TotalBytes     uint64 `json:"totalBytes"`
+	AvailableBytes uint64 `json:"availableBytes"`
+	host           string
+}
+
+// capacity füllt Gesamt- und freien Platz über statfs.
+func (r *Root) capacity() {
+	var st unix.Statfs_t
+	if err := unix.Statfs(r.host, &st); err != nil || st.Bsize <= 0 {
+		return
+	}
+	bs := uint64(st.Bsize)
+	r.TotalBytes = st.Blocks * bs
+	r.AvailableBytes = st.Bavail * bs
 }
 
 // Entry ist ein Eintrag in einem Ordner.
@@ -145,6 +161,9 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 				return
 			}
 		}
+		if r.TotalBytes == 0 {
+			r.capacity()
+		}
 		out = append(out, r)
 	}
 	if filepath.IsAbs(s.SystemRoot) {
@@ -174,7 +193,13 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 			if systemMount(mp) {
 				continue
 			}
-			add(Root{Path: mp, Name: d.Name, Kind: RootPool, host: filepath.Clean(s.host(mp))})
+			r := Root{Path: mp, Name: d.Name, Kind: RootPool, host: filepath.Clean(s.host(mp))}
+			// Bei ZFS zeigt statfs nur den Platz des einzelnen Datasets;
+			// belegt + frei des Datasets entspricht dem nutzbaren Pool.
+			if total := d.UsedBytes + d.AvailableBytes; total > 0 {
+				r.TotalBytes, r.AvailableBytes = total, d.AvailableBytes
+			}
+			add(r)
 		}
 	}
 	return out, nil
@@ -205,7 +230,20 @@ func (s *Service) resolve(ctx context.Context, p string) (Root, string, error) {
 	if rel == "" {
 		rel = "."
 	}
+	if strings.Contains("/"+rel+"/", "/"+TrashDir+"/") {
+		// Der Papierkorb ist nur über die Papierkorb-Funktionen erreichbar.
+		return Root{}, "", svc.NotFound("path_not_found", "Diesen Ordner gibt es nicht oder er ist nicht freigegeben.")
+	}
 	return r, rel, nil
+}
+
+// reserved: Name, der für den Papierkorb freigehalten wird.
+func reserved(name string) bool {
+	return name == TrashDir
+}
+
+func reservedErr() error {
+	return svc.Bad("reserved_name", "Dieser Name ist für den Papierkorb von oraOS reserviert.")
 }
 
 func display(r Root, rel string) string {
@@ -256,6 +294,9 @@ func (s *Service) List(ctx context.Context, p string) (Listing, error) {
 	for {
 		batch, err := d.ReadDir(256)
 		for _, de := range batch {
+			if reserved(de.Name()) {
+				continue
+			}
 			if len(out.Entries) >= MaxEntries {
 				out.Truncated = true
 				break

@@ -3,10 +3,6 @@
 // Alles ist reines SVG mit Präsentationsattributen – keine Inline-Styles (strenge CSP).
 import { useId, type ReactNode } from 'react'
 import type { SystemApp } from '../lib/apps'
-import { appsFor } from '../lib/apps'
-import { usePrefs } from '../lib/prefs'
-import { Link } from '../lib/router'
-import { useSession } from '../lib/session'
 import { type IconName, IconShapes } from './icons'
 import { cx } from './ui'
 
@@ -209,25 +205,5 @@ export function AppTile({ app, size = 'md', className }: { app: Pick<SystemApp, 
         )}
       </g>
     </svg>
-  )
-}
-
-// Startraster wie auf einem Tablet – nur auf kleinen Bildschirmen sichtbar (dort gibt es kein Dock).
-export function HomeGrid({ className }: { className?: string }) {
-  const { t } = usePrefs()
-  const { isAdmin } = useSession()
-  return (
-    <nav aria-label={t('Programme', 'Programs')} className={className}>
-      <ul className="grid grid-cols-4 gap-x-2 gap-y-5">
-        {appsFor(isAdmin).map((a) => (
-          <li key={a.path}>
-            <Link to={a.path} className="ora-press flex flex-col items-center gap-1.5 rounded-lg p-1 text-center">
-              <AppTile app={a} size="lg" />
-              <span className="line-clamp-2 text-xs leading-tight font-semibold hyphens-auto">{t(a.de, a.en)}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
   )
 }

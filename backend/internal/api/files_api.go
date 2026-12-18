@@ -38,7 +38,7 @@ func (s *Server) handleFileRoots(w http.ResponseWriter, r *http.Request) {
 	if roots == nil {
 		roots = []files.Root{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"roots": roots})
+	writeJSON(w, http.StatusOK, map[string]any{"roots": roots, "favorites": s.Files.Favorites(r.Context())})
 }
 
 // GET /files?path=
@@ -123,11 +123,82 @@ func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Path string `json:"path"`
+		// Permanent: endgültig löschen statt in den Papierkorb.
+		Permanent bool `json:"permanent"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.Files.Delete(r.Context(), actorOf(r), req.Path); err != nil {
+	var err error
+	if req.Permanent {
+		err = s.Files.Delete(r.Context(), actorOf(r), req.Path)
+	} else {
+		err = s.Files.MoveToTrash(r.Context(), actorOf(r), req.Path)
+	}
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type trashRef struct {
+	Base string `json:"base"`
+	ID   string `json:"id"`
+}
+
+// GET /files/trash
+func (s *Server) handleTrash(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	l, err := s.Files.Trash(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, l)
+}
+
+// POST /files/trash/restore
+func (s *Server) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	var req trashRef
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p, err := s.Files.Restore(r.Context(), actorOf(r), req.Base, req.ID)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": p})
+}
+
+// POST /files/trash/delete
+func (s *Server) handleTrashDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	var req trashRef
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.Files.DeleteTrash(r.Context(), actorOf(r), req.Base, req.ID); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// POST /files/trash/empty
+func (s *Server) handleTrashEmpty(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	if err := s.Files.EmptyTrash(r.Context(), actorOf(r)); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
