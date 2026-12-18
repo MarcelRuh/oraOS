@@ -2,17 +2,25 @@ package files
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"oraos/internal/svc"
 )
 
-// Favorite ist ein Standardordner auf der Systemplatte (Dokumente, Downloads …).
+// Favorite ist ein Ordner in der Seitenleiste „Favorisiert“. Key ist nur bei
+// den Standardordnern auf der Systemplatte gesetzt (Dokumente, Downloads …).
 type Favorite struct {
-	Key  string `json:"key"`
+	Key  string `json:"key,omitempty"`
 	Name string `json:"name"`
 	Path string `json:"path"`
 }
@@ -26,22 +34,186 @@ var DefaultFolders = []struct{ Key, Dir string }{
 	{"backup", "Backup"},
 }
 
-const defaultFoldersKey = "files.default_folders"
+// MaxFavorites begrenzt die Favoriten je Benutzer.
+const MaxFavorites = 50
 
-// Favorites liefert die vorhandenen Standardordner auf der Systemplatte.
-func (s *Service) Favorites(ctx context.Context) []Favorite {
+const (
+	defaultFoldersKey = "files.default_folders"
+	favoritesKey      = "files.favorites."
+)
+
+// Favorites liefert die Favoriten eines Benutzers, die es als Ordner gibt.
+// Solange er nichts geändert hat, sind das die Standardordner auf der
+// Systemplatte. roots sind die Hauptordner aus Roots.
+func (s *Service) Favorites(ctx context.Context, userID int64, roots []Root) []Favorite {
 	out := []Favorite{}
-	if !filepath.IsAbs(s.SystemRoot) {
-		return out
+	paths, err := s.favoritePaths(ctx, userID)
+	if err != nil {
+		s.log().Warn("Favoriten nicht lesbar", "err", err)
 	}
-	for _, f := range DefaultFolders {
-		var st unix.Stat_t
-		if err := unix.Lstat(filepath.Join(s.SystemRoot, f.Dir), &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+	for _, p := range paths {
+		r, rel, err := pick(roots, p)
+		if err != nil || dirAt(r, rel) != nil {
 			continue
 		}
-		out = append(out, Favorite{Key: f.Key, Name: f.Dir, Path: path.Join(SystemPath, f.Dir)})
+		out = append(out, favoriteOf(r, rel))
 	}
 	return out
+}
+
+// AddFavorite hängt einen Ordner an die Favoriten des Benutzers an.
+func (s *Service) AddFavorite(ctx context.Context, userID int64, p string) error {
+	if s.Store == nil {
+		return svc.Unavailable("favorites_unavailable", "Favoriten können hier nicht gespeichert werden.", nil)
+	}
+	r, rel, err := s.resolve(ctx, p)
+	if err != nil {
+		return err
+	}
+	if err := dirAt(r, rel); err != nil {
+		return err
+	}
+	disp := display(r, rel)
+	s.favMu.Lock()
+	defer s.favMu.Unlock()
+	paths, err := s.favoritePaths(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(paths, disp) {
+		return nil
+	}
+	if len(paths) >= MaxFavorites {
+		return svc.Conflict("too_many_favorites", fmt.Sprintf("Mehr als %d Favoriten gehen nicht.", MaxFavorites))
+	}
+	return s.saveFavorites(ctx, userID, append(paths, disp))
+}
+
+// RemoveFavorite nimmt einen Pfad aus den Favoriten des Benutzers. Den Ordner
+// muss es dafür nicht mehr geben.
+func (s *Service) RemoveFavorite(ctx context.Context, userID int64, p string) error {
+	if !validPath(p) {
+		return svc.Bad("bad_path", "Ungültiger Pfad.")
+	}
+	if s.Store == nil {
+		return svc.Unavailable("favorites_unavailable", "Favoriten können hier nicht gespeichert werden.", nil)
+	}
+	p = path.Clean(p)
+	s.favMu.Lock()
+	defer s.favMu.Unlock()
+	paths, err := s.favoritePaths(ctx, userID)
+	if err != nil {
+		return err
+	}
+	kept := slices.DeleteFunc(slices.Clone(paths), func(q string) bool { return q == p })
+	if len(kept) == len(paths) {
+		return nil
+	}
+	return s.saveFavorites(ctx, userID, kept)
+}
+
+// MoveFavorites zieht die Favoriten eines Benutzers nach, der den Ordner from
+// in to umbenannt hat – auch Favoriten darunter. Fehler werden nur
+// protokolliert: die Umbenennung selbst ist da schon geschehen.
+func (s *Service) MoveFavorites(ctx context.Context, userID int64, from, to string) {
+	if s.Store == nil || !validPath(from) || !validPath(to) {
+		return
+	}
+	from, to = path.Clean(from), path.Clean(to)
+	if from == to || from == "/" {
+		return
+	}
+	s.favMu.Lock()
+	defer s.favMu.Unlock()
+	paths, err := s.favoritePaths(ctx, userID)
+	if err == nil {
+		out, changed := make([]string, 0, len(paths)), false
+		for _, q := range paths {
+			if q == from {
+				q, changed = to, true
+			} else if rest, ok := strings.CutPrefix(q, from+"/"); ok {
+				q, changed = path.Join(to, rest), true
+			}
+			if !slices.Contains(out, q) {
+				out = append(out, q)
+			}
+		}
+		if !changed {
+			return
+		}
+		err = s.saveFavorites(ctx, userID, out)
+	}
+	if err != nil {
+		s.log().Warn("Favoriten nach Umbenennen nicht angepasst", "err", err)
+	}
+}
+
+// favoritePaths liefert die gespeicherten Favoriten (angezeigte Pfade) oder,
+// wenn noch nichts gespeichert ist, die Standardordner.
+func (s *Service) favoritePaths(ctx context.Context, userID int64) ([]string, error) {
+	if s.Store != nil {
+		v, ok, err := s.Store.Setting(ctx, favoritesKey+strconv.FormatInt(userID, 10))
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			var paths []string
+			if err := json.Unmarshal([]byte(v), &paths); err != nil {
+				return nil, err
+			}
+			return paths, nil
+		}
+	}
+	var paths []string
+	if filepath.IsAbs(s.SystemRoot) {
+		for _, f := range DefaultFolders {
+			paths = append(paths, path.Join(SystemPath, f.Dir))
+		}
+	}
+	return paths, nil
+}
+
+func (s *Service) saveFavorites(ctx context.Context, userID int64, paths []string) error {
+	if paths == nil {
+		paths = []string{}
+	}
+	b, err := json.Marshal(paths)
+	if err != nil {
+		return err
+	}
+	return s.Store.SetSetting(ctx, favoritesKey+strconv.FormatInt(userID, 10), string(b))
+}
+
+// dirAt prüft, dass rel im Hauptordner ein Ordner ist (kein Link).
+func dirAt(r Root, rel string) error {
+	root, err := os.OpenRoot(r.host)
+	if err != nil {
+		return mapErr(err)
+	}
+	defer root.Close()
+	fi, err := root.Lstat(rel)
+	if err != nil {
+		return mapErr(err)
+	}
+	if !fi.IsDir() {
+		return svc.Bad("not_a_folder", "Nur Ordner können Favoriten sein.")
+	}
+	return nil
+}
+
+func favoriteOf(r Root, rel string) Favorite {
+	f := Favorite{Name: path.Base(rel), Path: display(r, rel)}
+	if rel == "." {
+		f.Name = r.Name
+	}
+	if r.Kind == RootSystem {
+		for _, d := range DefaultFolders {
+			if rel == d.Dir {
+				f.Key = d.Key
+			}
+		}
+	}
+	return f
 }
 
 // EnsureDefaults legt beim ersten Start die Systemplatte und die

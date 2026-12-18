@@ -68,9 +68,29 @@ function ItemBody({ icon, tone, label, sub, badge }: { icon: IconName; tone: str
   )
 }
 
-export function NavItem({ to, icon, tone, label, sub, badge, active, onNav }: { to: string; icon: IconName; tone: string; label: string; sub?: string; badge?: string; active?: boolean; onNav?: () => void }) {
+export function NavItem({
+  to,
+  icon,
+  tone,
+  label,
+  sub,
+  badge,
+  active,
+  onNav,
+  className,
+}: {
+  to: string
+  icon: IconName
+  tone: string
+  label: string
+  sub?: string
+  badge?: string
+  active?: boolean
+  onNav?: () => void
+  className?: string
+}) {
   return (
-    <Link to={to} onClick={onNav} aria-current={active ? 'page' : undefined} className={itemClass(active)}>
+    <Link to={to} onClick={onNav} aria-current={active ? 'page' : undefined} className={cx(itemClass(active), className)}>
       <ItemBody icon={icon} tone={tone} label={label} sub={sub} badge={badge} />
     </Link>
   )

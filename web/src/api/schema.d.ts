@@ -1063,6 +1063,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ordner zu den eigenen Favoriten hinzufügen */
+        post: operations["addFileFavorite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/favorites/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ordner aus den eigenen Favoriten nehmen
+         * @description Den Ordner muss es dafür nicht mehr geben.
+         */
+        post: operations["removeFileFavorite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/folder": {
         parameters: {
             query?: never;
@@ -1256,6 +1293,18 @@ export interface components {
             name: string;
         };
         FilePath: {
+            path: string;
+        };
+        FilePathRequest: {
+            path: string;
+        };
+        FileFavorite: {
+            /**
+             * @description Nur bei den Standardordnern auf der Systemplatte
+             * @enum {string}
+             */
+            key?: "documents" | "downloads" | "gallery" | "media" | "backup";
+            name: string;
             path: string;
         };
         TrashRef: {
@@ -3901,13 +3950,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         roots: components["schemas"]["FileRoot"][];
-                        /** @description Vorhandene Standardordner unter /DATA (Documents, Downloads, Gallery, Media, Backup). */
-                        favorites: {
-                            /** @enum {string} */
-                            key: "documents" | "downloads" | "gallery" | "media" | "backup";
-                            name: string;
-                            path: string;
-                        }[];
+                        /**
+                         * @description Favoriten des angemeldeten Benutzers (nur vorhandene Ordner). Ohne eigene
+                         *     Auswahl sind das die Standardordner unter /DATA (Documents, Downloads,
+                         *     Gallery, Media, Backup).
+                         */
+                        favorites: components["schemas"]["FileFavorite"][];
                     };
                 };
             };
@@ -3966,6 +4014,52 @@ export interface operations {
                 content: {
                     "application/octet-stream": string;
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    addFileFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilePathRequest"];
+            };
+        };
+        responses: {
+            /** @description Hinzugefügt (oder war schon Favorit) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeFileFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilePathRequest"];
+            };
+        };
+        responses: {
+            /** @description Entfernt (oder war kein Favorit) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

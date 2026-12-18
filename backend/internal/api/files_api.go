@@ -38,7 +38,35 @@ func (s *Server) handleFileRoots(w http.ResponseWriter, r *http.Request) {
 	if roots == nil {
 		roots = []files.Root{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"roots": roots, "favorites": s.Files.Favorites(r.Context())})
+	favs := s.Files.Favorites(r.Context(), mustSession(r).UserID, roots)
+	writeJSON(w, http.StatusOK, map[string]any{"roots": roots, "favorites": favs})
+}
+
+// POST /files/favorites und /files/favorites/remove
+func (s *Server) handleFileFavorite(add bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.filesReady(w) {
+			return
+		}
+		var req struct {
+			Path string `json:"path"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		uid := mustSession(r).UserID
+		var err error
+		if add {
+			err = s.Files.AddFavorite(r.Context(), uid, req.Path)
+		} else {
+			err = s.Files.RemoveFavorite(r.Context(), uid, req.Path)
+		}
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // GET /files?path=
@@ -113,6 +141,7 @@ func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.Files.MoveFavorites(r.Context(), mustSession(r).UserID, req.Path, p)
 	writeJSON(w, http.StatusOK, map[string]any{"path": p})
 }
 

@@ -195,6 +195,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/apps/{id}/logs", s.admin(s.handleAppLogs))
 	s.handle("GET /api/v1/apps/{id}/icon", s.admin(s.handleInstalledAppIcon))
 	s.handle("GET /api/v1/files/roots", s.admin(s.handleFileRoots))
+	s.handle("POST /api/v1/files/favorites", s.admin(s.handleFileFavorite(true)))
+	s.handle("POST /api/v1/files/favorites/remove", s.admin(s.handleFileFavorite(false)))
 	s.handle("GET /api/v1/files", s.admin(s.handleFiles))
 	s.handle("GET /api/v1/files/download", s.admin(s.handleFileDownload))
 	s.handle("POST /api/v1/files/folder", s.admin(s.handleFileMkdir))

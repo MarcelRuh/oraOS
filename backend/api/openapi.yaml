@@ -1067,14 +1067,11 @@ paths:
                   roots: { type: array, items: { $ref: "#/components/schemas/FileRoot" } }
                   favorites:
                     type: array
-                    description: Vorhandene Standardordner unter /DATA (Documents, Downloads, Gallery, Media, Backup).
-                    items:
-                      type: object
-                      required: [key, name, path]
-                      properties:
-                        key: { type: string, enum: [documents, downloads, gallery, media, backup] }
-                        name: { type: string }
-                        path: { type: string }
+                    description: |
+                      Favoriten des angemeldeten Benutzers (nur vorhandene Ordner). Ohne eigene
+                      Auswahl sind das die Standardordner unter /DATA (Documents, Downloads,
+                      Gallery, Media, Backup).
+                    items: { $ref: "#/components/schemas/FileFavorite" }
         default: { $ref: "#/components/responses/Error" }
   /files:
     get:
@@ -1102,6 +1099,31 @@ paths:
         "206":
           description: Teil der Datei (Range)
           content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/favorites:
+    post:
+      tags: [files]
+      operationId: addFileFavorite
+      summary: Ordner zu den eigenen Favoriten hinzufügen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FilePathRequest" } } }
+      responses:
+        "204": { description: Hinzugefügt (oder war schon Favorit) }
+        default: { $ref: "#/components/responses/Error" }
+  /files/favorites/remove:
+    post:
+      tags: [files]
+      operationId: removeFileFavorite
+      summary: Ordner aus den eigenen Favoriten nehmen
+      description: Den Ordner muss es dafür nicht mehr geben.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FilePathRequest" } } }
+      responses:
+        "204": { description: Entfernt (oder war kein Favorit) }
         default: { $ref: "#/components/responses/Error" }
   /files/folder:
     post:
@@ -1342,6 +1364,22 @@ components:
       type: object
       required: [path]
       properties:
+        path: { type: string }
+    FilePathRequest:
+      type: object
+      required: [path]
+      additionalProperties: false
+      properties:
+        path: { type: string }
+    FileFavorite:
+      type: object
+      required: [name, path]
+      properties:
+        key:
+          type: string
+          enum: [documents, downloads, gallery, media, backup]
+          description: Nur bei den Standardordnern auf der Systemplatte
+        name: { type: string }
         path: { type: string }
     TrashRef:
       type: object

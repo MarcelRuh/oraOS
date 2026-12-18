@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -69,6 +70,8 @@ type Service struct {
 
 	Store *store.Store
 	Log   *slog.Logger
+
+	favMu sync.Mutex // schützt das Lesen-Ändern-Schreiben der Favoriten
 }
 
 // Root ist ein freigegebener Hauptordner.
@@ -208,14 +211,24 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 // resolve findet den Hauptordner zu einem angezeigten Pfad und den Pfad
 // darin ("." für den Hauptordner selbst).
 func (s *Service) resolve(ctx context.Context, p string) (Root, string, error) {
-	if p == "" || !strings.HasPrefix(p, "/") || len(p) > 4096 || strings.ContainsRune(p, 0) || !utf8.ValidString(p) {
+	if !validPath(p) {
 		return Root{}, "", svc.Bad("bad_path", "Ungültiger Pfad.")
 	}
-	p = path.Clean(p)
 	roots, err := s.Roots(ctx)
 	if err != nil {
 		return Root{}, "", err
 	}
+	return pick(roots, p)
+}
+
+// validPath prüft die Form eines angezeigten Pfads.
+func validPath(p string) bool {
+	return p != "" && strings.HasPrefix(p, "/") && len(p) <= 4096 && !strings.ContainsRune(p, 0) && utf8.ValidString(p)
+}
+
+// pick ordnet einen angezeigten Pfad dem passenden Hauptordner zu.
+func pick(roots []Root, p string) (Root, string, error) {
+	p = path.Clean(p)
 	best := -1
 	for i, r := range roots {
 		if within(p, r.Path) && (best < 0 || len(r.Path) > len(roots[best].Path)) {

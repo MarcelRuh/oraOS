@@ -15,8 +15,8 @@ import { CountChip, NavGroup, NavItem, SplitLayout } from '../components/SideNav
 type Entry = S['FileEntry']
 type Root = S['FileRoot']
 type TrashItem = S['TrashItem']
-type FavKey = 'documents' | 'downloads' | 'gallery' | 'media' | 'backup'
-type Fav = { key: FavKey; name: string; path: string }
+type Fav = S['FileFavorite']
+type FavKey = NonNullable<Fav['key']>
 type RootsResponse = { roots: Root[]; favorites?: Fav[] }
 type T = (de: string, en: string) => string
 type ViewMode = 'grid' | 'list'
@@ -55,6 +55,20 @@ const favLook: Record<FavKey, { icon: IconName; tone: string; de: string; en: st
   media: { icon: 'media', tone: 'text-ora-purple dark:text-[#a98bff]', de: 'Medien', en: 'Media' },
   backup: { icon: 'backup', tone: 'text-ora-green', de: 'Sicherungen', en: 'Backup' },
 }
+
+// favView: so erscheint ein Favorit – Standardordner mit eigenem Symbol,
+// Hauptordner wie unter „Speicher“, alle anderen als Ordner mit ihrem Namen.
+function favView(f: Fav, roots: Root[], t: T): { icon: IconName; tone: string; label: string } {
+  if (f.key) {
+    const l = favLook[f.key]
+    return { icon: l.icon, tone: l.tone, label: t(l.de, l.en) }
+  }
+  const r = roots.find((x) => x.path === f.path)
+  if (r) return { ...rootIcon[r.kind], label: rootLabel(r, t) }
+  return { icon: 'folder', tone: 'text-ora-purple dark:text-[#a98bff]', label: f.name }
+}
+
+type FavToggle = (path: string, on: boolean) => void
 
 const PROTECTED_HINT: [string, string] = [
   'Wird von oraOS verwaltet und kann hier nicht umbenannt oder gelöscht werden.',
@@ -105,6 +119,7 @@ export function FilesPage() {
   const [note, setNote] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [view, setViewState] = useState<ViewMode>(readView)
+  const [favBusy, setFavBusy] = useState('')
   const picker = useRef<HTMLInputElement>(null)
 
   // Eigener Verlauf für Zurück/Vorwärts (unabhängig von anderen Fenstern)
@@ -132,8 +147,20 @@ export function FilesPage() {
   const home = root?.path ?? rootList[0]?.path
   const favByPath = new Map(favs.map((f) => [f.path, f]))
   const fav = favByPath.get(cur)
-  const title = trashMode ? t('Papierkorb', 'Trash') : fav ? t(favLook[fav.key].de, favLook[fav.key].en) : root && cur === root.path ? rootLabel(root, t) : cur ? baseName(cur) : t('Dateien', 'Files')
+  const title = trashMode ? t('Papierkorb', 'Trash') : fav ? favView(fav, rootList, t).label : root && cur === root.path ? rootLabel(root, t) : cur ? baseName(cur) : t('Dateien', 'Files')
   const canWrite = !trashMode && !!cur && !listing.error
+
+  // Ordner an die Seitenleiste „Favorisiert“ heften oder davon lösen
+  const toggleFav: FavToggle = (path, on) => {
+    if (favBusy) return
+    setFavBusy(path)
+    setNote('')
+    api
+      .post(on ? '/files/favorites' : '/files/favorites/remove', { path })
+      .then(() => roots.reload())
+      .catch((e: unknown) => setNote(errorText(e)))
+      .finally(() => setFavBusy(''))
+  }
 
   const reloadAll = () => {
     void listing.reload()
@@ -161,7 +188,17 @@ export function FilesPage() {
   }
 
   const sidebar = (onNav?: () => void) => (
-    <Sidebar roots={rootList} favs={favs} active={trashMode ? 'trash' : cur} trashBytes={trash.data?.totalBytes} onNav={onNav} onClose={onNav} t={t} />
+    <Sidebar
+      roots={rootList}
+      favs={favs}
+      active={trashMode ? 'trash' : cur}
+      trashBytes={trash.data?.totalBytes}
+      favBusy={favBusy}
+      onFav={toggleFav}
+      onNav={onNav}
+      onClose={onNav}
+      t={t}
+    />
   )
 
   const pick = () => picker.current?.click()
@@ -204,6 +241,7 @@ export function FilesPage() {
             </div>
           ) : (
             <div className="flex w-full items-center justify-end gap-1 sm:w-auto">
+              {cur && <StarButton on={!!fav} name={title} disabled={!data || !!favBusy} onClick={() => toggleFav(cur, !fav)} />}
               {search && data ? (
                 <div className="relative w-full sm:w-52">
                   <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
@@ -296,8 +334,8 @@ export function FilesPage() {
                 )}
                 {data && data.entries.length === 0 && <DropHint onPick={pick} t={t} />}
                 {data && data.entries.length > 0 && shown.length === 0 && <p className="px-4 py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>}
-                {data && shown.length > 0 && view === 'grid' && <EntryGrid dir={data.path} entries={shown} favs={favByPath} onDialog={setDialog} />}
-                {data && shown.length > 0 && view === 'list' && <EntryTable dir={data.path} entries={shown} favs={favByPath} onDialog={setDialog} />}
+                {data && shown.length > 0 && view === 'grid' && <EntryGrid dir={data.path} entries={shown} favs={favByPath} favBusy={favBusy} onFav={toggleFav} onDialog={setDialog} />}
+                {data && shown.length > 0 && view === 'list' && <EntryTable dir={data.path} entries={shown} favs={favByPath} favBusy={favBusy} onFav={toggleFav} onDialog={setDialog} />}
               </>
             )}
           </div>
@@ -364,6 +402,8 @@ function Sidebar({
   favs,
   active,
   trashBytes,
+  favBusy,
+  onFav,
   onNav,
   onClose,
   t,
@@ -372,6 +412,8 @@ function Sidebar({
   favs: Fav[]
   active: string
   trashBytes?: number
+  favBusy: string
+  onFav: FavToggle
   onNav?: () => void
   onClose?: () => void
   t: T
@@ -405,16 +447,32 @@ function Sidebar({
         </li>
       </ul>
 
-      {favs.length > 0 && (
+      {roots.length > 0 && (
         <NavGroup title={t('Favorisiert', 'Favorites')}>
           {favs.map((f) => {
-            const look = favLook[f.key]
+            const look = favView(f, roots, t)
             return (
-              <li key={f.key}>
-                <NavItem to={hrefFor(f.path)} icon={look.icon} tone={look.tone} label={t(look.de, look.en)} active={active === f.path} onNav={onNav} />
+              <li key={f.path} className="group/fav relative">
+                <NavItem to={hrefFor(f.path)} icon={look.icon} tone={look.tone} label={look.label} active={active === f.path} onNav={onNav} className="pr-10" />
+                <button
+                  type="button"
+                  disabled={!!favBusy}
+                  aria-label={t(`„${look.label}“ aus Favoriten entfernen`, `Remove “${look.label}” from favorites`)}
+                  title={t('Aus Favoriten entfernen', 'Remove from favorites')}
+                  onClick={() => onFav(f.path, false)}
+                  className="ora-press absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-stone-400 opacity-0 transition-opacity group-focus-within/fav:opacity-100 group-hover/fav:opacity-100 hover:bg-stone-200/80 hover:text-red-600 focus-visible:opacity-100 disabled:opacity-40 [@media(hover:none)]:opacity-100 dark:text-stone-500 dark:hover:bg-white/[0.08] dark:hover:text-red-400"
+                >
+                  <Icon name="x" className="size-4" />
+                </button>
               </li>
             )
           })}
+          {favs.length === 0 && (
+            <li className="flex items-start gap-2 px-2.5 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+              <Icon name="star" className="mt-0.5 size-3.5 shrink-0" />
+              {t('Hefte Ordner mit dem Stern oben rechts hier an.', 'Pin folders here with the star in the top bar.')}
+            </li>
+          )}
         </NavGroup>
       )}
 
@@ -712,7 +770,9 @@ const kindText = (e: Entry, t: T) => (e.kind === 'dir' ? t('Ordner', 'Folder') :
 const smallBtn =
   'ora-press grid size-8 place-items-center rounded-md bg-white/95 text-stone-600 shadow-sm ring-1 ring-stone-200 hover:text-brand-600 dark:bg-[#1b1730]/95 dark:text-stone-300 dark:ring-ora-purple/30 dark:hover:text-brand-400'
 
-function EntryGrid({ dir, entries, favs, onDialog }: { dir: string; entries: Entry[]; favs: Map<string, Fav>; onDialog: (d: Dialog) => void }) {
+type EntryProps = { dir: string; entries: Entry[]; favs: Map<string, Fav>; favBusy: string; onFav: FavToggle; onDialog: (d: Dialog) => void }
+
+function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps) {
   const { t, lang } = usePrefs()
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1.5 p-3 sm:p-4">
@@ -722,7 +782,7 @@ function EntryGrid({ dir, entries, favs, onDialog }: { dir: string; entries: Ent
         const meta = e.kind === 'file' ? bytes(e.size, lang) : kindText(e, t)
         const body = (
           <>
-            {e.kind === 'dir' ? <FolderArt glyph={fav ? favLook[fav.key].icon : undefined} /> : <FileArt name={e.name} />}
+            {e.kind === 'dir' ? <FolderArt glyph={fav?.key ? favLook[fav.key].icon : undefined} /> : <FileArt name={e.name} />}
             <span className="line-clamp-2 w-full text-sm leading-snug font-medium break-words">{e.name}</span>
             <span className="text-xs text-stone-500 dark:text-stone-400">{meta}</span>
           </>
@@ -744,33 +804,50 @@ function EntryGrid({ dir, entries, favs, onDialog }: { dir: string; entries: Ent
                 {body}
               </div>
             )}
-            {e.link && (
-              <span title={t('Verknüpfung', 'Link')} className="absolute top-2 left-2 grid size-6 place-items-center rounded-full bg-white/90 text-stone-500 shadow-sm dark:bg-[#1b1730] dark:text-stone-300">
-                <Icon name="link" className="size-3.5" />
-                <span className="sr-only">{t('Verknüpfung', 'Link')}</span>
-              </span>
-            )}
-            {e.protected ? (
-              <span title={t(...PROTECTED_HINT)} className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-white/90 text-amber-600 shadow-sm dark:bg-[#1b1730] dark:text-amber-300">
-                <Icon name="lock" className="size-3.5" />
-                <span className="sr-only">{t('Geschützt', 'Protected')}</span>
-              </span>
-            ) : (
-              <div className="absolute top-1.5 right-1.5 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-                <button type="button" className={smallBtn} aria-label={t(`„${e.name}“ umbenennen`, `Rename “${e.name}”`)} title={t('Umbenennen', 'Rename')} onClick={() => onDialog({ kind: 'rename', entry: e })}>
-                  <Icon name="edit" className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  className={cx(smallBtn, 'hover:text-red-600! dark:hover:text-red-400!')}
-                  aria-label={t(`„${e.name}“ löschen`, `Delete “${e.name}”`)}
-                  title={t('Löschen', 'Delete')}
-                  onClick={() => onDialog({ kind: 'delete', entry: e })}
-                >
-                  <Icon name="trash" className="size-4" />
-                </button>
+            {(e.link || e.kind === 'dir') && (
+              <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
+                {e.link && (
+                  <span title={t('Verknüpfung', 'Link')} className="grid size-6 place-items-center rounded-full bg-white/90 text-stone-500 shadow-sm dark:bg-[#1b1730] dark:text-stone-300">
+                    <Icon name="link" className="size-3.5" />
+                    <span className="sr-only">{t('Verknüpfung', 'Link')}</span>
+                  </span>
+                )}
+                {fav ? (
+                  <StarButton small on name={e.name} disabled={!!favBusy} onClick={() => onFav(p, false)} />
+                ) : (
+                  e.kind === 'dir' && (
+                    // Auf Touch-Geräten bleibt die Kachel ruhig: dort heftet der Stern oben in der Leiste an.
+                    <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden">
+                      <StarButton small on={false} name={e.name} disabled={!!favBusy} onClick={() => onFav(p, true)} />
+                    </div>
+                  )
+                )}
               </div>
             )}
+            <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+              {!e.protected && (
+                <div className="flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                  <button type="button" className={smallBtn} aria-label={t(`„${e.name}“ umbenennen`, `Rename “${e.name}”`)} title={t('Umbenennen', 'Rename')} onClick={() => onDialog({ kind: 'rename', entry: e })}>
+                    <Icon name="edit" className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className={cx(smallBtn, 'hover:text-red-600! dark:hover:text-red-400!')}
+                    aria-label={t(`„${e.name}“ löschen`, `Delete “${e.name}”`)}
+                    title={t('Löschen', 'Delete')}
+                    onClick={() => onDialog({ kind: 'delete', entry: e })}
+                  >
+                    <Icon name="trash" className="size-4" />
+                  </button>
+                </div>
+              )}
+              {e.protected && (
+                <span title={t(...PROTECTED_HINT)} className="grid size-6 place-items-center rounded-full bg-white/90 text-amber-600 shadow-sm dark:bg-[#1b1730] dark:text-amber-300">
+                  <Icon name="lock" className="size-3.5" />
+                  <span className="sr-only">{t('Geschützt', 'Protected')}</span>
+                </span>
+              )}
+            </div>
           </li>
         )
       })}
@@ -781,7 +858,25 @@ function EntryGrid({ dir, entries, favs, onDialog }: { dir: string; entries: Ent
 const iconLink =
   'ora-press inline-flex size-10 items-center justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400'
 
-function EntryTable({ dir, entries, favs, onDialog }: { dir: string; entries: Entry[]; favs: Map<string, Fav>; onDialog: (d: Dialog) => void }) {
+// StarButton heftet einen Ordner an „Favorisiert“ oder löst ihn wieder;
+// ein gefüllter Stern zeigt, dass er schon dort steht.
+function StarButton({ on, name, small, disabled, onClick }: { on: boolean; name: string; small?: boolean; disabled?: boolean; onClick: () => void }) {
+  const { t } = usePrefs()
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={on ? t(`„${name}“ aus Favoriten entfernen`, `Remove “${name}” from favorites`) : t(`„${name}“ zu Favoriten hinzufügen`, `Add “${name}” to favorites`)}
+      title={on ? t('Aus Favoriten entfernen', 'Remove from favorites') : t('Zu Favoriten hinzufügen', 'Add to favorites')}
+      className={cx(small ? smallBtn : iconLink, 'disabled:opacity-40', on && 'text-amber-500! hover:text-amber-600! dark:text-amber-300! dark:hover:text-amber-200!')}
+    >
+      <Icon name="star" fill={on ? 'currentColor' : 'none'} className={small ? 'size-4' : 'size-5'} />
+    </button>
+  )
+}
+
+function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps) {
   const { t, lang } = usePrefs()
   return (
     <table className="w-full text-sm">
@@ -807,8 +902,9 @@ function EntryTable({ dir, entries, favs, onDialog }: { dir: string; entries: En
           const size = e.kind === 'file' ? bytes(e.size, lang) : ''
           const when = dateTime(e.modifiedAt, lang)
           const fav = favs.get(p)
-          const icon: IconName = e.kind === 'dir' ? (fav ? favLook[fav.key].icon : 'folder') : 'file'
-          const tone = e.kind === 'dir' ? (fav ? favLook[fav.key].tone : 'text-ora-purple dark:text-[#a98bff]') : e.kind === 'file' ? kindTone[kindOf(extOf(e.name))].icon : 'text-stone-400'
+          const look = fav?.key ? favLook[fav.key] : undefined
+          const icon: IconName = e.kind === 'dir' ? (look?.icon ?? 'folder') : 'file'
+          const tone = e.kind === 'dir' ? (look?.tone ?? 'text-ora-purple dark:text-[#a98bff]') : e.kind === 'file' ? kindTone[kindOf(extOf(e.name))].icon : 'text-stone-400'
           return (
             <tr key={e.name} className="border-t border-stone-200/70 hover:bg-white/70 dark:border-ora-purple/10 dark:hover:bg-white/[0.04]">
               <td className="w-full max-w-0 py-1.5 pr-3 pl-4">
@@ -850,6 +946,7 @@ function EntryTable({ dir, entries, favs, onDialog }: { dir: string; entries: En
               <td className="hidden px-3 py-1.5 whitespace-nowrap text-stone-600 md:table-cell dark:text-stone-400">{when}</td>
               <td className="py-1 pr-2 pl-3 text-right whitespace-nowrap">
                 <div className="inline-flex">
+                  {e.kind === 'dir' && <StarButton on={!!fav} name={e.name} disabled={!!favBusy} onClick={() => onFav(p, !fav)} />}
                   {e.kind === 'file' && (
                     <a href={downloadUrl(p)} download={e.name} className={iconLink} aria-label={t(`„${e.name}“ herunterladen`, `Download “${e.name}”`)} title={t('Herunterladen', 'Download')}>
                       <Icon name="download" />

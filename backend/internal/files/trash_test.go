@@ -4,7 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"oraos/internal/store"
 )
 
 func TestRootCapacity(t *testing.T) {
@@ -20,17 +23,34 @@ func TestRootCapacity(t *testing.T) {
 	}
 }
 
+func (e *env) favs(t *testing.T, uid int64) []Favorite {
+	t.Helper()
+	roots, err := e.s.Roots(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.s.Favorites(context.Background(), uid, roots)
+}
+
+func favPaths(f []Favorite) []string {
+	out := []string{}
+	for _, x := range f {
+		out = append(out, x.Path)
+	}
+	return out
+}
+
 func TestFavoritesAndDefaults(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	if got := e.s.Favorites(ctx); len(got) != 0 {
+	if got := e.favs(t, 1); len(got) != 0 {
 		t.Fatalf("Favorites vor dem Anlegen = %v", got)
 	}
 	if err := e.s.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
-	got := e.s.Favorites(ctx)
-	if len(got) != len(DefaultFolders) || got[0].Path != "/DATA/Documents" || got[0].Key != "documents" {
+	got := e.favs(t, 1)
+	if len(got) != len(DefaultFolders) || got[0].Path != "/DATA/Documents" || got[0].Key != "documents" || got[0].Name != "Documents" {
 		t.Fatalf("Favorites = %v", got)
 	}
 	// Ein Link statt Ordner zählt nicht.
@@ -40,8 +60,119 @@ func TestFavoritesAndDefaults(t *testing.T) {
 	if err := os.Symlink(e.outside, filepath.Join(e.data, "Backup")); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.s.Favorites(ctx); len(got) != len(DefaultFolders)-1 {
+	if got := e.favs(t, 1); len(got) != len(DefaultFolders)-1 {
 		t.Fatalf("Favorites mit Link = %v", got)
+	}
+	// Ohne Datenbank lässt sich nichts ändern.
+	if err := e.s.RemoveFavorite(ctx, 1, "/DATA/Documents"); code(err) != "favorites_unavailable" {
+		t.Fatalf("RemoveFavorite ohne Store: %v", err)
+	}
+}
+
+func TestFavoritesEdit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	st, err := store.Open(ctx, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	e.s.Store = st
+	if err := e.s.EnsureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(e.data, "a.txt"), "x")
+
+	// Entfernen gilt nur für diesen Benutzer.
+	if err := e.s.RemoveFavorite(ctx, 1, "/DATA/Downloads/"); err != nil {
+		t.Fatal(err)
+	}
+	if got := favPaths(e.favs(t, 1)); slices.Contains(got, "/DATA/Downloads") || len(got) != len(DefaultFolders)-1 {
+		t.Fatalf("nach dem Entfernen = %v", got)
+	}
+	if got := e.favs(t, 2); len(got) != len(DefaultFolders) {
+		t.Fatalf("anderer Benutzer = %v", got)
+	}
+
+	// Hinzufügen: Ordner auf Pools und Hauptordner ja, Dateien nein.
+	for _, p := range []string{"/tank/media", "/DATA/AppData/jellyfin", "/tank/media"} {
+		if err := e.s.AddFavorite(ctx, 1, p); err != nil {
+			t.Fatalf("AddFavorite(%s): %v", p, err)
+		}
+	}
+	for p, want := range map[string]string{
+		"/DATA/a.txt":       "not_a_folder",
+		"/DATA/fehlt":       "path_not_found",
+		"/etc":              "path_not_found",
+		"relativ":           "bad_path",
+		"/DATA/../etc":      "path_not_found",
+		"/DATA/" + TrashDir: "path_not_found",
+	} {
+		if err := e.s.AddFavorite(ctx, 1, p); code(err) != want {
+			t.Fatalf("AddFavorite(%s) = %v, erwartet %s", p, err, want)
+		}
+	}
+	got := e.favs(t, 1)
+	last := got[len(got)-1]
+	if len(got) != len(DefaultFolders)+1 || got[len(got)-2].Path != "/tank/media" || last.Path != "/DATA/AppData/jellyfin" || last.Name != "jellyfin" || last.Key != "" {
+		t.Fatalf("nach dem Hinzufügen = %v", got)
+	}
+	if got[len(got)-2].Name != "media" {
+		t.Fatalf("Name im Pool = %q", got[len(got)-2].Name)
+	}
+	if err := e.s.AddFavorite(ctx, 1, "/DATA"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.favs(t, 1); got[len(got)-1].Name != "Systemplatte" {
+		t.Fatalf("Name des Hauptordners = %q", got[len(got)-1].Name)
+	}
+
+	// Ein gelöschter Ordner verschwindet, lässt sich aber trotzdem entfernen.
+	if err := os.Remove(filepath.Join(e.data, "Media")); err != nil {
+		t.Fatal(err)
+	}
+	if got := favPaths(e.favs(t, 1)); slices.Contains(got, "/DATA/Media") {
+		t.Fatalf("gelöschter Ordner = %v", got)
+	}
+	if err := e.s.RemoveFavorite(ctx, 1, "/DATA/Media"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(e.data, "Media"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := favPaths(e.favs(t, 1)); slices.Contains(got, "/DATA/Media") {
+		t.Fatalf("entfernter Ordner kommt zurück = %v", got)
+	}
+
+	// Umbenennen zieht den Favoriten und alles darunter mit.
+	if err := os.MkdirAll(filepath.Join(e.data, "Projekte", "Sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/DATA/Projekte", "/DATA/Projekte/Sub"} {
+		if err := e.s.AddFavorite(ctx, 1, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	to, err := e.s.Rename(ctx, actor, "/DATA/Projekte", "Arbeit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.MoveFavorites(ctx, 1, "/DATA/Projekte/", to)
+	if got := favPaths(e.favs(t, 1)); !slices.Contains(got, "/DATA/Arbeit") || !slices.Contains(got, "/DATA/Arbeit/Sub") || slices.Contains(got, "/DATA/Projekte") {
+		t.Fatalf("nach dem Umbenennen = %v", got)
+	}
+
+	// Alles entfernen bleibt leer (keine Standardordner zurück).
+	for _, f := range e.favs(t, 1) {
+		if err := e.s.RemoveFavorite(ctx, 1, f.Path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.favs(t, 1); len(got) != 0 {
+		t.Fatalf("alle entfernt = %v", got)
+	}
+	if err := e.s.RemoveFavorite(ctx, 1, "/DATA/gibt-es-nicht"); err != nil {
+		t.Fatalf("Entfernen ohne Favorit: %v", err)
 	}
 }
 
