@@ -357,7 +357,7 @@ function Hero({ apps, instFor, onInstall, busy }: { apps: CatalogApp[]; instFor:
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/4 -z-10 size-80 rounded-full bg-ora-cyan/15 blur-3xl" />
       <div key={a.id} className="flex animate-fade-in flex-col-reverse gap-6 p-6 pb-12 @xl:flex-row @xl:items-center @xl:px-8 @xl:pt-8 @4xl:px-10 @4xl:pt-10">
         <div className="min-w-0 flex-1 space-y-3">
-          <p className="font-display text-[0.7rem] tracking-[0.22em] text-brand-300 uppercase">{fresh.length > 0 ? t('Empfohlen', 'Featured') : t('Im App-Store', 'In the app store')}</p>
+          <p className="text-xs font-semibold tracking-wide text-brand-200 uppercase">{fresh.length > 0 ? t('Empfohlen', 'Featured') : t('Im App-Store', 'In the app store')}</p>
           <h2 className="text-3xl font-bold tracking-tight @xl:text-4xl">{a.name}</h2>
           <p className="line-clamp-3 max-w-xl text-sm leading-relaxed text-stone-300 @xl:text-base">{describe(a, lang)}</p>
           <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
@@ -388,8 +388,8 @@ function Hero({ apps, instFor, onInstall, busy }: { apps: CatalogApp[]; instFor:
       {list.length > 1 && (
         <div className="absolute right-4 bottom-3 flex items-center gap-0.5 @xl:right-6 @xl:bottom-4">
           {list.map((x, n) => (
-            <button key={x.id} type="button" aria-label={x.name} aria-current={n === i % list.length ? 'true' : undefined} onClick={() => setI(n)} className="group grid h-6 place-items-center px-1">
-              <span className={cx('block h-1.5 rounded-full transition-all', n === i % list.length ? 'w-6 bg-white' : 'w-1.5 bg-white/35 group-hover:bg-white/70')} />
+            <button key={x.id} type="button" aria-label={x.name} aria-current={n === i % list.length ? 'true' : undefined} onClick={() => setI(n)} className="group grid h-8 min-w-6 place-items-center px-1">
+              <span className={cx('block h-1.5 rounded-full transition-[width,background-color] duration-300', n === i % list.length ? 'w-6 bg-white' : 'w-1.5 bg-white/35 group-hover:bg-white/70')} />
             </button>
           ))}
         </div>

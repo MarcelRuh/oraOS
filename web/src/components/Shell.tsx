@@ -14,8 +14,10 @@ import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
 import { clock, longDate, shortDate, useNow } from '../lib/useNow'
 import { dateTime } from '../lib/format'
 import { levelTone } from '../lib/labels'
+import { useLiveStats, type Level } from '../lib/liveStats'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
+import { PulseDot, healthLabel } from './Pulse'
 import { Logo, Wallpaper } from './Screen'
 import { Button, cx } from './ui'
 
@@ -81,7 +83,7 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
   const openPaths = new Map(list.map((w) => [w.key, w.href]))
 
   return (
-    <Wallpaper fixed className="flex flex-col">
+    <Wallpaper fixed className="flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       <a
         href="#content"
         onClick={(e) => {
@@ -117,6 +119,7 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
       </main>
 
       <Dock current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} />
+      <MobileDock current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} />
       <Launcher open={launcher} onClose={() => setLauncher(false)} />
     </Wallpaper>
   )
@@ -158,7 +161,7 @@ function Desktop({ active, children }: { active: boolean; children: ReactNode })
   }, [active])
   return (
     <div ref={ref} id={active ? 'content' : undefined} tabIndex={-1} hidden={!active} className="scroll-thin absolute inset-0 animate-fade-in overflow-y-auto outline-none">
-      <div className="mx-auto max-w-7xl px-4 py-6 md:py-10">{children}</div>
+      <div className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-6 md:py-8">{children}</div>
     </div>
   )
 }
@@ -214,7 +217,7 @@ function Window({
         <span className="hidden md:block">
           <AppTile app={app} size="sm" />
         </span>
-        <p id={titleId} className="min-w-0 flex-1 truncate text-center font-display text-xs font-semibold tracking-[0.18em] uppercase md:text-left">
+        <p id={titleId} className="min-w-0 flex-1 truncate text-center text-sm font-semibold md:text-left">
           {title}
         </p>
         <div className="flex items-center gap-0.5">
@@ -271,6 +274,8 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
   const now = useNow()
   const [offline, setOffline] = useState(false)
   useEvents(['ws.open', 'ws.closed'], (m) => setOffline(m.type === 'ws.closed'))
+  const live = useLiveStats()
+  const level: Level = live.health.level
 
   return (
     <header className="relative z-30 flex h-12 shrink-0 items-center gap-1 border-b border-white/50 bg-white/45 px-2 backdrop-blur-2xl backdrop-saturate-150 sm:px-3 dark:border-ora-purple/20 dark:bg-ink/70 dark:shadow-[0_1px_24px_-12px_rgb(131_56_236/0.6)]">
@@ -287,10 +292,21 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
         <span className="ora-logo hidden text-sm sm:inline">oraOS</span>
       </button>
       <span aria-hidden="true" className="hidden h-4 w-px bg-stone-900/15 md:block dark:bg-ora-purple/40" />
-      <span className="hidden min-w-0 truncate px-2 font-display text-[11px] font-semibold tracking-[0.2em] text-stone-700 uppercase md:block dark:text-ora-cyan dark:[text-shadow:0_0_10px_rgb(0_180_216/0.5)]">{title}</span>
+      <span className="hidden min-w-0 truncate px-2 text-sm font-medium text-stone-700 md:block dark:text-stone-200">{title}</span>
+
+      {/* Der Ora-Puls in der Leiste: ein Lichtimpuls je Messung (alle 2 s). */}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden">
+        {live.s && !offline && <span key={live.beat} className={cx('ora-sweep absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent to-transparent', sweep[level])} />}
+      </span>
 
       <div className="ml-auto flex items-center gap-1">
-        <div role="status" className="flex">
+        <div role="status" className="flex items-center">
+          {live.s && !offline && (
+            <span title={healthLabel(live.health, t)} className="inline-flex h-8 items-center gap-2 rounded-full px-2.5 text-xs font-medium text-stone-700 dark:text-stone-300">
+              <PulseDot level={level} beat={live.beat} />
+              <span className={level === 'ok' ? 'sr-only lg:not-sr-only' : 'sr-only sm:not-sr-only'}>{healthLabel(live.health, t)}</span>
+            </span>
+          )}
           {offline && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-amber-400/15 px-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-400/40 dark:text-amber-200">
               <Icon name="wifiOff" className="size-4" />
@@ -301,7 +317,7 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
         </div>
         {isAdmin && <NotificationCenter />}
         <ControlCenter />
-        <time dateTime={now.toISOString()} className="px-2 font-mono text-sm font-medium whitespace-nowrap tabular-nums" aria-label={`${longDate(now, lang)}, ${clock(now, lang)}`}>
+        <time dateTime={now.toISOString()} className="px-2 text-sm font-semibold whitespace-nowrap tabular-nums" aria-label={`${longDate(now, lang)}, ${clock(now, lang)}`}>
           <span className="hidden text-stone-600 sm:inline dark:text-stone-300">{shortDate(now, lang)}&nbsp;&nbsp;</span>
           {clock(now, lang)}
         </time>
@@ -309,6 +325,8 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
     </header>
   )
 }
+
+const sweep: Record<Level, string> = { ok: 'via-brand-500', warn: 'via-[#ffb000]', crit: 'via-ora-orange' }
 
 /* ---------------------------------------------------------------- Mitteilungen */
 
@@ -558,7 +576,7 @@ function DockItem({
       <span
         aria-hidden="true"
         className={cx(
-          'absolute -bottom-1.5 h-0.5 rounded-full transition-all',
+          'absolute -bottom-1.5 h-0.5 rounded-full transition-[width,background-color,box-shadow] duration-300',
           active ? 'ora-fill w-5 shadow-[0_0_8px_rgb(255_0_110/0.9)]' : running ? 'w-1.5 bg-ora-cyan shadow-[0_0_6px_rgb(0_180_216/0.9)]' : 'w-0 bg-transparent',
         )}
       />
@@ -602,6 +620,50 @@ function Dock({ current, open, onLauncher }: { current?: string; open: Map<strin
             <DockItem tile={a} label={t(a.de, a.en)} to={open.get(a.path) ?? a.path} active={current === a.path} running={open.has(a.path)} />
           </li>
         ))}
+      </ul>
+    </nav>
+  )
+}
+
+// Auf dem Handy: feste Leiste unten mit den wichtigsten Bereichen und „Mehr“.
+// Daumengerecht (mind. 56 px hoch) und mit Platz für die Home-Leiste von iOS.
+function MobileDock({ current, open, onLauncher }: { current?: string; open: Map<string, string>; onLauncher: () => void }) {
+  const { t } = usePrefs()
+  const { isAdmin } = useSession()
+  const pick = isAdmin ? ['/files', '/apps', '/storage'] : ['/shares', '/me']
+  const apps = pick.flatMap((p) => appsFor(isAdmin).filter((a) => a.path === p))
+  const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium'
+  const on = 'text-brand-600 dark:text-brand-300'
+  const off = 'text-stone-600 dark:text-stone-400'
+  const mark = <span aria-hidden="true" className="ora-fill absolute top-0 h-0.5 w-8 rounded-full shadow-[0_0_10px_rgb(255_0_110/0.9)]" />
+  return (
+    <nav aria-label={t('Hauptnavigation', 'Main navigation')} className="relative z-20 shrink-0 border-t border-white/50 bg-white/70 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 md:hidden dark:border-ora-purple/20 dark:bg-ink/85">
+      <ul className="flex">
+        <li className="flex min-w-0 flex-1">
+          <Link to="/" aria-current={!current ? 'page' : undefined} className={cx(item, !current ? on : off)}>
+            {!current && mark}
+            <Icon name="home" className="size-6" />
+            <span className="max-w-full truncate">{t('Start', 'Home')}</span>
+          </Link>
+        </li>
+        {apps.map((a) => {
+          const active = current === a.path
+          return (
+            <li key={a.path} className="flex min-w-0 flex-1">
+              <Link to={open.get(a.path) ?? a.path} aria-current={active ? 'page' : undefined} className={cx(item, active ? on : off)}>
+                {active && mark}
+                <Icon name={a.icon} className="size-6" />
+                <span className="max-w-full truncate">{t(a.de, a.en)}</span>
+              </Link>
+            </li>
+          )
+        })}
+        <li className="flex min-w-0 flex-1">
+          <button type="button" onClick={onLauncher} aria-haspopup="dialog" className={cx(item, off)}>
+            <Icon name="grid" className="size-6" />
+            <span className="max-w-full truncate">{t('Mehr', 'More')}</span>
+          </button>
+        </li>
       </ul>
     </nav>
   )

@@ -319,6 +319,9 @@ export function FilesPage() {
       </div>
 
       {dialog?.kind === 'mkdir' && <NameDialog mode="mkdir" dir={cur} onClose={() => setDialog(null)} onDone={() => void listing.reload()} />}
+      {dialog?.kind === 'actions' && (
+        <ActionsDialog dir={cur} entry={dialog.entry} fav={favByPath.has(join(cur, dialog.entry.name))} favBusy={!!favBusy} onFav={toggleFav} onDialog={setDialog} onClose={() => setDialog(null)} />
+      )}
       {dialog?.kind === 'rename' && <NameDialog mode="rename" dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={() => void listing.reload()} />}
       {dialog?.kind === 'delete' && <DeleteDialog dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={reloadAll} />}
       {dialog?.kind === 'purge' && (
@@ -347,7 +350,7 @@ export function FilesPage() {
   )
 }
 
-type Dialog = { kind: 'mkdir' } | { kind: 'rename'; entry: Entry } | { kind: 'delete'; entry: Entry } | { kind: 'purge'; item: TrashItem } | { kind: 'empty' }
+type Dialog = { kind: 'mkdir' } | { kind: 'actions'; entry: Entry } | { kind: 'rename'; entry: Entry } | { kind: 'delete'; entry: Entry } | { kind: 'purge'; item: TrashItem } | { kind: 'empty' }
 
 /* ---------------------------------------------------------------- Seitenleiste */
 
@@ -780,7 +783,7 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps)
             )}
             <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
               {!e.protected && (
-                <div className="flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                <div className="flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden">
                   <button type="button" className={smallBtn} aria-label={t(`„${e.name}“ umbenennen`, `Rename “${e.name}”`)} title={t('Umbenennen', 'Rename')} onClick={() => onDialog({ kind: 'rename', entry: e })}>
                     <Icon name="edit" className="size-4" />
                   </button>
@@ -792,6 +795,14 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps)
                     onClick={() => onDialog({ kind: 'delete', entry: e })}
                   >
                     <Icon name="trash" className="size-4" />
+                  </button>
+                </div>
+              )}
+              {/* Touch: ein ruhiger ⋯-Knopf statt zwei Dauer-Knöpfen; alles Weitere im Aktionsblatt. */}
+              {(!e.protected || e.kind !== 'other') && (
+                <div className="hidden [@media(hover:none)]:block">
+                  <button type="button" className={smallBtn} aria-label={t(`Aktionen für „${e.name}“`, `Actions for “${e.name}”`)} aria-haspopup="dialog" onClick={() => onDialog({ kind: 'actions', entry: e })}>
+                    <Icon name="more" className="size-4" />
                   </button>
                 </div>
               )}
@@ -1054,6 +1065,75 @@ function NameDialog({ mode, dir, entry, onClose, onDone }: { mode: 'mkdir' | 're
         <TextField label={t('Name', 'Name')} value={name} onChange={(e) => setName(e.target.value)} error={bad} autoFocus required maxLength={255} autoComplete="off" spellCheck={false} />
       </form>
       <ErrorText error={err} />
+    </Modal>
+  )
+}
+
+// ActionsDialog: Aktionsblatt für Touch-Geräte. Große Ziele (min. 48 px),
+// gefährliche Aktion zuletzt und farblich abgesetzt.
+function ActionsDialog({ dir, entry, fav, favBusy, onFav, onDialog, onClose }: { dir: string; entry: Entry; fav: boolean; favBusy: boolean; onFav: FavToggle; onDialog: (d: Dialog) => void; onClose: () => void }) {
+  const { t } = usePrefs()
+  const p = join(dir, entry.name)
+  const row =
+    'ora-press flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-stone-800 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-brand-500 disabled:opacity-40 dark:text-stone-100 dark:hover:bg-white/[0.06]'
+  return (
+    <Modal open onClose={onClose} title={entry.name}>
+      <ul className="-mx-2 -my-2 space-y-0.5">
+        {entry.kind === 'dir' && (
+          <li>
+            <Link to={hrefFor(p)} className={row} onClick={onClose}>
+              <Icon name="folder" className="size-5 text-stone-500 dark:text-stone-400" />
+              {t('Öffnen', 'Open')}
+            </Link>
+          </li>
+        )}
+        {entry.kind === 'file' && (
+          <li>
+            <a href={downloadUrl(p)} download={entry.name} className={row} onClick={onClose}>
+              <Icon name="download" className="size-5 text-stone-500 dark:text-stone-400" />
+              {t('Herunterladen', 'Download')}
+            </a>
+          </li>
+        )}
+        {entry.kind === 'dir' && (
+          <li>
+            <button
+              type="button"
+              className={row}
+              disabled={favBusy}
+              onClick={() => {
+                onFav(p, !fav)
+                onClose()
+              }}
+            >
+              <Icon name="star" fill={fav ? 'currentColor' : 'none'} className={cx('size-5', fav ? 'text-amber-500 dark:text-amber-300' : 'text-stone-500 dark:text-stone-400')} />
+              {fav ? t('Aus Favoriten entfernen', 'Remove from favorites') : t('Zu Favoriten hinzufügen', 'Add to favorites')}
+            </button>
+          </li>
+        )}
+        {!entry.protected && (
+          <>
+            <li>
+              <button type="button" className={row} onClick={() => onDialog({ kind: 'rename', entry })}>
+                <Icon name="edit" className="size-5 text-stone-500 dark:text-stone-400" />
+                {t('Umbenennen', 'Rename')}
+              </button>
+            </li>
+            <li className="mt-1 border-t border-stone-200 pt-1 dark:border-ora-purple/15">
+              <button type="button" className={cx(row, 'text-red-700! dark:text-red-300!')} onClick={() => onDialog({ kind: 'delete', entry })}>
+                <Icon name="trash" className="size-5" />
+                {t('Löschen …', 'Delete …')}
+              </button>
+            </li>
+          </>
+        )}
+      </ul>
+      {entry.protected && (
+        <p className="flex items-start gap-2 text-sm text-stone-600 dark:text-stone-400">
+          <Icon name="lock" className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+          {t(...PROTECTED_HINT)}
+        </p>
+      )}
     </Modal>
   )
 }

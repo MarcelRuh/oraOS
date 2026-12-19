@@ -1,6 +1,6 @@
-// Startseite: links Widgets (Uhr, System, Speicher, Netzwerk), rechts Suche und
-// alle Programme samt installierter Apps – darunter die letzten Meldungen.
-import { useId, useState, type ReactNode } from 'react'
+// Startseite: oben der Hero mit dem Ora-Puls (Zustand, Kennzahlen, CPU-Linie),
+// darunter links Speicher und Netzwerk, rechts Suche, Programme und Meldungen.
+import { useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
@@ -15,37 +15,10 @@ import { clock, longDate, useNow } from '../lib/useNow'
 import { Alert, Badge, Bar, Input, cx } from '../components/ui'
 import { AppTile } from '../components/AppIcon'
 import { Icon, type IconName } from '../components/icons'
+import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
+import { HISTORY, hottest, memPercent, nics, useLiveStats, type Live, type Sample } from '../lib/liveStats'
 
 type T = (de: string, en: string) => string
-type Stats = S['SystemStats']
-type Sample = { rx: number; tx: number }
-type Live = { s?: Stats; hist: Sample[]; error: string }
-
-// so viele Messpunkte zeigt der Netzwerk-Verlauf
-const HISTORY = 40
-
-// virtuelle Netzwerkkarten (Docker, VPN …) zählen nicht mit
-const virtualNic = /^(lo|veth|docker|br-|virbr|tap|tun)/
-const nics = (s: Stats) => s.net.filter((n) => !virtualNic.test(n.name))
-
-function sample(s: Stats): Sample {
-  return nics(s).reduce((a, n) => ({ rx: a.rx + n.rxBytesPerSec, tx: a.tx + n.txBytesPerSec }), { rx: 0, tx: 0 })
-}
-
-// Live-Werte einmal für alle Widgets: erster Stand per API, danach über den Ereignis-Kanal.
-function useLiveStats(): Live {
-  const initial = useApi<Stats>('/system/stats')
-  const [live, setLive] = useState<Stats>()
-  const [hist, setHist] = useState<Sample[]>([])
-  useEvents(['stats'], (m) => {
-    const s = m.data as Stats
-    setLive(s)
-    setHist((h) => [...h.slice(-(HISTORY - 1)), sample(s)])
-  })
-  const s = live ?? initial.data
-  return { s, hist: hist.length || !s ? hist : [sample(s)], error: initial.error }
-}
-
 /* ---------------------------------------------------------------- Bausteine */
 
 function Widget({ title, icon, action, children, className }: { title: string; icon: IconName; action?: ReactNode; children: ReactNode; className?: string }) {
@@ -68,60 +41,6 @@ function WidgetLink({ to, children }: { to: string; children: ReactNode }) {
     <Link to={to} className="rounded text-xs font-semibold text-brand-700 hover:underline dark:text-brand-400">
       {children}
     </Link>
-  )
-}
-
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg bg-stone-900/[0.04] px-3 py-2 dark:bg-white/[0.04]">
-      <dt className="text-xs text-stone-500 dark:text-stone-400">{label}</dt>
-      <dd className="truncate font-semibold tabular-nums">{value}</dd>
-    </div>
-  )
-}
-
-// Ringanzeige 0–100 % mit Verlauf; ab 80 % gelb, ab 90 % rot.
-function Ring({ value, label, sub }: { value: number; label: string; sub?: string }) {
-  const id = 'r' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const v = Math.max(0, Math.min(100, value))
-  const r = 30
-  const c = 2 * Math.PI * r
-  const [from, to] = v >= 90 ? ['#ff5400', '#ff006e'] : v >= 80 ? ['#ffd60a', '#ff5400'] : ['#ff006e', '#8338ec']
-  return (
-    <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-      <div className="relative size-24">
-        <svg viewBox="0 0 72 72" className="size-full -rotate-90" role="img" aria-label={`${label}: ${Math.round(v)} %`}>
-          <defs>
-            <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor={from} />
-              <stop offset="1" stopColor={to} />
-            </linearGradient>
-          </defs>
-          <circle cx="36" cy="36" r={r} fill="none" strokeWidth="6" className="stroke-stone-900/10 dark:stroke-white/[0.07]" />
-          {v > 0 && (
-            <circle
-              cx="36"
-              cy="36"
-              r={r}
-              fill="none"
-              strokeWidth="6"
-              strokeLinecap="round"
-              stroke={`url(#${id})`}
-              strokeDasharray={`${((c * v) / 100).toFixed(2)} ${c.toFixed(2)}`}
-              className="drop-shadow-[0_0_5px_rgb(255_0_110/0.55)] transition-[stroke-dasharray] duration-700"
-            />
-          )}
-        </svg>
-        <span className="absolute inset-0 grid place-items-center font-display text-xl font-bold tabular-nums" aria-hidden="true">
-          <span>
-            {Math.round(v)}
-            <span className="text-xs">%</span>
-          </span>
-        </span>
-      </div>
-      <p className="text-sm font-semibold">{label}</p>
-      {sub && <p className="w-full truncate text-xs text-stone-500 tabular-nums dark:text-stone-400">{sub}</p>}
-    </div>
   )
 }
 
@@ -161,65 +80,90 @@ function greeting(h: number, t: T): string {
   return t('Guten Abend', 'Good evening')
 }
 
-function ClockWidget() {
+// Kennzahl im Hero; der CPU-Wert trägt die Farbe der Pulslinie.
+function Stat({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: string }) {
+  return (
+    <div className={cx('min-w-0 border-l-2 pl-3', accent ?? 'border-stone-900/10 dark:border-white/10')}>
+      <dt className="text-xs font-medium text-stone-600 dark:text-stone-400">{label}</dt>
+      <dd className="truncate text-lg font-semibold tabular-nums sm:text-xl">{value}</dd>
+      {sub && <dd className="truncate text-xs text-stone-500 tabular-nums dark:text-stone-400">{sub}</dd>}
+    </div>
+  )
+}
+
+const accent = { ok: 'border-brand-500', warn: 'border-[#ffb000]', crit: 'border-ora-orange' }
+
+// Begrüßung mit dem Ora-Puls: Zustand, Kennzahlen und die lebende CPU-Linie.
+function Hero({ live }: { live: Live }) {
   const { t, lang } = usePrefs()
   const { user } = useSession()
   const now = useNow()
   const info = useApi<S['SystemInfo']>('/system/info')
+  const { s, hist, beat, health } = live
+  const net = hist[hist.length - 1] ?? { rx: 0, tx: 0 }
+  const temp = s ? hottest(s) : undefined
   return (
-    <section className="glass relative overflow-hidden rounded-xl p-5">
-      <span aria-hidden="true" className="pointer-events-none absolute -top-20 -right-16 size-48 rounded-full bg-ora-purple/30 blur-3xl" />
-      <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 -left-10 size-40 rounded-full bg-brand-500/20 blur-3xl" />
-      <div className="relative">
-        <p className="font-display text-5xl font-bold tracking-wide tabular-nums">
-          <time dateTime={now.toISOString()}>{clock(now, lang)}</time>
-        </p>
-        <p className="mt-1 text-sm font-semibold text-stone-700 dark:text-stone-300">{longDate(now, lang)}</p>
-        <h1 className="mt-5 text-xl font-bold tracking-tight text-balance">
-          {greeting(now.getHours(), t)}, {user.name}
-        </h1>
-        {info.data && (
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
-            <Icon name="server" className="size-3.5" />
-            <span className="truncate">
-              {info.data.hostname} · oraOS {info.data.version}
-            </span>
+    <section aria-labelledby="home-hello" className="glass relative isolate overflow-hidden rounded-2xl">
+      <span aria-hidden="true" className="pointer-events-none absolute -top-24 -right-10 -z-10 size-72 rounded-full bg-ora-purple/25 blur-3xl" />
+      <span aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/4 -z-10 size-64 rounded-full bg-brand-500/15 blur-3xl" />
+
+      <div className="ora-stagger flex flex-col gap-5 p-5 pb-0 sm:p-7 sm:pb-0">
+        <div className="flex items-start justify-between gap-6">
+          <div className="min-w-0">
+            <p className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10">
+              <PulseDot level={health.level} beat={beat} />
+              <span className={cx('truncate', s ? healthText[health.level] : 'text-stone-600 dark:text-stone-300')}>
+                {s ? healthLabel(health, t) : live.error || t('Verbinde …', 'Connecting …')}
+              </span>
+            </p>
+            <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+              {greeting(now.getHours(), t)}, {user.name}
+            </h1>
+            <p className="mt-1 text-sm text-pretty text-stone-600 dark:text-stone-400">
+              {longDate(now, lang)}
+              {info.data && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="whitespace-nowrap">{info.data.hostname}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span className="whitespace-nowrap">oraOS {info.data.version}</span>
+                </>
+              )}
+            </p>
+          </div>
+          <p className="hidden shrink-0 font-display text-5xl leading-none font-bold tracking-wide tabular-nums sm:block lg:text-6xl" aria-hidden="true">
+            {clock(now, lang)}
           </p>
-        )}
+        </div>
+
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
+          <Stat
+            label={t('Prozessor', 'CPU')}
+            value={s ? `${Math.round(s.cpuPercent)} %` : '–'}
+            sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : undefined}
+            accent={accent[health.level]}
+          />
+          <Stat
+            label={t('Arbeitsspeicher', 'Memory')}
+            value={s ? `${Math.round(memPercent(s))} %` : '–'}
+            sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : undefined}
+          />
+          <Stat label={t('Netzwerk', 'Network')} value={`↓ ${rate(net.rx, lang)}`} sub={`↑ ${rate(net.tx, lang)}`} />
+          {temp !== undefined ? (
+            <Stat label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
+          ) : (
+            <Stat label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
+          )}
+        </dl>
+      </div>
+
+      <div className="relative mt-1 h-20 sm:h-24">
+        <Pulse hist={hist} level={health.level} beat={beat} className="absolute inset-0 size-full" />
+        <span className="absolute bottom-2 left-5 text-[11px] font-medium text-stone-500 sm:left-7 dark:text-stone-400">
+          {t('CPU · letzte 80 s', 'CPU · last 80 s')}
+        </span>
       </div>
     </section>
-  )
-}
-
-function SystemWidget({ live }: { live: Live }) {
-  const { t, lang } = usePrefs()
-  const { isAdmin } = useSession()
-  const { s } = live
-  const title = t('System', 'System')
-  const action = isAdmin ? <WidgetLink to="/system">{t('Details', 'Details')}</WidgetLink> : undefined
-  if (!s)
-    return (
-      <Widget title={title} icon="cpu" action={action}>
-        <p className="text-sm text-stone-500">{live.error || '…'}</p>
-      </Widget>
-    )
-  const memPct = s.memTotalBytes > 0 ? (s.memUsedBytes / s.memTotalBytes) * 100 : 0
-  const hottest = s.temps.length > 0 ? Math.round(Math.max(...s.temps.map((x) => x.celsius))) : undefined
-  return (
-    <Widget title={title} icon="cpu" action={action}>
-      <div className="grid grid-cols-2 gap-3">
-        <Ring value={s.cpuPercent} label={t('Prozessor', 'CPU')} sub={`${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}`} />
-        <Ring value={memPct} label={t('Arbeitsspeicher', 'Memory')} sub={`${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}`} />
-      </div>
-      <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
-        <Fact label={t('Läuft seit', 'Uptime')} value={duration(s.uptimeSeconds, lang)} />
-        {hottest !== undefined ? (
-          <Fact label={t('Temperatur', 'Temperature')} value={`${hottest} °C`} />
-        ) : (
-          <Fact label={t('Last (15 Min.)', 'Load (15 min)')} value={(s.load[2] ?? 0).toFixed(2)} />
-        )}
-      </dl>
-    </Widget>
   )
 }
 
@@ -411,8 +355,8 @@ function Launchpad() {
         <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400" />
         <Input
           type="search"
-          className="min-h-12! rounded-xl! border-transparent! bg-transparent! pl-12 text-base"
-          placeholder={t('Programme und Apps durchsuchen …', 'Search programs and apps …')}
+          className="min-h-12! rounded-xl! border-transparent! bg-transparent! pl-12 text-base text-ellipsis"
+          placeholder={t('Programme & Apps suchen …', 'Search programs & apps …')}
           aria-label={t('Programme und Apps durchsuchen', 'Search programs and apps')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -548,17 +492,18 @@ export function DashboardPage() {
   const { isAdmin } = useSession()
   const live = useLiveStats()
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[21rem_minmax(0,1fr)]">
-      <ClockWidget />
-      <div className="@container min-w-0 space-y-5 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-        {isAdmin && <UpdateBanner />}
-        <Launchpad />
-        {isAdmin ? <NotificationsWidget /> : <MyShares />}
-      </div>
-      <div className="space-y-5 lg:col-start-1 lg:row-start-2">
-        <SystemWidget live={live} />
-        {isAdmin && <StorageWidget />}
-        <NetworkWidget live={live} />
+    <div className="space-y-5">
+      <Hero live={live} />
+      <div className="grid items-start gap-5 lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]">
+        <div className="@container min-w-0 space-y-5 lg:col-start-2 lg:row-start-1">
+          {isAdmin && <UpdateBanner />}
+          <Launchpad />
+          {isAdmin ? <NotificationsWidget /> : <MyShares />}
+        </div>
+        <div className="space-y-5 lg:col-start-1 lg:row-start-1">
+          {isAdmin && <StorageWidget />}
+          <NetworkWidget live={live} />
+        </div>
       </div>
     </div>
   )

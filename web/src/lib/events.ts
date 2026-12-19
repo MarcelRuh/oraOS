@@ -52,6 +52,19 @@ export function stopEvents() {
   ws = null
 }
 
+// onEvent meldet fn außerhalb von React für die angegebenen Typen an
+// (z. B. für Stores auf Modulebene) und liefert die Abmeldung zurück.
+export function onEvent(types: string[], fn: Handler): () => void {
+  const set = new Set(types)
+  const h: Handler = (m) => {
+    if (set.has(m.type)) fn(m)
+  }
+  handlers.add(h)
+  return () => {
+    handlers.delete(h)
+  }
+}
+
 // useEvents ruft fn für jede Nachricht der angegebenen Typen auf.
 export function useEvents(types: string[], fn: (m: EventMsg) => void) {
   const ref = useRef(fn)

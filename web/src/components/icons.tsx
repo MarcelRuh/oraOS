@@ -68,6 +68,7 @@ const icons = {
   log: { d: rr(4, 3, 16, 18, 2.5) + 'M8 8h8M8 12h8M8 16h5', f: rr(4, 3, 16, 18, 2.5) },
   power: { d: 'M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10' },
   download: { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3' },
+  more: { d: circ(5, 12, 1) + circ(12, 12, 1) + circ(19, 12, 1) },
   upload: { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m14-7-5-5-5 5m5-5v12' },
   shield: { d: SHIELD, f: SHIELD },
   camera: { d: CAMERA, f: CAMERA, e: true },

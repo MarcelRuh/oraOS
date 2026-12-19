@@ -212,15 +212,13 @@
 
 /* kleiner Kicker über Überschriften */
 @utility ora-kicker {
-  font-family: var(--font-display);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #0090ad;
+  color: #00708a;
   &:where(.dark, .dark *) {
-    color: #00b4d8;
-    text-shadow: 0 0 12px rgb(0 180 216 / 0.45);
+    color: #4cc9e3;
   }
 }
 
@@ -514,7 +512,7 @@ progress.bar::-webkit-progress-bar {
   @apply rounded-full bg-stone-900/10 dark:bg-white/[0.06];
 }
 progress.bar::-webkit-progress-value {
-  @apply rounded-full transition-all;
+  @apply rounded-full transition-[width] duration-500;
   background-image: linear-gradient(90deg, #ff006e, #8338ec);
   box-shadow: 0 0 10px rgb(255 0 110 / 0.6);
 }
@@ -560,6 +558,96 @@ dialog:not(.launcher)::backdrop {
   background-image: linear-gradient(180deg, #ff006e, #8338ec);
 }
 
+/* ---------- Ora-Puls: die Signatur (Herzschlag im 2-s-Takt des Servers) ---------- */
+@keyframes ora-draw {
+  from {
+    clip-path: inset(-24px 100% -24px -24px);
+  }
+  to {
+    clip-path: inset(-24px);
+  }
+}
+@keyframes ora-shift {
+  from {
+    transform: translateX(2.5641px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes ora-ping {
+  from {
+    stroke-width: 7px;
+    opacity: 0.7;
+  }
+  to {
+    stroke-width: 28px;
+    opacity: 0;
+  }
+}
+@keyframes ora-dot-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+@keyframes ora-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@keyframes ora-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ora-pulse {
+  animation: ora-draw 1.1s var(--ease-ora);
+}
+.ora-pulse-shift {
+  animation: ora-shift 0.7s var(--ease-ora);
+}
+.ora-pulse-ping {
+  opacity: 0;
+  animation: ora-ping 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ora-dot-ping {
+  opacity: 0;
+  animation: ora-dot-ping 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ora-sweep {
+  transform: translateX(-100%);
+  animation: ora-sweep 1.6s var(--ease-ora);
+}
+/* gestaffelter Auftritt: Kinder nacheinander einblenden */
+.ora-stagger > * {
+  animation: ora-rise 520ms var(--ease-ora) backwards;
+}
+.ora-stagger > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.ora-stagger > :nth-child(3) {
+  animation-delay: 120ms;
+}
+.ora-stagger > :nth-child(4) {
+  animation-delay: 180ms;
+}
+.ora-stagger > :nth-child(n + 5) {
+  animation-delay: 240ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -567,5 +655,6 @@ dialog:not(.launcher)::backdrop {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
   }
 }
