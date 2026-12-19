@@ -136,6 +136,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/system/stats", s.authed(s.handleSystemStats))
 	s.handle("GET /api/v1/system/timezones", s.authed(s.handleTimezones))
 	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
+	s.handle("GET /api/v1/home/order", s.authed(s.handleHomeOrder))
+	s.handle("PUT /api/v1/home/order", s.authed(s.handleSetHomeOrder))
 
 	// Nur Administratoren.
 	s.handle("GET /api/v1/disks", s.admin(s.handleDisks))

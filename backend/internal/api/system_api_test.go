@@ -189,3 +189,40 @@ func TestWebFallback(t *testing.T) {
 		t.Fatalf("health: %d", rec.Code)
 	}
 }
+
+func TestHomeOrder(t *testing.T) {
+	e := newEnv(t)
+	e.fail("GET", "/api/v1/home/order", nil, http.StatusUnauthorized, "unauthorized")
+	e.setup()
+
+	var got struct {
+		Order []string `json:"order"`
+	}
+	e.call("GET", "/api/v1/home/order", nil, http.StatusOK, &got)
+	if got.Order == nil || len(got.Order) != 0 {
+		t.Fatalf("Standard = %#v, erwartet leere Liste", got.Order)
+	}
+	want := []string{"app:jellyfin", "sys:/files", "sys:/storage"}
+	e.call("PUT", "/api/v1/home/order", map[string]any{"order": want}, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/order", nil, http.StatusOK, &got)
+	if strings.Join(got.Order, ",") != strings.Join(want, ",") {
+		t.Fatalf("gespeichert = %v, erwartet %v", got.Order, want)
+	}
+
+	e.fail("PUT", "/api/v1/home/order", map[string]any{"order": []string{"a", "a"}}, http.StatusBadRequest, codeBadRequest)
+	e.fail("PUT", "/api/v1/home/order", map[string]any{"order": []string{""}}, http.StatusBadRequest, codeBadRequest)
+	e.fail("PUT", "/api/v1/home/order", map[string]any{"order": []string{strings.Repeat("x", 201)}}, http.StatusBadRequest, codeBadRequest)
+	big := make([]string, 501)
+	for i := range big {
+		big[i] = "app:" + strings.Repeat("y", 1) + string(rune('a'+i%26)) + strings.Repeat("z", i/26)
+	}
+	e.fail("PUT", "/api/v1/home/order", map[string]any{"order": big}, http.StatusBadRequest, codeBadRequest)
+	e.fail("PUT", "/api/v1/home/order", map[string]any{"order": want}, http.StatusForbidden, codeCSRF, noCSRF)
+
+	// Zurücksetzen.
+	e.call("PUT", "/api/v1/home/order", map[string]any{"order": []string{}}, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/order", nil, http.StatusOK, &got)
+	if len(got.Order) != 0 {
+		t.Fatalf("nach Zurücksetzen = %v", got.Order)
+	}
+}

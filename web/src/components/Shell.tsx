@@ -161,7 +161,7 @@ function Desktop({ active, children }: { active: boolean; children: ReactNode })
   }, [active])
   return (
     <div ref={ref} id={active ? 'content' : undefined} tabIndex={-1} hidden={!active} className="scroll-thin absolute inset-0 animate-fade-in overflow-y-auto outline-none">
-      <div className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-6 md:py-8">{children}</div>
+      <div className="px-3 py-3 sm:px-4 sm:py-6 md:py-8 lg:px-6 2xl:px-8">{children}</div>
     </div>
   )
 }

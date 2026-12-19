@@ -573,6 +573,26 @@ paths:
       responses:
         "202": { description: Gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /home/order:
+    get:
+      tags: [system]
+      operationId: getHomeOrder
+      summary: Reihenfolge der Kacheln unter „Programme & Apps“ (eigener Benutzer)
+      description: Leere Liste = Standardreihenfolge. Schlüssel sind "sys:<pfad>" für Programme und "app:<id>" für installierte Apps.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HomeOrder" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setHomeOrder
+      summary: Reihenfolge der Kacheln speichern (leere Liste setzt sie zurück)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeOrder" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeOrder" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /system/backup:
     post:
       tags: [system]
@@ -1408,6 +1428,17 @@ components:
       required: [path]
       properties:
         path: { type: string }
+    HomeOrder:
+      type: object
+      required: [order]
+      additionalProperties: false
+      properties:
+        order:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 200 }
+          example: ["sys:/files", "app:jellyfin", "sys:/storage"]
     FilePathRequest:
       type: object
       required: [path]

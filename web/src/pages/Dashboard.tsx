@@ -1,19 +1,17 @@
-// Startseite: oben der Hero mit dem Ora-Puls (Zustand, Kennzahlen, CPU-Linie),
-// darunter links Speicher und Netzwerk, rechts Suche, Programme und Meldungen.
-import { useState, type ReactNode } from 'react'
+// Startseite: oben der Hero über die volle Breite, darunter links Speicher und Netzwerk,
+// rechts Programme & Apps (anordnbar) und Meldungen.
+import type { ReactNode } from 'react'
 import type { S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
-import { Link, navigate } from '../lib/router'
+import { Link } from '../lib/router'
 import { bytes, dateTime, duration, percent, rate } from '../lib/format'
-import { appState, levelTone, poolHealth } from '../lib/labels'
-import { appIconUrl } from '../lib/appIcon'
-import { appsFor } from '../lib/apps'
+import { levelTone, poolHealth } from '../lib/labels'
 import { clock, longDate, useNow } from '../lib/useNow'
-import { Alert, Badge, Bar, Input, cx } from '../components/ui'
-import { AppTile } from '../components/AppIcon'
+import { Alert, Badge, Bar, cx } from '../components/ui'
+import { Launchpad } from '../components/Launchpad'
 import { Icon, type IconName } from '../components/icons'
 import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
 import { HISTORY, hottest, memPercent, nics, useLiveStats, type Live, type Sample } from '../lib/liveStats'
@@ -286,140 +284,6 @@ function NetworkWidget({ live }: { live: Live }) {
   )
 }
 
-/* ---------------------------------------------------------------- Programme */
-
-const tileCls =
-  'ora-press flex h-full flex-col items-center gap-2 rounded-xl px-0 py-2 text-center @md:px-1 transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-white/[0.05]'
-const labelCls = 'line-clamp-2 w-full text-[11px] leading-tight font-semibold hyphens-auto @md:text-xs @xl:text-sm'
-
-const stateDot: Record<S['App']['state'], string> = {
-  running: 'bg-ora-green shadow-[0_0_6px_rgb(6_214_160/0.9)]',
-  stopped: 'bg-stone-400',
-  error: 'bg-red-500',
-  partial: 'bg-ora-yellow',
-  installing: 'bg-ora-yellow animate-pulse',
-  updating: 'bg-ora-yellow animate-pulse',
-  removing: 'bg-ora-yellow animate-pulse',
-}
-
-function InstalledTile({ app }: { app: S['App'] }) {
-  const { t } = usePrefs()
-  const img = appIconUrl(app)
-  const st = appState(app.state, t)
-  const open = app.state === 'running' && app.webUrl
-  const body = (
-    <>
-      <span className="relative grid size-16 shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 @3xl:size-18 dark:bg-[#14141f] dark:ring-ora-purple/30">
-        {img ? <img src={img} alt="" loading="lazy" className="size-full object-contain" /> : <span className="font-display text-2xl font-bold text-brand-500">{app.name.slice(0, 1).toUpperCase()}</span>}
-        <span className={cx('absolute -right-1 -bottom-1 size-3.5 rounded-full ring-2 ring-white dark:ring-ink', stateDot[app.state])} />
-      </span>
-      <span className={labelCls}>{app.name}</span>
-      {app.state !== 'running' && <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{st.text}</span>}
-    </>
-  )
-  const hint = open ? t(`${app.name} öffnen (neuer Tab)`, `Open ${app.name} (new tab)`) : `${app.name} – ${st.text}`
-  return open ? (
-    <a href={app.webUrl} target="_blank" rel="noreferrer" className={tileCls} title={hint}>
-      {body}
-    </a>
-  ) : (
-    <Link to="/apps?view=installed" className={tileCls} title={hint}>
-      {body}
-    </Link>
-  )
-}
-
-function Launchpad() {
-  const { t } = usePrefs()
-  const { isAdmin } = useSession()
-  const [search, setSearch] = useState('')
-  const apps = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
-  useEvents(['apps.changed'], () => void apps.reload())
-  const q = search.trim().toLocaleLowerCase()
-  const hit = (...xs: string[]) => !q || xs.some((x) => x.toLocaleLowerCase().includes(q))
-  const sys = appsFor(isAdmin).filter((a) => hit(a.de, a.en, a.descDe, a.descEn))
-  const installed = (apps.data?.apps ?? []).filter((a) => hit(a.name, a.catalogId ?? ''))
-  const count = sys.length + installed.length
-
-  // Enter öffnet den einzigen Treffer
-  const openOnly = () => {
-    if (count !== 1) return
-    if (sys[0]) navigate(sys[0].path)
-    else if (installed[0].state === 'running' && installed[0].webUrl) window.open(installed[0].webUrl, '_blank', 'noopener')
-    else navigate('/apps?view=installed')
-  }
-
-  return (
-    <section aria-labelledby="home-apps" className="@container space-y-4">
-      <div className="glass relative rounded-xl">
-        <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400" />
-        <Input
-          type="search"
-          className="min-h-12! rounded-xl! border-transparent! bg-transparent! pl-12 text-base text-ellipsis"
-          placeholder={t('Programme & Apps suchen …', 'Search programs & apps …')}
-          aria-label={t('Programme und Apps durchsuchen', 'Search programs and apps')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && search) {
-              e.preventDefault()
-              setSearch('')
-            } else if (e.key === 'Enter') openOnly()
-          }}
-        />
-      </div>
-
-      <div className="glass rounded-xl px-2 py-4 @md:p-4 @xl:p-6">
-        <div className="mb-4 flex items-center justify-between gap-3 px-2 @md:px-0">
-          <h2 id="home-apps" className="text-sm font-semibold tracking-tight">
-            {q ? t('Suchergebnisse', 'Search results') : t('Programme & Apps', 'Programs & apps')}
-          </h2>
-          {isAdmin && (
-            <Link to="/apps" className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-brand-700 hover:underline dark:text-brand-400">
-              <Icon name="apps" className="size-4" />
-              {t('App-Store', 'App Store')}
-            </Link>
-          )}
-        </div>
-        {apps.error && (
-          <Alert tone="crit" className="mb-4">
-            {apps.error}
-          </Alert>
-        )}
-        {count === 0 ? (
-          <p className="py-6 text-center text-sm text-stone-500 dark:text-stone-400">{t(`Nichts gefunden für „${search.trim()}“.`, `Nothing found for “${search.trim()}”.`)}</p>
-        ) : (
-          <ul className="grid grid-cols-4 gap-x-0.5 gap-y-3 @md:grid-cols-5 @2xl:grid-cols-6 @3xl:grid-cols-7">
-            {sys.map((a) => (
-              <li key={a.path}>
-                <Link to={a.path} className={tileCls} title={t(a.descDe, a.descEn)}>
-                  <AppTile app={a} size="lg" className="@3xl:size-18" />
-                  <span className={labelCls}>{t(a.de, a.en)}</span>
-                </Link>
-              </li>
-            ))}
-            {installed.map((a) => (
-              <li key={a.id}>
-                <InstalledTile app={a} />
-              </li>
-            ))}
-            {isAdmin && !q && (
-              <li>
-                <Link to="/apps" className={tileCls} title={t('Neue Apps im App-Store finden', 'Find new apps in the App Store')}>
-                  <span className="grid size-16 place-items-center rounded-[22%] border-2 border-dashed border-ora-purple/40 text-ora-purple @3xl:size-18 dark:text-brand-400">
-                    <Icon name="plus" className="size-7" />
-                  </span>
-                  <span className={labelCls}>{t('App hinzufügen', 'Add app')}</span>
-                </Link>
-              </li>
-            )}
-          </ul>
-        )}
-      </div>
-    </section>
-  )
-}
-
 /* ---------------------------------------------------------------- Rechte Spalte unten */
 
 function NotificationsWidget() {
@@ -494,13 +358,13 @@ export function DashboardPage() {
   return (
     <div className="space-y-5">
       <Hero live={live} />
-      <div className="grid items-start gap-5 lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]">
-        <div className="@container min-w-0 space-y-5 lg:col-start-2 lg:row-start-1">
+      <div className="grid items-start gap-5 md:grid-cols-[17rem_minmax(0,1fr)] lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]">
+        <div className="@container min-w-0 space-y-5 md:col-start-2 md:row-start-1">
           {isAdmin && <UpdateBanner />}
           <Launchpad />
           {isAdmin ? <NotificationsWidget /> : <MyShares />}
         </div>
-        <div className="space-y-5 lg:col-start-1 lg:row-start-1">
+        <div className="min-w-0 space-y-5 md:col-start-1 md:row-start-1">
           {isAdmin && <StorageWidget />}
           <NetworkWidget live={live} />
         </div>

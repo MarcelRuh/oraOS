@@ -477,6 +477,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/home/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reihenfolge der Kacheln unter „Programme & Apps“ (eigener Benutzer)
+         * @description Leere Liste = Standardreihenfolge. Schlüssel sind "sys:<pfad>" für Programme und "app:<id>" für installierte Apps.
+         */
+        get: operations["getHomeOrder"];
+        /** Reihenfolge der Kacheln speichern (leere Liste setzt sie zurück) */
+        put: operations["setHomeOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/backup": {
         parameters: {
             query?: never;
@@ -1360,6 +1381,16 @@ export interface components {
         };
         FilePath: {
             path: string;
+        };
+        HomeOrder: {
+            /**
+             * @example [
+             *       "sys:/files",
+             *       "app:jellyfin",
+             *       "sys:/storage"
+             *     ]
+             */
+            order: string[];
         };
         FilePathRequest: {
             path: string;
@@ -2971,6 +3002,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHomeOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOrder"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setHomeOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeOrder"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOrder"];
                 };
             };
             default: components["responses"]["Error"];
