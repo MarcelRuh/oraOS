@@ -2125,6 +2125,33 @@ export interface components {
                 set: boolean;
                 required: boolean;
             }[];
+            /** @description Zusätzliche Ports (nur Katalog-Apps) */
+            extraPorts?: components["schemas"]["AppExtraPort"][];
+            /** @description Zusätzliche Ordner aus „Dateien“ (nur Katalog-Apps) */
+            extraFolders?: components["schemas"]["AppExtraFolder"][];
+            /** @description Umgebungsvariablen des Hauptdienstes; catalog = aus dem Katalog, locked = nicht änderbar */
+            variables?: components["schemas"]["AppEnvVar"][];
+            /** @description App nutzt das Netzwerk des Hosts – keine zusätzlichen Ports */
+            hostNetwork?: boolean;
+        };
+        AppExtraPort: {
+            container: number;
+            host: number;
+            /** @enum {string} */
+            protocol?: "tcp" | "udp";
+        };
+        AppExtraFolder: {
+            /** @description Pfad aus „Dateien“, z. B. /DATA/Media */
+            folder: string;
+            /** @description Pfad im Container */
+            path: string;
+            readOnly?: boolean;
+        };
+        AppEnvVar: {
+            key: string;
+            value: string;
+            catalog?: boolean;
+            locked?: boolean;
         };
         AppComposeEdit: {
             compose: string;
@@ -2136,6 +2163,12 @@ export interface components {
             };
             settings?: {
                 [key: string]: string;
+            };
+            /** @description Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps); fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles */
+            extra?: {
+                ports?: components["schemas"]["AppExtraPort"][];
+                folders?: components["schemas"]["AppExtraFolder"][];
+                env?: components["schemas"]["AppEnvVar"][];
             };
         };
         JobStarted: {

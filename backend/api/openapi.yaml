@@ -2230,6 +2230,44 @@ components:
               value: { type: string, description: Bei Passwörtern immer leer }
               set: { type: boolean }
               required: { type: boolean }
+        extraPorts:
+          type: array
+          description: Zusätzliche Ports (nur Katalog-Apps)
+          items: { $ref: "#/components/schemas/AppExtraPort" }
+        extraFolders:
+          type: array
+          description: Zusätzliche Ordner aus „Dateien“ (nur Katalog-Apps)
+          items: { $ref: "#/components/schemas/AppExtraFolder" }
+        variables:
+          type: array
+          description: "Umgebungsvariablen des Hauptdienstes; catalog = aus dem Katalog, locked = nicht änderbar"
+          items: { $ref: "#/components/schemas/AppEnvVar" }
+        hostNetwork: { type: boolean, description: App nutzt das Netzwerk des Hosts – keine zusätzlichen Ports }
+    AppExtraPort:
+      type: object
+      required: [container, host]
+      additionalProperties: false
+      properties:
+        container: { type: integer, minimum: 1, maximum: 65535 }
+        host: { type: integer, minimum: 1, maximum: 65535 }
+        protocol: { type: string, enum: [tcp, udp] }
+    AppExtraFolder:
+      type: object
+      required: [folder, path]
+      additionalProperties: false
+      properties:
+        folder: { type: string, description: "Pfad aus „Dateien“, z. B. /DATA/Media" }
+        path: { type: string, description: Pfad im Container }
+        readOnly: { type: boolean }
+    AppEnvVar:
+      type: object
+      required: [key, value]
+      additionalProperties: false
+      properties:
+        key: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$" }
+        value: { type: string, maxLength: 4096 }
+        catalog: { type: boolean }
+        locked: { type: boolean }
     AppComposeEdit:
       type: object
       required: [compose]
@@ -2243,6 +2281,14 @@ components:
       properties:
         ports: { type: object, additionalProperties: { type: integer } }
         settings: { type: object, additionalProperties: { type: string } }
+        extra:
+          type: object
+          description: "Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps); fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles"
+          additionalProperties: false
+          properties:
+            ports: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraPort" } }
+            folders: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraFolder" } }
+            env: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/AppEnvVar" } }
     JobStarted:
       type: object
       required: [jobId, job]

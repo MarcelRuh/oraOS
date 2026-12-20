@@ -56,6 +56,11 @@ type AppConfig struct {
 	Env      string          `json:"env"`
 	Ports    []ConfigPort    `json:"ports"`
 	Settings []ConfigSetting `json:"settings"`
+	// Nur bei Apps aus dem Katalog: Änderungen aus dem Formular.
+	ExtraPorts   []ExtraPort   `json:"extraPorts"`
+	ExtraFolders []ExtraFolder `json:"extraFolders"`
+	Variables    []EnvVar      `json:"variables"`
+	HostNetwork  bool          `json:"hostNetwork"`
 }
 
 // ComposeInput ist eine geänderte Compose-Datei samt .env.
@@ -70,6 +75,9 @@ type ComposeInput struct {
 type SettingsInput struct {
 	Ports    map[string]int    `json:"ports"`
 	Settings map[string]string `json:"settings"`
+	// Extra ersetzt zusätzliche Ports, Ordner und Variablen; fehlt es,
+	// bleiben sie, wie sie sind.
+	Extra *ExtraInput `json:"extra,omitempty"`
 }
 
 // Config liefert die bearbeitbare Konfiguration einer App.
@@ -81,7 +89,8 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 	if err != nil {
 		return AppConfig{}, err
 	}
-	out := AppConfig{Custom: app.Custom, Ports: []ConfigPort{}, Settings: []ConfigSetting{}}
+	out := AppConfig{Custom: app.Custom, Ports: []ConfigPort{}, Settings: []ConfigSetting{},
+		ExtraPorts: []ExtraPort{}, ExtraFolders: []ExtraFolder{}, Variables: []EnvVar{}}
 	out.Compose, out.Env = s.editableFiles(app)
 	if app.Custom {
 		return out, nil
@@ -126,6 +135,18 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 		}
 		out.Settings = append(out.Settings, cs)
 	}
+	ov, err := s.loadOverride(app.ID)
+	if err != nil {
+		s.log().Warn("Änderungen der App nicht lesbar", "app", app.ID, "err", err)
+		ov = &override{}
+	}
+	out.ExtraPorts, out.ExtraFolders, out.Variables = specOf(m, ov)
+	for i, p := range out.ExtraPorts {
+		if host, ok := app.Ports[extraKey(p.Container, p.Protocol)]; ok {
+			out.ExtraPorts[i].Host = host
+		}
+	}
+	out.HostNetwork = m.Requirements.HostNetwork
 	return out, nil
 }
 
@@ -237,7 +258,7 @@ type fileSnap map[string][]byte
 
 func (s *Service) snapshot(id string) fileSnap {
 	snap := fileSnap{}
-	for _, n := range []string{"compose.yaml", ".env", originalCompose, originalEnv} {
+	for _, n := range []string{"compose.yaml", ".env", originalCompose, originalEnv, overrideFile} {
 		b, err := os.ReadFile(filepath.Join(s.Dir, id, n))
 		if err != nil {
 			b = nil
@@ -354,6 +375,8 @@ func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.A
 			return rollback(err)
 		}
 		iconCreated = s.keepCatalogIcon(app)
+		// Die Änderungen aus dem Formular stecken jetzt in der Compose-Datei.
+		_ = os.Remove(filepath.Join(s.Dir, app.ID, overrideFile))
 	}
 	progress(0.2, "App-Bild wird geladen …")
 	if _, _, has := s.iconFile(app.ID); !has || IconURL(compose) != "" {
@@ -420,19 +443,33 @@ func (s *Service) EditSettings(ctx context.Context, a plans.Actor, id string, in
 	if err := s.acquire(id, "edit"); err != nil {
 		return store.Job{}, err
 	}
-	settings, ports, err := s.mergeSettings(ctx, m, app, in)
+	extra := extraPorts(app.Ports)
+	var ov *override
+	if in.Extra != nil {
+		if ov, err = s.buildOverride(ctx, m, in.Extra); err != nil {
+			s.release(id)
+			return store.Job{}, userErr(err)
+		}
+		extra = ov.extraPortMap()
+	}
+	settings, ports, err := s.mergeSettings(ctx, m, app, in, extra)
 	if err != nil {
 		s.release(id)
 		return store.Job{}, userErr(err)
 	}
-	s.audit(ctx, a, JobEdit, "started", map[string]any{"id": id, "ports": ports})
+	details := map[string]any{"id": id, "ports": ports}
+	if ov != nil {
+		details["folders"], details["variables"] = len(ov.Folders), sortedKeys(ov.Env)
+	}
+	s.audit(ctx, a, JobEdit, "started", details)
 	return s.startJob(ctx, a, JobEdit, id, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runEditSettings(ctx, a, m, app, ports, settings, progress)
+		return nil, s.runEditSettings(ctx, a, m, app, ports, settings, ov, progress)
 	}, "Die Änderung hat nicht geklappt. Details stehen im Systemprotokoll.")
 }
 
 // mergeSettings ergänzt die Eingabe um die bisherigen Werte und prüft sie.
-func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App, in SettingsInput) (map[string]string, map[string]int, error) {
+// extra sind zusätzliche Ports aus dem Formular (siehe extraKey).
+func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App, in SettingsInput, extra map[string]int) (map[string]string, map[string]int, error) {
 	want := map[string]string{}
 	for k, v := range in.Settings {
 		want[k] = v
@@ -474,14 +511,15 @@ func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App,
 	if err != nil {
 		return nil, nil, err
 	}
-	ports, err := pp.assign(m, wanted)
+	ports, err := pp.assignAll(m, wanted, extra)
 	if err != nil {
 		return nil, nil, err
 	}
 	return settings, ports, nil
 }
 
-func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ports map[string]int, settings map[string]string, progress progressFn) error {
+// ov ersetzt die Änderungen aus dem Formular; nil lässt sie, wie sie sind.
+func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ports map[string]int, settings map[string]string, ov *override, progress progressFn) error {
 	snap := s.snapshot(app.ID)
 	if err := s.Store.SetAppState(ctx, app.ID, StateUpdating, ""); err != nil {
 		return err
@@ -501,6 +539,11 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 	}
 	if err := s.Store.UpdateAppSettings(ctx, app.ID, ports, settings); err != nil {
 		return rollback(err)
+	}
+	if ov != nil {
+		if err := s.saveOverride(app.ID, ov); err != nil {
+			return rollback(err)
+		}
 	}
 	next := app
 	next.Ports, next.Settings = ports, settings

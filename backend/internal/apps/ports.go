@@ -187,6 +187,53 @@ func (pp *portPlan) assign(m *Manifest, wanted map[string]int) (map[string]int, 
 	return out, nil
 }
 
+// extraPrefix kennzeichnet zusätzliche Ports, die im Formular zu einer App
+// aus dem Katalog hinzugefügt wurden („extra-8080“, „extra-53/udp“).
+const extraPrefix = "extra-"
+
+// extraKey ist der Schlüssel eines zusätzlichen Ports.
+func extraKey(port int, proto string) string {
+	k := extraPrefix + strconv.Itoa(port)
+	if proto == "udp" {
+		k += "/udp"
+	}
+	return k
+}
+
+// extraPorts liefert die zusätzlichen Ports einer App.
+func extraPorts(ports map[string]int) map[string]int {
+	out := map[string]int{}
+	for k, v := range ports {
+		if strings.HasPrefix(k, extraPrefix) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// assignAll verteilt die Ports aus dem Katalog und behält die zusätzlichen.
+func (pp *portPlan) assignAll(m *Manifest, wanted, extra map[string]int) (map[string]int, error) {
+	for _, k := range sortedKeys(extra) {
+		port := extra[k]
+		if !validPort(port) {
+			return nil, &InputError{Msg: "Ports müssen zwischen 1 und 65535 liegen."}
+		}
+		pu := PortUse{port, protoOf(k)}
+		if who, taken := pp.used[pu]; taken {
+			return nil, &ConflictError{Msg: fmt.Sprintf("Port %d ist schon belegt (%s).", port, who)}
+		}
+		pp.take(pu, m.Name)
+	}
+	out, err := pp.assign(m, wanted)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out, nil
+}
+
 // InputError ist eine ungültige Eingabe (HTTP 400).
 type InputError struct{ Msg string }
 

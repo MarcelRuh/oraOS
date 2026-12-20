@@ -1,7 +1,7 @@
 // App-Store: Apps entdecken und installieren, installierte Apps steuern,
 // eigene Compose-Apps. Aufbau wie Dateien: Seitenleiste (Bereiche und
 // Kategorien), Kopfzeile mit Suche, Inhalt.
-import { useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
@@ -654,18 +654,202 @@ const portOk = (v: string) => /^\d+$/.test(v) && Number(v) >= 1024 && Number(v) 
 
 type EditTab = 'settings' | 'compose'
 
-function EditSection({ title, children }: { title: string; children: React.ReactNode }) {
+function EditSection({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3">
-      <h3 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{title}</h3>
+      <div>
+        <h3 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{title}</h3>
+        {hint && <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">{hint}</p>}
+      </div>
       {children}
     </section>
   )
 }
 
-// Eine installierte App bearbeiten – wie bei ZimaOS: Einstellungen (Ports,
-// Ordner, Werte) oder direkt die Compose-Datei samt .env. Gespeichert wird der
-// offene Reiter; danach startet die App mit den neuen Werten neu.
+// Zusätzliche Ports, Ordner und Variablen im Formular. Zeilen vom Server
+// bekommen feste ids (p0, f0, v0 …), neue Zeilen fortlaufende (n1, n2 …).
+type XPort = { id: string; container: string; host: string; protocol: 'tcp' | 'udp' }
+type XFolder = { id: string; folder: string; path: string; readOnly: boolean }
+type XVar = { id: string; key: string; value: string; catalog: boolean; locked: boolean }
+type Extras = { ports: XPort[]; folders: XFolder[]; vars: XVar[] }
+type RowErrors = Record<string, Record<string, string>>
+
+let rowSeq = 0
+const newRowId = () => `n${++rowSeq}`
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+const SYSTEM_PATH = /^\/(proc|sys|dev)(\/|$)|^\/(etc|bin|sbin|lib|usr|boot)$/
+const numIn = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 65535
+const cleanPath = (p: string) => p.trim().replace(/\/+/g, '/').replace(/(.)\/$/, '$1')
+const blankVar = (v: XVar) => !v.catalog && v.key.trim() === '' && v.value === ''
+const MAX_EXTRA_PORTS = 20
+const MAX_EXTRA_FOLDERS = 20
+const MAX_VARS = 100
+
+function extrasFrom(c: S['AppConfig']): Extras {
+  return {
+    ports: (c.extraPorts ?? []).map((p, i) => ({ id: `p${i}`, container: String(p.container), host: String(p.host), protocol: p.protocol === 'udp' ? 'udp' : 'tcp' })),
+    folders: (c.extraFolders ?? []).map((f, i) => ({ id: `f${i}`, folder: f.folder, path: f.path, readOnly: !!f.readOnly })),
+    vars: (c.variables ?? []).map((v, i) => ({ id: `v${i}`, key: v.key, value: v.value, catalog: !!v.catalog, locked: !!v.locked })),
+  }
+}
+
+// Vergleichswert ohne ids – so zählt nur, was sich wirklich geändert hat.
+const extrasKey = (x: Extras) =>
+  JSON.stringify([
+    x.ports.map((p) => [p.container.trim(), p.host.trim(), p.protocol]),
+    x.folders.map((f) => [f.folder, cleanPath(f.path), f.readOnly]),
+    x.vars.filter((v) => !blankVar(v)).map((v) => [v.key.trim(), v.value]),
+  ])
+
+// Prüft die Zeilen wie der Server (der prüft danach noch belegte Pfade und
+// Ports auf dem Rechner). taken = Host-Ports der festen Anschlüsse.
+function extrasErrors(x: Extras, taken: string[], t: T): RowErrors {
+  const out: RowErrors = {}
+  const add = (id: string, field: string, msg: string) => {
+    out[id] ??= {}
+    out[id][field] ??= msg
+  }
+  const twice = t('Doppelt eingetragen.', 'Listed twice.')
+  const hosts = new Set(taken)
+  const conts = new Set<string>()
+  for (const p of x.ports) {
+    const h = p.host.trim()
+    const cn = p.container.trim()
+    if (!numIn(h)) add(p.id, 'host', t('Zahl von 1 bis 65535', 'Number from 1 to 65535'))
+    else if (hosts.has(`${Number(h)}/${p.protocol}`)) add(p.id, 'host', t('Dieser Port ist schon vergeben.', 'This port is already in use.'))
+    else hosts.add(`${Number(h)}/${p.protocol}`)
+    if (!numIn(cn)) add(p.id, 'container', t('Zahl von 1 bis 65535', 'Number from 1 to 65535'))
+    else if (conts.has(`${Number(cn)}/${p.protocol}`)) add(p.id, 'container', twice)
+    else conts.add(`${Number(cn)}/${p.protocol}`)
+  }
+  const paths = new Set<string>()
+  for (const f of x.folders) {
+    if (!f.folder) add(f.id, 'folder', t('Bitte einen Ordner auswählen.', 'Please choose a folder.'))
+    const p = cleanPath(f.path)
+    if (!p.startsWith('/') || /[\s:'"$\\]/.test(p) || p.length > 200) add(f.id, 'path', t('Beginnt mit /, ohne Leerzeichen und ohne : $ \' " \\', 'Starts with /, without spaces or : $ \' " \\'))
+    else if (p === '/' || SYSTEM_PATH.test(p)) add(f.id, 'path', t('Dieser Pfad ist für das System reserviert.', 'This path is reserved for the system.'))
+    else if (paths.has(p)) add(f.id, 'path', twice)
+    else paths.add(p)
+  }
+  const keys = new Set<string>()
+  for (const v of x.vars) {
+    if (blankVar(v)) continue
+    const k = v.key.trim()
+    if (!v.catalog && !ENV_KEY.test(k)) add(v.id, 'key', t('Buchstaben, Ziffern und _, nicht mit einer Ziffer am Anfang.', 'Letters, digits and _, not starting with a digit.'))
+    else if (keys.has(k)) add(v.id, 'key', twice)
+    else keys.add(k)
+    if (v.value.length > 4096) add(v.id, 'value', t('Höchstens 4096 Zeichen.', 'At most 4096 characters.'))
+  }
+  return out
+}
+
+const rowCls = 'rounded-lg bg-stone-50/80 p-3 ring-1 ring-stone-200/90 dark:bg-white/[0.025] dark:ring-white/[0.07]'
+
+function AddRow({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="ora-press flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-ora-purple/40 px-3 py-2.5 text-sm font-medium text-brand-700 hover:bg-ora-purple/10 disabled:opacity-50 sm:w-auto sm:justify-start dark:text-brand-400"
+    >
+      <Icon name="plus" className="size-4" />
+      {label}
+    </button>
+  )
+}
+
+// Karte für eine zusätzliche Zeile: Titel links, Entfernen rechts – so bleibt
+// der Knopf auch auf dem Handy oben und nimmt keine eigene Zeile ein.
+function RowCard({ title, removeLabel, onRemove, children }: { title: string; removeLabel: string; onRemove: () => void; children: React.ReactNode }) {
+  return (
+    <div className={cx(rowCls, 'space-y-2.5')}>
+      <div className="-my-1 -mr-1.5 flex items-center justify-between gap-2">
+        <span className="truncate text-xs font-semibold text-stone-600 dark:text-stone-300">{title}</span>
+        <IconButton icon="trash" label={removeLabel} className="shrink-0 hover:text-red-600 dark:hover:text-red-400" onClick={onRemove} />
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function ExtraPortRow({ row, n, err, onChange, onRemove, t }: { row: XPort; n: number; err?: Record<string, string>; onChange: (r: XPort) => void; onRemove: () => void; t: T }) {
+  const id = useId()
+  return (
+    <RowCard title={t(`Zusätzlicher Port ${n}`, `Additional port ${n}`)} removeLabel={t(`Zusätzlichen Port ${n} entfernen`, `Remove additional port ${n}`)} onRemove={onRemove}>
+      <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[1fr_1fr_8rem]">
+        <TextField label={t('Am Rechner', 'On the host')} inputMode="numeric" placeholder="8080" value={row.host} error={err?.host} onChange={(e) => onChange({ ...row, host: e.target.value })} />
+        <TextField label={t('Im Container', 'In the container')} inputMode="numeric" placeholder="80" value={row.container} error={err?.container} onChange={(e) => onChange({ ...row, container: e.target.value })} />
+        <div className="col-span-2 sm:col-span-1">
+          <Field label={t('Protokoll', 'Protocol')} htmlFor={id}>
+            <Select id={id} value={row.protocol} onChange={(e) => onChange({ ...row, protocol: e.target.value === 'udp' ? 'udp' : 'tcp' })}>
+              <option value="tcp">TCP</option>
+              <option value="udp">UDP</option>
+            </Select>
+          </Field>
+        </div>
+      </div>
+    </RowCard>
+  )
+}
+
+function ExtraFolderRow({ row, n, err, onChange, onRemove, t }: { row: XFolder; n: number; err?: Record<string, string>; onChange: (r: XFolder) => void; onRemove: () => void; t: T }) {
+  return (
+    <RowCard title={t(`Zusätzlicher Ordner ${n}`, `Additional folder ${n}`)} removeLabel={t(`Zusätzlichen Ordner ${n} entfernen`, `Remove additional folder ${n}`)} onRemove={onRemove}>
+      <FolderField label={t('Ordner aus „Dateien“', 'Folder from “Files”')} empty={t('Noch kein Ordner gewählt', 'No folder chosen yet')} value={row.folder} error={err?.folder} onChange={(v) => onChange({ ...row, folder: v })} />
+      <div className="grid items-start gap-3 sm:grid-cols-[1fr_auto]">
+        <TextField
+          label={t('Pfad im Container', 'Path in the container')}
+          placeholder="/media"
+          autoComplete="off"
+          spellCheck={false}
+          className="font-mono"
+          value={row.path}
+          error={err?.path}
+          onChange={(e) => onChange({ ...row, path: e.target.value })}
+        />
+        <div className="sm:pt-8">
+          <Toggle checked={row.readOnly} onChange={(v) => onChange({ ...row, readOnly: v })} label={t('Nur lesen', 'Read only')} />
+        </div>
+      </div>
+    </RowCard>
+  )
+}
+
+function VarRow({ row, err, onChange, onRemove, t }: { row: XVar; err?: Record<string, string>; onChange: (r: XVar) => void; onRemove: () => void; t: T }) {
+  if (row.catalog) {
+    return (
+      <TextField
+        label={row.key}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={row.locked}
+        hint={row.locked ? t('Setzt oraOS selbst – nicht änderbar.', 'Set by oraOS – cannot be changed.') : undefined}
+        value={row.value}
+        error={err?.value}
+        onChange={(e) => onChange({ ...row, value: e.target.value })}
+      />
+    )
+  }
+  return (
+    <div className="sm:col-span-2">
+      <RowCard
+        title={t('Eigene Variable', 'Own variable')}
+        removeLabel={row.key.trim() ? t(`Variable ${row.key.trim()} entfernen`, `Remove variable ${row.key.trim()}`) : t('Variable entfernen', 'Remove variable')}
+        onRemove={onRemove}
+      >
+        <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
+          <TextField label={t('Name', 'Name')} placeholder="MEINE_VARIABLE" autoComplete="off" spellCheck={false} className="font-mono" value={row.key} error={err?.key} onChange={(e) => onChange({ ...row, key: e.target.value })} />
+          <TextField label={t('Wert', 'Value')} autoComplete="off" spellCheck={false} value={row.value} error={err?.value} onChange={(e) => onChange({ ...row, value: e.target.value })} />
+        </div>
+      </RowCard>
+    </div>
+  )
+}
+
+// Eine installierte App bearbeiten: Einstellungen (Ordner, Werte, Ports und
+// Variablen – auch zusätzliche) oder direkt die Compose-Datei samt .env.
+// Gespeichert wird der offene Reiter; danach startet die App neu.
 function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; onDone: () => void }) {
   const { t } = usePrefs()
   const cfg = useApi<S['AppConfig']>(`/apps/${enc(app.id)}/config`)
@@ -690,10 +874,21 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   const changedPorts = c?.ports.filter((p) => !p.fixed && ports[p.name] !== undefined && ports[p.name] !== String(p.value)) ?? []
   const changedSettings = c?.settings.filter((st) => settings[st.key] !== undefined && (st.type === 'password' ? settings[st.key] !== '' : settings[st.key] !== st.value)) ?? []
   const settingsOk = changedPorts.every((p) => portOk(ports[p.name])) && values.every((st) => !st.required || (st.type === 'password' ? st.set || setVal(st) !== '' : setVal(st).trim() !== ''))
+  // Zusätzliche Ports, Ordner und Variablen: null = unverändert vom Server.
+  const base = useMemo(() => (c ? extrasFrom(c) : null), [c])
+  const [xs, setXs] = useState<Extras | null>(null)
+  const ex = xs ?? base
+  const editX = (f: (x: Extras) => Extras) => ex && setXs(f(ex))
+  const extrasChanged = !!ex && !!base && extrasKey(ex) !== extrasKey(base)
+  const xErr = ex && c ? extrasErrors(ex, c.ports.map((p) => `${Number(portVal(p))}/${p.protocol}`), t) : {}
+  const extrasOk = Object.keys(xErr).length === 0
+  const catalogVars = ex?.vars.filter((v) => v.catalog) ?? []
+  const ownVars = ex?.vars.filter((v) => !v.catalog) ?? []
+  const settingsChanged = changedPorts.length + changedSettings.length > 0 || extrasChanged
   const composeText = compose ?? c?.compose ?? ''
   const envText = env ?? c?.env ?? ''
   const composeChanged = !!c && (composeText !== c.compose || envText !== c.env)
-  const canSave = !!c && (view === 'settings' ? changedPorts.length + changedSettings.length > 0 && settingsOk : composeChanged && composeText.trim() !== '')
+  const canSave = !!c && (view === 'settings' ? settingsChanged && settingsOk && (!extrasChanged || extrasOk) : composeChanged && composeText.trim() !== '')
 
   const save = async () => {
     setBusy(true)
@@ -704,6 +899,13 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
         const body: S['AppSettingsEdit'] = {
           ports: Object.fromEntries(changedPorts.map((p) => [p.name, Number(ports[p.name])])),
           settings: Object.fromEntries(changedSettings.map((st) => [st.key, settings[st.key]])),
+        }
+        if (extrasChanged && ex) {
+          body.extra = {
+            ports: ex.ports.map((p) => ({ container: Number(p.container.trim()), host: Number(p.host.trim()), protocol: p.protocol })),
+            folders: ex.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
+            env: ex.vars.filter((v) => !v.locked && !blankVar(v)).map((v) => ({ key: v.key.trim(), value: v.value })),
+          }
         }
         r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/settings`, body)
       } else {
@@ -787,20 +989,31 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
           {c && view === 'settings' && (
             <>
               <Alert tone="info">{t('Beim Speichern startet die App mit den neuen Werten neu. Ihre Daten bleiben erhalten.', 'Saving restarts the app with the new values. Its data is kept.')}</Alert>
-              {folders.length > 0 && (
-                <EditSection title={t('Ordner', 'Folders')}>
-                  {folders.map((st) => (
-                    <FolderField
-                      key={st.key}
-                      label={t(st.title, st.titleEn)}
-                      empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
-                      hint={t('Die App sieht danach den Inhalt dieses Ordners. Vorhandene Dateien werden nicht verschoben.', 'The app then sees the contents of this folder. Existing files are not moved.')}
-                      value={setVal(st)}
-                      onChange={(v) => setSettings({ ...settings, [st.key]: v })}
-                    />
-                  ))}
-                </EditSection>
-              )}
+              <EditSection title={t('Ordner', 'Folders')} hint={t('Ordner aus „Dateien“, die die App sieht. Vorhandene Dateien werden nicht verschoben.', 'Folders from “Files” that the app can see. Existing files are not moved.')}>
+                {folders.map((st) => (
+                  <FolderField
+                    key={st.key}
+                    label={t(st.title, st.titleEn)}
+                    empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
+                    value={setVal(st)}
+                    onChange={(v) => setSettings({ ...settings, [st.key]: v })}
+                  />
+                ))}
+                {ex?.folders.map((f, i) => (
+                  <ExtraFolderRow
+                    key={f.id}
+                    row={f}
+                    n={i + 1}
+                    err={xErr[f.id]}
+                    t={t}
+                    onChange={(r) => editX((x) => ({ ...x, folders: x.folders.map((o) => (o.id === r.id ? r : o)) }))}
+                    onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
+                  />
+                ))}
+                {(ex?.folders.length ?? 0) < MAX_EXTRA_FOLDERS && (
+                  <AddRow label={t('Ordner hinzufügen', 'Add folder')} onClick={() => editX((x) => ({ ...x, folders: [...x.folders, { id: newRowId(), folder: '', path: '', readOnly: false }] }))} />
+                )}
+              </EditSection>
               {values.length > 0 && (
                 <EditSection title={t('Werte', 'Values')}>
                   {values.map((st) => (
@@ -817,8 +1030,11 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                   ))}
                 </EditSection>
               )}
-              {c.ports.length > 0 && (
-                <EditSection title={t('Anschlüsse (Ports)', 'Ports')}>
+              <EditSection
+                title={t('Anschlüsse (Ports)', 'Ports')}
+                hint={c.hostNetwork ? undefined : t('Links der Port am Rechner, rechts der Port in der App.', 'Host port on the left, the app’s port on the right.')}
+              >
+                {c.ports.length > 0 && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     {c.ports.map((p) => (
                       <TextField
@@ -833,10 +1049,63 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                       />
                     ))}
                   </div>
-                </EditSection>
-              )}
-              {folders.length + values.length + c.ports.length === 0 && (
-                <p className="text-sm text-stone-500">{t('Diese App hat keine Einstellungen. Du kannst sie unter „Docker Compose“ bearbeiten.', 'This app has no settings. You can edit it under “Docker Compose”.')}</p>
+                )}
+                {ex?.ports.map((p, i) => (
+                  <ExtraPortRow
+                    key={p.id}
+                    row={p}
+                    n={i + 1}
+                    err={xErr[p.id]}
+                    t={t}
+                    onChange={(r) => editX((x) => ({ ...x, ports: x.ports.map((o) => (o.id === r.id ? r : o)) }))}
+                    onRemove={() => editX((x) => ({ ...x, ports: x.ports.filter((o) => o.id !== p.id) }))}
+                  />
+                ))}
+                {c.hostNetwork ? (
+                  <p className="text-sm text-stone-500 dark:text-stone-400">
+                    {t('Diese App nutzt das Netzwerk des Rechners direkt – alle ihre Ports sind ohne Freigabe erreichbar.', 'This app uses the host network directly – all its ports are reachable without mapping.')}
+                  </p>
+                ) : (
+                  (ex?.ports.length ?? 0) < MAX_EXTRA_PORTS && (
+                    <AddRow label={t('Port hinzufügen', 'Add port')} onClick={() => editX((x) => ({ ...x, ports: [...x.ports, { id: newRowId(), container: '', host: '', protocol: 'tcp' }] }))} />
+                  )
+                )}
+              </EditSection>
+              <EditSection
+                title={t('Umgebungsvariablen', 'Environment variables')}
+                hint={t('Werte, die die App beim Start bekommt. Eigene Variablen kommen dazu.', 'Values the app gets at start-up. Your own variables are added.')}
+              >
+                {catalogVars.length + ownVars.length > 0 && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {[...catalogVars, ...ownVars].map((v) => (
+                      <VarRow
+                        key={v.id}
+                        row={v}
+                        err={xErr[v.id]}
+                        t={t}
+                        onChange={(r) => editX((x) => ({ ...x, vars: x.vars.map((o) => (o.id === r.id ? r : o)) }))}
+                        onRemove={() => editX((x) => ({ ...x, vars: x.vars.filter((o) => o.id !== v.id) }))}
+                      />
+                    ))}
+                  </div>
+                )}
+                {(ex?.vars.length ?? 0) < MAX_VARS && (
+                  <AddRow label={t('Variable hinzufügen', 'Add variable')} onClick={() => editX((x) => ({ ...x, vars: [...x.vars, { id: newRowId(), key: '', value: '', catalog: false, locked: false }] }))} />
+                )}
+              </EditSection>
+              {settingsChanged && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="undo"
+                  onClick={() => {
+                    setPorts({})
+                    setSettings({})
+                    setXs(null)
+                  }}
+                >
+                  {t('Änderungen verwerfen', 'Discard changes')}
+                </Button>
               )}
             </>
           )}

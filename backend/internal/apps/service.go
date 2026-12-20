@@ -1266,6 +1266,31 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 			return Policy{}, err
 		}
 	}
+	ov, err := s.loadOverride(app.ID)
+	if err != nil {
+		return Policy{}, err
+	}
+	if !ov.empty() {
+		folders := make([]string, 0, len(ov.Folders))
+		for _, f := range ov.Folders {
+			p, err := s.folderPath(ctx, f.Folder)
+			if err != nil {
+				return Policy{}, err
+			}
+			folders = append(folders, p)
+			roots = append(roots, p)
+		}
+		for i, p := range ov.Ports {
+			host, ok := app.Ports[extraKey(p.Container, p.Protocol)]
+			if !ok {
+				return Policy{}, fmt.Errorf("Port %d/%s nicht zugewiesen", p.Container, p.Protocol)
+			}
+			ov.Ports[i].Host = host
+		}
+		if compose, err = applyOverride(compose, ov, folders); err != nil {
+			return Policy{}, err
+		}
+	}
 	if err := s.writeProject(app.ID, compose, vars); err != nil {
 		return Policy{}, err
 	}
@@ -1750,7 +1775,7 @@ func (s *Service) updatePorts(ctx context.Context, m *Manifest, app store.App) (
 			wanted[p.Name] = v
 		}
 	}
-	return pp.assign(m, wanted)
+	return pp.assignAll(m, wanted, extraPorts(app.Ports))
 }
 
 // --- Entfernen --------------------------------------------------------------
