@@ -7,14 +7,14 @@ import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
-import { Link, navigate } from '../lib/router'
+import { Link } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Badge, Button, Input, cx } from './ui'
+import { Alert, Button, cx } from './ui'
 import { type TileColor } from './AppIcon'
 import { Icon } from './icons'
 
-type Item = { key: string; name: string; search: string[]; tile: TileColor; app: S['App'] }
+type Item = { key: string; name: string; tile: TileColor; app: S['App'] }
 type Pos = { x: number; y: number }
 
 // Leuchten hinter der Kachel beim Überfahren – passend zur Kachelfarbe.
@@ -85,24 +85,21 @@ export function Launchpad() {
   const [local, setLocal] = useState<string[] | null>(null)
   const [arranging, setArranging] = useState(false)
   const [dragKey, setDragKey] = useState<string | null>(null)
-  const [search, setSearch] = useState('')
   const [err, setErr] = useState('')
   const [live, setLive] = useState('')
   const arrangeId = useId()
   const hintId = useId()
 
   const items = useMemo<Item[]>(() => {
-    return (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, search: [a.name, a.catalogId ?? ''], tile: hashColor(a.name), app: a }))
+    return (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, tile: hashColor(a.name), app: a }))
   }, [apps.data])
 
   const ordered = merge(items, local ?? saved.data?.order)
   const waiting = saved.loading || (isAdmin && apps.loading)
   // Erst anordnen, wenn alles geladen ist – sonst würde eine halbe Liste gespeichert.
   const locked = waiting || (isAdmin && !apps.data)
-  const q = search.trim().toLocaleLowerCase()
-  const hit = (xs: string[]) => !q || xs.some((x) => x.toLocaleLowerCase().includes(q))
-  const visible = arranging ? ordered : ordered.filter((i) => hit(i.search))
-  const showAdd = isAdmin && !q && !arranging
+  const visible = ordered
+  const showAdd = isAdmin && !arranging
 
   /* ------------------------------------------------------------ Refs */
   const ulRef = useRef<HTMLUListElement>(null)
@@ -327,7 +324,6 @@ export function Launchpad() {
   const startArrange = (fromButton: boolean) => {
     if (locked) return
     snapshot()
-    setSearch('')
     setArranging(true)
     if (fromButton) focusKey.current = ordered[0]?.key ?? null
     setLive(t('Anordnen aktiv. Ziehe Kacheln oder nutze die Pfeiltasten.', 'Arranging. Drag tiles or use the arrow keys.'))
@@ -362,13 +358,6 @@ export function Launchpad() {
     setLocal([])
     api.put<S['HomeOrder']>('/home/order', { order: [] }).then(() => setErr(''), (e: unknown) => setErr(errorText(e)))
     setLive(t('Standard-Reihenfolge wiederhergestellt.', 'Default order restored.'))
-  }
-
-  const openOnly = () => {
-    if (visible.length !== 1) return
-    const it = visible[0]
-    if (it.app.state === 'running' && it.app.webUrl) window.open(it.app.webUrl, '_blank', 'noopener')
-    else navigate('/apps?view=installed')
   }
 
   /* ------------------------------------------------------------ Zeiger: Ziehen (Anordnen) */
@@ -548,7 +537,7 @@ export function Launchpad() {
   return (
     <section
       aria-labelledby="home-apps"
-      className="@container"
+      className="@container relative"
       onKeyDown={(e) => {
         if (e.key === 'Escape' && arranging) {
           e.preventDefault()
@@ -556,163 +545,94 @@ export function Launchpad() {
         }
       }}
     >
-      <div
-        data-arranging={arranging || undefined}
-        className="glass lp-pad relative isolate overflow-hidden rounded-2xl p-3 @md:p-5 @xl:p-6"
-        onPointerMove={(e) => {
-          if (e.pointerType !== 'mouse') return
-          const r = e.currentTarget.getBoundingClientRect()
-          e.currentTarget.style.setProperty('--mx', `${Math.round(e.clientX - r.left)}px`)
-          e.currentTarget.style.setProperty('--my', `${Math.round(e.clientY - r.top)}px`)
-        }}
-      >
-        <span aria-hidden="true" className="lp-spot pointer-events-none absolute inset-0 -z-10" />
+      {/* Kein Kasten: die Apps liegen wie Symbole direkt auf der Startseite. */}
+      <h2 id="home-apps" className="sr-only">
+        {t('Apps', 'Apps')}
+      </h2>
 
-        {/* Kopf */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="ora-fill-3 grid size-10 shrink-0 place-items-center rounded-xl text-white shadow-lg shadow-ora-pink/25">
-            <Icon name={arranging ? 'grid' : 'apps'} className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 id="home-apps" className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-lg leading-tight font-bold">
-              {t('Apps', 'Apps')}
-              <Badge>{items.length}</Badge>
-            </h2>
-            <p className="truncate text-xs text-stone-500 dark:text-stone-400">
-              {arranging ? t('Änderungen werden automatisch gespeichert.', 'Changes are saved automatically.') : t('Gedrückt halten zum Anordnen', 'Press and hold to arrange')}
-            </p>
-          </div>
-          <div className="flex basis-full flex-wrap items-center gap-1.5 @xl:basis-auto">
-            {arranging ? (
-              <>
-                <Button variant="ghost" size="sm" icon="list" onClick={sortAZ}>
-                  A–Z
-                </Button>
-                <Button variant="ghost" size="sm" icon="undo" onClick={reset}>
-                  {t('Zurücksetzen', 'Reset')}
-                </Button>
-                <Button variant="primary" size="sm" icon="check" onClick={finish}>
-                  {t('Fertig', 'Done')}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button id={arrangeId} variant="ghost" size="sm" icon="grid" disabled={locked} onClick={() => startArrange(true)}>
-                  {t('Anordnen', 'Arrange')}
-                </Button>
-                {isAdmin && (
-                  <Link to="/apps" className="ora-press inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-brand-700 hover:bg-brand-500/10 dark:text-brand-400">
-                    <Icon name="apps" className="size-4" />
-                    {t('App-Store', 'App Store')}
-                  </Link>
-                )}
-              </>
-            )}
+      {arranging ? (
+        <div className="glass sticky top-2 z-30 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3 py-2">
+          <p id={hintId} className="flex min-w-0 flex-1 basis-48 items-start gap-2 text-xs text-stone-700 sm:text-sm dark:text-stone-200">
+            <Icon name="sparkle" className="mt-px size-4 shrink-0 text-ora-purple dark:text-brand-300" />
+            <span>{t('Ziehen oder mit den Pfeiltasten verschieben – wird automatisch gespeichert.', 'Drag or move with the arrow keys – saved automatically.')}</span>
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button variant="ghost" size="sm" icon="list" onClick={sortAZ}>
+              A–Z
+            </Button>
+            <Button variant="ghost" size="sm" icon="undo" onClick={reset}>
+              {t('Zurücksetzen', 'Reset')}
+            </Button>
+            <Button variant="primary" size="sm" icon="check" onClick={finish}>
+              {t('Fertig', 'Done')}
+            </Button>
           </div>
         </div>
+      ) : (
+        // Für Tastatur: erscheint erst beim Fokussieren (Maus/Touch: gedrückt halten).
+        <Button id={arrangeId} variant="ghost" size="sm" icon="grid" disabled={locked} onClick={() => startArrange(true)} className="sr-only focus:not-sr-only focus:mb-2">
+          {t('Apps anordnen', 'Arrange apps')}
+        </Button>
+      )}
 
-        {/* Suche */}
-        {!arranging && (
-          <div className="mt-4">
-            <div className="relative min-w-0">
-              <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-stone-400" />
-              <Input
-                type="search"
-                value={search}
-                placeholder={t('Apps suchen …', 'Search apps …')}
-                aria-label={t('Apps durchsuchen', 'Search apps')}
-                className="min-h-11! rounded-xl! pl-11 text-ellipsis"
-                onChange={(e) => {
-                  snapshot()
-                  setSearch(e.target.value)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && search) {
-                    e.preventDefault()
-                    snapshot()
-                    setSearch('')
-                  } else if (e.key === 'Enter') {
-                    e.preventDefault()
-                    openOnly()
-                  }
-                }}
-              />
-            </div>
-          </div>
-        )}
+      {(err || apps.error) && (
+        <Alert tone="crit" className="mb-3">
+          {err || apps.error}
+        </Alert>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {live}
+      </p>
 
-        {arranging && (
-          <p id={hintId} className="mt-4 flex items-start gap-2 rounded-xl bg-ora-purple/10 px-3 py-2.5 text-xs text-stone-700 sm:text-sm dark:bg-ora-purple/15 dark:text-stone-200">
-            <Icon name="sparkle" className="mt-px size-4 shrink-0 text-ora-purple dark:text-brand-300" />
-            {t('Ziehe Kacheln an ihren Platz – oder fokussiere eine Kachel und verschiebe sie mit den Pfeiltasten.', 'Drag tiles into place – or focus a tile and move it with the arrow keys.')}
-          </p>
-        )}
-
-        {(err || apps.error) && (
-          <Alert tone="crit" className="mt-4">
-            {err || apps.error}
-          </Alert>
-        )}
-        <p aria-live="polite" className="sr-only">
-          {live}
-        </p>
-
-        {/* Kacheln */}
-        {waiting ? (
-          <ul aria-hidden="true" className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]">
-            {Array.from({ length: 8 }, (_, i) => (
-              <li key={i} className="flex flex-col items-center gap-2 pt-3 pb-2">
-                <span className={cx('animate-pulse rounded-[22%] bg-stone-900/10 dark:bg-white/10', iconBox)} />
-                <span className="h-2.5 w-12 animate-pulse rounded bg-stone-900/10 dark:bg-white/10" />
-              </li>
-            ))}
-          </ul>
-        ) : visible.length === 0 && !showAdd ? (
-          <div className="mt-4 rounded-xl border border-dashed border-stone-900/15 px-4 py-8 text-center text-sm text-stone-500 dark:border-white/15 dark:text-stone-400">
-            {items.length === 0 && !q ? (
-              <>
-                <p className="font-semibold text-ink dark:text-white">{t('Noch keine Apps installiert', 'No apps installed yet')}</p>
-                <Link to="/apps" className="mt-2 inline-flex items-center gap-1.5 font-semibold text-brand-700 hover:underline dark:text-brand-400">
-                  <Icon name="apps" className="size-4" />
-                  {t('Zum App-Store', 'Open the App Store')}
-                </Link>
-              </>
-            ) : (
-              t(`Nichts gefunden für „${search.trim()}“.`, `Nothing found for “${search.trim()}”.`)
-            )}
-          </div>
-        ) : (
-          <ul
-            ref={ulRef}
-            className="lp-grid relative mt-4 grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
-            onPointerDownCapture={() => {
-              suppressClick.current = false
-            }}
-            onClickCapture={(e) => {
-              if (!suppressClick.current) return
-              suppressClick.current = false
-              e.preventDefault()
-              e.stopPropagation()
-            }}
-          >
-            {visible.map((it, idx) => (
-              <li key={it.key} data-key={it.key} data-name={it.name} className={cx('relative isolate', dragKey === it.key && 'z-20')}>
-                {tile(it, idx)}
-              </li>
-            ))}
-            {showAdd && (
-              <li className="relative isolate">
-                <Link to="/apps" title={t('Neue Apps im App-Store finden', 'Find new apps in the App Store')} className={cx(tileCls, 'ora-press')}>
-                  <span className={cx('grid place-items-center rounded-[22%] border-2 border-dashed border-ora-purple/40 text-ora-purple transition-colors duration-300 group-hover:border-ora-pink group-hover:text-ora-pink dark:text-brand-400', iconBox)}>
-                    <Icon name="plus" className="size-7 transition-transform duration-300 ease-ora group-hover:rotate-90" />
-                  </span>
-                  <span className={labelCls}>{t('App hinzufügen', 'Add app')}</span>
-                </Link>
-              </li>
-            )}
-          </ul>
-        )}
-      </div>
+      {/* Kacheln */}
+      {waiting ? (
+        <ul aria-hidden="true" className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]">
+          {Array.from({ length: 8 }, (_, i) => (
+            <li key={i} className="flex flex-col items-center gap-2 pt-3 pb-2">
+              <span className={cx('animate-pulse rounded-[22%] bg-stone-900/10 dark:bg-white/10', iconBox)} />
+              <span className="h-2.5 w-12 animate-pulse rounded bg-stone-900/10 dark:bg-white/10" />
+            </li>
+          ))}
+        </ul>
+      ) : visible.length === 0 && !showAdd ? (
+        <div className="glass rounded-2xl border border-dashed border-stone-900/15 px-4 py-8 text-center text-sm text-stone-500 dark:border-white/15 dark:text-stone-400">
+          <p className="font-semibold text-ink dark:text-white">{t('Noch keine Apps installiert', 'No apps installed yet')}</p>
+          <Link to="/apps" className="mt-2 inline-flex items-center gap-1.5 font-semibold text-brand-700 hover:underline dark:text-brand-400">
+            <Icon name="apps" className="size-4" />
+            {t('Zum App-Store', 'Open the App Store')}
+          </Link>
+        </div>
+      ) : (
+        <ul
+          ref={ulRef}
+          className="lp-grid relative grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
+          onPointerDownCapture={() => {
+            suppressClick.current = false
+          }}
+          onClickCapture={(e) => {
+            if (!suppressClick.current) return
+            suppressClick.current = false
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+        >
+          {visible.map((it, idx) => (
+            <li key={it.key} data-key={it.key} data-name={it.name} className={cx('relative isolate', dragKey === it.key && 'z-20')}>
+              {tile(it, idx)}
+            </li>
+          ))}
+          {showAdd && (
+            <li className="relative isolate">
+              <Link to="/apps" title={t('Neue Apps im App-Store finden', 'Find new apps in the App Store')} className={cx(tileCls, 'ora-press')}>
+                <span className={cx('grid place-items-center rounded-[22%] border-2 border-dashed border-ora-purple/40 text-ora-purple transition-colors duration-300 group-hover:border-ora-pink group-hover:text-ora-pink dark:text-brand-400', iconBox)}>
+                  <Icon name="plus" className="size-7 transition-transform duration-300 ease-ora group-hover:rotate-90" />
+                </span>
+                <span className={labelCls}>{t('App hinzufügen', 'Add app')}</span>
+              </Link>
+            </li>
+          )}
+        </ul>
+      )}
     </section>
   )
 }

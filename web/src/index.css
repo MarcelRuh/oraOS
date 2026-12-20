@@ -648,7 +648,7 @@ dialog:not(.launcher)::backdrop {
   animation-delay: 240ms;
 }
 
-/* Launchpad (Programme & Apps): Wackeln beim Anordnen, atmender Status, Lichtrand */
+/* Launchpad (Apps auf der Startseite): Wackeln beim Anordnen, atmender Status */
 @keyframes ora-wiggle {
   from { transform: rotate(-1.6deg); }
   to { transform: rotate(1.6deg); }
@@ -661,33 +661,6 @@ dialog:not(.launcher)::backdrop {
   50% { box-shadow: 0 0 0 4px rgb(6 214 160 / 0), 0 0 10px rgb(6 214 160 / .9); }
 }
 .lp-breathe { animation: lp-breathe 2.4s ease-in-out infinite; }
-.lp-pad::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity .3s;
-  background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 0%), rgb(255 0 110 / .9), rgb(131 56 236 / .5) 40%, transparent 70%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-}
-.lp-pad[data-arranging]::before {
-  opacity: 1;
-  background: linear-gradient(120deg, #ff006e, #8338ec 50%, #00b4d8);
-}
-@media (hover: hover) {
-  .lp-spot {
-    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgb(255 0 110 / .12), transparent 60%);
-    opacity: 0;
-    transition: opacity .3s;
-  }
-  .lp-pad:hover .lp-spot,
-  .lp-pad:hover::before { opacity: 1; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   *,
