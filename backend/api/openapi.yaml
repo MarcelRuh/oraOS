@@ -2143,13 +2143,14 @@ components:
         link: { type: boolean, description: Wird in der Oberfläche als Link gezeigt }
     CatalogSetting:
       type: object
-      required: [key, title, titleEn, type, default, generate, required]
+      required: [key, title, titleEn, type, default, path, generate, required]
       properties:
         key: { type: string }
         title: { type: string }
         titleEn: { type: string }
-        type: { type: string, enum: [text, password, number, folder], description: "folder = geteilter Ordner, Wert ist ein Pfad aus „Dateien“ (z. B. /DATA/Media)" }
-        default: { type: string }
+        type: { type: string, enum: [text, password, number, folder], description: "folder = Ordner der App auf dem Host; Wert ist ein Pfad aus „Dateien“ (z. B. /DATA/Media) oder ein Unterordner direkt im App-Ordner (/DATA/AppData/<id>/<name>, nur Systemplatte). Fehlende Ordner werden angelegt." }
+        default: { type: string, description: "Bei Ordnern: Standardpfad /DATA/AppData/<id>/<name> (leer, wenn die Systemplatte nicht verfügbar ist)" }
+        path: { type: string, description: "Bei Ordnern: Pfad im Container (aus der Compose-Datei), sonst leer" }
         generate: { type: boolean, description: Bleibt das Feld leer, erzeugt oraOS ein sicheres Passwort }
         required: { type: boolean }
     App:
@@ -2186,23 +2187,23 @@ components:
         hasIcon: { type: boolean, description: "Eigene App mit Original-Bild (aus x-casaos.icon bzw. x-oraos.icon der Compose-Datei, bei der Installation geladen) – abrufbar unter /apps/{id}/icon" }
     AppInstall:
       type: object
-      required: [catalogId, pool]
+      required: [catalogId]
       additionalProperties: false
       properties:
         catalogId: { type: string }
-        pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte" }
+        pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte; fehlt es, nutzt oraOS die Systemplatte (sonst den ersten Pool)" }
         ports: { type: object, additionalProperties: { type: integer } }
         settings: { type: object, additionalProperties: { type: string } }
         extra: { $ref: "#/components/schemas/AppExtraInput" }
     CustomAppInstall:
       type: object
-      required: [name, compose, pool]
+      required: [name, compose]
       additionalProperties: false
       properties:
         name: { type: string, pattern: "^[a-z][a-z0-9-]{1,30}$" }
         compose: { type: string, maxLength: 65536 }
         env: { type: string, maxLength: 32768, description: "Inhalt einer .env-Datei (KEY=wert je Zeile), optional" }
-        pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte" }
+        pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte; fehlt es, nutzt oraOS die Systemplatte (sonst den ersten Pool)" }
     AppConfig:
       type: object
       required: [custom, compose, env, ports, settings]
@@ -2227,13 +2228,15 @@ components:
           type: array
           items:
             type: object
-            required: [key, title, titleEn, type, value, set, required]
+            required: [key, title, titleEn, type, value, path, default, set, required]
             properties:
               key: { type: string }
               title: { type: string }
               titleEn: { type: string }
               type: { type: string, description: "folder, text, number, password …" }
               value: { type: string, description: Bei Passwörtern immer leer }
+              path: { type: string, description: "Bei Ordnern: Pfad im Container" }
+              default: { type: string, description: "Bei Ordnern auf der Systemplatte: Standardpfad /DATA/AppData/<id>/<name>" }
               set: { type: boolean }
               required: { type: boolean }
         extraPorts:
@@ -2242,7 +2245,7 @@ components:
           items: { $ref: "#/components/schemas/AppExtraPort" }
         extraFolders:
           type: array
-          description: Zusätzliche Ordner aus „Dateien“ (nur Katalog-Apps)
+          description: Zusätzliche Ordner (nur Katalog-Apps)
           items: { $ref: "#/components/schemas/AppExtraFolder" }
         variables:
           type: array
@@ -2262,7 +2265,7 @@ components:
       required: [folder, path]
       additionalProperties: false
       properties:
-        folder: { type: string, description: "Pfad aus „Dateien“, z. B. /DATA/Media" }
+        folder: { type: string, description: "Pfad aus „Dateien“ (z. B. /DATA/Media) oder Unterordner im App-Ordner (/DATA/AppData/<id>/<name>, nur Systemplatte); fehlende Ordner werden angelegt" }
         path: { type: string, description: Pfad im Container }
         readOnly: { type: boolean }
     AppEnvVar:

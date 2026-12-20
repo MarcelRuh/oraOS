@@ -1,16 +1,16 @@
 // Ordnerauswahl wie in „Dateien“: erst Favoriten und Speicher, dann Ordner
 // für Ordner hinein. Gewählt wird der gerade geöffnete Ordner. Genutzt beim
 // Installieren und Bearbeiten von Apps (geteilte Ordner wie Medien).
-import { useId, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { bytes } from '../lib/format'
 import { favView, join, parentOf, rootFor, rootIcon, rootLabel, type RootsResponse } from '../lib/fileRoots'
-import { Button, cx, ErrorText, Field, IconButton, Input, Loading, Modal } from './ui'
+import { Button, cx, ErrorText, IconButton, Input, Loading, Modal } from './ui'
 import { Icon, type IconName } from './icons'
 
-const FOLDER_TONE = 'text-ora-purple dark:text-[#a98bff]'
+export const FOLDER_TONE = 'text-ora-purple dark:text-[#a98bff]'
 const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
 
 function Row({ icon, tone, label, sub, lock, onClick }: { icon: IconName; tone: string; label: string; sub?: string; lock?: string; onClick: () => void }) {
@@ -92,7 +92,7 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
       open
       wide
       onClose={onClose}
-      title={title ? t(`Ordner wählen: ${title}`, `Choose folder: ${title}`) : t('Ordner wählen', 'Choose folder')}
+      title={!title ? t('Ordner wählen', 'Choose folder') : /ordner|folder/i.test(title) ? t(`${title} wählen`, `Choose ${title}`) : t(`Ordner wählen: ${title}`, `Choose folder: ${title}`)}
       footer={
         <>
           <p className="mr-auto flex min-w-0 basis-full items-center gap-2 self-center text-sm text-stone-600 sm:basis-0 sm:grow dark:text-stone-400">
@@ -208,39 +208,5 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
       {shown?.truncated && <p className="text-xs text-stone-500">{t('Es werden nicht alle Ordner angezeigt.', 'Not all folders are shown.')}</p>}
       <ErrorText error={err || (cur ? (shown ? '' : listing.error) : roots.error)} />
     </Modal>
-  )
-}
-
-// FolderField: Feld mit dem gewählten Ordner und einem Knopf, der die
-// Ordnerauswahl öffnet. Leer = Standard (empty beschreibt ihn).
-export function FolderField({ label, hint, empty, value, onChange, error }: { label: string; hint?: ReactNode; empty: string; value: string; onChange: (v: string) => void; error?: string }) {
-  const { t } = usePrefs()
-  const id = useId()
-  const [open, setOpen] = useState(false)
-  const action = value ? t('Ändern', 'Change') : t('Auswählen', 'Choose')
-  return (
-    <Field label={label} hint={hint} error={error} htmlFor={id}>
-      <div className="flex min-h-11 items-center gap-2 rounded-md bg-white py-1 pr-1 pl-3 ring-1 ring-stone-300 dark:bg-ink/70 dark:ring-ora-purple/45">
-        <Icon name="folder" className={cx('size-5 shrink-0', value ? FOLDER_TONE : 'text-stone-400')} />
-        <span id={`${id}-v`} className={cx('min-w-0 flex-1 truncate text-sm', value ? 'font-mono' : 'text-stone-500 dark:text-stone-400')} title={value || empty}>
-          {value || empty}
-        </span>
-        {value && <IconButton icon="x" label={t('Auswahl entfernen', 'Clear selection')} className="size-9" onClick={() => onChange('')} />}
-        <Button id={id} size="sm" aria-label={`${action}: ${label}`} aria-describedby={`${id}-v`} onClick={() => setOpen(true)}>
-          {action}
-        </Button>
-      </div>
-      {open && (
-        <FolderPicker
-          value={value}
-          title={label}
-          onClose={() => setOpen(false)}
-          onPick={(p) => {
-            onChange(p)
-            setOpen(false)
-          }}
-        />
-      )}
-    </Field>
   )
 }

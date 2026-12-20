@@ -14,8 +14,7 @@ import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { JobProgress } from '../components/JobProgress'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
-import { FolderField } from '../components/FolderPicker'
-import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraFolderRow, VarRow, StoragePicker } from './apps/form'
+import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
 
 type App = S['App']
@@ -54,7 +53,6 @@ export function AppsPage() {
   const { t, lang } = usePrefs()
   const apps = useApi<{ apps: App[] }>('/apps')
   const catalog = useApi<{ apps: CatalogApp[] }>('/apps/catalog')
-  const pools = useApi<{ pools: S['Pool'][] }>('/pools')
   useEvents(['apps.changed', 'job'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
     void apps.reload()
@@ -73,7 +71,6 @@ export function AppsPage() {
   const cats = CATS.filter((c) => store.some((a) => a.category.includes(c)))
   const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : isCat(catQ) ? 'cat' : 'discover'
   const cat = view === 'cat' ? (catQ as Cat) : undefined
-  const poolNames = (pools.data?.pools ?? []).map((p) => p.name)
   const instFor = (c: CatalogApp) => installed.find((a) => a.catalogId === c.id)
 
   const q = search.trim().toLocaleLowerCase()
@@ -121,7 +118,7 @@ export function AppsPage() {
           </div>
           <div className="flex items-center gap-1">
             <IconButton icon="refresh" label={t('Neu laden', 'Reload')} onClick={reload} />
-            <Button variant="primary" size="sm" icon="plus" className="ml-1" disabled={pools.loading} onClick={() => setCustom(true)} aria-label={t('Eigene App installieren', 'Install custom app')}>
+            <Button variant="primary" size="sm" icon="plus" className="ml-1" onClick={() => setCustom(true)} aria-label={t('Eigene App installieren', 'Install custom app')}>
               <span className="hidden sm:inline">{t('Eigene App', 'Custom app')}</span>
             </Button>
           </div>
@@ -179,15 +176,7 @@ export function AppsPage() {
               <>
                 {catalog.loading && <Loading />}
                 {catalog.error && <Alert tone="crit">{catalog.error}</Alert>}
-                {pools.data && poolNames.length === 0 && view === 'discover' && (
-                  <Alert tone="info">
-                    {t(
-                      'Noch kein Speicher-Pool angelegt – Apps speichern ihre Daten dann auf der Systemplatte. Für Schnappschüsse und Ausfallsicherheit lege unter „Speicher“ einen Pool an.',
-                      'No storage pool yet – apps then keep their data on the system disk. Create a pool under “Storage” for snapshots and redundancy.',
-                    )}
-                  </Alert>
-                )}
-                {catalog.data && view === 'discover' && !q && <Hero apps={store} instFor={instFor} onInstall={setInstall} busy={pools.loading} />}
+                {catalog.data && view === 'discover' && !q && <Hero apps={store} instFor={instFor} onInstall={setInstall} />}
                 {catalog.data && (
                   <section aria-labelledby="store-all" className="space-y-3">
                     <h2 id="store-all" className="flex items-center gap-2 text-lg font-semibold">
@@ -199,7 +188,7 @@ export function AppsPage() {
                       <ul className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
                         {storeShown.map((a) => (
                           <li key={a.id} className="flex">
-                            <StoreCard app={a} inst={instFor(a)} onInstall={() => setInstall(a)} busy={pools.loading} t={t} lang={lang} />
+                            <StoreCard app={a} inst={instFor(a)} onInstall={() => setInstall(a)} t={t} lang={lang} />
                           </li>
                         ))}
                       </ul>
@@ -212,8 +201,8 @@ export function AppsPage() {
         </div>
       </div>
 
-      {install && <InstallModal app={install} pools={poolNames} onClose={() => setInstall(null)} onDone={installedDone} />}
-      {custom && <CustomModal pools={poolNames} onClose={() => setCustom(false)} onDone={installedDone} />}
+      {install && <InstallModal app={install} onClose={() => setInstall(null)} onDone={installedDone} />}
+      {custom && <CustomModal onClose={() => setCustom(false)} onDone={installedDone} />}
     </SplitLayout>
   )
 }
@@ -317,7 +306,7 @@ function AppIcon({ src, name, size = 'md' }: { src?: string; name: string; size?
 }
 
 // Aktion zu einer Katalog-App: öffnen (installiert), Hinweis oder Installieren.
-function StoreAction({ app, inst, onInstall, busy, t, hero }: { app: CatalogApp; inst?: App; onInstall: () => void; busy?: boolean; t: T; hero?: boolean }) {
+function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?: App; onInstall: () => void; t: T; hero?: boolean }) {
   if (inst?.webUrl)
     return (
       <a
@@ -335,14 +324,14 @@ function StoreAction({ app, inst, onInstall, busy, t, hero }: { app: CatalogApp;
   if (inst) return <Badge tone="ok">{t('Installiert', 'Installed')}</Badge>
   if (!app.supported) return <Badge tone="warn">{t('Auf diesem Gerät nicht möglich', 'Not possible on this device')}</Badge>
   return (
-    <Button size="sm" variant="primary" icon="download" className="px-4" disabled={busy} onClick={onInstall}>
+    <Button size="sm" variant="primary" icon="download" className="px-4" onClick={onInstall}>
       {t('Installieren', 'Install')}
     </Button>
   )
 }
 
 // Großes Banner oben mit empfohlenen Apps (noch nicht installiert), zum Durchblättern.
-function Hero({ apps, instFor, onInstall, busy }: { apps: CatalogApp[]; instFor: (a: CatalogApp) => App | undefined; onInstall: (a: CatalogApp) => void; busy?: boolean }) {
+function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: CatalogApp) => App | undefined; onInstall: (a: CatalogApp) => void }) {
   const { t, lang } = usePrefs()
   const fresh = apps.filter((a) => a.supported && !instFor(a))
   const list = fresh.length > 0 ? fresh : apps
@@ -371,7 +360,7 @@ function Hero({ apps, instFor, onInstall, busy }: { apps: CatalogApp[]; instFor:
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-3 pt-2">
-            <StoreAction app={a} inst={inst} onInstall={() => onInstall(a)} busy={busy} t={t} hero />
+            <StoreAction app={a} inst={inst} onInstall={() => onInstall(a)} t={t} hero />
             {a.website && (
               <a href={a.website} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm text-stone-300 hover:bg-white/10 hover:text-white">
                 <Icon name="globe" className="size-4" /> {t('Webseite', 'Website')}
@@ -399,7 +388,7 @@ function Hero({ apps, instFor, onInstall, busy }: { apps: CatalogApp[]; instFor:
 
 const cardClass = 'flex w-full flex-col gap-3 rounded-xl bg-white/80 p-4 ring-1 ring-stone-200/90 transition-shadow dark:bg-white/[0.035] dark:ring-white/[0.07]'
 
-function StoreCard({ app, inst, onInstall, busy, t, lang }: { app: CatalogApp; inst?: App; onInstall: () => void; busy?: boolean; t: T; lang: string }) {
+function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: App; onInstall: () => void; t: T; lang: string }) {
   return (
     <article className={cx(cardClass, 'hover:shadow-[0_10px_30px_-18px_rgb(131_56_236/0.6)] hover:ring-ora-purple/40 dark:hover:bg-white/[0.055] dark:hover:ring-ora-purple/40')}>
       <div className="flex items-center gap-3">
@@ -415,7 +404,7 @@ function StoreCard({ app, inst, onInstall, busy, t, lang }: { app: CatalogApp; i
           <Icon name="cpu" className="size-3.5" />
           {ram(app.memoryMB, lang)} RAM
         </span>
-        <StoreAction app={app} inst={inst} onInstall={onInstall} busy={busy} t={t} />
+        <StoreAction app={app} inst={inst} onInstall={onInstall} t={t} />
       </div>
     </article>
   )
@@ -671,18 +660,32 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   const view: EditTab = custom ? 'compose' : tab
   const portVal = (p: ConfigPort) => ports[p.name] ?? String(p.value)
   const setVal = (st: ConfigSetting) => settings[st.key] ?? st.value
+  // Ordner: angezeigt wird der echte Pfad (auch der Standardordner), gespeichert
+  // nur eine Abweichung davon – leer = Standardordner bei den App-Daten.
+  const hostVal = (st: ConfigSetting) => settings[st.key] ?? (st.value || st.default)
+  const folderVal = (st: ConfigSetting, v: string) => (cleanPath(v) === st.default ? '' : cleanPath(v))
   const folders = c?.settings.filter((st) => st.type === 'folder') ?? []
   const values = c?.settings.filter((st) => st.type !== 'folder') ?? []
   const changedPorts = c?.ports.filter((p) => !p.fixed && ports[p.name] !== undefined && ports[p.name] !== String(p.value)) ?? []
-  const changedSettings = c?.settings.filter((st) => settings[st.key] !== undefined && (st.type === 'password' ? settings[st.key] !== '' : settings[st.key] !== st.value)) ?? []
-  const settingsOk = changedPorts.every((p) => portOk(ports[p.name])) && values.every((st) => !st.required || (st.type === 'password' ? st.set || setVal(st) !== '' : setVal(st).trim() !== ''))
+  const changedSettings =
+    c?.settings.filter((st) => {
+      const v = settings[st.key]
+      if (v === undefined) return false
+      if (st.type === 'folder') return folderVal(st, v) !== st.value
+      return st.type === 'password' ? v !== '' : v !== st.value
+    }) ?? []
+  const folderErr = (st: ConfigSetting) => (settings[st.key] === undefined ? undefined : hostError(settings[st.key], t, { keep: [st.value] }))
+  const settingsOk =
+    changedPorts.every((p) => portOk(ports[p.name])) &&
+    folders.every((st) => !folderErr(st)) &&
+    values.every((st) => !st.required || (st.type === 'password' ? st.set || setVal(st) !== '' : setVal(st).trim() !== ''))
   // Zusätzliche Ports, Ordner und Variablen: null = unverändert vom Server.
   const base = useMemo(() => (c ? extrasFrom(c) : null), [c])
   const [xs, setXs] = useState<Extras | null>(null)
   const ex = xs ?? base
   const editX = (f: (x: Extras) => Extras) => ex && setXs(f(ex))
   const extrasChanged = !!ex && !!base && extrasKey(ex) !== extrasKey(base)
-  const xErr = ex && c ? extrasErrors(ex, c.ports.map((p) => `${Number(portVal(p))}/${p.protocol}`), t) : {}
+  const xErr = ex && c && base ? extrasErrors(ex, c.ports.map((p) => `${Number(portVal(p))}/${p.protocol}`), t, { keep: base.folders.map((f) => f.folder) }) : {}
   const extrasOk = Object.keys(xErr).length === 0
   const catalogVars = ex?.vars.filter((v) => v.catalog) ?? []
   const ownVars = ex?.vars.filter((v) => !v.catalog) ?? []
@@ -700,7 +703,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
       if (view === 'settings') {
         const body: S['AppSettingsEdit'] = {
           ports: Object.fromEntries(changedPorts.map((p) => [p.name, Number(ports[p.name])])),
-          settings: Object.fromEntries(changedSettings.map((st) => [st.key, settings[st.key]])),
+          settings: Object.fromEntries(changedSettings.map((st) => [st.key, st.type === 'folder' ? folderVal(st, settings[st.key]) : settings[st.key]])),
         }
         if (extrasChanged && ex) {
           body.extra = {
@@ -792,23 +795,34 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
           {c && view === 'settings' && (
             <>
               <Alert tone="info">{t('Beim Speichern startet die App mit den neuen Werten neu. Ihre Daten bleiben erhalten.', 'Saving restarts the app with the new values. Its data is kept.')}</Alert>
-              <EditSection title={t('Ordner', 'Folders')} hint={t('Ordner aus „Dateien“, die die App sieht. Vorhandene Dateien werden nicht verschoben.', 'Folders from “Files” that the app can see. Existing files are not moved.')}>
+              <EditSection
+                title={t('Ordner', 'Folders')}
+                hint={t(
+                  'Ordner auf dem Rechner, die die App sieht. Fehlende Ordner legt oraOS an – vorhandene Dateien werden nicht verschoben.',
+                  'Folders on the host that the app can see. oraOS creates missing folders – existing files are not moved.',
+                )}
+              >
+                {(folders.length > 0 || (ex?.folders.length ?? 0) > 0) && <MountHead t={t} />}
                 {folders.map((st) => (
-                  <FolderField
+                  <MountRow
                     key={st.key}
+                    t={t}
                     label={t(st.title, st.titleEn)}
-                    empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
-                    value={setVal(st)}
-                    onChange={(v) => setSettings({ ...settings, [st.key]: v })}
+                    host={hostVal(st)}
+                    placeholder={st.default || t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
+                    onHost={(v) => setSettings({ ...settings, [st.key]: v })}
+                    hostErr={folderErr(st)}
+                    container={st.path}
                   />
                 ))}
                 {ex?.folders.map((f, i) => (
-                  <ExtraFolderRow
+                  <ExtraMount
                     key={f.id}
                     row={f}
                     n={i + 1}
                     err={xErr[f.id]}
                     t={t}
+                    placeholder="/DATA/Media"
                     onChange={(r) => editX((x) => ({ ...x, folders: x.folders.map((o) => (o.id === r.id ? r : o)) }))}
                     onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
                   />
@@ -956,9 +970,8 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   )
 }
 
-function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; pools: string[]; onClose: () => void; onDone: () => void }) {
+function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose: () => void; onDone: () => void }) {
   const { t, lang } = usePrefs()
-  const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
   const [ports, setPorts] = useState<Record<string, string>>(() => Object.fromEntries(app.ports.filter((p) => !p.fixed).map((p) => [p.name, String(p.suggested || p.default)])))
   const [settings, setSettings] = useState<Record<string, string>>(() => Object.fromEntries(app.settings.filter((s) => !s.generate).map((s) => [s.key, s.default])))
   const [xs, setXs] = useState<Extras>(() => ({
@@ -979,9 +992,10 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
   const catalogVars = xs.vars.filter((v) => v.catalog)
   const ownVars = xs.vars.filter((v) => !v.catalog)
   const editX = (f: (x: Extras) => Extras) => setXs((x) => f(x))
+  const folderErr = (s: CatalogApp['settings'][number]) => hostError(settings[s.key] ?? '', t)
 
   const allOk =
-    pool !== '' &&
+    folders.every((s) => !folderErr(s)) &&
     app.ports.every((p) => p.fixed || portOk(portVal(p))) &&
     values.filter((s) => s.required).every((s) => (settings[s.key] ?? '').trim() !== '') &&
     Object.keys(xErr).length === 0
@@ -996,9 +1010,15 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
         .map((v) => ({ key: v.key.trim(), value: v.value }))
       const body: S['AppInstall'] = {
         catalogId: app.id,
-        pool,
         ports: Object.fromEntries(Object.entries(ports).map(([k, v]) => [k, Number(v)])),
-        settings: Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== '')),
+        // Ordner nur mitschicken, wenn sie vom Vorschlag abweichen – den legt oraOS selbst an.
+        settings: Object.fromEntries(
+          Object.entries(settings).flatMap(([k, v]) => {
+            const f = folders.find((s) => s.key === k)
+            const val = f ? cleanPath(v) : v
+            return val === '' || val === f?.default ? [] : [[k, val]]
+          }),
+        ),
       }
       if (xs.ports.length + xs.folders.length + env.length > 0) {
         body.extra = {
@@ -1070,26 +1090,34 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
           </div>
           <p className="text-sm text-stone-600 dark:text-stone-400">{describe(app, lang)}</p>
           {(lang === 'en' ? app.notesEn : app.notes) && <Alert tone="info">{lang === 'en' ? app.notesEn : app.notes}</Alert>}
-          <EditSection title={t('Speicherort', 'Storage')}>
-            <StoragePicker id="app-pool" pools={pools} value={pool} onChange={setPool} />
-          </EditSection>
-          <EditSection title={t('Ordner', 'Folders')} hint={t('Ordner aus „Dateien“, die die App sieht. Ohne Auswahl bekommt sie einen eigenen Ordner bei den App-Daten.', 'Folders from “Files” that the app can see. Without a choice it gets its own folder in the app data.')}>
+          <EditSection
+            title={t('Ordner', 'Folders')}
+            hint={t(
+              'Ordner auf dem Rechner, die die App sieht. Pfad eintragen oder mit dem Ordner-Knopf wählen – fehlende Ordner legt oraOS an.',
+              'Folders on the host that the app can see. Type a path or pick one with the folder button – oraOS creates missing folders.',
+            )}
+          >
+            {(folders.length > 0 || xs.folders.length > 0) && <MountHead t={t} />}
             {folders.map((s) => (
-              <FolderField
+              <MountRow
                 key={s.key}
                 label={t(s.title, s.titleEn)}
-                empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
-                value={settings[s.key] ?? ''}
-                onChange={(v) => setSettings({ ...settings, [s.key]: v })}
+                host={settings[s.key] ?? ''}
+                placeholder={s.default || t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
+                onHost={(v) => setSettings({ ...settings, [s.key]: v })}
+                hostErr={folderErr(s)}
+                container={s.path ?? ''}
+                t={t}
               />
             ))}
             {xs.folders.map((f, i) => (
-              <ExtraFolderRow
+              <ExtraMount
                 key={f.id}
                 row={f}
                 n={i + 1}
                 err={xErr[f.id]}
                 t={t}
+                placeholder="/DATA/Media"
                 onChange={(r) => editX((x) => ({ ...x, folders: x.folders.map((o) => (o.id === r.id ? r : o)) }))}
                 onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
               />

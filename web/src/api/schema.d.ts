@@ -2036,11 +2036,14 @@ export interface components {
             title: string;
             titleEn: string;
             /**
-             * @description folder = geteilter Ordner, Wert ist ein Pfad aus „Dateien“ (z. B. /DATA/Media)
+             * @description folder = Ordner der App auf dem Host; Wert ist ein Pfad aus „Dateien“ (z. B. /DATA/Media) oder ein Unterordner direkt im App-Ordner (/DATA/AppData/<id>/<name>, nur Systemplatte). Fehlende Ordner werden angelegt.
              * @enum {string}
              */
             type: "text" | "password" | "number" | "folder";
+            /** @description Bei Ordnern: Standardpfad /DATA/AppData/<id>/<name> (leer, wenn die Systemplatte nicht verfügbar ist) */
             default: string;
+            /** @description Bei Ordnern: Pfad im Container (aus der Compose-Datei), sonst leer */
+            path: string;
             /** @description Bleibt das Feld leer */
             generate: boolean;
             required: boolean;
@@ -2087,8 +2090,8 @@ export interface components {
         };
         AppInstall: {
             catalogId: string;
-            /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte */
-            pool: string;
+            /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte; fehlt es, nutzt oraOS die Systemplatte (sonst den ersten Pool) */
+            pool?: string;
             ports?: {
                 [key: string]: number;
             };
@@ -2102,8 +2105,8 @@ export interface components {
             compose: string;
             /** @description Inhalt einer .env-Datei (KEY=wert je Zeile), optional */
             env?: string;
-            /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte */
-            pool: string;
+            /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte; fehlt es, nutzt oraOS die Systemplatte (sonst den ersten Pool) */
+            pool?: string;
         };
         AppConfig: {
             custom: boolean;
@@ -2127,12 +2130,16 @@ export interface components {
                 type: string;
                 /** @description Bei Passwörtern immer leer */
                 value: string;
+                /** @description Bei Ordnern: Pfad im Container */
+                path: string;
+                /** @description Bei Ordnern auf der Systemplatte: Standardpfad /DATA/AppData/<id>/<name> */
+                default: string;
                 set: boolean;
                 required: boolean;
             }[];
             /** @description Zusätzliche Ports (nur Katalog-Apps) */
             extraPorts?: components["schemas"]["AppExtraPort"][];
-            /** @description Zusätzliche Ordner aus „Dateien“ (nur Katalog-Apps) */
+            /** @description Zusätzliche Ordner (nur Katalog-Apps) */
             extraFolders?: components["schemas"]["AppExtraFolder"][];
             /** @description Umgebungsvariablen des Hauptdienstes; catalog = aus dem Katalog, locked = nicht änderbar */
             variables?: components["schemas"]["AppEnvVar"][];
@@ -2146,7 +2153,7 @@ export interface components {
             protocol?: "tcp" | "udp";
         };
         AppExtraFolder: {
-            /** @description Pfad aus „Dateien“, z. B. /DATA/Media */
+            /** @description Pfad aus „Dateien“ (z. B. /DATA/Media) oder Unterordner im App-Ordner (/DATA/AppData/<id>/<name>, nur Systemplatte); fehlende Ordner werden angelegt */
             folder: string;
             /** @description Pfad im Container */
             path: string;

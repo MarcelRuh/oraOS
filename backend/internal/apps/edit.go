@@ -47,6 +47,10 @@ type ConfigSetting struct {
 	Value    string `json:"value"`
 	Set      bool   `json:"set"`
 	Required bool   `json:"required"`
+	// Nur bei Ordnern: Pfad im Container und vorgeschlagener Ordner (leer,
+	// wenn die App nicht auf der Systemplatte liegt).
+	Path    string `json:"path"`
+	Default string `json:"default"`
 }
 
 // AppConfig ist die bearbeitbare Konfiguration einer installierten App.
@@ -112,8 +116,9 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 		}
 		out.Ports = append(out.Ports, cp)
 	}
+	targets := volumeTargets(m.Compose)
 	for _, v := range m.Volumes {
-		if !v.Shared {
+		if v.Certificate {
 			continue
 		}
 		t, te := localized(v.Description)
@@ -121,8 +126,12 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 			t, te = "Ordner „"+v.Name+"“", "Folder “"+v.Name+"”"
 		}
 		k := FolderKey(v.Name)
-		out.Settings = append(out.Settings, ConfigSetting{Key: k, Title: t, TitleEn: te, Type: "folder",
-			Value: app.Settings[k], Set: app.Settings[k] != ""})
+		cs := ConfigSetting{Key: k, Title: t, TitleEn: te, Type: "folder",
+			Value: app.Settings[k], Set: app.Settings[k] != "", Path: targets[v.Name]}
+		if app.Pool == SystemDisk {
+			cs.Default = DefaultFolder(app.ID, v.Name)
+		}
+		out.Settings = append(out.Settings, cs)
 	}
 	for _, st := range m.Settings {
 		if st.Generate {
@@ -446,7 +455,7 @@ func (s *Service) EditSettings(ctx context.Context, a plans.Actor, id string, in
 	extra := extraPorts(app.Ports)
 	var ov *override
 	if in.Extra != nil {
-		if ov, err = s.buildOverride(ctx, m, in.Extra); err != nil {
+		if ov, err = s.buildOverride(ctx, m, app.Pool, in.Extra); err != nil {
 			s.release(id)
 			return store.Job{}, userErr(err)
 		}
@@ -476,7 +485,7 @@ func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App,
 	}
 	for _, v := range m.Volumes {
 		k := FolderKey(v.Name)
-		if _, given := want[k]; v.Shared && !given && app.Settings[k] != "" {
+		if _, given := want[k]; !v.Certificate && !given && app.Settings[k] != "" {
 			want[k] = app.Settings[k]
 		}
 	}
@@ -494,7 +503,7 @@ func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App,
 			want[st.Key] = app.Settings[st.Key]
 		}
 	}
-	settings, err := s.checkSettings(ctx, m, want)
+	settings, err := s.checkSettings(ctx, m, app.Pool, want)
 	if err != nil {
 		return nil, nil, err
 	}

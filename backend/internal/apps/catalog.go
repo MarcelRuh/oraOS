@@ -262,7 +262,7 @@ func (m *Manifest) validate() error {
 			return fmt.Errorf("Ordner %q: shared und certificate schließen sich aus", v.Name)
 		}
 		vols[v.Name] = true
-		if v.Shared {
+		if !v.Certificate {
 			keys[FolderKey(v.Name)] = true
 		}
 	}

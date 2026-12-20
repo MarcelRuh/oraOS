@@ -1,16 +1,16 @@
 // Gemeinsame Formular-Bausteine für Apps: Abschnitte, zusätzliche Ports,
-// Ordner und Variablen (Installieren, Bearbeiten, eigene App) und die Auswahl
-// des Speicherorts.
+// Ordnerzeilen (Rechner → Container) und Variablen – fürs Installieren,
+// Bearbeiten und für eigene Apps.
 import { useId, useState } from 'react'
 import type { S } from '../../api/client'
-import { usePrefs } from '../../lib/prefs'
-import { cx, Field, IconButton, Select, TextField, Toggle } from '../../components/ui'
+import { cx, Field, IconButton, Input, Select, TextField } from '../../components/ui'
 import { Icon } from '../../components/icons'
-import { FolderField } from '../../components/FolderPicker'
+import { FOLDER_TONE, FolderPicker } from '../../components/FolderPicker'
 
 export type T = (de: string, en: string) => string
 
-// Speicherort „Systemplatte“ (statt eines ZFS-Pools), siehe apps.SystemDisk im Backend.
+// Speicherort „Systemplatte“ (statt eines ZFS-Pools), siehe apps.SystemDisk im
+// Backend – nur noch für die Anzeige älterer Installationen.
 export const SYSTEM_DISK = '@system'
 
 export const portOk = (v: string) => /^\d+$/.test(v) && Number(v) >= 1024 && Number(v) <= 65535
@@ -76,8 +76,9 @@ export function RowsHint({ show, t }: { show: boolean; t: T }) {
 // Prüft die Zeilen wie der Server (der prüft danach noch belegte Pfade und
 // Ports auf dem Rechner). taken = Host-Ports der festen Anschlüsse.
 // folderOptional (eigene App): ein leerer Ordner wird ein eigener Ordner bei
-// den App-Daten; eingetragene Ordner dürfen kein : enthalten.
-export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOptional?: boolean }): RowErrors {
+// den App-Daten; eingetragene Ordner dürfen auch ./… und ${VAR} sein.
+// keep = Ordner vom Server, die unverändert bleiben dürfen (ältere Angaben).
+export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOptional?: boolean; keep?: string[] }): RowErrors {
   const out: RowErrors = {}
   const add = (id: string, field: string, msg: string) => {
     out[id] ??= {}
@@ -100,7 +101,10 @@ export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOp
   for (const f of x.folders) {
     if (opts?.folderOptional) {
       if (f.folder.includes(':') || f.folder.length > 300) add(f.id, 'folder', t('Ohne : und höchstens 300 Zeichen.', 'Without : and at most 300 characters.'))
-    } else if (!f.folder) add(f.id, 'folder', t('Bitte einen Ordner auswählen.', 'Please choose a folder.'))
+    } else {
+      const e = hostError(f.folder, t, { required: true, keep: opts?.keep })
+      if (e) add(f.id, 'folder', e)
+    }
     const p = cleanPath(f.path)
     if (!p.startsWith('/') || /[\s:'"$\\]/.test(p) || p.length > 200) add(f.id, 'path', t('Beginnt mit /, ohne Leerzeichen und ohne : $ \' " \\', 'Starts with /, without spaces or : $ \' " \\'))
     else if (p === '/' || SYSTEM_PATH.test(p)) add(f.id, 'path', t('Dieser Pfad ist für das System reserviert.', 'This path is reserved for the system.'))
@@ -117,6 +121,25 @@ export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOp
     if (v.value.length > 4096) add(v.id, 'value', t('Höchstens 4096 Zeichen.', 'At most 4096 characters.'))
   }
   return out
+}
+
+// Steuerzeichen (auch Zeilenumbrüche) haben in einem Pfad nichts verloren.
+const hasControl = (v: string) => [...v].some((c) => {
+  const n = c.charCodeAt(0)
+  return n < 32 || (n >= 127 && n <= 159)
+})
+
+// Pfad auf dem Rechner prüfen wie der Server. Der prüft danach noch, ob der
+// Ordner in einem erlaubten Bereich liegt und keiner anderen App gehört.
+// Leer = eigener Ordner bei den App-Daten (außer required).
+export function hostError(v: string, t: T, opts?: { required?: boolean; keep?: string[] }): string | undefined {
+  const p = v.trim()
+  if (!p) return opts?.required ? t('Bitte einen Ordner angeben.', 'Please enter a folder.') : undefined
+  if (opts?.keep?.includes(v)) return undefined
+  if (!p.startsWith('/')) return t('Bitte einen vollständigen Pfad angeben, z. B. /DATA/Media.', 'Please enter a full path, e.g. /DATA/Media.')
+  if (/[':]/.test(p) || hasControl(p)) return t("Ohne ' und : und ohne Steuerzeichen.", "Without ' and : and without control characters.")
+  if (p.length > 300) return t('Höchstens 300 Zeichen.', 'At most 300 characters.')
+  return undefined
 }
 
 export const rowCls = 'rounded-lg bg-stone-50/80 p-3 ring-1 ring-stone-200/90 dark:bg-white/[0.025] dark:ring-white/[0.07]'
@@ -182,33 +205,6 @@ export function ExtraPortRow({ row, n, err, title, onChange, onRemove, t }: { ro
   )
 }
 
-export function ExtraFolderRow({ row, n, err, title, empty, onChange, onRemove, t }: { row: XFolder; n: number; err?: Record<string, string>; title?: string; empty?: string; onChange: (r: XFolder) => void; onRemove: () => void; t: T }) {
-  const name = title ?? t(`Zusätzlicher Ordner ${n}`, `Additional folder ${n}`)
-  const remove = title ? t(`${title} entfernen`, `Remove ${title}`) : t(`Zusätzlichen Ordner ${n} entfernen`, `Remove additional folder ${n}`)
-  const { show, touch } = useShown()
-  return (
-    <RowCard title={name} removeLabel={remove} onRemove={onRemove}>
-      <FolderField label={t('Ordner aus „Dateien“', 'Folder from “Files”')} empty={empty ?? t('Noch kein Ordner gewählt', 'No folder chosen yet')} value={row.folder} error={show('path', row.folder || row.path, err?.folder)} onChange={(v) => onChange({ ...row, folder: v })} />
-      <div className="grid items-start gap-3 sm:grid-cols-[1fr_auto]">
-        <TextField
-          label={t('Pfad im Container', 'Path in the container')}
-          placeholder="/media"
-          autoComplete="off"
-          spellCheck={false}
-          className="font-mono"
-          value={row.path}
-          error={show('path', row.path, err?.path)}
-          onBlur={touch('path')}
-          onChange={(e) => onChange({ ...row, path: e.target.value })}
-        />
-        <div className="sm:pt-8">
-          <Toggle checked={row.readOnly} onChange={(v) => onChange({ ...row, readOnly: v })} label={t('Nur lesen', 'Read only')} />
-        </div>
-      </div>
-    </RowCard>
-  )
-}
-
 export function VarRow({ row, err, onChange, onRemove, t }: { row: XVar; err?: Record<string, string>; onChange: (r: XVar) => void; onRemove: () => void; t: T }) {
   if (row.catalog) {
     return (
@@ -240,26 +236,183 @@ export function VarRow({ row, err, onChange, onRemove, t }: { row: XVar; err?: R
   )
 }
 
-// Auswahl, wo die App ihre Daten ablegt: ein Speicher-Pool oder die Systemplatte.
-export function StoragePicker({ id, pools, value, onChange }: { id: string; pools: string[]; value: string; onChange: (v: string) => void }) {
-  const { t } = usePrefs()
-  const options = [...pools, SYSTEM_DISK]
+// Ordnerzeilen: links der Ordner auf dem Rechner (eintippen oder mit dem
+// Ordner-Knopf wählen), rechts der Pfad im Container. Ab sm stehen die Zeilen
+// als Tabelle untereinander, auf dem Handy als Karte mit sichtbaren Beschriftungen.
+const MOUNT_GRID = 'sm:grid sm:grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1.15fr)] sm:items-start sm:gap-x-2'
+const smallLabel = 'block text-xs font-medium text-stone-500 sm:sr-only dark:text-stone-400'
+const errCls = 'text-xs font-medium text-red-600 dark:text-red-400'
+const fixedCls =
+  'block min-h-11 w-full min-w-0 truncate rounded-md border-0 bg-stone-100/80 px-3 py-2 font-mono text-base text-stone-600 ring-1 ring-stone-200 focus:ring-2 focus:ring-brand-500 focus:outline-none sm:text-sm dark:bg-white/[0.04] dark:text-stone-300 dark:ring-white/10'
+const sqBtn = 'ora-press inline-flex size-10 shrink-0 items-center justify-center rounded-md'
+
+export function MountHead({ t }: { t: T }) {
   return (
-    <>
-      <Field label={t('Daten speichern auf', 'Store data on')} htmlFor={id}>
-        <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-          {options.map((p) => (
-            <option key={p} value={p}>
-              {p === SYSTEM_DISK ? t('Systemplatte', 'System disk') : p}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      {value === SYSTEM_DISK && (
-        <p className="text-xs text-stone-500">
-          {t('Auf der Systemplatte gibt es keine Schnappschüsse und keine Ausfallsicherheit – für wichtige Daten besser einen Speicher-Pool nutzen.', 'The system disk has no snapshots and no redundancy – better use a storage pool for important data.')}
-        </p>
+    <div aria-hidden="true" className={cx('hidden px-0.5 text-xs font-medium text-stone-500 dark:text-stone-400', MOUNT_GRID)}>
+      <span>{t('Ordner auf dem Rechner', 'Folder on the host')}</span>
+      <span />
+      <span>{t('Pfad im Container', 'Path in the container')}</span>
+    </div>
+  )
+}
+
+type MountRowProps = {
+  label?: string
+  host: string
+  placeholder: string
+  onHost: (v: string) => void
+  hostErr?: string
+  container: string
+  onContainer?: (v: string) => void // ohne = fester Pfad der App
+  containerErr?: string
+  readOnly?: boolean
+  onReadOnly?: (v: boolean) => void
+  onRemove?: () => void
+  removeLabel?: string
+  t: T
+}
+
+export function MountRow({ label, host, placeholder, onHost, hostErr, container, onContainer, containerErr, readOnly, onReadOnly, onRemove, removeLabel, t }: MountRowProps) {
+  const id = useId()
+  const [pick, setPick] = useState(false)
+  const { show, touch } = useShown()
+  const hErr = show('host', host || (onContainer ? container : ''), hostErr)
+  const cErr = onContainer ? show('container', container, containerErr) : undefined
+  const pre = label ? <span className="sr-only">{label}: </span> : null
+  // Der Auswahldialog startet im eingetragenen Ordner – App-Daten-Ordner gibt
+  // es vor der Installation oft noch nicht, dann bei den Orten.
+  const start = host.startsWith('/') && !host.startsWith('/DATA/AppData/') ? cleanPath(host) : undefined
+  return (
+    <div className="space-y-2.5 rounded-lg bg-stone-50/80 p-3 ring-1 ring-stone-200/90 sm:space-y-1 sm:rounded-none sm:bg-transparent sm:p-0 sm:ring-0 dark:bg-white/[0.025] dark:ring-white/[0.07] sm:dark:bg-transparent">
+      {label && <p className="truncate text-xs font-semibold text-stone-600 sm:px-0.5 sm:font-medium dark:text-stone-300">{label}</p>}
+      <div className={cx('space-y-2.5 sm:space-y-0', MOUNT_GRID)}>
+        <div className="min-w-0 space-y-1">
+          <label htmlFor={`${id}-h`} className={smallLabel}>
+            {pre}
+            {t('Ordner auf dem Rechner', 'Folder on the host')}
+          </label>
+          <div
+            className={cx(
+              'flex min-h-11 items-center gap-1 rounded-md bg-white py-1 pr-1 pl-3 ring-1 transition-shadow focus-within:ring-2 dark:bg-ink/70',
+              hErr ? 'ring-red-500 focus-within:ring-red-500 dark:ring-red-400' : 'ring-stone-300 focus-within:shadow-[0_0_0_4px_rgb(255_0_110/0.15)] focus-within:ring-brand-500 dark:ring-ora-purple/45',
+            )}
+          >
+            <input
+              id={`${id}-h`}
+              value={host}
+              placeholder={placeholder}
+              title={host || placeholder}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={hErr ? true : undefined}
+              aria-describedby={hErr ? `${id}-he` : undefined}
+              onChange={(e) => onHost(e.target.value)}
+              onBlur={touch('host')}
+              className="min-w-0 flex-1 bg-transparent py-1 font-mono text-base outline-none placeholder:text-stone-400 sm:text-sm dark:placeholder:text-stone-500"
+            />
+            <button
+              type="button"
+              aria-label={!label ? t('Ordner wählen', 'Choose folder') : /ordner|folder/i.test(label) ? t(`${label} wählen`, `Choose ${label}`) : t(`Ordner wählen: ${label}`, `Choose folder: ${label}`)}
+              title={t('Ordner wählen', 'Choose folder')}
+              onClick={() => setPick(true)}
+              className={cx('ora-press inline-flex size-9 shrink-0 items-center justify-center rounded-md hover:bg-ora-purple/10 dark:hover:bg-ora-purple/15', FOLDER_TONE)}
+            >
+              <Icon name="folder" />
+            </button>
+          </div>
+          {hErr && (
+            <p id={`${id}-he`} className={errCls}>
+              {hErr}
+            </p>
+          )}
+        </div>
+        <Icon name="arrow" aria-hidden="true" className="mt-3.5 hidden size-4 text-stone-400 sm:block dark:text-stone-500" />
+        <div className="min-w-0 space-y-1">
+          <label htmlFor={`${id}-c`} className={smallLabel}>
+            {pre}
+            {t('Pfad im Container', 'Path in the container')}
+          </label>
+          <div className="flex items-center gap-1">
+            {onContainer ? (
+              <Input
+                id={`${id}-c`}
+                value={container}
+                placeholder="/media"
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={cErr ? true : undefined}
+                aria-describedby={cErr ? `${id}-ce` : undefined}
+                onChange={(e) => onContainer(e.target.value)}
+                onBlur={touch('container')}
+                className="min-w-0 font-mono"
+              />
+            ) : (
+              <input id={`${id}-c`} value={container} readOnly title={t('Fester Pfad der App', 'Fixed path of the app')} className={fixedCls} />
+            )}
+            {onReadOnly && (
+              <button
+                type="button"
+                aria-pressed={!!readOnly}
+                aria-label={t('Nur lesen', 'Read only')}
+                title={readOnly ? t('Nur lesen (an)', 'Read only (on)') : t('Nur lesen (aus)', 'Read only (off)')}
+                onClick={() => onReadOnly(!readOnly)}
+                className={cx(
+                  sqBtn,
+                  readOnly
+                    ? 'bg-ora-purple/12 text-ora-purple ring-1 ring-ora-purple/35 dark:text-[#a98bff]'
+                    : 'text-stone-400 hover:bg-stone-200/70 hover:text-stone-700 dark:text-stone-500 dark:hover:bg-ora-purple/12 dark:hover:text-stone-200',
+                )}
+              >
+                <Icon name="lock" />
+              </button>
+            )}
+            {onRemove && (
+              <button type="button" aria-label={removeLabel} title={removeLabel} onClick={onRemove} className={cx(sqBtn, 'text-stone-500 hover:bg-red-500/10 hover:text-red-600 dark:text-stone-400 dark:hover:text-red-400')}>
+                <Icon name="trash" />
+              </button>
+            )}
+            {!onReadOnly && !onRemove && <span aria-hidden="true" className="hidden w-[5.25rem] shrink-0 sm:block" />}
+          </div>
+          {cErr && (
+            <p id={`${id}-ce`} className={errCls}>
+              {cErr}
+            </p>
+          )}
+        </div>
+      </div>
+      {pick && (
+        <FolderPicker
+          value={start}
+          title={label}
+          onClose={() => setPick(false)}
+          onPick={(p) => {
+            onHost(p)
+            setPick(false)
+          }}
+        />
       )}
-    </>
+    </div>
+  )
+}
+
+// Zusätzlicher Ordner als Ordnerzeile mit „Nur lesen“ und Entfernen.
+export function ExtraMount({ row, n, err, title, placeholder, onChange, onRemove, t }: { row: XFolder; n: number; err?: Record<string, string>; title?: string; placeholder: string; onChange: (r: XFolder) => void; onRemove: () => void; t: T }) {
+  const name = title ?? t(`Zusätzlicher Ordner ${n}`, `Additional folder ${n}`)
+  return (
+    <MountRow
+      t={t}
+      label={name}
+      host={row.folder}
+      placeholder={placeholder}
+      onHost={(v) => onChange({ ...row, folder: v })}
+      hostErr={err?.folder}
+      container={row.path}
+      onContainer={(v) => onChange({ ...row, path: v })}
+      containerErr={err?.path}
+      readOnly={row.readOnly}
+      onReadOnly={(v) => onChange({ ...row, readOnly: v })}
+      onRemove={onRemove}
+      removeLabel={t(`${name} entfernen`, `Remove ${name}`)}
+    />
   )
 }

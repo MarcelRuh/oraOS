@@ -255,9 +255,6 @@ func TestInstallErrors(t *testing.T) {
 	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "gibtsnicht", Pool: "tank"}); status(err) != 404 {
 		t.Errorf("unbekannte App: %v", err)
 	}
-	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: ""}); status(err) != 400 {
-		t.Errorf("ohne Pool: %v", err)
-	}
 	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "nope"}); status(err) != 404 {
 		t.Errorf("unbekannter Pool: %v", err)
 	}
@@ -540,10 +537,9 @@ func TestCustomApp(t *testing.T) {
 	e.mustDone(t)(e.s.Action(ctx, admin, "meine-seite", "update"))
 
 	for name, c := range map[string]CustomInput{
-		"name":      {Name: "Meine Seite", Compose: customCompose, Pool: "tank"},
-		"katalog":   {Name: "jellyfin", Compose: customCompose, Pool: "tank"},
-		"build":     {Name: "zwei", Compose: "services:\n  a:\n    build: .\n    image: x:1\n", Pool: "tank"},
-		"ohne pool": {Name: "drei", Compose: customCompose},
+		"name":    {Name: "Meine Seite", Compose: customCompose, Pool: "tank"},
+		"katalog": {Name: "jellyfin", Compose: customCompose, Pool: "tank"},
+		"build":   {Name: "zwei", Compose: "services:\n  a:\n    build: .\n    image: x:1\n", Pool: "tank"},
 	} {
 		if _, err := e.s.InstallCustom(ctx, admin, c); status(err) < 400 || status(err) >= 500 {
 			t.Errorf("%s: %v", name, err)

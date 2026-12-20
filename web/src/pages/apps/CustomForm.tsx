@@ -7,7 +7,7 @@ import { api, errorText, type S } from '../../api/client'
 import { usePrefs } from '../../lib/prefs'
 import { Alert, Button, Details, ErrorText, Field, Input, Modal, Select, Tabs, TextArea, TextField } from '../../components/ui'
 import { JobProgress } from '../../components/JobProgress'
-import { type T, SYSTEM_DISK, EditSection, extrasKey, extrasErrors, RowsHint, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraFolderRow, VarRow, StoragePicker } from './form'
+import { type T, EditSection, extrasKey, extrasErrors, RowsHint, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, VarRow } from './form'
 import {
   type CustomSpec,
   type Imported,
@@ -15,6 +15,7 @@ import {
   RESTARTS,
   blankSpec,
   composeName,
+  dirSlug,
   imageName,
   toCompose,
   specErrors,
@@ -39,7 +40,7 @@ const restartLabel = (r: Restart, t: T) =>
 // Vergleichswert für „hat sich am Formular etwas geändert?“ (ohne Zeilen-IDs).
 const specKey = (s: CustomSpec) => JSON.stringify([extrasKey(s), s.image.trim(), s.restart, s.host, s.command.trim(), s.hostname.trim(), s.devices.trim(), s.capAdd.trim()])
 
-export function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClose: () => void; onDone: () => void }) {
+export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { t } = usePrefs()
   const [mode, setMode] = useState<Mode>('form')
   const [spec, setSpec] = useState<CustomSpec>(blankSpec)
@@ -48,7 +49,6 @@ export function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClo
   const [imageTouched, setImageTouched] = useState(false)
   const [compose, setCompose] = useState('')
   const [env, setEnv] = useState('')
-  const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [jobId, setJobId] = useState('')
@@ -74,7 +74,7 @@ export function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClo
   const advErr = sErr.command ?? sErr.hostname ?? sErr.devices ?? sErr.capAdd
   const formOk = !sErr.image && !advErr && Object.keys(rowErr).length === 0
   const nameOk = NAME_RE.test(name)
-  const ok = nameOk && pool !== '' && (mode === 'form' ? formOk : compose.trim() !== '')
+  const ok = nameOk && (mode === 'form' ? formOk : compose.trim() !== '')
 
   const setImage = (image: string) => {
     edit((s) => ({ ...s, image }))
@@ -150,7 +150,7 @@ export function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClo
     setErr('')
     try {
       const file = mode === 'form' ? (unchanged && orig ? orig.yaml : toCompose(spec, name)) : compose
-      const r = await api.post<S['JobStarted']>('/apps/custom', { name, compose: file, env, pool })
+      const r = await api.post<S['JobStarted']>('/apps/custom', { name, compose: file, env })
       setJobId(r.jobId)
     } catch (e) {
       setErr(errorText(e))
@@ -282,7 +282,6 @@ export function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClo
                   />
                   {nameField}
                 </div>
-                <StoragePicker id="custom-pool" pools={pools} value={pool} onChange={setPool} />
               </EditSection>
               <EditSection
                 title={t('Anschlüsse (Ports)', 'Ports')}
@@ -312,14 +311,21 @@ export function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClo
                   </>
                 )}
               </EditSection>
-              <EditSection title={t('Ordner', 'Folders')} hint={t('Ordner aus „Dateien“, die die App sieht. Ohne Auswahl bekommt sie einen eigenen Ordner bei den App-Daten.', 'Folders from “Files” that the app can see. Without a choice it gets its own folder in the app data.')}>
+              <EditSection
+                title={t('Ordner', 'Folders')}
+                hint={t(
+                  'Ordner auf dem Rechner, die die App sieht. Leer gelassen bekommt sie einen eigenen Ordner bei den App-Daten; fehlende Ordner legt oraOS an.',
+                  'Folders on the host that the app can see. Left empty, it gets its own folder in the app data; oraOS creates missing folders.',
+                )}
+              >
+                {spec.folders.length > 0 && <MountHead t={t} />}
                 {spec.folders.map((f, i) => (
-                  <ExtraFolderRow
+                  <ExtraMount
                     key={f.id}
                     row={f}
                     n={i + 1}
                     title={t(`Ordner ${i + 1}`, `Folder ${i + 1}`)}
-                    empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
+                    placeholder={`/DATA/AppData/${name || 'app'}/${dirSlug(f.path)}`}
                     err={rowErr[f.id]}
                     t={t}
                     onChange={(r) => edit((s) => ({ ...s, folders: s.folders.map((o) => (o.id === r.id ? r : o)) }))}
@@ -417,12 +423,7 @@ export function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClo
           ) : (
             <>
               <Alert tone="warn">{t('Für Fortgeschrittene: oraOS prüft die Datei auf gefährliche Einstellungen (z. B. vollen Systemzugriff) und lehnt sie dann ab.', 'For advanced users: oraOS checks the file for dangerous settings (e.g. full system access) and rejects them.')}</Alert>
-              <div className="grid items-start gap-3 sm:grid-cols-2">
-                {nameField}
-                <div className="space-y-2">
-                  <StoragePicker id="custom-pool" pools={pools} value={pool} onChange={setPool} />
-                </div>
-              </div>
+              <div className="grid items-start gap-3 sm:grid-cols-2">{nameField}</div>
               <Field label={t('Compose-Datei hochladen (optional)', 'Upload compose file (optional)')} htmlFor="custom-compose-file">
                 <Input
                   id="custom-compose-file"

@@ -105,17 +105,17 @@ func TestFolderPathFromFiles(t *testing.T) {
 		return h, nil
 	}
 	e.s.FolderRoots = func(context.Context) []string { return []string{host} }
-	if got, err := e.s.folderPath(ctx, "/DATA/Media"); err != nil || got != media {
+	if got, err := e.s.folderPath(ctx, "/DATA/Media", false); err != nil || got != media {
 		t.Errorf("folderPath = %q, %v", got, err)
 	}
 	for _, bad := range []string{"/DATA/Fehlt", "/DATA/a:b", "/DATA/it's"} {
-		if _, err := e.s.folderPath(ctx, bad); err == nil {
+		if _, err := e.s.folderPath(ctx, bad, false); err == nil {
 			t.Errorf("%s: kein Fehler", bad)
 		}
 	}
 	// Ordner mit App-Daten sind tabu.
 	e.mustDone(t)(e.s.InstallCustom(ctx, admin, CustomInput{Name: "seite", Compose: customCompose, Pool: "tank"}))
-	if _, err := e.s.folderPath(ctx, "/"); err == nil {
+	if _, err := e.s.folderPath(ctx, "/", false); err == nil {
 		t.Error("/DATA enthält AppData, ist aber erlaubt")
 	}
 
@@ -386,3 +386,111 @@ func TestConvertCatalogApp(t *testing.T) {
 }
 
 func (e *env) snapshot(id string) fileSnap { return e.s.snapshot(id) }
+
+// Ordner wie in „Dateien“: Standard im eigenen App-Ordner, frei wählbare
+// Ordner werden angelegt, fremde App-Daten bleiben tabu.
+func TestAppFolders(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	// Ohne Systemplatte landet die App im ersten Pool.
+	e.mustDone(t)(e.s.InstallCustom(ctx, admin, CustomInput{Name: "seite", Compose: customCompose}))
+	if a := e.app(t, "seite"); a.Pool != "tank" {
+		t.Errorf("Pool ohne Auswahl = %q", a.Pool)
+	}
+
+	hostRoot := filepath.Join(e.tmp, "host")
+	e.s.SystemDir = filepath.Join(hostRoot, "DATA", "AppData")
+	e.s.EnsureFolder = func(_ context.Context, p string, create bool) (string, error) {
+		h := filepath.Join(hostRoot, p)
+		if create {
+			return h, os.MkdirAll(h, 0o755)
+		}
+		return h, nil
+	}
+	cat, err := e.s.Catalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range cat {
+		if c.ID != "syncthing" {
+			continue
+		}
+		found = true
+		got := map[string]CatalogSetting{}
+		for _, st := range c.Settings {
+			got[st.Key] = st
+		}
+		if st := got[FolderKey("config")]; st.Path != "/var/syncthing" || st.Default != "/DATA/AppData/syncthing/config" {
+			t.Errorf("config = %+v", st)
+		}
+		if st := got[FolderKey("sync")]; st.Path != "/var/syncthing/Sync" || st.Default != "/DATA/AppData/syncthing/sync" {
+			t.Errorf("sync = %+v", st)
+		}
+	}
+
+	if !found {
+		t.Error("syncthing fehlt im Katalog")
+	}
+
+	for name, sel := range map[string]string{
+		"verschachtelt": "/DATA/AppData/syncthing/a/b",
+		"fremde App":    "/DATA/AppData/seite/x",
+		"App-Ordner":    "/DATA/AppData/syncthing",
+		"Zeichen":       "/DATA/AppData/syncthing/a:b",
+	} {
+		_, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "syncthing", Settings: map[string]string{FolderKey("config"): sel}})
+		if status(err) != 400 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "syncthing", Settings: map[string]string{
+		FolderKey("config"): "/DATA/AppData/syncthing/config",
+		FolderKey("sync"):   "/DATA/Neu/Sync/",
+	}}))
+	a, err := e.st.AppByID(ctx, "syncthing")
+	if err != nil || a.Pool != SystemDisk {
+		t.Fatalf("Pool = %q (%v)", a.Pool, err)
+	}
+	if _, ok := a.Settings[FolderKey("config")]; ok {
+		t.Error("Standardordner gespeichert")
+	}
+	if a.Settings[FolderKey("sync")] != "/DATA/Neu/Sync" {
+		t.Errorf("Settings = %v", a.Settings)
+	}
+	sync := filepath.Join(hostRoot, "DATA", "Neu", "Sync")
+	if fi, err := os.Stat(sync); err != nil || !fi.IsDir() {
+		t.Errorf("Ordner nicht angelegt: %v", err)
+	}
+	env, _ := os.ReadFile(filepath.Join(e.s.Dir, "syncthing", ".env"))
+	cfg := filepath.Join(e.s.SystemDir, "syncthing", "config")
+	if !strings.Contains(string(env), "ORAOS_VOL_SYNC='"+sync+"'") || !strings.Contains(string(env), "ORAOS_VOL_CONFIG='"+cfg+"'") {
+		t.Errorf(".env:\n%s", env)
+	}
+
+	// Ordner im eigenen App-Ordner mit anderem Namen und zusätzlicher Ordner.
+	ref, err := e.s.Config(ctx, admin, "syncthing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range ref.Settings {
+		if st.Key == FolderKey("sync") && (st.Path != "/var/syncthing/Sync" || st.Default != "/DATA/AppData/syncthing/sync" || st.Value != "/DATA/Neu/Sync") {
+			t.Errorf("Config sync = %+v", st)
+		}
+	}
+	e.mustDone(t)(e.s.EditSettings(ctx, admin, "syncthing", SettingsInput{
+		Settings: map[string]string{FolderKey("sync"): "/DATA/AppData/syncthing/daten"},
+		Extra:    &ExtraInput{Folders: []ExtraFolder{{Folder: "/DATA/AppData/syncthing/extra", Path: "/extra"}}},
+	}))
+	for _, d := range []string{"daten", "extra"} {
+		if fi, err := os.Stat(filepath.Join(e.s.SystemDir, "syncthing", d)); err != nil || !fi.IsDir() {
+			t.Errorf("%s nicht angelegt: %v", d, err)
+		}
+	}
+	if a, _ := e.st.AppByID(ctx, "syncthing"); a.Settings[FolderKey("sync")] != "/DATA/AppData/syncthing/daten" {
+		got := a.Settings[FolderKey("sync")]
+		t.Errorf("sync nach Änderung = %q", got)
+	}
+}

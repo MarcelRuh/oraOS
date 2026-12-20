@@ -162,6 +162,60 @@ func mountTargets(compose []byte) map[string]bool {
 	return out
 }
 
+// volumeTargets liefert zu jedem Volume der App (${ORAOS_VOL_X}) den Pfad
+// im Container – zuerst aus dem Dienst app, dann aus den übrigen.
+func volumeTargets(compose []byte) map[string]string {
+	out := map[string]string{}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(compose, &doc); err != nil || len(doc.Content) == 0 {
+		return out
+	}
+	services := mapValue(doc.Content[0], "services")
+	if services == nil || services.Kind != yaml.MappingNode {
+		return out
+	}
+	var order []*yaml.Node
+	if app := mapValue(services, "app"); app != nil {
+		order = append(order, app)
+	}
+	for i := 0; i+1 < len(services.Content); i += 2 {
+		if services.Content[i].Value != "app" {
+			order = append(order, services.Content[i+1])
+		}
+	}
+	add := func(src, dst string) {
+		name, ok := strings.CutPrefix(src, "${ORAOS_VOL_")
+		if !ok || !strings.HasSuffix(name, "}") || dst == "" {
+			return
+		}
+		name = strings.ToLower(strings.TrimSuffix(name, "}"))
+		if _, dup := out[name]; !dup {
+			out[name] = path.Clean(dst)
+		}
+	}
+	for _, svcNode := range order {
+		vols := mapValue(svcNode, "volumes")
+		if vols == nil {
+			continue
+		}
+		for _, n := range vols.Content {
+			switch n.Kind {
+			case yaml.ScalarNode:
+				parts := strings.Split(n.Value, ":")
+				if len(parts) >= 2 {
+					add(parts[0], parts[1])
+				}
+			case yaml.MappingNode:
+				src, dst := mapValue(n, "source"), mapValue(n, "target")
+				if src != nil && dst != nil {
+					add(src.Value, dst.Value)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // checkContainerPath prüft einen Pfad im Container.
 func checkContainerPath(p string) error {
 	if !strings.HasPrefix(p, "/") || len(p) > 200 || strings.ContainsAny(p, ":'\"$\\") ||
@@ -182,7 +236,8 @@ func checkContainerPath(p string) error {
 
 // buildOverride prüft die Eingabe aus dem Formular und macht daraus die
 // gespeicherten Änderungen.
-func (s *Service) buildOverride(ctx context.Context, m *Manifest, in *ExtraInput) (*override, error) {
+// pool ist der Speicher der App (für Ordner im eigenen App-Ordner).
+func (s *Service) buildOverride(ctx context.Context, m *Manifest, pool string, in *ExtraInput) (*override, error) {
 	ov := &override{Env: map[string]string{}}
 	if len(in.Ports) > 0 && m.Requirements.HostNetwork {
 		return nil, &InputError{Msg: "Diese App nutzt das Netzwerk des Rechners direkt – zusätzliche Ports sind nicht nötig."}
@@ -218,6 +273,7 @@ func (s *Service) buildOverride(ctx context.Context, m *Manifest, in *ExtraInput
 		if !strings.HasPrefix(f.Folder, "/") {
 			return nil, &InputError{Msg: "Bitte einen Ordner aus „Dateien“ wählen."}
 		}
+		f.Folder = path.Clean(f.Folder)
 		if err := checkContainerPath(f.Path); err != nil {
 			return nil, err
 		}
@@ -226,7 +282,7 @@ func (s *Service) buildOverride(ctx context.Context, m *Manifest, in *ExtraInput
 			return nil, &InputError{Msg: fmt.Sprintf("Der Pfad %s im Container ist schon belegt.", c)}
 		}
 		used[c] = true
-		if _, err := s.folderPath(ctx, f.Folder); err != nil {
+		if _, err := s.pickFolder(ctx, m.ID, pool, f.Folder, false); err != nil {
 			return nil, err
 		}
 		ov.Folders = append(ov.Folders, ExtraFolder{Folder: f.Folder, Path: c, ReadOnly: f.ReadOnly})

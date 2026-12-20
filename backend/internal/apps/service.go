@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -107,6 +108,9 @@ type Service struct {
 	// Folder wandelt einen Ordner aus „Dateien“ (z. B. /DATA/Media) in den
 	// Pfad auf dem Rechner um und prüft, ob es ihn gibt (nil = keine Ordner).
 	Folder func(ctx context.Context, p string) (string, error)
+	// EnsureFolder wie Folder, legt fehlende Unterordner aber an (create) bzw.
+	// prüft, ob sie sich anlegen ließen (nil = nur vorhandene Ordner).
+	EnsureFolder func(ctx context.Context, p string, create bool) (string, error)
 	// FolderRoots liefert die Hauptordner aus „Dateien“ (Pfade auf dem Rechner).
 	FolderRoots func(ctx context.Context) []string
 	Now         func() time.Time
@@ -145,6 +149,8 @@ type CatalogSetting struct {
 	Default  string `json:"default"`
 	Generate bool   `json:"generate"`
 	Required bool   `json:"required"`
+	// Nur bei Ordnern: Pfad im Container.
+	Path string `json:"path"`
 }
 
 // CatalogApp ist eine App im Katalog.
@@ -534,15 +540,20 @@ func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
 			}
 			ca.Ports = append(ca.Ports, cp)
 		}
+		targets := volumeTargets(m.Compose)
 		for _, v := range m.Volumes {
-			if !v.Shared {
+			if v.Certificate {
 				continue
 			}
 			t, te := localized(v.Description)
 			if t == "" {
 				t, te = "Ordner „"+v.Name+"“", "Folder “"+v.Name+"”"
 			}
-			ca.Settings = append(ca.Settings, CatalogSetting{Key: FolderKey(v.Name), Title: t, TitleEn: te, Type: "folder"})
+			cs := CatalogSetting{Key: FolderKey(v.Name), Title: t, TitleEn: te, Type: "folder", Path: targets[v.Name]}
+			if filepath.IsAbs(s.SystemDir) {
+				cs.Default = DefaultFolder(m.ID, v.Name)
+			}
+			ca.Settings = append(ca.Settings, cs)
 		}
 		for _, st := range m.Settings {
 			ca.Settings = append(ca.Settings, CatalogSetting{Key: st.Key, Title: st.Title.De, TitleEn: st.Title.En,
@@ -866,6 +877,24 @@ func (s *Service) checkPool(ctx context.Context, pool string) error {
 	return nil
 }
 
+// defaultPool ist der Speicher für neue Apps ohne Auswahl: die
+// Systemplatte (/DATA/AppData), sonst der erste Pool.
+func (s *Service) defaultPool(ctx context.Context) string {
+	if filepath.IsAbs(s.SystemDir) {
+		return SystemDisk
+	}
+	if s.Storage != nil {
+		if all, err := s.Storage.Datasets(ctx); err == nil {
+			for _, d := range all {
+				if d.Kind == "pool" {
+					return d.Name
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // appDataset liefert das Daten-Dataset einer App (leer = Systemplatte).
 func appDataset(pool, id string) string {
 	if pool == SystemDisk {
@@ -916,34 +945,125 @@ func (s *Service) dataDir(ctx context.Context, a plans.Actor, app store.App) (st
 	return s.hostPath(ds.Mountpoint), nil
 }
 
+// DefaultFolder ist der vorgeschlagene Ordner eines Volumes auf der
+// Systemplatte (wie in „Dateien“ angezeigt).
+func DefaultFolder(id, volume string) string { return AppDataDir + "/" + id + "/" + volume }
+
+// ownFolder erkennt einen Ordner im eigenen App-Ordner /DATA/AppData/<id>
+// und liefert den Teil darunter.
+func ownFolder(id, sel string) (string, bool) {
+	base := AppDataDir + "/" + id
+	p := path.Clean(sel)
+	if p == base {
+		return "", true
+	}
+	return strings.CutPrefix(p, base+"/")
+}
+
+// dockerUnsafe meldet Zeichen, die Docker in Pfaden nicht versteht.
+func dockerUnsafe(p string) bool {
+	return strings.ContainsAny(p, "':") || strings.IndexFunc(p, unicode.IsControl) >= 0
+}
+
+var errFolderChars = &InputError{Msg: "Der Ordnername enthält Zeichen, die Docker nicht versteht (' oder :). Bitte den Ordner umbenennen oder einen anderen wählen."}
+
+// pickFolder prüft den Ordner für ein Volume oder einen zusätzlichen
+// Ordner und liefert ihn als Pfad auf dem Rechner. Ordner im eigenen
+// App-Ordner (nur Systemplatte) und Ordner aus „Dateien“ sind erlaubt;
+// create legt fehlende Ordner an.
+func (s *Service) pickFolder(ctx context.Context, id, pool, sel string, create bool) (string, error) {
+	if pool == SystemDisk && strings.HasPrefix(sel, "/") {
+		if rel, ok := ownFolder(id, sel); ok {
+			return s.ownFolderPath(id, rel, create)
+		}
+	}
+	return s.folderPath(ctx, sel, create)
+}
+
+// ownFolderPath ist ein Ordner direkt im Datenordner der App. Er wird mit
+// der App gelöscht.
+func (s *Service) ownFolderPath(id, rel string, create bool) (string, error) {
+	if rel == "" || strings.Contains(rel, "/") || strings.HasPrefix(rel, ".") || len(rel) > 255 ||
+		strings.Contains(rel, "\\") || dockerUnsafe(rel) {
+		base := AppDataDir + "/" + id
+		return "", &InputError{Msg: fmt.Sprintf("Im App-Ordner bitte einen Unterordner direkt unter %s wählen, z. B. %s/config.", base, base)}
+	}
+	base, err := s.systemDataDir(id)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(base, rel)
+	if !create {
+		return dir, nil
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Mkdir(rel, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", err
+	}
+	fi, err := root.Lstat(rel)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", &InputError{Msg: fmt.Sprintf("„%s“ ist kein Ordner. Bitte einen anderen Namen wählen.", safeName(AppDataDir+"/"+id+"/"+rel))}
+	}
+	return dir, nil
+}
+
 // folderPath prüft einen gewählten Ordner: einen Pfad aus „Dateien“
 // (z. B. /DATA/Media) oder – wie in älteren Fassungen – den Namen eines
-// Datasets der Art folder. Ordner mit Daten von Apps sind nie erlaubt.
-func (s *Service) folderPath(ctx context.Context, name string) (string, error) {
-	if strings.HasPrefix(name, "/") {
-		if s.Folder == nil {
-			return "", &InputError{Msg: "Ordner aus „Dateien“ sind hier nicht verfügbar."}
+// Datasets der Art folder. Fehlende Ordner aus „Dateien“ legt create an.
+// Ordner mit Daten von Apps sind nie erlaubt.
+func (s *Service) folderPath(ctx context.Context, name string, create bool) (string, error) {
+	if !strings.HasPrefix(name, "/") {
+		ds, err := s.Storage.Dataset(ctx, name)
+		if err != nil || ds.Kind != "folder" || !filepath.IsAbs(ds.Mountpoint) {
+			return "", &InputError{Msg: "Den gewählten Ordner gibt es nicht (mehr). Bitte einen anderen wählen."}
 		}
-		if strings.ContainsAny(name, "':") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-			return "", &InputError{Msg: "Der Ordnername enthält Zeichen, die Docker nicht versteht (' oder :). Bitte den Ordner umbenennen oder einen anderen wählen."}
-		}
-		host, err := s.Folder(ctx, name)
-		if err != nil {
-			return "", &InputError{Msg: fmt.Sprintf("Den Ordner „%s“ gibt es nicht (mehr). Bitte einen anderen wählen.", safeName(name))}
-		}
-		if strings.ContainsAny(host, "':") || strings.IndexFunc(host, unicode.IsControl) >= 0 {
-			return "", &InputError{Msg: "Der Ordnername enthält Zeichen, die Docker nicht versteht (' oder :). Bitte den Ordner umbenennen oder einen anderen wählen."}
-		}
-		if Overlaps(host, s.denyDirs(ctx)) {
-			return "", &InputError{Msg: fmt.Sprintf("Der Ordner „%s“ enthält Daten von Apps oder liegt darin. Bitte einen anderen Ordner wählen.", safeName(name))}
-		}
-		return host, nil
+		return s.hostPath(ds.Mountpoint), nil
 	}
-	ds, err := s.Storage.Dataset(ctx, name)
-	if err != nil || ds.Kind != "folder" || !filepath.IsAbs(ds.Mountpoint) {
-		return "", &InputError{Msg: "Den gewählten Ordner gibt es nicht (mehr). Bitte einen anderen wählen."}
+	if dockerUnsafe(name) {
+		return "", errFolderChars
 	}
-	return s.hostPath(ds.Mountpoint), nil
+	var host string
+	var err error
+	switch {
+	case s.EnsureFolder != nil:
+		host, err = s.EnsureFolder(ctx, name, false)
+	case s.Folder != nil:
+		host, err = s.Folder(ctx, name)
+	default:
+		return "", &InputError{Msg: "Ordner aus „Dateien“ sind hier nicht verfügbar."}
+	}
+	if err != nil {
+		return "", &InputError{Msg: fmt.Sprintf("Den Ordner „%s“ gibt es nicht und er lässt sich dort auch nicht anlegen. Bitte einen Ordner aus „Dateien“ wählen.", safeName(name))}
+	}
+	deny := s.denyDirs(ctx)
+	check := func(host string) error {
+		if dockerUnsafe(host) {
+			return errFolderChars
+		}
+		if Overlaps(host, deny) {
+			return &InputError{Msg: fmt.Sprintf("Der Ordner „%s“ enthält Daten von Apps oder liegt darin. Bitte einen anderen Ordner wählen.", safeName(name))}
+		}
+		return nil
+	}
+	if err := check(host); err != nil {
+		return "", err
+	}
+	if create && s.EnsureFolder != nil {
+		if host, err = s.EnsureFolder(ctx, name, true); err != nil {
+			return "", &InputError{Msg: fmt.Sprintf("Der Ordner „%s“ konnte nicht angelegt werden.", safeName(name))}
+		}
+		if err := check(host); err != nil {
+			return "", err
+		}
+	}
+	return host, nil
 }
 
 // denyDirs sind die Ordner mit Daten von Apps und oraOS.
@@ -960,21 +1080,28 @@ func (s *Service) sharedRoots(ctx context.Context) []string {
 }
 
 // checkSettings prüft die Einstellungen und ergänzt Standardwerte.
-func (s *Service) checkSettings(ctx context.Context, m *Manifest, in map[string]string) (map[string]string, error) {
+// pool ist der Speicher der App: Der vorgeschlagene Ordner auf der
+// Systemplatte wird nicht gespeichert.
+func (s *Service) checkSettings(ctx context.Context, m *Manifest, pool string, in map[string]string) (map[string]string, error) {
 	known := map[string]bool{}
 	out := map[string]string{}
 	for _, v := range m.Volumes {
-		if !v.Shared {
+		if v.Certificate {
 			continue
 		}
 		k := FolderKey(v.Name)
 		known[k] = true
-		if val := strings.TrimSpace(in[k]); val != "" {
-			if _, err := s.folderPath(ctx, val); err != nil {
-				return nil, err
-			}
-			out[k] = val
+		val := strings.TrimSpace(in[k])
+		if strings.HasPrefix(val, "/") {
+			val = path.Clean(val)
 		}
+		if val == "" || pool == SystemDisk && val == DefaultFolder(m.ID, v.Name) {
+			continue
+		}
+		if _, err := s.pickFolder(ctx, m.ID, pool, val, false); err != nil {
+			return nil, err
+		}
+		out[k] = val
 	}
 	for _, st := range m.Settings {
 		known[st.Key] = true
@@ -1039,6 +1166,9 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	if !archSupported(m) {
 		return store.Job{}, svc.Bad("unsupported", "Diese App läuft auf diesem Gerät leider nicht.")
 	}
+	if in.Pool == "" {
+		in.Pool = s.defaultPool(ctx)
+	}
 	if err := s.checkPool(ctx, in.Pool); err != nil {
 		return store.Job{}, err
 	}
@@ -1047,7 +1177,7 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	}
 	ov := &override{}
 	if in.Extra != nil {
-		if ov, err = s.buildOverride(ctx, m, in.Extra); err != nil {
+		if ov, err = s.buildOverride(ctx, m, in.Pool, in.Extra); err != nil {
 			s.release(m.ID)
 			return store.Job{}, userErr(err)
 		}
@@ -1075,7 +1205,7 @@ func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInp
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return store.App{}, err
 	}
-	settings, err := s.checkSettings(ctx, m, in.Settings)
+	settings, err := s.checkSettings(ctx, m, in.Pool, in.Settings)
 	if err != nil {
 		return store.App{}, err
 	}
@@ -1236,16 +1366,19 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 	roots := []string{hostMount}
 	for _, v := range m.Volumes {
 		key := "ORAOS_VOL_" + strings.ToUpper(v.Name)
-		if v.Shared {
-			if sel := app.Settings[FolderKey(v.Name)]; sel != "" {
-				p, err := s.folderPath(ctx, sel)
-				if err != nil {
+		if sel := app.Settings[FolderKey(v.Name)]; sel != "" && !v.Certificate {
+			p, err := s.pickFolder(ctx, app.ID, app.Pool, sel, true)
+			if err != nil {
+				return Policy{}, err
+			}
+			if _, own := ownFolder(app.ID, sel); own && app.Pool == SystemDisk && v.Shared && s.Prepare != nil {
+				if err := s.Prepare(p); err != nil {
 					return Policy{}, err
 				}
-				vars[key] = p
-				roots = append(roots, p)
-				continue
 			}
+			vars[key] = p
+			roots = append(roots, p)
+			continue
 		}
 		dir := filepath.Join(hostMount, v.Name)
 		if err := ensureDir(dir, 0o755); err != nil {
@@ -1303,7 +1436,7 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 	if !ov.empty() {
 		folders := make([]string, 0, len(ov.Folders))
 		for _, f := range ov.Folders {
-			p, err := s.folderPath(ctx, f.Folder)
+			p, err := s.pickFolder(ctx, app.ID, app.Pool, f.Folder, true)
 			if err != nil {
 				return Policy{}, err
 			}
@@ -1480,6 +1613,9 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	userEnv, err := ParseEnv(in.Env)
 	if err != nil {
 		return store.Job{}, userErr(err)
+	}
+	if in.Pool == "" {
+		in.Pool = s.defaultPool(ctx)
 	}
 	if err := s.checkPool(ctx, in.Pool); err != nil {
 		return store.Job{}, err
