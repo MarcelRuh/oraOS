@@ -6,7 +6,7 @@ import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { bytes } from '../lib/format'
-import { favView, join, parentOf, rootFor, rootIcon, rootLabel, type RootsResponse } from '../lib/fileRoots'
+import { favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type RootsResponse } from '../lib/fileRoots'
 import { Button, cx, ErrorText, IconButton, Input, Loading, Modal } from './ui'
 import { Icon, type IconName } from './icons'
 
@@ -171,7 +171,7 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
               )}
               <Heading>{t('Speicher', 'Storage')}</Heading>
               <ul>
-                {rootList.map((r) => (
+                {storageRoots(rootList).map((r) => (
                   <Row
                     key={r.path}
                     icon={rootIcon[r.kind].icon}

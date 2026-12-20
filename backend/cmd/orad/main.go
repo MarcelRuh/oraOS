@@ -231,6 +231,13 @@ func run(args []string) int {
 	if err := filesSvc.EnsureDefaults(ctx); err != nil {
 		log.Warn("Standardordner auf der Systemplatte nicht angelegt", "err", err)
 	}
+	// AppData ist von Haus aus ein Favorit in „Dateien“ – es soll ihn geben,
+	// auch bevor die erste App installiert ist.
+	if filepath.IsAbs(appsSvc.SystemDir) {
+		if err := os.MkdirAll(appsSvc.SystemDir, 0o755); err != nil {
+			log.Warn("AppData-Ordner nicht angelegt", "err", err)
+		}
+	}
 	// Apps dürfen Ordner aus „Dateien“ einbinden (ohne Daten anderer Apps).
 	appsSvc.Folder = filesSvc.HostDir
 	appsSvc.EnsureFolder = filesSvc.EnsureDir

@@ -1397,10 +1397,10 @@ export interface components {
         };
         FileFavorite: {
             /**
-             * @description Nur bei den Standardordnern auf der Systemplatte
+             * @description Nur bei den Standardordnern auf der Systemplatte (auch AppData)
              * @enum {string}
              */
-            key?: "documents" | "downloads" | "gallery" | "media" | "backup";
+            key?: "documents" | "downloads" | "gallery" | "media" | "backup" | "appdata";
             name: string;
             path: string;
         };

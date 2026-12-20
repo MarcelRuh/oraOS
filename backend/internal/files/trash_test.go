@@ -43,14 +43,15 @@ func favPaths(f []Favorite) []string {
 func TestFavoritesAndDefaults(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	if got := e.favs(t, 1); len(got) != 0 {
+	// AppData gibt es schon (Apps), die Standardordner noch nicht.
+	if got := e.favs(t, 1); len(got) != 1 || got[0].Path != "/DATA/AppData" || got[0].Key != "appdata" || got[0].Name != "AppData" {
 		t.Fatalf("Favorites vor dem Anlegen = %v", got)
 	}
 	if err := e.s.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
 	got := e.favs(t, 1)
-	if len(got) != len(DefaultFolders) || got[0].Path != "/DATA/Documents" || got[0].Key != "documents" || got[0].Name != "Documents" {
+	if len(got) != len(DefaultFolders)+1 || got[0].Path != "/DATA/Documents" || got[0].Key != "documents" || got[0].Name != "Documents" || got[len(got)-1].Key != "appdata" {
 		t.Fatalf("Favorites = %v", got)
 	}
 	// Ein Link statt Ordner zählt nicht.
@@ -60,7 +61,7 @@ func TestFavoritesAndDefaults(t *testing.T) {
 	if err := os.Symlink(e.outside, filepath.Join(e.data, "Backup")); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.favs(t, 1); len(got) != len(DefaultFolders)-1 {
+	if got := e.favs(t, 1); len(got) != len(DefaultFolders) {
 		t.Fatalf("Favorites mit Link = %v", got)
 	}
 	// Ohne Datenbank lässt sich nichts ändern.
@@ -87,10 +88,10 @@ func TestFavoritesEdit(t *testing.T) {
 	if err := e.s.RemoveFavorite(ctx, 1, "/DATA/Downloads/"); err != nil {
 		t.Fatal(err)
 	}
-	if got := favPaths(e.favs(t, 1)); slices.Contains(got, "/DATA/Downloads") || len(got) != len(DefaultFolders)-1 {
+	if got := favPaths(e.favs(t, 1)); slices.Contains(got, "/DATA/Downloads") || len(got) != len(DefaultFolders) {
 		t.Fatalf("nach dem Entfernen = %v", got)
 	}
-	if got := e.favs(t, 2); len(got) != len(DefaultFolders) {
+	if got := e.favs(t, 2); len(got) != len(DefaultFolders)+1 {
 		t.Fatalf("anderer Benutzer = %v", got)
 	}
 
@@ -114,7 +115,7 @@ func TestFavoritesEdit(t *testing.T) {
 	}
 	got := e.favs(t, 1)
 	last := got[len(got)-1]
-	if len(got) != len(DefaultFolders)+1 || got[len(got)-2].Path != "/tank/media" || last.Path != "/DATA/AppData/jellyfin" || last.Name != "jellyfin" || last.Key != "" {
+	if len(got) != len(DefaultFolders)+2 || got[len(got)-2].Path != "/tank/media" || last.Path != "/DATA/AppData/jellyfin" || last.Name != "jellyfin" || last.Key != "" {
 		t.Fatalf("nach dem Hinzufügen = %v", got)
 	}
 	if got[len(got)-2].Name != "media" {
@@ -173,6 +174,43 @@ func TestFavoritesEdit(t *testing.T) {
 	}
 	if err := e.s.RemoveFavorite(ctx, 1, "/DATA/gibt-es-nicht"); err != nil {
 		t.Fatalf("Entfernen ohne Favorit: %v", err)
+	}
+}
+
+// Wer schon Favoriten gespeichert hat (vor 0.12), bekommt AppData einmal
+// dazu – und nach dem Entfernen nicht wieder.
+func TestFavoritesAppDataMigration(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	st, err := store.Open(ctx, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	e.s.Store = st
+	if err := e.s.EnsureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, favoritesKey+"7", `["/DATA/Documents","/tank/media"]`); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/DATA/Documents", "/tank/media", "/DATA/AppData"}
+	if got := favPaths(e.favs(t, 7)); !slices.Equal(got, want) {
+		t.Fatalf("nach der Umstellung = %v", got)
+	}
+	if err := e.s.RemoveFavorite(ctx, 7, "/DATA/AppData"); err != nil {
+		t.Fatal(err)
+	}
+	if got := favPaths(e.favs(t, 7)); slices.Contains(got, "/DATA/AppData") {
+		t.Fatalf("AppData kommt zurück = %v", got)
+	}
+	// Wer zuerst etwas entfernt (Standardliste wird gespeichert), bekommt
+	// AppData nach dem Entfernen ebenfalls nicht zurück.
+	if err := e.s.RemoveFavorite(ctx, 8, "/DATA/AppData"); err != nil {
+		t.Fatal(err)
+	}
+	if got := favPaths(e.favs(t, 8)); slices.Contains(got, "/DATA/AppData") || len(got) != len(DefaultFolders) {
+		t.Fatalf("Benutzer 8 = %v", got)
 	}
 }
 

@@ -11,7 +11,7 @@ import { bytes, dateTime } from '../lib/format'
 import { Alert, Badge, Button, cx, Empty, ErrorText, IconButton, Input, Loading, Modal, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
-import { baseName, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
+import { baseName, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
 
 type Entry = S['FileEntry']
 type TrashItem = S['TrashItem']
@@ -435,7 +435,7 @@ function Sidebar({
 
       {roots.length > 0 && (
         <NavGroup title={t('Speicher', 'Storage')}>
-          {roots.map((r) => {
+          {storageRoots(roots).map((r) => {
             const look = rootIcon[r.kind]
             const on = activeRoot?.path === r.path && !favs.some((f) => f.path === active)
             return (

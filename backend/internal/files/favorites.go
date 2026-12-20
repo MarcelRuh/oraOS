@@ -18,7 +18,8 @@ import (
 )
 
 // Favorite ist ein Ordner in der Seitenleiste „Favorisiert“. Key ist nur bei
-// den Standardordnern auf der Systemplatte gesetzt (Dokumente, Downloads …).
+// den Standardordnern auf der Systemplatte gesetzt (Dokumente, Downloads …,
+// AppData).
 type Favorite struct {
 	Key  string `json:"key,omitempty"`
 	Name string `json:"name"`
@@ -34,12 +35,24 @@ var DefaultFolders = []struct{ Key, Dir string }{
 	{"backup", "Backup"},
 }
 
+// AppDataFolder ist der Ordner der App-Daten auf der Systemplatte
+// (/DATA/AppData). Er ist von Haus aus ein Favorit, wird aber nicht von
+// EnsureDefaults angelegt, sondern beim Start (siehe main).
+const AppDataFolder = "AppData"
+
+// appDataKey ist der Schlüssel des AppData-Favoriten.
+const appDataKey = "appdata"
+
 // MaxFavorites begrenzt die Favoriten je Benutzer.
 const MaxFavorites = 50
 
 const (
 	defaultFoldersKey = "files.default_folders"
 	favoritesKey      = "files.favorites."
+	// favAppDataKey merkt sich je Benutzer, dass AppData einmal zu seinen
+	// gespeicherten Favoriten dazugekommen ist. Wer ihn danach entfernt,
+	// bekommt ihn nicht ungefragt zurück.
+	favAppDataKey = "files.favorites_appdata."
 )
 
 // Favorites liefert die Favoriten eines Benutzers, die es als Ordner gibt.
@@ -47,7 +60,9 @@ const (
 // Systemplatte. roots sind die Hauptordner aus Roots.
 func (s *Service) Favorites(ctx context.Context, userID int64, roots []Root) []Favorite {
 	out := []Favorite{}
+	s.favMu.Lock()
 	paths, err := s.favoritePaths(ctx, userID)
+	s.favMu.Unlock()
 	if err != nil {
 		s.log().Warn("Favoriten nicht lesbar", "err", err)
 	}
@@ -149,10 +164,17 @@ func (s *Service) MoveFavorites(ctx context.Context, userID int64, from, to stri
 }
 
 // favoritePaths liefert die gespeicherten Favoriten (angezeigte Pfade) oder,
-// wenn noch nichts gespeichert ist, die Standardordner.
+// wenn noch nichts gespeichert ist, die Standardordner samt AppData. Wer
+// schon Favoriten gespeichert hat, bekommt AppData einmalig dazu. Aufrufer
+// halten favMu.
 func (s *Service) favoritePaths(ctx context.Context, userID int64) ([]string, error) {
+	appData := ""
+	if filepath.IsAbs(s.SystemRoot) {
+		appData = path.Join(SystemPath, AppDataFolder)
+	}
 	if s.Store != nil {
-		v, ok, err := s.Store.Setting(ctx, favoritesKey+strconv.FormatInt(userID, 10))
+		uid := strconv.FormatInt(userID, 10)
+		v, ok, err := s.Store.Setting(ctx, favoritesKey+uid)
 		if err != nil {
 			return nil, err
 		}
@@ -161,18 +183,33 @@ func (s *Service) favoritePaths(ctx context.Context, userID int64) ([]string, er
 			if err := json.Unmarshal([]byte(v), &paths); err != nil {
 				return nil, err
 			}
+			if appData == "" {
+				return paths, nil
+			}
+			if _, done, err := s.Store.Setting(ctx, favAppDataKey+uid); err != nil || done {
+				return paths, err
+			}
+			if !slices.Contains(paths, appData) && len(paths) < MaxFavorites {
+				paths = append(paths, appData)
+			}
+			if err := s.saveFavorites(ctx, userID, paths); err != nil {
+				s.log().Warn("AppData nicht zu den Favoriten hinzugefügt", "err", err)
+			}
 			return paths, nil
 		}
 	}
 	var paths []string
-	if filepath.IsAbs(s.SystemRoot) {
+	if appData != "" {
 		for _, f := range DefaultFolders {
 			paths = append(paths, path.Join(SystemPath, f.Dir))
 		}
+		paths = append(paths, appData)
 	}
 	return paths, nil
 }
 
+// saveFavorites speichert die Favoriten und merkt sich, dass AppData darin
+// schon berücksichtigt ist.
 func (s *Service) saveFavorites(ctx context.Context, userID int64, paths []string) error {
 	if paths == nil {
 		paths = []string{}
@@ -181,7 +218,11 @@ func (s *Service) saveFavorites(ctx context.Context, userID int64, paths []strin
 	if err != nil {
 		return err
 	}
-	return s.Store.SetSetting(ctx, favoritesKey+strconv.FormatInt(userID, 10), string(b))
+	uid := strconv.FormatInt(userID, 10)
+	if err := s.Store.SetSetting(ctx, favoritesKey+uid, string(b)); err != nil {
+		return err
+	}
+	return s.Store.SetSetting(ctx, favAppDataKey+uid, "1")
 }
 
 // dirAt prüft, dass rel im Hauptordner ein Ordner ist (kein Link).
@@ -211,6 +252,9 @@ func favoriteOf(r Root, rel string) Favorite {
 			if rel == d.Dir {
 				f.Key = d.Key
 			}
+		}
+		if rel == AppDataFolder {
+			f.Key = appDataKey
 		}
 	}
 	return f

@@ -1451,8 +1451,8 @@ components:
       properties:
         key:
           type: string
-          enum: [documents, downloads, gallery, media, backup]
-          description: Nur bei den Standardordnern auf der Systemplatte
+          enum: [documents, downloads, gallery, media, backup, appdata]
+          description: Nur bei den Standardordnern auf der Systemplatte (auch AppData)
         name: { type: string }
         path: { type: string }
     TrashRef:

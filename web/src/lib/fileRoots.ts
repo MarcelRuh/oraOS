@@ -22,6 +22,10 @@ export function rootFor(p: string, roots: Root[]): Root | undefined {
   return best
 }
 
+// storageRoots: die Hauptordner unter „Speicher“. Der alte App-Datenordner aus
+// oraOS 0.3 bleibt erreichbar (Pfade, Apps), steht aber nicht mehr in der Liste.
+export const storageRoots = (roots: Root[]) => roots.filter((r) => r.kind !== 'legacy')
+
 export function rootLabel(r: Root, t: T): string {
   if (r.kind === 'system') return t('Systemplatte', 'System disk')
   if (r.kind === 'legacy') return t('App-Daten (oraOS 0.3)', 'App data (oraOS 0.3)')
@@ -40,6 +44,7 @@ export const favLook: Record<FavKey, { icon: IconName; tone: string; de: string;
   gallery: { icon: 'image', tone: 'text-brand-500', de: 'Galerie', en: 'Gallery' },
   media: { icon: 'media', tone: 'text-ora-purple dark:text-[#a98bff]', de: 'Medien', en: 'Media' },
   backup: { icon: 'backup', tone: 'text-ora-green', de: 'Sicherungen', en: 'Backup' },
+  appdata: { icon: 'apps', tone: 'text-amber-500 dark:text-amber-300', de: 'AppData', en: 'AppData' },
 }
 
 // favView: so erscheint ein Favorit – Standardordner mit eigenem Symbol,
