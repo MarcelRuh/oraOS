@@ -1,0 +1,17 @@
+services:
+  app:
+    image: ghcr.io/aliasvault/aliasvault:0.32.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      HOSTNAME: localhost
+      PUBLIC_REGISTRATION_ENABLED: "true"
+      FORCE_HTTPS_REDIRECT: "false"
+      IP_LOGGING_ENABLED: "true"
+    ports:
+      - "${ORAOS_PORT_WEB}:443"
+    volumes:
+      - ${ORAOS_VOL_DATABASE}:/database
+      - ${ORAOS_VOL_LOGS}:/logs
+      - ${ORAOS_VOL_SECRETS}:/secrets
+      - ${ORAOS_VOL_CERTIFICATES}:/certificates

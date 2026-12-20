@@ -1,0 +1,25 @@
+id: aliasvault
+name: AliasVault
+version: 0.32.0-1
+category: [security]
+description:
+  de: Passwort-Manager mit eigenen E-Mail-Aliassen – Ende-zu-Ende verschlüsselt, mit Browser-Erweiterung und Handy-Apps.
+  en: Password manager with built-in email aliases – end-to-end encrypted, with browser extension and mobile apps.
+website: https://www.aliasvault.net
+web: {port: web, https: true}
+ports:
+  - name: web
+    container: 443
+    default: 7443
+    description: {de: Weboberfläche (HTTPS), en: Web interface (HTTPS)}
+volumes:
+  - name: database
+  - name: logs
+  - name: secrets
+  - name: certificates
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]
+notes:
+  de: Der erste Start dauert ein bis zwei Minuten. Danach unter der Weboberfläche ein Konto anlegen. Der Browser fragt einmal nach dem Zertifikat – das ist normal. E-Mail-Aliasse für fremde Absender brauchen eine eigene Domain und offene Mail-Ports.
+  en: The first start takes one to two minutes. Then create an account in the web interface. Your browser asks once about the certificate – that is expected. Email aliases for outside senders need your own domain and open mail ports.
