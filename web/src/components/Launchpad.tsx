@@ -1,5 +1,5 @@
-// Programme & Apps auf der Startseite: Launchpad mit Suche, Filter und frei anordnenbaren
-// Kacheln (Ziehen, langes Drücken, Pfeiltasten, A–Z). Die Reihenfolge speichert der Server
+// Apps auf der Startseite: Launchpad mit Suche und frei anordnenbaren Kacheln der
+// installierten Apps (die Systemprogramme liegen im Dock). Kacheln (Ziehen, langes Drücken, Pfeiltasten, A–Z). Die Reihenfolge speichert der Server
 // pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
@@ -10,13 +10,11 @@ import { useSession } from '../lib/session'
 import { Link, navigate } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { appsFor, type SystemApp } from '../lib/apps'
 import { Alert, Badge, Button, Input, cx } from './ui'
-import { AppTile, type TileColor } from './AppIcon'
+import { type TileColor } from './AppIcon'
 import { Icon } from './icons'
 
-type Filter = 'all' | 'sys' | 'app'
-type Item = { key: string; kind: 'sys' | 'app'; name: string; search: string[]; tile: TileColor; sys?: SystemApp; app?: S['App'] }
+type Item = { key: string; name: string; search: string[]; tile: TileColor; app: S['App'] }
 type Pos = { x: number; y: number }
 
 // Leuchten hinter der Kachel beim Überfahren – passend zur Kachelfarbe.
@@ -88,17 +86,14 @@ export function Launchpad() {
   const [arranging, setArranging] = useState(false)
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
   const [err, setErr] = useState('')
   const [live, setLive] = useState('')
   const arrangeId = useId()
   const hintId = useId()
 
   const items = useMemo<Item[]>(() => {
-    const sys: Item[] = appsFor(isAdmin).map((a) => ({ key: 'sys:' + a.path, kind: 'sys', name: t(a.de, a.en), search: [a.de, a.en, a.descDe, a.descEn], tile: a.tile, sys: a }))
-    const inst: Item[] = (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, kind: 'app', name: a.name, search: [a.name, a.catalogId ?? ''], tile: hashColor(a.name), app: a }))
-    return [...sys, ...inst]
-  }, [isAdmin, apps.data, t])
+    return (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, search: [a.name, a.catalogId ?? ''], tile: hashColor(a.name), app: a }))
+  }, [apps.data])
 
   const ordered = merge(items, local ?? saved.data?.order)
   const waiting = saved.loading || (isAdmin && apps.loading)
@@ -106,10 +101,8 @@ export function Launchpad() {
   const locked = waiting || (isAdmin && !apps.data)
   const q = search.trim().toLocaleLowerCase()
   const hit = (xs: string[]) => !q || xs.some((x) => x.toLocaleLowerCase().includes(q))
-  const visible = arranging ? ordered : ordered.filter((i) => (filter === 'all' || i.kind === filter) && hit(i.search))
-  const nSys = items.filter((i) => i.kind === 'sys').length
-  const nApp = items.length - nSys
-  const showAdd = isAdmin && !q && filter !== 'sys' && !arranging && !(filter === 'app' && nApp === 0)
+  const visible = arranging ? ordered : ordered.filter((i) => hit(i.search))
+  const showAdd = isAdmin && !q && !arranging
 
   /* ------------------------------------------------------------ Refs */
   const ulRef = useRef<HTMLUListElement>(null)
@@ -335,7 +328,6 @@ export function Launchpad() {
     if (locked) return
     snapshot()
     setSearch('')
-    setFilter('all')
     setArranging(true)
     if (fromButton) focusKey.current = ordered[0]?.key ?? null
     setLive(t('Anordnen aktiv. Ziehe Kacheln oder nutze die Pfeiltasten.', 'Arranging. Drag tiles or use the arrow keys.'))
@@ -375,8 +367,7 @@ export function Launchpad() {
   const openOnly = () => {
     if (visible.length !== 1) return
     const it = visible[0]
-    if (it.sys) navigate(it.sys.path)
-    else if (it.app?.state === 'running' && it.app.webUrl) window.open(it.app.webUrl, '_blank', 'noopener')
+    if (it.app.state === 'running' && it.app.webUrl) window.open(it.app.webUrl, '_blank', 'noopener')
     else navigate('/apps?view=installed')
   }
 
@@ -476,9 +467,9 @@ export function Launchpad() {
   /* ------------------------------------------------------------ Darstellung */
   const face = (it: Item) => {
     const a = it.app
-    const img = a ? appIconUrl(a) : ''
-    const st = a ? appState(a.state, t) : null
-    const open = !!a && a.state === 'running' && !!a.webUrl
+    const img = appIconUrl(a)
+    const st = appState(a.state, t)
+    const open = a.state === 'running' && !!a.webUrl
     return (
       <>
         <span
@@ -491,10 +482,7 @@ export function Launchpad() {
           )}
         />
         <span className={cx('relative', !arranging && 'transition-transform duration-300 ease-ora group-hover:-translate-y-1 group-hover:scale-[1.06]')}>
-          {it.sys ? (
-            <AppTile app={it.sys} size="lg" className="@3xl:size-18" />
-          ) : a ? (
-            <span className={cx('relative grid shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30', iconBox)}>
+          <span className={cx('relative grid shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30', iconBox)}>
               {img ? (
                 <img src={img} alt="" loading="lazy" draggable={false} className="size-full object-contain" />
               ) : (
@@ -502,8 +490,7 @@ export function Launchpad() {
               )}
               <span className={cx('absolute -right-1 -bottom-1 size-3.5 rounded-full ring-2 ring-white dark:ring-ink', stateDot[a.state])} />
               {a.updateAvailable && <span className="absolute -top-1 -left-1 size-3 rounded-full bg-ora-yellow ring-2 ring-white dark:ring-ink" />}
-            </span>
-          ) : null}
+          </span>
           {open && !arranging && (
             <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink/85 text-white opacity-0 ring-1 ring-white/25 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
               <Icon name="external" className="size-3" />
@@ -511,7 +498,7 @@ export function Launchpad() {
           )}
         </span>
         <span className={labelCls}>{it.name}</span>
-        {a && a.state !== 'running' && st && <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{st.text}</span>}
+        {a.state !== 'running' && <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{st.text}</span>}
       </>
     )
   }
@@ -541,15 +528,7 @@ export function Launchpad() {
       )
     }
     const cls = cx(tileCls, 'ora-press')
-    if (it.sys) {
-      return (
-        <Link to={it.sys.path} title={t(it.sys.descDe, it.sys.descEn)} className={cls} {...pressProps}>
-          {face(it)}
-        </Link>
-      )
-    }
     const a = it.app
-    if (!a) return null
     const st = appState(a.state, t)
     const upd = a.updateAvailable ? t(' – Update verfügbar', ' – update available') : ''
     if (a.state === 'running' && a.webUrl) {
@@ -565,12 +544,6 @@ export function Launchpad() {
       </Link>
     )
   }
-
-  const chips: { id: Filter; de: string; en: string; n: number }[] = [
-    { id: 'all', de: 'Alle', en: 'All', n: items.length },
-    { id: 'sys', de: 'Programme', en: 'Programs', n: nSys },
-    { id: 'app', de: 'Apps', en: 'Apps', n: nApp },
-  ]
 
   return (
     <section
@@ -602,7 +575,7 @@ export function Launchpad() {
           </span>
           <div className="min-w-0 flex-1">
             <h2 id="home-apps" className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-lg leading-tight font-bold">
-              {t('Programme & Apps', 'Programs & apps')}
+              {t('Apps', 'Apps')}
               <Badge>{items.length}</Badge>
             </h2>
             <p className="truncate text-xs text-stone-500 dark:text-stone-400">
@@ -638,16 +611,16 @@ export function Launchpad() {
           </div>
         </div>
 
-        {/* Suche und Filter */}
+        {/* Suche */}
         {!arranging && (
-          <div className="mt-4 flex flex-col gap-2 @xl:flex-row @xl:items-center">
-            <div className="relative min-w-0 flex-1">
+          <div className="mt-4">
+            <div className="relative min-w-0">
               <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-stone-400" />
               <Input
                 type="search"
                 value={search}
-                placeholder={t('Programme & Apps suchen …', 'Search programs & apps …')}
-                aria-label={t('Programme und Apps durchsuchen', 'Search programs and apps')}
+                placeholder={t('Apps suchen …', 'Search apps …')}
+                aria-label={t('Apps durchsuchen', 'Search apps')}
                 className="min-h-11! rounded-xl! pl-11 text-ellipsis"
                 onChange={(e) => {
                   snapshot()
@@ -665,28 +638,6 @@ export function Launchpad() {
                 }}
               />
             </div>
-            {isAdmin && (
-              <div role="group" aria-label={t('Anzeigen', 'Show')} className="flex shrink-0 gap-1 rounded-xl bg-stone-900/5 p-1 dark:bg-white/5">
-                {chips.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    aria-pressed={filter === c.id}
-                    onClick={() => {
-                      snapshot()
-                      setFilter(c.id)
-                    }}
-                    className={cx(
-                      'ora-press inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-brand-500 @xl:flex-none',
-                      filter === c.id ? 'bg-white text-ink shadow-sm dark:bg-white/15 dark:text-white' : 'text-stone-600 hover:text-ink dark:text-stone-300 dark:hover:text-white',
-                    )}
-                  >
-                    {t(c.de, c.en)}
-                    <span className={cx('text-xs tabular-nums', filter === c.id ? 'text-brand-600 dark:text-brand-300' : 'text-stone-400')}>{c.n}</span>
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         )}
 
@@ -718,7 +669,7 @@ export function Launchpad() {
           </ul>
         ) : visible.length === 0 && !showAdd ? (
           <div className="mt-4 rounded-xl border border-dashed border-stone-900/15 px-4 py-8 text-center text-sm text-stone-500 dark:border-white/15 dark:text-stone-400">
-            {filter === 'app' && nApp === 0 && !q ? (
+            {items.length === 0 && !q ? (
               <>
                 <p className="font-semibold text-ink dark:text-white">{t('Noch keine Apps installiert', 'No apps installed yet')}</p>
                 <Link to="/apps" className="mt-2 inline-flex items-center gap-1.5 font-semibold text-brand-700 hover:underline dark:text-brand-400">

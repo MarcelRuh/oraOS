@@ -1,5 +1,5 @@
 // Startseite: oben der Hero über die volle Breite, darunter links Speicher und Netzwerk,
-// rechts Programme & Apps (anordnbar) und Meldungen.
+// rechts die Apps (anordnbar; Programme liegen im Dock) bzw. für Benutzer ihre Freigaben.
 import type { ReactNode } from 'react'
 import type { S } from '../api/client'
 import { useApi } from '../lib/useApi'
@@ -7,8 +7,8 @@ import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
 import { Link } from '../lib/router'
-import { bytes, dateTime, duration, percent, rate } from '../lib/format'
-import { levelTone, poolHealth } from '../lib/labels'
+import { bytes, duration, percent, rate } from '../lib/format'
+import { poolHealth } from '../lib/labels'
 import { clock, longDate, useNow } from '../lib/useNow'
 import { Alert, Badge, Bar, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
@@ -286,36 +286,6 @@ function NetworkWidget({ live }: { live: Live }) {
 
 /* ---------------------------------------------------------------- Rechte Spalte unten */
 
-function NotificationsWidget() {
-  const { t, lang } = usePrefs()
-  const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=5')
-  useEvents(['notification'], () => void log.reload())
-  const list = log.data?.notifications ?? []
-  return (
-    <Widget title={t('Letzte Meldungen', 'Recent messages')} icon="bell" action={<WidgetLink to="/notifications">{t('Alle', 'All')}</WidgetLink>}>
-      {log.error && <Alert tone="crit">{log.error}</Alert>}
-      {log.data && list.length === 0 && <p className="text-sm text-stone-600 dark:text-stone-400">{t('Alles ruhig – keine Meldungen.', 'All quiet – no messages.')}</p>}
-      <ul className="divide-y divide-stone-900/10 dark:divide-white/[0.07]">
-        {list.map((n) => {
-          const tone = levelTone(n.level)
-          return (
-            <li key={n.id} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
-              <Icon name={tone === 'info' ? 'info' : 'alert'} className={cx('mt-0.5 size-5 shrink-0', tone === 'crit' ? 'text-red-600' : tone === 'warn' ? 'text-amber-600' : 'text-sky-600')} />
-              <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <span className="font-medium">{n.title}</span>
-                  <span className="text-xs text-stone-500">{dateTime(n.at, lang)}</span>
-                </p>
-                <p className="line-clamp-2 text-sm text-stone-600 dark:text-stone-400">{n.message}</p>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-    </Widget>
-  )
-}
-
 function MyShares() {
   const { t } = usePrefs()
   const shares = useApi<{ shares: S['Share'][] }>('/shares')
@@ -362,7 +332,7 @@ export function DashboardPage() {
         <div className="@container min-w-0 space-y-5 md:col-start-2 md:row-start-1">
           {isAdmin && <UpdateBanner />}
           <Launchpad />
-          {isAdmin ? <NotificationsWidget /> : <MyShares />}
+          {!isAdmin && <MyShares />}
         </div>
         <div className="min-w-0 space-y-5 md:col-start-1 md:row-start-1">
           {isAdmin && <StorageWidget />}
