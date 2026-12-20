@@ -33,6 +33,7 @@ tags:
   - name: shares
   - name: notify
   - name: apps
+  - name: backups
   - name: files
 paths:
   /health:
@@ -1038,6 +1039,119 @@ paths:
       responses:
         "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/backup:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [backups]
+      operationId: backupApp
+      summary: App sofort sichern (Compose-Projekt, Einstellungen und Daten als .tar.gz)
+      description: >-
+        Wartet, bis die Sicherung fertig ist. Ohne folder wird der Ordner aus dem Sicherungsplan genommen.
+        Mit stop wird eine laufende App für die Sicherung kurz angehalten.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { folder: { type: string, description: Ordner aus „Dateien“ }, stop: { type: boolean } } } } }
+      responses:
+        "200": { description: Gesichert, content: { application/json: { schema: { $ref: "#/components/schemas/AppBackupResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /app-backups:
+    get:
+      tags: [backups]
+      operationId: listAppBackups
+      summary: Sicherungen in einem Ordner (ohne folder der Ordner aus dem Sicherungsplan)
+      parameters:
+        - { name: folder, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folder, backups]
+                properties:
+                  folder: { type: string }
+                  backups: { type: array, items: { $ref: "#/components/schemas/AppBackupInfo" } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [backups]
+      operationId: deleteAppBackup
+      summary: Sicherung löschen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      parameters:
+        - { name: folder, in: query, schema: { type: string } }
+        - { name: file, in: query, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Gelöscht }
+        default: { $ref: "#/components/responses/Error" }
+  /app-backups/restore:
+    post:
+      tags: [backups]
+      operationId: restoreAppBackup
+      summary: App aus einer Sicherung wiederherstellen (auch wenn sie nicht mehr installiert ist)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [file], additionalProperties: false, properties: { folder: { type: string }, file: { type: string } } } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /app-backups/settings:
+    get:
+      tags: [backups]
+      operationId: getBackupSettings
+      summary: Sicherungsplan und letzter Lauf
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BackupSettings" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [backups]
+      operationId: saveBackupSettings
+      summary: Sicherungsplan speichern
+      description: webhook weglassen = unverändert, leer = entfernen. Die Adresse wird verschlüsselt gespeichert und nie zurückgegeben.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, time, keep]
+              properties:
+                enabled: { type: boolean }
+                folder: { type: string }
+                time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+                keep: { type: integer, minimum: 1, maximum: 365 }
+                stop: { type: boolean }
+                apps: { type: array, items: { type: string }, description: leer = alle Apps }
+                discord: { type: string, enum: [always, errors, "off"] }
+                webhook: { type: string, nullable: true }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/BackupSettings" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /app-backups/run:
+    post:
+      tags: [backups]
+      operationId: runBackups
+      summary: Sicherungsplan sofort ausführen (läuft im Hintergrund)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "202": { description: Gestartet }
+        default: { $ref: "#/components/responses/Error" }
+  /app-backups/test-webhook:
+    post:
+      tags: [backups]
+      operationId: testBackupWebhook
+      summary: Testnachricht an Discord (an die angegebene oder die gespeicherte Adresse)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { webhook: { type: string } } } } }
+      responses:
+        "204": { description: Gesendet }
+        default: { $ref: "#/components/responses/Error" }
   /apps/{id}/icon:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -1818,6 +1932,65 @@ components:
         expiresAt: { type: string, format: date-time }
         jobId: { type: string }
         error: { type: string }
+    AppBackupResult:
+      type: object
+      required: [app, name, file, size, warnings]
+      properties:
+        app: { type: string }
+        name: { type: string }
+        file: { type: string }
+        size: { type: integer, format: int64 }
+        warnings: { type: array, items: { type: string } }
+    AppBackupInfo:
+      type: object
+      required: [file, app, name, size, createdAt, installed]
+      properties:
+        file: { type: string }
+        app: { type: string }
+        name: { type: string }
+        version: { type: string }
+        custom: { type: boolean }
+        pool: { type: string }
+        hasData: { type: boolean }
+        size: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        installed: { type: boolean }
+    BackupSettings:
+      type: object
+      required: [enabled, folder, time, keep, stop, apps, discord, hasWebhook, timezone, nextRun, running]
+      properties:
+        enabled: { type: boolean }
+        folder: { type: string }
+        time: { type: string }
+        keep: { type: integer }
+        stop: { type: boolean }
+        apps: { type: array, items: { type: string } }
+        discord: { type: string, enum: [always, errors, "off"] }
+        hasWebhook: { type: boolean }
+        timezone: { type: string }
+        nextRun: { type: integer, format: int64, description: Unix-Zeit, 0 = kein Lauf geplant }
+        running: { type: boolean }
+        last:
+          nullable: true
+          type: object
+          properties:
+            lastRun: { type: integer, format: int64 }
+            scheduled: { type: boolean }
+            ok: { type: integer }
+            failed: { type: integer }
+            pruned: { type: integer }
+            error: { type: string }
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  app: { type: string }
+                  name: { type: string }
+                  ok: { type: boolean }
+                  file: { type: string }
+                  size: { type: integer, format: int64 }
+                  error: { type: string }
     Job:
       type: object
       required: [id, kind, state, progress, message, createdAt]

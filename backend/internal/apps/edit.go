@@ -164,15 +164,23 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 // Projektordner liegt.
 func (s *Service) editableFiles(app store.App) (string, string) {
 	dir := filepath.Join(s.Dir, app.ID)
-	if c, err := os.ReadFile(filepath.Join(dir, originalCompose)); err == nil {
-		env, _ := os.ReadFile(filepath.Join(dir, originalEnv))
+	return s.editableFrom(app, func(name string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(dir, name))
+	})
+}
+
+// editableFrom ist editableFiles mit einer eigenen Quelle für die
+// Projektdateien (z. B. aus einer Sicherung).
+func (s *Service) editableFrom(app store.App, read func(name string) ([]byte, error)) (string, string) {
+	if c, err := read(originalCompose); err == nil {
+		env, _ := read(originalEnv)
 		return string(c), string(env)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
+	raw, err := read("compose.yaml")
 	if err != nil {
 		return "", ""
 	}
-	envRaw, _ := os.ReadFile(filepath.Join(dir, ".env"))
+	envRaw, _ := read(".env")
 	if !app.Custom {
 		// Der Hinweis „wird überschrieben“ gilt nach dem Umwandeln in eine
 		// eigene App nicht mehr – darum hier weglassen.

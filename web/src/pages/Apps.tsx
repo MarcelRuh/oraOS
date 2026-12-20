@@ -16,12 +16,13 @@ import { JobProgress } from '../components/JobProgress'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
 import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
+import { Backups } from './apps/Backups'
 
 type App = S['App']
 type CatalogApp = S['CatalogApp']
 type ConfigPort = S['AppConfig']['ports'][number]
 type ConfigSetting = S['AppConfig']['settings'][number]
-type View = 'discover' | 'installed' | 'updates' | 'cat'
+type View = 'discover' | 'installed' | 'updates' | 'backups' | 'cat'
 type Cat = CatalogApp['category'][number]
 type EditTab = 'settings' | 'compose'
 
@@ -69,7 +70,7 @@ export function AppsPage() {
   const store = catalog.data?.apps ?? []
   const updates = installed.filter((a) => a.updateAvailable)
   const cats = CATS.filter((c) => store.some((a) => a.category.includes(c)))
-  const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : isCat(catQ) ? 'cat' : 'discover'
+  const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : viewQ === 'backups' ? 'backups' : isCat(catQ) ? 'cat' : 'discover'
   const cat = view === 'cat' ? (catQ as Cat) : undefined
   const instFor = (c: CatalogApp) => installed.find((a) => a.catalogId === c.id)
 
@@ -78,8 +79,8 @@ export function AppsPage() {
   const storeShown = store.filter((a) => (!cat || a.category.includes(cat)) && hit(a.name, a.description, a.descriptionEn))
   const appsShown = (view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId))
 
-  const title = view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
-  const shownCount = view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
+  const title = view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : view === 'backups' ? t('Sicherung', 'Backups') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
+  const shownCount = view === 'backups' ? undefined : view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
 
   const reload = () => {
     void apps.reload()
@@ -122,7 +123,7 @@ export function AppsPage() {
               <span className="hidden sm:inline">{t('Eigene App', 'Custom app')}</span>
             </Button>
           </div>
-          <div className="relative order-last w-full sm:order-none sm:w-64">
+          <div className={cx('relative order-last w-full sm:order-none sm:w-64', view === 'backups' && 'hidden')}>
             <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
             <Input
               type="search"
@@ -143,6 +144,7 @@ export function AppsPage() {
 
         <div className="scroll-thin @container min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-6xl space-y-6 p-4 @xl:p-6">
+            {view === 'backups' && <Backups apps={installed} onChanged={reload} />}
             {(view === 'installed' || view === 'updates') && (
               <>
                 {apps.loading && <Loading />}
@@ -254,6 +256,9 @@ function StoreSidebar({
         </li>
         <li>
           <NavItem to="/apps?view=updates" icon="download" tone="text-ora-cyan" label={t('Updates', 'Updates')} badge={updateCount > 0 ? String(updateCount) : undefined} active={view === 'updates'} onNav={onNav} />
+        </li>
+        <li>
+          <NavItem to="/apps?view=backups" icon="backup" tone="text-emerald-500 dark:text-emerald-400" label={t('Sicherung', 'Backups')} active={view === 'backups'} onNav={onNav} />
         </li>
       </ul>
 

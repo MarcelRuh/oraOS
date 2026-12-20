@@ -316,3 +316,77 @@ func TestEmail(t *testing.T) {
 		t.Fatal("keine Mail")
 	}
 }
+
+func TestValidDiscordWebhook(t *testing.T) {
+	for _, ok := range []string{
+		"https://discord.com/api/webhooks/123/abc-DEF_9",
+		"https://discordapp.com/api/webhooks/1/x",
+		"https://canary.discord.com/api/webhooks/1/x",
+	} {
+		if err := ValidDiscordWebhook(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"", "http://discord.com/api/webhooks/1/x", "https://evil.com/api/webhooks/1/x",
+		"https://discord.com.evil.com/api/webhooks/1/x", "https://user@discord.com/api/webhooks/1/x",
+		"https://discord.com:8443/api/webhooks/1/x", "https://discord.com/api/webhooks/abc/x",
+		"https://discord.com/api/webhooks/1/x/extra", "https://discord.com/api/webhooks/1/x?wait=true",
+		"https://discord.com/api/webhooks/1/../../users", "https://discord.com/api/webhooks/1/x y",
+		"https://127.0.0.1/api/webhooks/1/x",
+	} {
+		if err := ValidDiscordWebhook(bad); err == nil {
+			t.Errorf("%q angenommen", bad)
+		}
+	}
+}
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSendDiscord(t *testing.T) {
+	s, _ := setup(t)
+	var got map[string]any
+	s.HTTP = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "discord.com" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("Anfrage %s %v", r.URL, r.Header)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+	})}
+	fields := make([]DiscordField, 30)
+	for i := range fields {
+		fields[i] = DiscordField{Name: "App", Value: ""}
+	}
+	const hook = "https://discord.com/api/webhooks/123/geheimesToken"
+	if err := s.SendDiscord(context.Background(), hook, Warning, "Sicherung mit Fehlern", "@everyone Text", fields); err != nil {
+		t.Fatal(err)
+	}
+	embeds, _ := got["embeds"].([]any)
+	if len(embeds) != 1 {
+		t.Fatalf("embeds = %v", got)
+	}
+	e := embeds[0].(map[string]any)
+	if fs, _ := e["fields"].([]any); len(fs) != 25 {
+		t.Errorf("%d Felder", len(fs))
+	}
+	if am, _ := got["allowed_mentions"].(map[string]any); am == nil {
+		t.Error("Erwähnungen nicht abgeschaltet")
+	}
+
+	// Fehler dürfen das Token nicht enthalten.
+	s.HTTP = &http.Client{Transport: rtFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("connection refused")
+	})}
+	err := s.SendDiscord(context.Background(), hook, Info, "t", "x", nil)
+	if err == nil || strings.Contains(err.Error(), "geheimesToken") {
+		t.Errorf("Fehler = %v", err)
+	}
+	s.HTTP = &http.Client{Transport: rtFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(`{"message":"Unknown Webhook"}`)), Header: http.Header{}}, nil
+	})}
+	if err := s.SendDiscord(context.Background(), hook, Info, "t", "x", nil); err == nil || strings.Contains(err.Error(), "geheimesToken") {
+		t.Errorf("404: %v", err)
+	}
+}

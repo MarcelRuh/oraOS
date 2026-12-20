@@ -459,6 +459,8 @@ func (s *Service) Recover(ctx context.Context) error {
 			}
 		}
 	}
+	s.recoverRestores(ctx)
+	s.recoverBackupStops(ctx)
 	return nil
 }
 
@@ -1868,16 +1870,33 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 	if err != nil {
 		return restore(err)
 	}
-	version := app.Version
 	progress(0.15, "Einstellungen werden geschrieben …")
+	version, err := s.rebuild(ctx, a, app, dir)
+	if err != nil {
+		return restore(err)
+	}
+	if err := s.deploy(ctx, app.ID, "app.update", progress); err != nil {
+		return restore(err)
+	}
+	if err := s.Store.SetAppVersion(ctx, app.ID, version); err != nil {
+		return err
+	}
+	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+}
+
+// rebuild schreibt die Dateien einer installierten App neu und prüft sie wie
+// bei der Installation (Compose-Richtlinie, Ports). Eigene Apps nutzen ihre
+// compose.yaml und .env, Katalog-Apps werden aus dem Katalog erzeugt. Liefert
+// die Version, die danach läuft.
+func (s *Service) rebuild(ctx context.Context, a plans.Actor, app store.App, dir string) (string, error) {
 	if app.Custom {
 		p, err := s.project(app.ID)
 		if err != nil {
-			return restore(err)
+			return "", err
 		}
 		raw, err := os.ReadFile(p.File())
 		if err != nil {
-			return restore(svc.Conflict("app_files_missing", "Die Compose-Datei dieser App fehlt. Bitte die App entfernen und neu einrichten."))
+			return "", svc.Conflict("app_files_missing", "Die Compose-Datei dieser App fehlt. Bitte die App entfernen und neu einrichten.")
 		}
 		// Eigene Angaben aus .env übernehmen (ältere Fassungen haben keine).
 		userEnv := map[string]string{}
@@ -1888,45 +1907,35 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		}
 		ports, err := s.renderCustom(ctx, a, app, raw, userEnv, dir)
 		if err != nil {
-			return restore(err)
+			return "", err
 		}
-		if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
-			return restore(err)
-		}
-	} else {
-		cat, err := s.catalog()
-		if err != nil {
-			return restore(err)
-		}
-		m, ok := cat.Get(app.CatalogID)
-		if !ok {
-			return restore(svc.Conflict("app_not_in_catalog", "Diese App gibt es nicht mehr im Katalog."))
-		}
-		// Neue Ports aus einer neueren Katalog-Version ergänzen.
-		ports, err := s.updatePorts(ctx, m, app)
-		if err != nil {
-			return restore(err)
-		}
-		app.Ports = ports
-		if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
-			return restore(err)
-		}
-		pol, err := s.renderCatalog(ctx, m, app, dir)
-		if err == nil {
-			err = s.verify(ctx, app.ID, pol, ports)
-		}
-		if err != nil {
-			return restore(err)
-		}
-		version = m.Version
+		return app.Version, s.Store.UpdateAppPorts(ctx, app.ID, ports)
 	}
-	if err := s.deploy(ctx, app.ID, "app.update", progress); err != nil {
-		return restore(err)
+	cat, err := s.catalog()
+	if err != nil {
+		return "", err
 	}
-	if err := s.Store.SetAppVersion(ctx, app.ID, version); err != nil {
-		return err
+	m, ok := cat.Get(app.CatalogID)
+	if !ok {
+		return "", svc.Conflict("app_not_in_catalog", "Diese App gibt es nicht mehr im Katalog.")
 	}
-	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+	// Neue Ports aus einer neueren Katalog-Version ergänzen.
+	ports, err := s.updatePorts(ctx, m, app)
+	if err != nil {
+		return "", err
+	}
+	app.Ports = ports
+	if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
+		return "", err
+	}
+	pol, err := s.renderCatalog(ctx, m, app, dir)
+	if err == nil {
+		err = s.verify(ctx, app.ID, pol, ports)
+	}
+	if err != nil {
+		return "", err
+	}
+	return m.Version, nil
 }
 
 // updatePorts behält die bisherigen Ports und verteilt neue.

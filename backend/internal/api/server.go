@@ -20,6 +20,7 @@ import (
 	"oraos/internal/accounts"
 	"oraos/internal/apps"
 	"oraos/internal/auth"
+	"oraos/internal/backup"
 	"oraos/internal/disks"
 	"oraos/internal/events"
 	"oraos/internal/files"
@@ -66,6 +67,8 @@ type Deps struct {
 	Sampler *system.Sampler
 	Updater *system.Updater
 	Backups *system.Backups
+	// AppBackups: Sicherungsplan für Apps (Ordner, Uhrzeit, Discord).
+	AppBackups *backup.Scheduler
 	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
 	Hub *events.Hub
 	// Web liefert die Weboberfläche aus (alles außerhalb von /api/).
@@ -194,6 +197,14 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/apps/{id}", s.admin(s.handleApp))
 	s.handle("DELETE /api/v1/apps/{id}", s.admin(s.limited(s.execLimit, s.handleRemoveApp)))
 	s.handle("POST /api/v1/apps/{id}/actions", s.admin(s.limited(s.execLimit, s.handleAppAction)))
+	s.handle("POST /api/v1/apps/{id}/backup", s.admin(s.limited(s.execLimit, s.handleBackupApp)))
+	s.handle("GET /api/v1/app-backups", s.admin(s.handleListAppBackups))
+	s.handle("DELETE /api/v1/app-backups", s.admin(s.limited(s.writeLimit, s.handleDeleteAppBackup)))
+	s.handle("POST /api/v1/app-backups/restore", s.admin(s.limited(s.execLimit, s.handleRestoreAppBackup)))
+	s.handle("GET /api/v1/app-backups/settings", s.admin(s.handleBackupSettings))
+	s.handle("PUT /api/v1/app-backups/settings", s.admin(s.limited(s.writeLimit, s.handleSaveBackupSettings)))
+	s.handle("POST /api/v1/app-backups/run", s.admin(s.limited(s.execLimit, s.handleRunBackups)))
+	s.handle("POST /api/v1/app-backups/test-webhook", s.admin(s.limited(s.writeLimit, s.handleTestBackupWebhook)))
 	s.handle("GET /api/v1/apps/{id}/logs", s.admin(s.handleAppLogs))
 	s.handle("GET /api/v1/apps/{id}/icon", s.admin(s.handleInstalledAppIcon))
 	s.handle("GET /api/v1/apps/{id}/config", s.admin(s.handleAppConfig))

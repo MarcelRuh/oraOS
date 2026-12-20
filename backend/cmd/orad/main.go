@@ -33,6 +33,7 @@ import (
 	"oraos/internal/api"
 	"oraos/internal/apps"
 	"oraos/internal/auth"
+	"oraos/internal/backup"
 	"oraos/internal/config"
 	"oraos/internal/disks"
 	"oraos/internal/events"
@@ -269,6 +270,7 @@ func run(args []string) int {
 		KeyPath:  filepath.Join(cfg.DataDir, "secret.key"),
 		HTTP:     &http.Client{Timeout: 20 * time.Second},
 		Hostname: hostname}
+	backupSched := &backup.Scheduler{Store: st, Apps: appsSvc, Notify: notifySvc, Log: log, Events: hub}
 
 	if err := shareSvc.Apply(ctx); err != nil {
 		log.Warn("Freigaben konnten beim Start nicht geschrieben werden", "err", err)
@@ -296,6 +298,7 @@ func run(args []string) int {
 	go authMgr.RunSetupCode(ctx, time.Minute)
 	go purgeLoop(ctx, st, log, 10*time.Minute)
 	go storageSvc.RunScheduler(ctx, notifySvc)
+	go backupSched.Run(ctx)
 	go sampler.Run(ctx, 2*time.Second, hub.Count)
 	if !cfg.Dev && cfg.UpdateCheck {
 		// Einmal am Tag nach einer neuen Version suchen (nur die öffentliche
@@ -314,26 +317,27 @@ func run(args []string) int {
 	}()
 
 	apiSrv := api.New(api.Deps{
-		Log:      log,
-		Store:    st,
-		Auth:     authMgr,
-		Plans:    planSvc,
-		Disks:    scanner,
-		SMART:    smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel),
-		Run:      runner,
-		Storage:  storageSvc,
-		Accounts: accountSvc,
-		Shares:   shareSvc,
-		Notify:   notifySvc,
-		Apps:     appsSvc,
-		Files:    filesSvc,
-		System:   sysSvc,
-		Sampler:  sampler,
-		Updater:  updater,
-		Backups:  backups,
-		Hub:      hub,
-		Web:      webui.Handler(webui.FS()),
-		Spec:     apispec.Spec,
+		Log:        log,
+		Store:      st,
+		Auth:       authMgr,
+		Plans:      planSvc,
+		Disks:      scanner,
+		SMART:      smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel),
+		Run:        runner,
+		Storage:    storageSvc,
+		Accounts:   accountSvc,
+		Shares:     shareSvc,
+		Notify:     notifySvc,
+		Apps:       appsSvc,
+		Files:      filesSvc,
+		System:     sysSvc,
+		Sampler:    sampler,
+		Updater:    updater,
+		Backups:    backups,
+		AppBackups: backupSched,
+		Hub:        hub,
+		Web:        webui.Handler(webui.FS()),
+		Spec:       apispec.Spec,
 	})
 	srv := &http.Server{
 		Addr:              cfg.Listen,

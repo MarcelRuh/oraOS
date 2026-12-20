@@ -992,6 +992,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apps/{id}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * App sofort sichern (Compose-Projekt, Einstellungen und Daten als .tar.gz)
+         * @description Wartet, bis die Sicherung fertig ist. Ohne folder wird der Ordner aus dem Sicherungsplan genommen. Mit stop wird eine laufende App für die Sicherung kurz angehalten.
+         */
+        post: operations["backupApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app-backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sicherungen in einem Ordner (ohne folder der Ordner aus dem Sicherungsplan) */
+        get: operations["listAppBackups"];
+        put?: never;
+        post?: never;
+        /** Sicherung löschen */
+        delete: operations["deleteAppBackup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app-backups/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** App aus einer Sicherung wiederherstellen (auch wenn sie nicht mehr installiert ist) */
+        post: operations["restoreAppBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app-backups/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sicherungsplan und letzter Lauf */
+        get: operations["getBackupSettings"];
+        /**
+         * Sicherungsplan speichern
+         * @description webhook weglassen = unverändert, leer = entfernen. Die Adresse wird verschlüsselt gespeichert und nie zurückgegeben.
+         */
+        put: operations["saveBackupSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app-backups/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sicherungsplan sofort ausführen (läuft im Hintergrund) */
+        post: operations["runBackups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app-backups/test-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Testnachricht an Discord (an die angegebene oder die gespeicherte Adresse) */
+        post: operations["testBackupWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/{id}/icon": {
         parameters: {
             query?: never;
@@ -1699,6 +1811,64 @@ export interface components {
             expiresAt: string;
             jobId?: string;
             error?: string;
+        };
+        AppBackupResult: {
+            app: string;
+            name: string;
+            file: string;
+            /** Format: int64 */
+            size: number;
+            warnings: string[];
+        };
+        AppBackupInfo: {
+            file: string;
+            app: string;
+            name: string;
+            version?: string;
+            custom?: boolean;
+            pool?: string;
+            hasData?: boolean;
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            createdAt: string;
+            installed: boolean;
+        };
+        BackupSettings: {
+            enabled: boolean;
+            folder: string;
+            time: string;
+            keep: number;
+            stop: boolean;
+            apps: string[];
+            /** @enum {string} */
+            discord: "always" | "errors" | "off";
+            hasWebhook: boolean;
+            timezone: string;
+            /**
+             * Format: int64
+             * @description Unix-Zeit
+             */
+            nextRun: number;
+            running: boolean;
+            last?: {
+                /** Format: int64 */
+                lastRun?: number;
+                scheduled?: boolean;
+                ok?: number;
+                failed?: number;
+                pruned?: number;
+                error?: string;
+                items?: {
+                    app?: string;
+                    name?: string;
+                    ok?: boolean;
+                    file?: string;
+                    /** Format: int64 */
+                    size?: number;
+                    error?: string;
+                }[];
+            } | null;
         };
         Job: {
             id: string;
@@ -4105,6 +4275,214 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backupApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Ordner aus „Dateien“ */
+                    folder?: string;
+                    stop?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Gesichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppBackupResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAppBackups: {
+        parameters: {
+            query?: {
+                folder?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        folder: string;
+                        backups: components["schemas"]["AppBackupInfo"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAppBackup: {
+        parameters: {
+            query: {
+                folder?: string;
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gelöscht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreAppBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    folder?: string;
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Auftrag gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    folder?: string;
+                    time: string;
+                    keep: number;
+                    stop?: boolean;
+                    /** @description leer = alle Apps */
+                    apps?: string[];
+                    /** @enum {string} */
+                    discord?: "always" | "errors" | "off";
+                    webhook?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    runBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testBackupWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    webhook?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Gesendet */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
