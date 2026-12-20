@@ -576,13 +576,13 @@ function DockItem({
       <span
         aria-hidden="true"
         className={cx(
-          'absolute -bottom-1.5 h-0.5 rounded-full transition-[width,background-color,box-shadow] duration-300',
-          active ? 'ora-fill w-5 shadow-[0_0_8px_rgb(255_0_110/0.9)]' : running ? 'w-1.5 bg-ora-cyan shadow-[0_0_6px_rgb(0_180_216/0.9)]' : 'w-0 bg-transparent',
+          'absolute -bottom-1.5 h-1 rounded-full transition-[width,background-color] duration-300',
+          active ? 'w-5 bg-stone-700 dark:bg-stone-200' : running ? 'w-1 bg-stone-500 dark:bg-stone-400' : 'w-0 bg-transparent',
         )}
       />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 rounded-sm bg-stone-900/90 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white opacity-0 shadow-lg ring-1 ring-ora-purple/40 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 dark:bg-card/95 dark:shadow-[0_0_16px_-4px_rgb(131_56_236/0.6)]"
+        className="pointer-events-none absolute -top-11 left-1/2 -translate-x-1/2 rounded-sm bg-stone-900/90 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white opacity-0 shadow-lg ring-1 ring-white/10 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 dark:bg-stone-800/95"
       >
         {label}
       </span>
@@ -607,14 +607,14 @@ function Dock({ current, open, onLauncher }: { current?: string; open: Map<strin
   const { isAdmin } = useSession()
   return (
     <nav aria-label={t('Dock', 'Dock')} className="relative z-20 hidden shrink-0 justify-center px-3 pt-2 pb-3 md:flex">
-      <ul className="glass flex items-end gap-1.5 rounded-xl p-2 dark:shadow-[0_0_40px_-12px_rgb(131_56_236/0.55)]">
+      <ul className="glass flex items-end gap-1.5 rounded-xl p-2">
         <li>
           <DockItem tile={{ icon: 'grid', tile: 'graphite' }} label={t('Alle Programme', 'All programs')} onClick={onLauncher} />
         </li>
         <li>
           <DockItem tile={desktopApp} label={t('Schreibtisch', 'Desktop')} to="/" active={!current} />
         </li>
-        <li aria-hidden="true" className="mx-1 h-10 w-px self-center bg-stone-900/15 dark:bg-linear-to-b dark:from-transparent dark:via-ora-purple/60 dark:to-transparent" />
+        <li aria-hidden="true" className="mx-1 h-10 w-px self-center bg-stone-900/15 dark:bg-white/15" />
         {appsFor(isAdmin).map((a) => (
           <li key={a.path}>
             <DockItem tile={a} label={t(a.de, a.en)} to={open.get(a.path) ?? a.path} active={current === a.path} running={open.has(a.path)} />
@@ -635,7 +635,7 @@ function MobileDock({ current, open, onLauncher }: { current?: string; open: Map
   const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium'
   const on = 'text-brand-600 dark:text-brand-300'
   const off = 'text-stone-600 dark:text-stone-400'
-  const mark = <span aria-hidden="true" className="ora-fill absolute top-0 h-0.5 w-8 rounded-full shadow-[0_0_10px_rgb(255_0_110/0.9)]" />
+  const mark = <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-current" />
   return (
     <nav aria-label={t('Hauptnavigation', 'Main navigation')} className="relative z-20 shrink-0 border-t border-white/50 bg-white/70 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 md:hidden dark:border-ora-purple/20 dark:bg-ink/85">
       <ul className="flex">

@@ -436,12 +436,12 @@
   }
 }
 
-/* App-Kachel: Grafik (SVG/Bild) mit leichtem Neon-Schein, folgt der Form */
+/* App-Kachel: Grafik (SVG/Bild) mit dezentem Schatten, folgt der Form – kein Leuchten */
 @utility app-tile {
   display: inline-block;
-  filter: drop-shadow(0 2px 4px rgb(10 10 15 / 0.35));
+  filter: drop-shadow(0 1px 2px rgb(10 10 15 / 0.25));
   &:where(.dark, .dark *) {
-    filter: drop-shadow(0 0 6px rgb(131 56 236 / 0.35)) drop-shadow(0 4px 8px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.45));
   }
 }
 
