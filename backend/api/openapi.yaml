@@ -2101,7 +2101,7 @@ components:
         source: { type: string, examples: [zfs, smart, apps, system] }
     CatalogApp:
       type: object
-      required: [id, name, description, descriptionEn, category, version, ports, settings, memoryMB, supported, installed]
+      required: [id, name, description, descriptionEn, category, version, ports, settings, memoryMB, supported, installed, variables, hostNetwork]
       properties:
         id: { type: string, examples: [jellyfin] }
         name: { type: string }
@@ -2121,6 +2121,11 @@ components:
         memoryMB: { type: integer, description: Empfohlener Arbeitsspeicher in MB (0 = keine Angabe) }
         supported: { type: boolean, description: Läuft auf diesem Gerät (Prozessor-Architektur) }
         installed: { type: boolean }
+        variables:
+          type: array
+          description: "Umgebungsvariablen des Hauptdienstes aus dem Katalog (für das Formular beim Installieren); locked = setzt oraOS selbst"
+          items: { $ref: "#/components/schemas/AppEnvVar" }
+        hostNetwork: { type: boolean, description: App nutzt das Netzwerk des Hosts – keine zusätzlichen Ports }
     CatalogPort:
       type: object
       required: [name, title, titleEn, container, default, suggested, protocol, web, fixed, link]
@@ -2188,6 +2193,7 @@ components:
         pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte" }
         ports: { type: object, additionalProperties: { type: integer } }
         settings: { type: object, additionalProperties: { type: string } }
+        extra: { $ref: "#/components/schemas/AppExtraInput" }
     CustomAppInstall:
       type: object
       required: [name, compose, pool]
@@ -2281,14 +2287,15 @@ components:
       properties:
         ports: { type: object, additionalProperties: { type: integer } }
         settings: { type: object, additionalProperties: { type: string } }
-        extra:
-          type: object
-          description: "Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps); fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles"
-          additionalProperties: false
-          properties:
-            ports: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraPort" } }
-            folders: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraFolder" } }
-            env: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/AppEnvVar" } }
+        extra: { $ref: "#/components/schemas/AppExtraInput" }
+    AppExtraInput:
+      type: object
+      description: "Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps). Beim Bearbeiten: fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles"
+      additionalProperties: false
+      properties:
+        ports: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraPort" } }
+        folders: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraFolder" } }
+        env: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/AppEnvVar" } }
     JobStarted:
       type: object
       required: [jobId, job]

@@ -163,6 +163,11 @@ type CatalogApp struct {
 	MemoryMB      int              `json:"memoryMB"`
 	Supported     bool             `json:"supported"`
 	Installed     bool             `json:"installed"`
+	// Variables sind die Umgebungsvariablen des Hauptdienstes aus dem
+	// Katalog (locked = setzt oraOS selbst), HostNetwork: keine
+	// zusätzlichen Ports möglich – beides für das Formular beim Installieren.
+	Variables   []EnvVar `json:"variables"`
+	HostNetwork bool     `json:"hostNetwork"`
 }
 
 // Link ist eine Adresse, unter der die App erreichbar ist.
@@ -211,6 +216,9 @@ type InstallInput struct {
 	Pool      string            `json:"pool"`
 	Ports     map[string]int    `json:"ports"`
 	Settings  map[string]string `json:"settings"`
+	// Extra sind zusätzliche Ports, Ordner und Variablen aus dem Formular
+	// (wie beim Bearbeiten, optional).
+	Extra *ExtraInput `json:"extra,omitempty"`
 }
 
 // CustomInput ist die Eingabe für eine eigene App.
@@ -494,6 +502,10 @@ func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
 			Category: m.Category, Version: m.Version, Website: m.Website, MemoryMB: m.Requirements.MemoryMB,
 			Supported: archSupported(m), Installed: installed[m.ID],
 			Ports: []CatalogPort{}, Settings: []CatalogSetting{},
+			Variables: catalogEnv(m.Compose), HostNetwork: m.Requirements.HostNetwork,
+		}
+		if ca.Variables == nil {
+			ca.Variables = []EnvVar{}
 		}
 		ca.Notes, ca.NotesEn = localized(m.Notes)
 		// Vorschläge innerhalb einer App dürfen sich nicht überschneiden.
@@ -1033,19 +1045,31 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	if err := s.acquire(m.ID, "install"); err != nil {
 		return store.Job{}, err
 	}
-	app, err := s.prepareInstall(ctx, m, in)
+	ov := &override{}
+	if in.Extra != nil {
+		if ov, err = s.buildOverride(ctx, m, in.Extra); err != nil {
+			s.release(m.ID)
+			return store.Job{}, userErr(err)
+		}
+	}
+	app, err := s.prepareInstall(ctx, m, in, ov.extraPortMap())
 	if err != nil {
 		s.release(m.ID)
 		return store.Job{}, userErr(err)
 	}
-	s.audit(ctx, a, JobInstall, "started", map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports})
+	details := map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports}
+	if !ov.empty() {
+		details["folders"], details["variables"] = len(ov.Folders), sortedKeys(ov.Env)
+	}
+	s.audit(ctx, a, JobInstall, "started", details)
 	s.publish(app.ID)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runInstall(ctx, a, m, app, progress)
+		return nil, s.runInstall(ctx, a, m, app, ov, progress)
 	}, "Die Installation hat nicht geklappt. Details stehen im Systemprotokoll.")
 }
 
-func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInput) (store.App, error) {
+// extra sind die zusätzlichen Ports aus dem Formular (siehe extraKey).
+func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInput, extra map[string]int) (store.App, error) {
 	if _, err := s.Store.AppByID(ctx, m.ID); err == nil {
 		return store.App{}, svc.Conflict("app_installed", "Diese App ist schon installiert.")
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -1062,7 +1086,7 @@ func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInp
 	if in.Ports == nil {
 		in.Ports = map[string]int{}
 	}
-	ports, err := pp.assign(m, in.Ports)
+	ports, err := pp.assignAll(m, in.Ports, extra)
 	if err != nil {
 		return store.App{}, err
 	}
@@ -1097,7 +1121,8 @@ func (s *Service) failApp(id, msg string) {
 	}
 }
 
-func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, progress progressFn) error {
+// ov sind die Änderungen aus dem Formular (leer: keine).
+func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ov *override, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
@@ -1105,6 +1130,11 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 		return err
 	}
 	progress(0.15, "Einstellungen werden geschrieben …")
+	// Immer schreiben: Reste einer früheren Installation dürfen nicht mitwirken.
+	if err := s.saveOverride(app.ID, ov); err != nil {
+		s.abortInstall(app.ID)
+		return err
+	}
 	pol, err := s.renderCatalog(ctx, m, app, dir)
 	if err == nil {
 		err = s.verify(ctx, app.ID, pol, app.Ports)

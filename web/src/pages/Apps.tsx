@@ -1,7 +1,7 @@
 // App-Store: Apps entdecken und installieren, installierte Apps steuern,
 // eigene Compose-Apps. Aufbau wie Dateien: Seitenleiste (Bereiche und
 // Kategorien), Kopfzeile mit Suche, Inhalt.
-import { useId, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
@@ -9,23 +9,22 @@ import { usePrefs } from '../lib/prefs'
 import { navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Select, Tabs, TextArea, TextField, Toggle } from '../components/ui'
+import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Tabs, TextArea, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { JobProgress } from '../components/JobProgress'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
 import { FolderField } from '../components/FolderPicker'
+import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraFolderRow, VarRow, StoragePicker } from './apps/form'
+import { CustomModal } from './apps/CustomForm'
 
-type T = (de: string, en: string) => string
 type App = S['App']
 type CatalogApp = S['CatalogApp']
 type ConfigPort = S['AppConfig']['ports'][number]
 type ConfigSetting = S['AppConfig']['settings'][number]
 type View = 'discover' | 'installed' | 'updates' | 'cat'
-
-// Speicherort „Systemplatte“ (statt eines ZFS-Pools), siehe apps.SystemDisk im Backend.
-const SYSTEM_DISK = '@system'
 type Cat = CatalogApp['category'][number]
+type EditTab = 'settings' | 'compose'
 
 const catLook: Record<Cat, { de: string; en: string; icon: IconName; tone: string }> = {
   media: { de: 'Filme & Musik', en: 'Media', icon: 'media', tone: 'text-brand-500' },
@@ -650,203 +649,6 @@ function RemoveModal({ app, onClose, onJob, onDone }: { app: S['App']; onClose: 
   )
 }
 
-const portOk = (v: string) => /^\d+$/.test(v) && Number(v) >= 1024 && Number(v) <= 65535
-
-type EditTab = 'settings' | 'compose'
-
-function EditSection({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="space-y-3">
-      <div>
-        <h3 className="text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{title}</h3>
-        {hint && <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">{hint}</p>}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-// Zusätzliche Ports, Ordner und Variablen im Formular. Zeilen vom Server
-// bekommen feste ids (p0, f0, v0 …), neue Zeilen fortlaufende (n1, n2 …).
-type XPort = { id: string; container: string; host: string; protocol: 'tcp' | 'udp' }
-type XFolder = { id: string; folder: string; path: string; readOnly: boolean }
-type XVar = { id: string; key: string; value: string; catalog: boolean; locked: boolean }
-type Extras = { ports: XPort[]; folders: XFolder[]; vars: XVar[] }
-type RowErrors = Record<string, Record<string, string>>
-
-let rowSeq = 0
-const newRowId = () => `n${++rowSeq}`
-const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
-const SYSTEM_PATH = /^\/(proc|sys|dev)(\/|$)|^\/(etc|bin|sbin|lib|usr|boot)$/
-const numIn = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 65535
-const cleanPath = (p: string) => p.trim().replace(/\/+/g, '/').replace(/(.)\/$/, '$1')
-const blankVar = (v: XVar) => !v.catalog && v.key.trim() === '' && v.value === ''
-const MAX_EXTRA_PORTS = 20
-const MAX_EXTRA_FOLDERS = 20
-const MAX_VARS = 100
-
-function extrasFrom(c: S['AppConfig']): Extras {
-  return {
-    ports: (c.extraPorts ?? []).map((p, i) => ({ id: `p${i}`, container: String(p.container), host: String(p.host), protocol: p.protocol === 'udp' ? 'udp' : 'tcp' })),
-    folders: (c.extraFolders ?? []).map((f, i) => ({ id: `f${i}`, folder: f.folder, path: f.path, readOnly: !!f.readOnly })),
-    vars: (c.variables ?? []).map((v, i) => ({ id: `v${i}`, key: v.key, value: v.value, catalog: !!v.catalog, locked: !!v.locked })),
-  }
-}
-
-// Vergleichswert ohne ids – so zählt nur, was sich wirklich geändert hat.
-const extrasKey = (x: Extras) =>
-  JSON.stringify([
-    x.ports.map((p) => [p.container.trim(), p.host.trim(), p.protocol]),
-    x.folders.map((f) => [f.folder, cleanPath(f.path), f.readOnly]),
-    x.vars.filter((v) => !blankVar(v)).map((v) => [v.key.trim(), v.value]),
-  ])
-
-// Prüft die Zeilen wie der Server (der prüft danach noch belegte Pfade und
-// Ports auf dem Rechner). taken = Host-Ports der festen Anschlüsse.
-function extrasErrors(x: Extras, taken: string[], t: T): RowErrors {
-  const out: RowErrors = {}
-  const add = (id: string, field: string, msg: string) => {
-    out[id] ??= {}
-    out[id][field] ??= msg
-  }
-  const twice = t('Doppelt eingetragen.', 'Listed twice.')
-  const hosts = new Set(taken)
-  const conts = new Set<string>()
-  for (const p of x.ports) {
-    const h = p.host.trim()
-    const cn = p.container.trim()
-    if (!numIn(h)) add(p.id, 'host', t('Zahl von 1 bis 65535', 'Number from 1 to 65535'))
-    else if (hosts.has(`${Number(h)}/${p.protocol}`)) add(p.id, 'host', t('Dieser Port ist schon vergeben.', 'This port is already in use.'))
-    else hosts.add(`${Number(h)}/${p.protocol}`)
-    if (!numIn(cn)) add(p.id, 'container', t('Zahl von 1 bis 65535', 'Number from 1 to 65535'))
-    else if (conts.has(`${Number(cn)}/${p.protocol}`)) add(p.id, 'container', twice)
-    else conts.add(`${Number(cn)}/${p.protocol}`)
-  }
-  const paths = new Set<string>()
-  for (const f of x.folders) {
-    if (!f.folder) add(f.id, 'folder', t('Bitte einen Ordner auswählen.', 'Please choose a folder.'))
-    const p = cleanPath(f.path)
-    if (!p.startsWith('/') || /[\s:'"$\\]/.test(p) || p.length > 200) add(f.id, 'path', t('Beginnt mit /, ohne Leerzeichen und ohne : $ \' " \\', 'Starts with /, without spaces or : $ \' " \\'))
-    else if (p === '/' || SYSTEM_PATH.test(p)) add(f.id, 'path', t('Dieser Pfad ist für das System reserviert.', 'This path is reserved for the system.'))
-    else if (paths.has(p)) add(f.id, 'path', twice)
-    else paths.add(p)
-  }
-  const keys = new Set<string>()
-  for (const v of x.vars) {
-    if (blankVar(v)) continue
-    const k = v.key.trim()
-    if (!v.catalog && !ENV_KEY.test(k)) add(v.id, 'key', t('Buchstaben, Ziffern und _, nicht mit einer Ziffer am Anfang.', 'Letters, digits and _, not starting with a digit.'))
-    else if (keys.has(k)) add(v.id, 'key', twice)
-    else keys.add(k)
-    if (v.value.length > 4096) add(v.id, 'value', t('Höchstens 4096 Zeichen.', 'At most 4096 characters.'))
-  }
-  return out
-}
-
-const rowCls = 'rounded-lg bg-stone-50/80 p-3 ring-1 ring-stone-200/90 dark:bg-white/[0.025] dark:ring-white/[0.07]'
-
-function AddRow({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className="ora-press flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-ora-purple/40 px-3 py-2.5 text-sm font-medium text-brand-700 hover:bg-ora-purple/10 disabled:opacity-50 sm:w-auto sm:justify-start dark:text-brand-400"
-    >
-      <Icon name="plus" className="size-4" />
-      {label}
-    </button>
-  )
-}
-
-// Karte für eine zusätzliche Zeile: Titel links, Entfernen rechts – so bleibt
-// der Knopf auch auf dem Handy oben und nimmt keine eigene Zeile ein.
-function RowCard({ title, removeLabel, onRemove, children }: { title: string; removeLabel: string; onRemove: () => void; children: React.ReactNode }) {
-  return (
-    <div className={cx(rowCls, 'space-y-2.5')}>
-      <div className="-my-1 -mr-1.5 flex items-center justify-between gap-2">
-        <span className="truncate text-xs font-semibold text-stone-600 dark:text-stone-300">{title}</span>
-        <IconButton icon="trash" label={removeLabel} className="shrink-0 hover:text-red-600 dark:hover:text-red-400" onClick={onRemove} />
-      </div>
-      {children}
-    </div>
-  )
-}
-
-function ExtraPortRow({ row, n, err, onChange, onRemove, t }: { row: XPort; n: number; err?: Record<string, string>; onChange: (r: XPort) => void; onRemove: () => void; t: T }) {
-  const id = useId()
-  return (
-    <RowCard title={t(`Zusätzlicher Port ${n}`, `Additional port ${n}`)} removeLabel={t(`Zusätzlichen Port ${n} entfernen`, `Remove additional port ${n}`)} onRemove={onRemove}>
-      <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[1fr_1fr_8rem]">
-        <TextField label={t('Am Rechner', 'On the host')} inputMode="numeric" placeholder="8080" value={row.host} error={err?.host} onChange={(e) => onChange({ ...row, host: e.target.value })} />
-        <TextField label={t('Im Container', 'In the container')} inputMode="numeric" placeholder="80" value={row.container} error={err?.container} onChange={(e) => onChange({ ...row, container: e.target.value })} />
-        <div className="col-span-2 sm:col-span-1">
-          <Field label={t('Protokoll', 'Protocol')} htmlFor={id}>
-            <Select id={id} value={row.protocol} onChange={(e) => onChange({ ...row, protocol: e.target.value === 'udp' ? 'udp' : 'tcp' })}>
-              <option value="tcp">TCP</option>
-              <option value="udp">UDP</option>
-            </Select>
-          </Field>
-        </div>
-      </div>
-    </RowCard>
-  )
-}
-
-function ExtraFolderRow({ row, n, err, onChange, onRemove, t }: { row: XFolder; n: number; err?: Record<string, string>; onChange: (r: XFolder) => void; onRemove: () => void; t: T }) {
-  return (
-    <RowCard title={t(`Zusätzlicher Ordner ${n}`, `Additional folder ${n}`)} removeLabel={t(`Zusätzlichen Ordner ${n} entfernen`, `Remove additional folder ${n}`)} onRemove={onRemove}>
-      <FolderField label={t('Ordner aus „Dateien“', 'Folder from “Files”')} empty={t('Noch kein Ordner gewählt', 'No folder chosen yet')} value={row.folder} error={err?.folder} onChange={(v) => onChange({ ...row, folder: v })} />
-      <div className="grid items-start gap-3 sm:grid-cols-[1fr_auto]">
-        <TextField
-          label={t('Pfad im Container', 'Path in the container')}
-          placeholder="/media"
-          autoComplete="off"
-          spellCheck={false}
-          className="font-mono"
-          value={row.path}
-          error={err?.path}
-          onChange={(e) => onChange({ ...row, path: e.target.value })}
-        />
-        <div className="sm:pt-8">
-          <Toggle checked={row.readOnly} onChange={(v) => onChange({ ...row, readOnly: v })} label={t('Nur lesen', 'Read only')} />
-        </div>
-      </div>
-    </RowCard>
-  )
-}
-
-function VarRow({ row, err, onChange, onRemove, t }: { row: XVar; err?: Record<string, string>; onChange: (r: XVar) => void; onRemove: () => void; t: T }) {
-  if (row.catalog) {
-    return (
-      <TextField
-        label={row.key}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={row.locked}
-        hint={row.locked ? t('Setzt oraOS selbst – nicht änderbar.', 'Set by oraOS – cannot be changed.') : undefined}
-        value={row.value}
-        error={err?.value}
-        onChange={(e) => onChange({ ...row, value: e.target.value })}
-      />
-    )
-  }
-  return (
-    <div className="sm:col-span-2">
-      <RowCard
-        title={t('Eigene Variable', 'Own variable')}
-        removeLabel={row.key.trim() ? t(`Variable ${row.key.trim()} entfernen`, `Remove variable ${row.key.trim()}`) : t('Variable entfernen', 'Remove variable')}
-        onRemove={onRemove}
-      >
-        <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
-          <TextField label={t('Name', 'Name')} placeholder="MEINE_VARIABLE" autoComplete="off" spellCheck={false} className="font-mono" value={row.key} error={err?.key} onChange={(e) => onChange({ ...row, key: e.target.value })} />
-          <TextField label={t('Wert', 'Value')} autoComplete="off" spellCheck={false} value={row.value} error={err?.value} onChange={(e) => onChange({ ...row, value: e.target.value })} />
-        </div>
-      </RowCard>
-    </div>
-  )
-}
-
 // Eine installierte App bearbeiten: Einstellungen (Ordner, Werte, Ports und
 // Variablen – auch zusätzliche) oder direkt die Compose-Datei samt .env.
 // Gespeichert wird der offene Reiter; danach startet die App neu.
@@ -947,6 +749,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
           </>
         ) : (
           <>
+            <RowsHint show={view === 'settings' && extrasChanged && !extrasOk} t={t} />
             <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" icon="check" busy={busy} disabled={!canSave} onClick={() => void save()}>
               {view === 'compose' && !custom ? t('Als eigene App speichern', 'Save as custom app') : t('Speichern und neu starten', 'Save and restart')}
@@ -1158,22 +961,51 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
   const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
   const [ports, setPorts] = useState<Record<string, string>>(() => Object.fromEntries(app.ports.filter((p) => !p.fixed).map((p) => [p.name, String(p.suggested || p.default)])))
   const [settings, setSettings] = useState<Record<string, string>>(() => Object.fromEntries(app.settings.filter((s) => !s.generate).map((s) => [s.key, s.default])))
+  const [xs, setXs] = useState<Extras>(() => ({
+    ports: [],
+    folders: [],
+    vars: (app.variables ?? []).map((v, i) => ({ id: `v${i}`, key: v.key, value: v.value, catalog: true, locked: !!v.locked })),
+  }))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [jobId, setJobId] = useState('')
   const [done, setDone] = useState<boolean | null>(null)
 
-  const allOk = Object.values(ports).every(portOk) && app.settings.filter((s) => s.required && !s.generate).every((s) => (settings[s.key] ?? '').trim() !== '') && pool !== ''
+  const folders = app.settings.filter((s) => s.type === 'folder')
+  const values = app.settings.filter((s) => !s.generate && s.type !== 'folder')
+  const portVal = (p: CatalogApp['ports'][number]) => (p.fixed ? String(p.default) : (ports[p.name] ?? ''))
+  const taken = app.ports.filter((p) => portOk(portVal(p)) || p.fixed).map((p) => `${Number(portVal(p))}/${p.protocol}`)
+  const xErr = extrasErrors(xs, taken, t)
+  const catalogVars = xs.vars.filter((v) => v.catalog)
+  const ownVars = xs.vars.filter((v) => !v.catalog)
+  const editX = (f: (x: Extras) => Extras) => setXs((x) => f(x))
+
+  const allOk =
+    pool !== '' &&
+    app.ports.every((p) => p.fixed || portOk(portVal(p))) &&
+    values.filter((s) => s.required).every((s) => (settings[s.key] ?? '').trim() !== '') &&
+    Object.keys(xErr).length === 0
 
   const run = async () => {
     setBusy(true)
     setErr('')
     try {
+      const base = new Map((app.variables ?? []).map((v) => [v.key, v.value]))
+      const env = xs.vars
+        .filter((v) => !v.locked && !blankVar(v) && (!v.catalog || base.get(v.key) !== v.value))
+        .map((v) => ({ key: v.key.trim(), value: v.value }))
       const body: S['AppInstall'] = {
         catalogId: app.id,
         pool,
         ports: Object.fromEntries(Object.entries(ports).map(([k, v]) => [k, Number(v)])),
         settings: Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== '')),
+      }
+      if (xs.ports.length + xs.folders.length + env.length > 0) {
+        body.extra = {
+          ports: xs.ports.map((p) => ({ container: Number(p.container.trim()), host: Number(p.host.trim()), protocol: p.protocol })),
+          folders: xs.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
+          env,
+        }
       }
       const r = await api.post<S['JobStarted']>('/apps', body)
       setJobId(r.jobId)
@@ -1192,14 +1024,18 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
       title={t(`${app.name} installieren`, `Install ${app.name}`)}
       footer={
         jobId ? (
-          <Button variant={done ? 'primary' : 'secondary'} onClick={() => {
-            if (done) onDone()
-            onClose()
-          }}>
+          <Button
+            variant={done ? 'primary' : 'secondary'}
+            onClick={() => {
+              if (done) onDone()
+              onClose()
+            }}
+          >
             {t('Schließen', 'Close')}
           </Button>
         ) : (
           <>
+            <RowsHint show={Object.keys(xErr).length > 0} t={t} />
             <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" icon="download" busy={busy} disabled={!allOk} onClick={() => void run()}>
               {t('Installieren', 'Install')}
@@ -1234,218 +1070,123 @@ function InstallModal({ app, pools, onClose, onDone }: { app: S['CatalogApp']; p
           </div>
           <p className="text-sm text-stone-600 dark:text-stone-400">{describe(app, lang)}</p>
           {(lang === 'en' ? app.notesEn : app.notes) && <Alert tone="info">{lang === 'en' ? app.notesEn : app.notes}</Alert>}
-          <StoragePicker id="app-pool" pools={pools} value={pool} onChange={setPool} />
-          {app.settings.filter((s) => s.type === 'folder').map((s) => (
-            <FolderField
-              key={s.key}
-              label={t(s.title, s.titleEn)}
-              empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
-              hint={t('Optional: z. B. deinen Medien-Ordner aus „Dateien“ wählen, damit die App ihn nutzt.', 'Optional: e.g. choose your media folder from “Files” so the app uses it.')}
-              value={settings[s.key] ?? ''}
-              onChange={(v) => setSettings({ ...settings, [s.key]: v })}
-            />
-          ))}
-          {app.settings.filter((s) => !s.generate && s.type !== 'folder').map((s) => (
-            <TextField
-              key={s.key}
-              label={t(s.title, s.titleEn) + (s.required ? '' : t(' (optional)', ' (optional)'))}
-              type={s.type === 'password' ? 'password' : s.type === 'number' ? 'number' : 'text'}
-              autoComplete={s.type === 'password' ? 'new-password' : 'off'}
-              value={settings[s.key] ?? ''}
-              onChange={(e) => setSettings({ ...settings, [s.key]: e.target.value })}
-            />
-          ))}
-          {app.settings.some((s) => s.generate) && <p className="text-xs text-stone-500">{t('Interne Passwörter erzeugt oraOS automatisch und sicher.', 'oraOS generates internal passwords automatically and securely.')}</p>}
-          {app.ports.some((p) => !p.fixed) && (
-            <Details summary={t('Erweitert: Anschlüsse (Ports)', 'Advanced: ports')}>
+          <EditSection title={t('Speicherort', 'Storage')}>
+            <StoragePicker id="app-pool" pools={pools} value={pool} onChange={setPool} />
+          </EditSection>
+          <EditSection title={t('Ordner', 'Folders')} hint={t('Ordner aus „Dateien“, die die App sieht. Ohne Auswahl bekommt sie einen eigenen Ordner bei den App-Daten.', 'Folders from “Files” that the app can see. Without a choice it gets its own folder in the app data.')}>
+            {folders.map((s) => (
+              <FolderField
+                key={s.key}
+                label={t(s.title, s.titleEn)}
+                empty={t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
+                value={settings[s.key] ?? ''}
+                onChange={(v) => setSettings({ ...settings, [s.key]: v })}
+              />
+            ))}
+            {xs.folders.map((f, i) => (
+              <ExtraFolderRow
+                key={f.id}
+                row={f}
+                n={i + 1}
+                err={xErr[f.id]}
+                t={t}
+                onChange={(r) => editX((x) => ({ ...x, folders: x.folders.map((o) => (o.id === r.id ? r : o)) }))}
+                onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
+              />
+            ))}
+            {xs.folders.length < MAX_EXTRA_FOLDERS && (
+              <AddRow label={t('Ordner hinzufügen', 'Add folder')} onClick={() => editX((x) => ({ ...x, folders: [...x.folders, { id: newRowId(), folder: '', path: '', readOnly: false }] }))} />
+            )}
+          </EditSection>
+          {(values.length > 0 || app.settings.some((s) => s.generate)) && (
+            <EditSection title={t('Werte', 'Values')}>
+              {values.map((s) => (
+                <TextField
+                  key={s.key}
+                  label={t(s.title, s.titleEn) + (s.required ? '' : t(' (optional)', ' (optional)'))}
+                  type={s.type === 'password' ? 'password' : s.type === 'number' ? 'number' : 'text'}
+                  autoComplete={s.type === 'password' ? 'new-password' : 'off'}
+                  value={settings[s.key] ?? ''}
+                  onChange={(e) => setSettings({ ...settings, [s.key]: e.target.value })}
+                />
+              ))}
+              {app.settings.some((s) => s.generate) && <p className="text-xs text-stone-500 dark:text-stone-400">{t('Interne Passwörter erzeugt oraOS automatisch und sicher.', 'oraOS generates internal passwords automatically and securely.')}</p>}
+            </EditSection>
+          )}
+          <EditSection
+            title={t('Anschlüsse (Ports)', 'Ports')}
+            hint={app.hostNetwork ? undefined : t('Links der Port am Rechner, rechts der Port in der App.', 'Host port on the left, the app’s port on the right.')}
+          >
+            {app.ports.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-2">
-                {app.ports.filter((p) => !p.fixed).map((p) => (
+                {app.ports.map((p) => (
                   <TextField
                     key={p.name}
                     label={`${t(p.title, p.titleEn)} (${p.protocol.toUpperCase()})`}
-                    hint={p.takenBy ? t(`Standard ${p.default} ist belegt von ${p.takenBy}`, `Default ${p.default} is used by ${p.takenBy}`) : undefined}
+                    hint={
+                      p.fixed
+                        ? t('Fest vorgegeben', 'Fixed')
+                        : p.takenBy
+                          ? t(`Standard ${p.default} ist belegt von ${p.takenBy}`, `Default ${p.default} is used by ${p.takenBy}`)
+                          : p.web
+                            ? t('Über diesen Port öffnest du die App.', 'You open the app on this port.')
+                            : undefined
+                    }
                     inputMode="numeric"
-                    value={ports[p.name] ?? ''}
+                    disabled={p.fixed}
+                    value={portVal(p)}
                     onChange={(e) => setPorts({ ...ports, [p.name]: e.target.value })}
-                    error={ports[p.name] && !portOk(ports[p.name]) ? t('Zahl zwischen 1024 und 65535', 'Number between 1024 and 65535') : undefined}
+                    error={!p.fixed && !portOk(portVal(p)) ? t('Zahl zwischen 1024 und 65535', 'Number between 1024 and 65535') : undefined}
                   />
                 ))}
               </div>
-            </Details>
-          )}
-          <ErrorText error={err} />
-        </>
-      )}
-    </Modal>
-  )
-}
-
-// appSlug macht aus einem Projekt- oder Dateinamen einen gültigen App-Namen.
-function appSlug(v: string): string {
-  const s = v
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^[^a-z]+/, '')
-    .replace(/-+/g, '-')
-    .slice(0, 31)
-    .replace(/-+$/, '')
-  return s.length >= 2 ? s : ''
-}
-
-// composeName liest „name:“ aus einer Compose-Datei, sonst den Dateinamen.
-function composeName(text: string, file = ''): string {
-  const m = /^name:\s*["']?([^"'#\s]+)/m.exec(text)
-  if (m && !m[1].includes('$')) return appSlug(m[1])
-  const base = file.replace(/\.(ya?ml)$/i, '')
-  return /^(docker-)?compose$/i.test(base) ? '' : appSlug(base)
-}
-
-function CustomModal({ pools, onClose, onDone }: { pools: string[]; onClose: () => void; onDone: () => void }) {
-  const { t } = usePrefs()
-  const [name, setName] = useState('')
-  const [compose, setCompose] = useState('')
-  const [env, setEnv] = useState('')
-  const [pool, setPool] = useState(pools[0] ?? SYSTEM_DISK)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const [jobId, setJobId] = useState('')
-  const [done, setDone] = useState<boolean | null>(null)
-  const ok = /^[a-z][a-z0-9-]{1,30}$/.test(name) && compose.trim() !== '' && pool !== ''
-  // Datei aus dem Rechner laden (Compose bis 64 KB, .env bis 32 KB).
-  const load = async (f: File | undefined, max: number, set: (v: string) => void) => {
-    if (!f) return
-    if (f.size > max) {
-      setErr(t(`Die Datei ${f.name} ist zu groß.`, `The file ${f.name} is too large.`))
-      return
-    }
-    setErr('')
-    const text = await f.text()
-    set(text)
-    return text
-  }
-  const run = async () => {
-    setBusy(true)
-    setErr('')
-    try {
-      const r = await api.post<S['JobStarted']>('/apps/custom', { name, compose, env, pool })
-      setJobId(r.jobId)
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Modal
-      open
-      wide
-      onClose={onClose}
-      title={t('Eigene App installieren', 'Install custom app')}
-      footer={
-        jobId ? (
-          <Button onClick={() => {
-            if (done) onDone()
-            onClose()
-          }}>{t('Schließen', 'Close')}</Button>
-        ) : (
-          <>
-            <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-            <Button variant="primary" busy={busy} disabled={!ok} onClick={() => void run()}>
-              {t('Installieren', 'Install')}
-            </Button>
-          </>
-        )
-      }
-    >
-      {jobId ? (
-        <JobProgress jobId={jobId} onDone={(v) => setDone(v)} />
-      ) : (
-        <>
-          <Alert tone="warn">{t('Für Fortgeschrittene: oraOS prüft die Datei auf gefährliche Einstellungen (z. B. vollen Systemzugriff) und lehnt sie dann ab.', 'For advanced users: oraOS checks the file for dangerous settings (e.g. full system access) and rejects them.')}</Alert>
-          <TextField
-            label={t('Name', 'Name')}
-            hint={t('Kleinbuchstaben, Ziffern und -, 2–31 Zeichen.', 'Lowercase letters, digits and -, 2–31 characters.')}
-            value={name}
-            maxLength={31}
-            onChange={(e) => setName(e.target.value.toLowerCase())}
-          />
-          <StoragePicker id="custom-pool" pools={pools} value={pool} onChange={setPool} />
-          <Field label={t('Compose-Datei hochladen (optional)', 'Upload compose file (optional)')} htmlFor="custom-compose-file">
-            <Input
-              id="custom-compose-file"
-              type="file"
-              accept=".yml,.yaml,text/yaml,application/x-yaml"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                void load(f, 64 << 10, setCompose).then((text) => {
-                  if (text !== undefined && name === '') setName(composeName(text, f?.name))
-                })
-              }}
-            />
-          </Field>
-          <Field
-            label="docker-compose.yml"
-            htmlFor="custom-compose"
-            hint={t(
-              'Ordner wie ./config, /DATA/AppData/… oder /opt/… legt oraOS in den AppData-Ordner der App. Vorbelegt: TZ, PUID, PGID, AppID, ORAOS_DATA.',
-              'Folders like ./config, /DATA/AppData/… or /opt/… are placed in the app’s AppData folder. Preset: TZ, PUID, PGID, AppID, ORAOS_DATA.',
             )}
-          >
-            <TextArea
-              id="custom-compose"
-              rows={14}
-              spellCheck={false}
-              className="font-mono text-xs"
-              value={compose}
-              onChange={(e) => setCompose(e.target.value)}
-              onBlur={() => {
-                if (name === '') setName(composeName(compose))
-              }}
-            />
-          </Field>
-          <Details summary={t('Variablen (.env)', 'Variables (.env)')}>
-            <div className="space-y-3 pt-2">
-              <Input id="custom-env-file" type="file" accept=".env,text/plain" aria-label={t('.env-Datei hochladen', 'Upload .env file')} onChange={(e) => void load(e.target.files?.[0], 32 << 10, setEnv)} />
-              <TextArea
-                id="custom-env"
-                rows={6}
-                spellCheck={false}
-                className="font-mono text-xs"
-                placeholder={'DB_PASSWORD=geheim\nPUID=1000'}
-                aria-label={t('Inhalt der .env-Datei', 'Contents of the .env file')}
-                value={env}
-                onChange={(e) => setEnv(e.target.value)}
+            {xs.ports.map((p, i) => (
+              <ExtraPortRow
+                key={p.id}
+                row={p}
+                n={i + 1}
+                err={xErr[p.id]}
+                t={t}
+                onChange={(r) => editX((x) => ({ ...x, ports: x.ports.map((o) => (o.id === r.id ? r : o)) }))}
+                onRemove={() => editX((x) => ({ ...x, ports: x.ports.filter((o) => o.id !== p.id) }))}
               />
-              <p className="text-xs text-stone-500">{t('Eine Variable je Zeile (KEY=wert). Gilt für ${VAR} in der Datei und für env_file: .env.', 'One variable per line (KEY=value). Used for ${VAR} in the file and for env_file: .env.')}</p>
-            </div>
-          </Details>
+            ))}
+            {app.hostNetwork ? (
+              <p className="text-sm text-stone-500 dark:text-stone-400">
+                {t('Diese App nutzt das Netzwerk des Rechners direkt – alle ihre Ports sind ohne Freigabe erreichbar.', 'This app uses the host network directly – all its ports are reachable without mapping.')}
+              </p>
+            ) : (
+              xs.ports.length < MAX_EXTRA_PORTS && (
+                <AddRow label={t('Port hinzufügen', 'Add port')} onClick={() => editX((x) => ({ ...x, ports: [...x.ports, { id: newRowId(), container: '', host: '', protocol: 'tcp' }] }))} />
+              )
+            )}
+          </EditSection>
+          <EditSection
+            title={t('Umgebungsvariablen', 'Environment variables')}
+            hint={t('Werte, die die App beim Start bekommt. Eigene Variablen kommen dazu.', 'Values the app gets at start-up. Your own variables are added.')}
+          >
+            {catalogVars.length + ownVars.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[...catalogVars, ...ownVars].map((v) => (
+                  <VarRow
+                    key={v.id}
+                    row={v}
+                    err={xErr[v.id]}
+                    t={t}
+                    onChange={(r) => editX((x) => ({ ...x, vars: x.vars.map((o) => (o.id === r.id ? r : o)) }))}
+                    onRemove={() => editX((x) => ({ ...x, vars: x.vars.filter((o) => o.id !== v.id) }))}
+                  />
+                ))}
+              </div>
+            )}
+            {xs.vars.length < MAX_VARS && (
+              <AddRow label={t('Variable hinzufügen', 'Add variable')} onClick={() => editX((x) => ({ ...x, vars: [...x.vars, { id: newRowId(), key: '', value: '', catalog: false, locked: false }] }))} />
+            )}
+          </EditSection>
           <ErrorText error={err} />
         </>
       )}
     </Modal>
-  )
-}
-
-// Auswahl, wo die App ihre Daten ablegt: ein Speicher-Pool oder die Systemplatte.
-function StoragePicker({ id, pools, value, onChange }: { id: string; pools: string[]; value: string; onChange: (v: string) => void }) {
-  const { t } = usePrefs()
-  const options = [...pools, SYSTEM_DISK]
-  return (
-    <>
-      <Field label={t('Daten speichern auf', 'Store data on')} htmlFor={id}>
-        <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-          {options.map((p) => (
-            <option key={p} value={p}>
-              {p === SYSTEM_DISK ? t('Systemplatte', 'System disk') : p}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      {value === SYSTEM_DISK && (
-        <p className="text-xs text-stone-500">
-          {t('Auf der Systemplatte gibt es keine Schnappschüsse und keine Ausfallsicherheit – für wichtige Daten besser einen Speicher-Pool nutzen.', 'The system disk has no snapshots and no redundancy – better use a storage pool for important data.')}
-        </p>
-      )}
-    </>
   )
 }

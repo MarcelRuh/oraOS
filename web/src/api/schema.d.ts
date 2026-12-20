@@ -2007,6 +2007,10 @@ export interface components {
             /** @description Läuft auf diesem Gerät (Prozessor-Architektur) */
             supported: boolean;
             installed: boolean;
+            /** @description Umgebungsvariablen des Hauptdienstes aus dem Katalog (für das Formular beim Installieren); locked = setzt oraOS selbst */
+            variables: components["schemas"]["AppEnvVar"][];
+            /** @description App nutzt das Netzwerk des Hosts – keine zusätzlichen Ports */
+            hostNetwork: boolean;
         };
         CatalogPort: {
             name: string;
@@ -2091,6 +2095,7 @@ export interface components {
             settings?: {
                 [key: string]: string;
             };
+            extra?: components["schemas"]["AppExtraInput"];
         };
         CustomAppInstall: {
             name: string;
@@ -2164,12 +2169,13 @@ export interface components {
             settings?: {
                 [key: string]: string;
             };
-            /** @description Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps); fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles */
-            extra?: {
-                ports?: components["schemas"]["AppExtraPort"][];
-                folders?: components["schemas"]["AppExtraFolder"][];
-                env?: components["schemas"]["AppEnvVar"][];
-            };
+            extra?: components["schemas"]["AppExtraInput"];
+        };
+        /** @description Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps). Beim Bearbeiten: fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles */
+        AppExtraInput: {
+            ports?: components["schemas"]["AppExtraPort"][];
+            folders?: components["schemas"]["AppExtraFolder"][];
+            env?: components["schemas"]["AppEnvVar"][];
         };
         JobStarted: {
             jobId: string;

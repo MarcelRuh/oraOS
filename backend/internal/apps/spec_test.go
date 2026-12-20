@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -187,5 +188,101 @@ func TestEditCatalogExtras(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.s.Dir, "adguardhome", overrideFile)); !os.IsNotExist(err) {
 		t.Errorf("%s nach Umwandeln noch da: %v", overrideFile, err)
+	}
+}
+
+func TestInstallWithExtras(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	host := filepath.Join(e.tmp, "host", "DATA")
+	media := filepath.Join(host, "Media")
+	if err := os.MkdirAll(media, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Folder = func(_ context.Context, p string) (string, error) {
+		h := filepath.Join(e.tmp, "host", p)
+		if fi, err := os.Stat(h); err != nil || !fi.IsDir() {
+			return "", errors.New("fehlt")
+		}
+		return h, nil
+	}
+	e.s.FolderRoots = func(context.Context) []string { return []string{host} }
+
+	// Der Katalog liefert die Variablen für das Formular.
+	cat, err := e.s.Catalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vars []EnvVar
+	for _, c := range cat {
+		if c.Variables == nil {
+			t.Errorf("%s: Variables ist nil", c.ID)
+		}
+		if c.ID == "adguardhome" {
+			vars = c.Variables
+		}
+	}
+	tz := slices.IndexFunc(vars, func(v EnvVar) bool { return v.Key == "TZ" })
+	if tz < 0 || !vars[tz].Locked || !vars[tz].Catalog {
+		t.Fatalf("Variablen = %+v", vars)
+	}
+
+	// Ungültige Formularwerte: abgelehnt, nichts angelegt.
+	for name, c := range map[string]struct {
+		in   ExtraInput
+		code int
+	}{
+		"tz":      {ExtraInput{Env: []EnvVar{{Key: "TZ", Value: "Europe/Berlin"}}}, 400},
+		"belegt":  {ExtraInput{Folders: []ExtraFolder{{Folder: "/DATA/Media", Path: "/opt/adguardhome/work"}}}, 400},
+		"fehlt":   {ExtraInput{Folders: []ExtraFolder{{Folder: "/DATA/Fehlt", Path: "/x"}}}, 400},
+		"doppelt": {ExtraInput{Ports: []ExtraPort{{Container: 80, Host: 18001}, {Container: 80, Host: 18002}}}, 400},
+	} {
+		in := c.in
+		_, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "adguardhome", Pool: "tank", Settings: settingsFor["adguardhome"], Extra: &in})
+		if status(err) != c.code {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := e.s.Store.AppByID(ctx, "adguardhome"); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("%s: App angelegt (%v)", name, err)
+		}
+	}
+
+	// Reste einer früheren Installation wirken nicht mit.
+	if err := os.MkdirAll(filepath.Join(e.s.Dir, "adguardhome"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.s.Dir, "adguardhome", overrideFile), []byte(`{"env":{"ALT":"1"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	extra := &ExtraInput{
+		Ports:   []ExtraPort{{Container: 8443, Host: 18443}},
+		Folders: []ExtraFolder{{Folder: "/DATA/Media", Path: "/media", ReadOnly: true}},
+		Env:     append(slices.Clone(vars), EnvVar{Key: "GRUSS", Value: "hallo"}),
+	}
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "adguardhome", Pool: "tank", Settings: settingsFor["adguardhome"], Extra: extra}))
+	a := e.app(t, "adguardhome")
+	if a.State != StateRunning || a.Ports["extra-8443"] != 18443 {
+		t.Fatalf("App = %+v", a)
+	}
+	b, _ := os.ReadFile(filepath.Join(e.s.Dir, "adguardhome", "compose.yaml"))
+	for _, want := range []string{"18443:8443/tcp", media + ":/media:ro", "GRUSS: hallo"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%q fehlt:\n%s", want, b)
+		}
+	}
+	if strings.Contains(string(b), "ALT") {
+		t.Errorf("Rest der alten Installation in compose.yaml:\n%s", b)
+	}
+	cfg, _ := e.s.Config(ctx, admin, "adguardhome")
+	if len(cfg.ExtraPorts) != 1 || len(cfg.ExtraFolders) != 1 {
+		t.Errorf("Config = %+v", cfg)
+	}
+
+	// Der Zusatz-Port ist danach belegt.
+	in := ExtraInput{Ports: []ExtraPort{{Container: 80, Host: 18443}}}
+	_, err = e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank", Settings: settingsFor["jellyfin"], Extra: &in})
+	if status(err) != 409 {
+		t.Errorf("Port belegt: %v", err)
 	}
 }
