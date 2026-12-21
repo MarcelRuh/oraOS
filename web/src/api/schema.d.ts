@@ -605,6 +605,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/home/icons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigene Kachelbilder (eigener Benutzer)
+         * @description Zuordnung Kachel-Schlüssel ("app:<id>" oder "link:<id>") → Bild als data:-Adresse (PNG, JPEG oder WebP).
+         */
+        get: operations["getHomeIcons"];
+        /** Eigenes Bild einer Kachel setzen oder entfernen (leeres image) */
+        put: operations["setHomeIcon"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home/folders": {
         parameters: {
             query?: never;
@@ -1644,6 +1665,22 @@ export interface components {
              * @example http://192.168.1.1
              */
             url: string;
+        };
+        HomeIcons: {
+            /**
+             * @example {
+             *       "app:jellyfin": "data:image/webp;base64,UklGR..."
+             *     }
+             */
+            icons: {
+                [key: string]: string;
+            };
+        };
+        HomeIconRequest: {
+            /** @example app:jellyfin */
+            key: string;
+            /** @description data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen */
+            image: string;
         };
         HomeDock: {
             custom: boolean;
@@ -3764,6 +3801,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDock"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHomeIcons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeIcons"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setHomeIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeIconRequest"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeIcons"];
                 };
             };
             default: components["responses"]["Error"];

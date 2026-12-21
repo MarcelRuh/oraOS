@@ -15,6 +15,13 @@ const imageLogos: [string, string][] = [
   ['syncthing', 'syncthing'],
   ['vaultwarden', 'vaultwarden'],
   ['adguard', 'adguardhome'],
+  ['plex', 'plex'],
+  ['radarr', 'radarr'],
+  ['sonarr', 'sonarr'],
+  ['prowlarr', 'prowlarr'],
+  ['seerr', 'seerr'],
+  ['profilarr', 'profilarr'],
+  ['sabnzbd', 'sabnzbd'],
 ]
 
 // imageRepo liefert den Namen des Images ohne Registry, Pfad, Tag und Digest,

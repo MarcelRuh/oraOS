@@ -1,0 +1,14 @@
+services:
+  app:
+    image: lscr.io/linuxserver/radarr:7.0.3.10918-ls331
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "${ORAOS_PORT_WEB}:7878"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config
+      - ${ORAOS_VOL_MOVIES}:/movies
+      - ${ORAOS_VOL_DOWNLOADS}:/downloads

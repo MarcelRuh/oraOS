@@ -1,0 +1,115 @@
+// Eigene Kachelbilder (Apps und Links) für die Startseite und das Dock.
+// Ein Store auf Modulebene, damit Startseite und Dock dieselben Bilder sehen.
+// Schlüssel wie auf der Startseite: "app:<id>" oder "link:<id>".
+import { useSyncExternalStore } from 'react'
+import { api, type S } from '../api/client'
+import { onEvent } from './events'
+
+type Icons = Record<string, string>
+
+let icons: Icons = {}
+const listeners = new Set<() => void>()
+let off: (() => void) | null = null
+
+function set(next: Icons) {
+  icons = next
+  for (const fn of listeners) fn()
+}
+
+function load() {
+  api
+    .get<S['HomeIcons']>('/home/icons')
+    .then((r) => set(r.icons ?? {}))
+    .catch(() => {
+      // ohne eigene Bilder weiter – die Standardbilder bleiben sichtbar
+    })
+}
+
+function subscribe(fn: () => void) {
+  listeners.add(fn)
+  if (listeners.size === 1) {
+    load()
+    off = onEvent(['ws.open'], load)
+  }
+  return () => {
+    listeners.delete(fn)
+    if (listeners.size === 0) {
+      off?.()
+      off = null
+    }
+  }
+}
+
+const snapshot = () => icons
+
+// useHomeIcons liefert alle eigenen Bilder (Schlüssel → data:-Adresse).
+export function useHomeIcons(): Icons {
+  return useSyncExternalStore(subscribe, snapshot)
+}
+
+// setHomeIcon speichert ein Bild (data:-Adresse) oder entfernt es (null).
+export async function setHomeIcon(key: string, image: string | null): Promise<void> {
+  const r = await api.put<S['HomeIcons']>('/home/icons', { key, image: image ?? '' })
+  set(r.icons ?? {})
+}
+
+const MAX_BYTES = 38_000
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader()
+    fr.onload = () => resolve(String(fr.result))
+    fr.onerror = () => reject(new Error('Die Datei konnte nicht gelesen werden.'))
+    fr.readAsDataURL(file)
+  })
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Das ist kein Bild, das der Browser lesen kann.'))
+    img.src = src
+  })
+}
+
+function render(img: HTMLImageElement, size: number, type: string, quality: number): string {
+  const c = document.createElement('canvas')
+  c.width = size
+  c.height = size
+  const ctx = c.getContext('2d')
+  if (!ctx) throw new Error('Das Bild konnte nicht verkleinert werden.')
+  const w = img.naturalWidth || size
+  const h = img.naturalHeight || size
+  const scale = Math.min(size / w, size / h)
+  const dw = w * scale
+  const dh = h * scale
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh)
+  return c.toDataURL(type, quality)
+}
+
+// Ungefähre Größe nach dem Dekodieren.
+const bytesOf = (dataUrl: string) => Math.floor(((dataUrl.length - dataUrl.indexOf(',') - 1) * 3) / 4)
+
+// prepareIcon verkleinert ein gewähltes Bild auf eine quadratische Kachel
+// (transparenter Rand, kein Zuschnitt) und liefert eine data:-Adresse.
+export async function prepareIcon(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Bitte eine Bilddatei wählen (PNG, JPEG, WebP, SVG …).')
+  if (file.size > 20 << 20) throw new Error('Die Datei ist zu groß (höchstens 20 MB).')
+  const img = await loadImage(await readAsDataUrl(file))
+  const tries: [number, string, number][] = [
+    [128, 'image/webp', 0.9],
+    [128, 'image/png', 1],
+    [128, 'image/webp', 0.7],
+    [96, 'image/webp', 0.7],
+    [96, 'image/jpeg', 0.8],
+  ]
+  for (const [size, type, q] of tries) {
+    const out = render(img, size, type, q)
+    // Manche Browser können kein WebP schreiben und liefern dann PNG.
+    if (!/^data:image\/(png|jpeg|webp);base64,/.test(out)) continue
+    if (bytesOf(out) <= MAX_BYTES) return out
+  }
+  throw new Error('Das Bild lässt sich nicht klein genug speichern.')
+}

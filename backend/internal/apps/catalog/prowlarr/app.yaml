@@ -1,0 +1,25 @@
+id: prowlarr
+name: Prowlarr
+version: 3.1.0-1
+category: [media]
+description:
+  de: Indexer an einer Stelle verwalten und an Radarr und Sonarr weitergeben.
+  en: Manage indexers in one place and share them with Radarr and Sonarr.
+website: https://prowlarr.com
+web: {port: web}
+ports:
+  - name: web
+    container: 9696
+    default: 9696
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: Lege beim ersten Öffnen ein Login fest. Radarr und Sonarr verbindest du unter „Settings → Apps“ über die Adresse des Geräts und deren API-Schlüssel.
+  en: Set a login on first start. Connect Radarr and Sonarr under “Settings → Apps” using the device address and their API keys.

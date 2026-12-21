@@ -1,0 +1,14 @@
+services:
+  app:
+    image: lscr.io/linuxserver/sabnzbd:5.2.0-ls288
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "${ORAOS_PORT_WEB}:8080"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config
+      - ${ORAOS_VOL_DOWNLOADS}:/downloads
+      - ${ORAOS_VOL_INCOMPLETE}:/incomplete-downloads

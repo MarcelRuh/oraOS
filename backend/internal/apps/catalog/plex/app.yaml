@@ -1,0 +1,36 @@
+id: plex
+name: Plex
+version: 1.43.6-1
+category: [media]
+description:
+  de: Filme, Serien und Musik mit der Plex-App auf Fernseher, Handy und Computer streamen.
+  en: Stream movies, shows and music to TV, phone and computer with the Plex app.
+website: https://www.plex.tv
+web: {port: web, path: /web}
+ports:
+  - name: web
+    container: 32400
+    default: 32400
+    description: {de: Weboberfläche und Streaming, en: Web interface and streaming}
+volumes:
+  - name: config
+  - name: transcode
+  - name: media
+    shared: true
+    readOnly: true
+    description: {de: "Ordner mit Filmen, Serien und Musik", en: "Folder with movies, shows and music"}
+settings:
+  - key: claim
+    title: {de: "Claim-Code von plex.tv/claim (optional, 4 Minuten gültig)", en: "Claim code from plex.tv/claim (optional, valid for 4 minutes)"}
+    type: text
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+  - {name: PLEX_CLAIM, value: "{{setting:claim}}"}
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]
+  devices: [/dev/dri]
+notes:
+  de: Für die Ersteinrichtung einen Claim-Code von plex.tv/claim eintragen – sonst verbindet sich der Server nicht mit deinem Plex-Konto. Medienordner in Plex als „/media“ hinzufügen.
+  en: Enter a claim code from plex.tv/claim for the first setup – otherwise the server will not link to your Plex account. Add “/media” as library folder in Plex.

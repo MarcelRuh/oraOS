@@ -31,6 +31,8 @@ func issueText(code string, expires time.Time) string {
 		fmt.Fprintf(&b, "\n  Einrichtungs-Code für den ersten Admin: %s\n", code)
 		fmt.Fprintf(&b, "  (gültig bis %s Uhr, danach erscheint hier ein neuer Code)\n", expires.Local().Format("15:04"))
 	}
+	b.WriteString("\n  Nicht erreichbar? Anmelden und Netzwerk auf DHCP zurücksetzen:\n")
+	b.WriteString("  sudo /usr/lib/oraos/oraos-network reset\n")
 	b.WriteString("\n")
 	return b.String()
 }

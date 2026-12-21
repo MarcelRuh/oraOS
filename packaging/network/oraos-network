@@ -10,6 +10,11 @@
 # Das Skript sichert die alten Dateien (interfaces.bak, resolv.bak), stellt um
 # und schreibt das Ergebnis nach result: "applied|failed|restored <unix>".
 # Bestätigt niemand innerhalb der Frist, startet orad den rollback.
+#
+# Notausgang an der Konsole (als root bzw. mit sudo):
+#   oraos-network reset [karte]
+# stellt die Karte (ohne Angabe: alle Netzwerkkarten) auf DHCP um und zeigt
+# die neue Adresse. Die alte Datei bleibt als interfaces.vor-reset erhalten.
 set -u
 umask 022
 export LC_ALL=C PATH="${ORAOS_NET_PATH:+$ORAOS_NET_PATH:}/usr/sbin:/usr/bin:/sbin:/bin"
@@ -47,7 +52,82 @@ restore() {
 	fi
 }
 
+# reset_net [karte] – Notausgang: Karte(n) auf DHCP, unabhängig von orad.
+reset_net() {
+	sysnet=${ORAOS_NET_SYS:-/sys/class/net}
+	if [ "$(id -u)" != 0 ] && [ -z "${ORAOS_NET_DIR:-}" ]; then
+		log "bitte als root starten: sudo $0 reset"
+		exit 1
+	fi
+	if ! command -v ifup >/dev/null 2>&1; then
+		log "ifupdown fehlt – Netzwerk wird hier anders verwaltet"
+		exit 1
+	fi
+	nics=""
+	if [ -n "${1:-}" ]; then
+		if ! printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$' || [ "$1" = lo ] || [ ! -e "$sysnet/$1" ]; then
+			log "Karte nicht gefunden: $1"
+			exit 1
+		fi
+		nics=$1
+	else
+		# Nur echte Karten (mit Gerät), keine Brücken/Docker/VPN.
+		for d in "$sysnet"/*; do
+			n=${d##*/}
+			[ "$n" = lo ] && continue
+			[ -e "$d/device" ] || continue
+			nics="$nics $n"
+		done
+	fi
+	nics=${nics# }
+	if [ -z "$nics" ]; then
+		log "keine Netzwerkkarte gefunden"
+		exit 1
+	fi
+	mkdir -p "$dir"
+	# Eine halbe Umstellung von orad abbrechen (der Wächter hört dann auf).
+	rm -f "$dir/pending.json" "$dir/result"
+	[ -f "$ifaces" ] && cp -a "$ifaces" "$dir/interfaces.vor-reset"
+	for n in $nics; do
+		iface=$n
+		down
+		ip addr flush dev "$n" >/dev/null 2>&1 || true
+	done
+	tmp=$(mktemp "$dir/.interfaces-XXXXXX") || exit 1
+	{
+		echo "# Von \"oraos-network reset\" geschrieben ($(date '+%Y-%m-%d %H:%M'))."
+		echo "# Die vorherige Datei liegt in $dir/interfaces.vor-reset."
+		[ -d "$etc/network/interfaces.d" ] && echo "source /etc/network/interfaces.d/*"
+		echo
+		echo "auto lo"
+		echo "iface lo inet loopback"
+		for n in $nics; do
+			echo
+			echo "auto $n"
+			echo "iface $n inet dhcp"
+		done
+	} >"$tmp"
+	put "$tmp" "$ifaces" || { rm -f "$tmp"; log "konnte $ifaces nicht schreiben"; exit 1; }
+	rm -f "$tmp"
+	rc=0
+	for n in $nics; do
+		iface=$n
+		echo "Starte $n mit DHCP (bis zu 90 s) …"
+		up || { log "$n hat keine Adresse bekommen – Kabel und Router prüfen"; rc=1; }
+	done
+	echo
+	for n in $nics; do
+		a=$(ip -4 -o addr show dev "$n" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+		echo "$n: ${a:-keine Adresse}"
+		[ -n "$a" ] && echo "  Weboberfläche: https://$a"
+	done
+	exit $rc
+}
+
 action=${1:-}
+if [ "$action" = reset ]; then
+	reset_net "${2:-}"
+fi
 iface=$(cat "$dir/iface" 2>/dev/null) || iface=""
 if ! printf '%s\n' "$iface" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$' || [ "$iface" = lo ]; then
 	log "ungültige Karte: $iface"
@@ -112,7 +192,7 @@ rollback)
 	exit 1
 	;;
 *)
-	log "Aufruf: oraos-network apply|rollback"
+	log "Aufruf: oraos-network apply|rollback|reset [karte]"
 	exit 2
 	;;
 esac

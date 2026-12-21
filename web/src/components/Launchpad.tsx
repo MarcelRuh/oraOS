@@ -19,6 +19,8 @@ import { AppRemoveModal } from './AppRemove'
 import { JobProgress } from './JobProgress'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
+import { setHomeIcon, useHomeIcons } from '../lib/homeIcons'
+import { TileImageModal, type TileImageTarget } from './TileImage'
 import { Alert, Button, ErrorText, IconButton, Modal, TextField, cx } from './ui'
 import { type TileColor } from './AppIcon'
 import { Icon } from './icons'
@@ -145,6 +147,8 @@ export function Launchpad() {
   const menuFrom = useRef<HTMLElement | null>(null)
   const [confirmLink, setConfirmLink] = useState<S['HomeLink'] | null>(null)
   const [removeApp, setRemoveApp] = useState<S['App'] | null>(null)
+  const [imageFor, setImageFor] = useState<TileImageTarget | null>(null)
+  const customIcons = useHomeIcons()
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
   // Geöffneter Ordner; fresh = gerade angelegt bzw. „Umbenennen“ → Name markiert.
   const [folderOpen, setFolderOpen] = useState<{ id: string; name: string; fresh: boolean } | null>(null)
@@ -217,6 +221,7 @@ export function Launchpad() {
     if (!confirmLink) return
     const name = confirmLink.name
     if (await removeLink(confirmLink.id)) {
+      if (customIcons['link:' + confirmLink.id]) setHomeIcon('link:' + confirmLink.id, null).catch(() => undefined)
       setConfirmLink(null)
       setLive(t(`„${name}“ entfernt.`, `“${name}” removed.`))
     }
@@ -799,6 +804,7 @@ export function Launchpad() {
     if (url) out.push({ id: 'open', label: t('Öffnen', 'Open'), icon: 'external' })
     if (l) out.push({ id: 'edit', label: t('Bearbeiten', 'Edit'), icon: 'edit' })
     if (a) out.push({ id: 'manage', label: t('Im App-Store verwalten', 'Manage in App Store'), icon: 'apps' })
+    out.push({ id: 'image', label: t('Bild ändern …', 'Change image …'), icon: 'image' })
     folderList
       .slice(0, 5)
       .forEach((f, n) => out.push({ id: 'into:' + f.id, label: t(`In „${f.name}“ legen`, `Move to “${f.name}”`), icon: 'folder', sep: n === 0, disabled: locked || f.items.length >= 200 }))
@@ -840,6 +846,9 @@ export function Launchpad() {
         break
       case 'manage':
         navigate('/apps?view=installed')
+        break
+      case 'image':
+        setImageFor({ key, name: it.name, fallback: a ? appIconUrl(a) : undefined })
         break
       case 'move':
         startArrange(key)
@@ -898,8 +907,10 @@ export function Launchpad() {
 
   /* ------------------------------------------------------------ Darstellung */
   // mini: kleines Symbol für Ordner-Vorschau und Ordner-Liste.
+  // iconOf: eigenes Bild vor dem Standardbild der App (Links haben sonst nur den Anfangsbuchstaben).
+  const iconOf = (it: Item) => customIcons[it.key] ?? (it.app ? appIconUrl(it.app) : undefined)
   const mini = (it: Item, letter: string) => {
-    const img = it.app ? appIconUrl(it.app) : undefined
+    const img = iconOf(it)
     if (img) return <img src={img} alt="" loading="lazy" draggable={false} className="size-full object-contain" />
     return <span className={cx('font-display font-bold text-brand-500', letter)}>{it.name.slice(0, 1).toUpperCase()}</span>
   }
@@ -952,7 +963,11 @@ export function Launchpad() {
             iconBox,
           )}
         >
-          <span className="font-display text-2xl font-bold text-brand-500">{l.name.slice(0, 1).toUpperCase()}</span>
+          {customIcons[it.key] ? (
+            <img src={customIcons[it.key]} alt="" draggable={false} className="size-full object-contain" />
+          ) : (
+            <span className="font-display text-2xl font-bold text-brand-500">{l.name.slice(0, 1).toUpperCase()}</span>
+          )}
           <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-ink text-white ring-2 ring-white dark:bg-white dark:text-ink dark:ring-ink">
             <Icon name="link" className="size-3" />
           </span>
@@ -973,7 +988,7 @@ export function Launchpad() {
     if (it.link) return linkFace(it, it.link)
     const a = it.app
     if (!a) return null
-    const img = appIconUrl(a)
+    const img = iconOf(it)
     const st = appState(a.state, t)
     const open = a.state === 'running' && !!a.webUrl
     return (
@@ -1465,6 +1480,8 @@ export function Launchpad() {
         {confirmLink && <p className="mt-2 truncate text-xs text-stone-500 dark:text-stone-400">{confirmLink.url}</p>}
         <ErrorText error={linkErr} />
       </Modal>
+
+      <TileImageModal target={imageFor} onClose={() => setImageFor(null)} />
 
       {removeApp && (
         <AppRemoveModal

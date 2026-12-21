@@ -1,0 +1,31 @@
+id: radarr
+name: Radarr
+version: 7.0.3-1
+category: [media]
+description:
+  de: Filme automatisch finden, herunterladen und sauber in die Mediathek einsortieren.
+  en: Automatically find, download and neatly file movies into your library.
+website: https://radarr.video
+web: {port: web}
+ports:
+  - name: web
+    container: 7878
+    default: 7878
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+  - name: movies
+    shared: true
+    description: {de: "Ordner für Filme", en: "Folder for movies"}
+  - name: downloads
+    shared: true
+    description: {de: "Ordner des Download-Programms", en: "Download client folder"}
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Lege beim ersten Öffnen ein Login fest. Filme liegen unter „/movies“, Downloads unter „/downloads“ – im Download-Programm denselben Ordner wählen.
+  en: Set a login on first start. Movies live in “/movies”, downloads in “/downloads” – use the same folder in your download client.

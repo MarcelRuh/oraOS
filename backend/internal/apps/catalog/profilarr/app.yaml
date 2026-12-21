@@ -1,0 +1,25 @@
+id: profilarr
+name: Profilarr
+version: 2.3.1-1
+category: [media]
+description:
+  de: Qualitätsprofile und Custom Formats für Radarr und Sonarr zentral pflegen und abgleichen.
+  en: Manage and sync quality profiles and custom formats for Radarr and Sonarr.
+website: https://dictionarry.dev
+web: {port: web}
+ports:
+  - name: web
+    container: 6868
+    default: 6868
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: Lege beim ersten Öffnen ein Login fest und verbinde Radarr und Sonarr über die Adresse des Geräts und deren API-Schlüssel.
+  en: Set a login on first start and connect Radarr and Sonarr using the device address and their API keys.

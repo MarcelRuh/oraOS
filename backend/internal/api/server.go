@@ -157,6 +157,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/home/dock", s.authed(s.handleHomeDock))
 	s.handle("PUT /api/v1/home/dock", s.authed(s.handleSetHomeDock))
 	s.handle("DELETE /api/v1/home/dock", s.authed(s.handleResetHomeDock))
+	s.handle("GET /api/v1/home/icons", s.authed(s.handleHomeIcons))
+	s.handle("PUT /api/v1/home/icons", s.authed(s.handleSetHomeIcon))
 	s.handle("GET /api/v1/home/folders", s.authed(s.handleHomeFolders))
 	s.handle("PUT /api/v1/home/folders", s.authed(s.handleSetHomeFolders))
 

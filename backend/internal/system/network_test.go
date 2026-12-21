@@ -135,7 +135,7 @@ func TestRewriteInterfaces(t *testing.T) {
 	}
 	// Karte ohne Abschnitt: wird angehängt und aktiviert.
 	added := rewriteInterfaces("auto lo\niface lo inet loopback\n", "enp2s0", NetInput{Mode: "dhcp"})
-	if added != "auto lo\niface lo inet loopback\n\nallow-hotplug enp2s0\niface enp2s0 inet dhcp\n" {
+	if added != "auto lo\niface lo inet loopback\n\nauto enp2s0\niface enp2s0 inet dhcp\n" {
 		t.Fatalf("angehängt:\n%s", added)
 	}
 	// Alte Schreibweise mit netmask wird gelesen.
@@ -177,6 +177,9 @@ func TestNetworkApplyConfirm(t *testing.T) {
 	}
 	if _, err := os.Stat(n.dir("interfaces.bak")); !os.IsNotExist(err) {
 		t.Fatalf("Sicherung sollte weg sein: %v", err)
+	}
+	if prev, err := os.ReadFile(n.dir("interfaces.prev")); err != nil || !strings.Contains(string(prev), "inet dhcp") {
+		t.Fatalf("vorherige Einstellung fehlt: %v %s", err, prev)
 	}
 	if _, err := n.Confirm(ctx, actor, res.Token); status(err) != http.StatusConflict {
 		t.Fatalf("doppelt bestätigt: %v", err)

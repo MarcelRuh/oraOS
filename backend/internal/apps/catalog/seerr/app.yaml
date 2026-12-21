@@ -1,0 +1,22 @@
+id: seerr
+name: Seerr
+version: 3.5.2-1
+category: [media]
+description:
+  de: Wunschliste für Filme und Serien – Anfragen landen direkt in Radarr und Sonarr.
+  en: Request movies and shows – requests go straight to Radarr and Sonarr.
+website: https://docs.seerr.dev
+web: {port: web}
+ports:
+  - name: web
+    container: 5055
+    default: 5055
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen meldest du dich mit Jellyfin oder Plex an und verbindest Radarr und Sonarr.
+  en: On first start sign in with Jellyfin or Plex and connect Radarr and Sonarr.

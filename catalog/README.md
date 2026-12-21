@@ -14,7 +14,8 @@ Pro App ein Ordner mit
 | `icon.svg`     | Symbol (quadratisch, ohne Skripte) |
 
 Enthalten: Jellyfin, Nextcloud, Immich, Vaultwarden, Home Assistant,
-AdGuard Home, Paperless-ngx, Syncthing, AliasVault.
+AdGuard Home, Paperless-ngx, Syncthing, AliasVault, Plex, Radarr, Sonarr,
+Prowlarr, Seerr, Profilarr, SABnzbd.
 
 Variablen in `compose.yaml` (orad schreibt sie in die `.env` des Projekts):
 

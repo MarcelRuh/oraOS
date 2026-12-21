@@ -1,0 +1,16 @@
+services:
+  app:
+    image: lscr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls338
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+      VERSION: docker
+      PLEX_CLAIM: ${PLEX_CLAIM}
+    ports:
+      - "${ORAOS_PORT_WEB}:32400"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config
+      - ${ORAOS_VOL_TRANSCODE}:/transcode
+      - ${ORAOS_VOL_MEDIA}:/media:ro

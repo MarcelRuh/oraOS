@@ -442,7 +442,7 @@ func rewriteInterfaces(conf, iface string, in NetInput) string {
 	if start >= 0 {
 		out = append(out, lines[:start]...)
 		if !declared {
-			out = append(out, "allow-hotplug "+iface)
+			out = append(out, "auto "+iface)
 		}
 		out = append(out, block...)
 		out = append(out, lines[end:]...)
@@ -450,7 +450,7 @@ func rewriteInterfaces(conf, iface string, in NetInput) string {
 		out = append(out, lines...)
 		out = append(out, "")
 		if !declared {
-			out = append(out, "allow-hotplug "+iface)
+			out = append(out, "auto "+iface)
 		}
 		out = append(out, block...)
 	}
@@ -639,6 +639,9 @@ func (n *Network) Confirm(ctx context.Context, actor plans.Actor, token string) 
 	if m.State != netWaiting {
 		return NetView{}, svc.Conflict("network_busy", "Die Umstellung ist noch nicht fertig – bitte einen Moment warten.")
 	}
+	// Die Einstellung davor bleibt als interfaces.prev liegen – für den
+	// Notfall an der Konsole (siehe „oraos-network reset“).
+	_ = os.Rename(n.dir("interfaces.bak"), n.dir("interfaces.prev"))
 	n.clear()
 	n.setLast(ctx, NetLast{Result: "confirmed", Iface: m.Iface, At: n.now().Unix(), Message: "Neue Einstellung bestätigt und übernommen."})
 	_ = svc.Audit(ctx, n.S.Store, n.S.log(), actor, "system.network", "confirmed", map[string]any{"iface": m.Iface, "address": m.Address})

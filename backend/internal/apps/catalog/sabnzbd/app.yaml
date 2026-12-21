@@ -1,0 +1,30 @@
+id: sabnzbd
+name: SABnzbd
+version: 5.2.0-1
+category: [media]
+description:
+  de: Dateien aus dem Usenet herunterladen – arbeitet mit Radarr und Sonarr zusammen.
+  en: Download files from Usenet – works together with Radarr and Sonarr.
+website: https://sabnzbd.org
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+  - name: downloads
+    shared: true
+    description: {de: "Fertige Downloads", en: "Finished downloads"}
+  - name: incomplete
+    description: {de: "Unfertige Downloads", en: "Incomplete downloads"}
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Der Einrichtungsassistent fragt nach deinem Usenet-Anbieter. Als Ordner „/downloads“ und „/incomplete-downloads“ verwenden; Radarr und Sonarr brauchen denselben Download-Ordner.
+  en: The setup wizard asks for your Usenet provider. Use “/downloads” and “/incomplete-downloads” as folders; Radarr and Sonarr need the same download folder.

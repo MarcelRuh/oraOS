@@ -14,7 +14,7 @@ func TestBuiltinCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"adguardhome", "aliasvault", "homeassistant", "immich", "jellyfin", "nextcloud", "paperless-ngx", "syncthing", "vaultwarden"}
+	want := []string{"adguardhome", "aliasvault", "homeassistant", "immich", "jellyfin", "nextcloud", "paperless-ngx", "plex", "profilarr", "prowlarr", "radarr", "sabnzbd", "seerr", "sonarr", "syncthing", "vaultwarden"}
 	var got []string
 	for _, m := range cat.Apps() {
 		got = append(got, m.ID)

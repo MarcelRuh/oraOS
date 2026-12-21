@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { appIconUrl } from './appIcon'
 import { appsFor, type SystemApp } from './apps'
+import { useHomeIcons } from './homeIcons'
 import { useEvents } from './events'
 import { usePrefs } from './prefs'
 import { useSession } from './session'
@@ -38,6 +39,7 @@ export function useDock() {
   })
   const [local, setLocal] = useState<S['HomeDock'] | null>(null)
   const [err, setErr] = useState('')
+  const ownIcons = useHomeIcons()
 
   const sys = appsFor(isAdmin)
   const apps = installed.data?.apps ?? []
@@ -56,7 +58,7 @@ export function useDock() {
       key: appKey(a.id),
       label: a.name,
       desc: web ? t('Öffnet in neuem Tab', 'Opens in a new tab') : t('Verwalten unter „Apps“', 'Manage in “Apps”'),
-      img: appIconUrl(a),
+      img: ownIcons[appKey(a.id)] ?? appIconUrl(a),
       href: web,
       to: web ? undefined : '/apps?view=installed',
     })

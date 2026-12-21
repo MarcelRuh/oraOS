@@ -82,6 +82,14 @@ sed -i 's/10.0.0.5/10.9.9.9/' $net/dir/interfaces.new
 if netrun apply; then fail "kaputte Einstellung sollte scheitern"; fi
 grep -q '^failed ' $net/dir/result || fail "Fehlschlag nicht gemeldet"
 grep -q 'inet dhcp' $net/etc/network/interfaces || fail "nach Fehlschlag nicht zurückgesetzt"
+mkdir -p $net/sys/oratest0/device $net/sys/lo
+printf '#!/bin/sh\nexit 0\n' >$net/bin/ip && chmod +x $net/bin/ip
+echo '{"iface":"oratest0"}' >$net/dir/pending.json
+ORAOS_NET_SYS=$net/sys netrun reset || fail "oraos-network reset fehlgeschlagen"
+grep -q '^auto oratest0' $net/etc/network/interfaces || fail "reset: Karte nicht automatisch"
+grep -q 'iface oratest0 inet dhcp' $net/etc/network/interfaces || fail "reset: nicht auf DHCP"
+test -f $net/dir/interfaces.vor-reset || fail "reset: keine Sicherung"
+test ! -e $net/dir/pending.json || fail "reset: Umstellung nicht abgebrochen"
 systemctl cat oraos-network@apply.service >/dev/null 2>&1 || test -f /usr/lib/systemd/system/oraos-network@.service || fail "Unit fehlt"
 
 step "contrib-Freischaltung (für ZFS)"

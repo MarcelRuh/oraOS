@@ -708,6 +708,26 @@ paths:
       responses:
         "200": { description: Zurückgesetzt, content: { application/json: { schema: { $ref: "#/components/schemas/HomeDock" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /home/icons:
+    get:
+      tags: [system]
+      operationId: getHomeIcons
+      summary: Eigene Kachelbilder (eigener Benutzer)
+      description: Zuordnung Kachel-Schlüssel ("app:<id>" oder "link:<id>") → Bild als data:-Adresse (PNG, JPEG oder WebP).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HomeIcons" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setHomeIcon
+      summary: Eigenes Bild einer Kachel setzen oder entfernen (leeres image)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeIconRequest" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeIcons" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /home/folders:
     get:
       tags: [system]
@@ -1704,6 +1724,21 @@ components:
         id: { type: string, minLength: 1, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$" }
         name: { type: string, minLength: 1, maxLength: 60, example: Router }
         url: { type: string, maxLength: 2000, description: Nur http:// oder https://, example: "http://192.168.1.1" }
+    HomeIcons:
+      type: object
+      required: [icons]
+      properties:
+        icons:
+          type: object
+          additionalProperties: { type: string }
+          example: { "app:jellyfin": "data:image/webp;base64,UklGR..." }
+    HomeIconRequest:
+      type: object
+      required: [key, image]
+      additionalProperties: false
+      properties:
+        key: { type: string, pattern: "^(app|link):[A-Za-z0-9_-]{1,64}$", example: "app:jellyfin" }
+        image: { type: string, maxLength: 60000, description: "data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen" }
     HomeDock:
       type: object
       required: [custom, keys]
