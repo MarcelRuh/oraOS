@@ -1,6 +1,6 @@
 id: sonarr
 name: Sonarr
-version: 4.0.20-1
+version: latest-1
 category: [media]
 description:
   de: Serien automatisch finden, herunterladen und sauber in die Mediathek einsortieren.

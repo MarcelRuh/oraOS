@@ -1,6 +1,6 @@
 id: nextcloud
 name: Nextcloud
-version: 35.0.4-1
+version: 35-1
 category: [files, productivity]
 description:
   de: Eigene Cloud für Dateien, Kalender und Kontakte – mit Apps für Handy und PC.

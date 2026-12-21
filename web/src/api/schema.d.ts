@@ -363,7 +363,8 @@ export interface paths {
          * @description WebSocket-Verbindung (nur angemeldet, Origin muss passen). Der Server
          *     schickt JSON-Nachrichten {"type": "...", "data": {...}}:
          *     job (Job), stats (SystemStats, alle 2 s), pool.changed, disks.changed,
-         *     apps.changed, shares.changed, notification (Notification).
+         *     apps.changed, apps.updates (Update-Prüfung der Apps), shares.changed,
+         *     notification (Notification).
          */
         get: operations["openEvents"];
         put?: never;
@@ -1141,6 +1142,45 @@ export interface paths {
          * @description Daten mitlöschen geht nur über einen Plan (action app.remove).
          */
         delete: operations["removeApp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/updates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bei den Herstellern nach neuen App-Images suchen
+         * @description Vergleicht den Digest der laufenden Images mit dem Tag in der Registry des Herstellers (z. B. latest). Läuft im Hintergrund; das Ergebnis kommt mit dem Ereignis apps.updates und steht danach bei den Apps (imageUpdate, newVersion). Täglich um 05:00 prüft oraOS das von selbst.
+         */
+        post: operations["checkAppUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/autoupdate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** App bei neuen Images automatisch aktualisieren */
+        put: operations["setAppAutoUpdate"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2575,7 +2615,16 @@ export interface components {
             version: string;
             /** @description Version im App-Store */
             latestVersion?: string;
+            /** @description Neues Image beim Hersteller oder neue Fassung im App-Store */
             updateAvailable: boolean;
+            /** @description Versionsnummer des laufenden Images (aus Labels bzw. Tags) */
+            imageVersion?: string;
+            /** @description Versionsnummer des neuen Images beim Hersteller */
+            newVersion?: string;
+            /** @description Der Hersteller hat ein neues Image unter demselben Tag veröffentlicht */
+            imageUpdate?: boolean;
+            /** @description App wird bei neuen Images automatisch aktualisiert */
+            autoUpdate?: boolean;
             /** @description Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter /DATA/AppData/<id>; Apps aus 0.3 behalten appdata/<id> im Datenordner von orad) */
             pool: string;
             /** @description ZFS-Dataset der App-Daten; leer bei Apps auf der Systemplatte */
@@ -2604,6 +2653,28 @@ export interface components {
             createdAt: string;
             /** @description Eigene App mit Original-Bild (aus x-casaos.icon bzw. x-oraos.icon der Compose-Datei, bei der Installation geladen) – abrufbar unter /apps/{id}/icon */
             hasIcon: boolean;
+        };
+        AppUpdates: {
+            /**
+             * Format: int64
+             * @description Letzte erfolgreiche Prüfung (Unix-Sekunden
+             */
+            checkedAt: number;
+            checking: boolean;
+            /**
+             * @description Tägliche Prüfung aus (von Hand prüfen geht trotzdem)
+             * @enum {string}
+             */
+            disabled?: "dev" | "off";
+            /**
+             * Format: int64
+             * @description Nächste tägliche Prüfung (Unix-Sekunden
+             */
+            nextRun: number;
+            /** @description Fehler der letzten Prüfung */
+            error?: string;
+            /** @description Anzahl Apps mit Update */
+            available: number;
         };
         AppInstall: {
             catalogId: string;
@@ -4864,6 +4935,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         apps: components["schemas"]["App"][];
+                        updates: components["schemas"]["AppUpdates"];
                     };
                 };
             };
@@ -4961,6 +5033,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    checkAppUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Prüfung gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppUpdates"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAppAutoUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
                 };
             };
             default: components["responses"]["Error"];

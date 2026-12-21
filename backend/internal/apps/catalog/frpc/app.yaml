@@ -1,6 +1,6 @@
 id: frpc
 name: frpc
-version: 0.72.1-1
+version: latest-1
 category: [network]
 description:
   de: frp-Client – macht Dienste dieses Servers über einen frp-Server im Internet erreichbar, ganz ohne Portfreigabe im Router.

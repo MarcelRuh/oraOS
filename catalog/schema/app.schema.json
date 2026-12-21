@@ -27,7 +27,7 @@
       "maxLength": 60
     },
     "version": {
-      "description": "Katalog-Version: App-Version plus eigene Revision, z. B. 10.10.0-1",
+      "description": "Katalog-Version: Image-Tag plus eigene Revision, z. B. latest-1 oder 17-2",
       "type": "string",
       "pattern": "^[0-9A-Za-z.+_-]+-[0-9]+$"
     },

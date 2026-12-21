@@ -1,6 +1,6 @@
 services:
   app:
-    image: adguard/adguardhome:v1.0.2
+    image: adguard/adguardhome:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

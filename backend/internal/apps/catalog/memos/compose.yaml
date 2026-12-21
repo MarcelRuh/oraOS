@@ -1,6 +1,6 @@
 services:
   app:
-    image: neosmemo/memos:26.11.3
+    image: neosmemo/memos:stable
     restart: unless-stopped
     environment:
       TZ: ${TZ}

@@ -1,6 +1,6 @@
 id: homeassistant
 name: Home Assistant
-version: 2026.12.2-1
+version: stable-1
 category: [smarthome]
 description:
   de: Lampen, Heizung und Steckdosen im ganzen Haus an einem Ort steuern und automatisieren.

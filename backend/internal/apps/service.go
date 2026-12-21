@@ -113,7 +113,9 @@ type Service struct {
 	EnsureFolder func(ctx context.Context, p string, create bool) (string, error)
 	// FolderRoots liefert die Hauptordner aus „Dateien“ (Pfade auf dem Rechner).
 	FolderRoots func(ctx context.Context) []string
-	Now         func() time.Time
+	// Registry fragt die Image-Registries ab (nil = öffentliches Internet).
+	Registry *Registry
+	Now      func() time.Time
 
 	resMu    sync.RWMutex
 	reserved []PortUse
@@ -125,6 +127,8 @@ type Service struct {
 	busy    map[string]string
 	wg      sync.WaitGroup
 	closing bool
+
+	upd updates
 }
 
 // --- Ausgaben für die API ---------------------------------------------------
@@ -218,6 +222,15 @@ type App struct {
 	// HasIcon: Die eigene App hat ein geladenes Original-Bild
 	// (GET /apps/{id}/icon).
 	HasIcon bool `json:"hasIcon"`
+	// ImageVersion ist die Versionsnummer des laufenden Images (leer =
+	// unbekannt), NewVersion die des neuen Images beim Hersteller.
+	ImageVersion string `json:"imageVersion,omitempty"`
+	NewVersion   string `json:"newVersion,omitempty"`
+	// ImageUpdate: Beim Hersteller gibt es ein neueres Image.
+	ImageUpdate bool `json:"imageUpdate"`
+	// AutoUpdate: Die App wird nach der täglichen Prüfung automatisch
+	// aktualisiert.
+	AutoUpdate bool `json:"autoUpdate"`
 }
 
 // InstallInput ist die Eingabe für eine App aus dem Katalog.
@@ -735,6 +748,9 @@ func (s *Service) view(ctx context.Context, a store.App, host string) App {
 	if v.State == StateRunning && a.State == StateError {
 		v.Message = ""
 	}
+	u, auto := s.appUpdate(ctx, a.ID)
+	v.ImageVersion, v.NewVersion, v.ImageUpdate, v.AutoUpdate = u.Current, u.New, u.Available, auto
+	v.UpdateAvailable = u.Available
 	h := linkHost(host, s.hostname())
 	var m *Manifest
 	if !a.Custom {
@@ -744,7 +760,7 @@ func (s *Service) view(ctx context.Context, a store.App, host string) App {
 	}
 	if m != nil {
 		v.LatestVersion = m.Version
-		v.UpdateAvailable = m.Version != a.Version && a.Version != ""
+		v.UpdateAvailable = v.UpdateAvailable || (m.Version != a.Version && a.Version != "")
 		for _, p := range m.Ports {
 			port, ok := a.Ports[portKey(p)]
 			if !ok || p.Protocol != "tcp" {
@@ -1885,7 +1901,12 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 	if err := s.Store.SetAppVersion(ctx, app.ID, version); err != nil {
 		return err
 	}
-	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
+		return err
+	}
+	progress(0.95, "Alte Images werden aufgeräumt …")
+	s.afterUpdate(ctx, app.ID)
+	return nil
 }
 
 // rebuild schreibt die Dateien einer installierten App neu und prüft sie wie
@@ -2026,6 +2047,7 @@ func (s *Service) forget(ctx context.Context, id string) error {
 	if err := s.Store.DeleteApp(ctx, id); err != nil {
 		return err
 	}
+	s.forgetUpdates(ctx, id)
 	if err := os.RemoveAll(filepath.Join(s.Dir, id)); err != nil {
 		s.log().Error("App-Ordner konnte nicht entfernt werden", "app", id, "err", err)
 	}

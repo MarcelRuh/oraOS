@@ -1,6 +1,6 @@
 id: navidrome
 name: Navidrome
-version: 0.65.0-1
+version: latest-1
 category: [media]
 description:
   de: Eigener Musik-Streaming-Dienst für die Musiksammlung – im Browser und mit vielen Subsonic-Apps.

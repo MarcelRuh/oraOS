@@ -1,6 +1,6 @@
 services:
   app:
-    image: nextcloud:35.0.4-apache
+    image: nextcloud:35-apache
     restart: unless-stopped
     depends_on: [db]
     environment:
@@ -17,7 +17,7 @@ services:
     volumes:
       - ${ORAOS_VOL_HTML}:/var/www/html
   db:
-    image: postgres:17.12-alpine
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       TZ: ${TZ}

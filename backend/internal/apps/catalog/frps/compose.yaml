@@ -1,6 +1,6 @@
 services:
   app:
-    image: fatedier/frps:v0.72.1
+    image: fatedier/frps:latest
     restart: unless-stopped
     network_mode: host
     environment:

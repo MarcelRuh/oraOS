@@ -1,6 +1,6 @@
 id: qbittorrent
 name: qBittorrent
-version: 5.3.1-1
+version: latest-1
 category: [media]
 description:
   de: Schlanker Torrent-Client mit Weboberfläche – ideal als Download-Programm für Radarr, Sonarr und Lidarr.

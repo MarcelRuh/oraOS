@@ -40,7 +40,12 @@ Weitere Felder: `ports[].link: true` zeigt den Port als Link in der
 Oberfläche, `volumes[].certificate: true` legt das HTTPS-Zertifikat von
 oraOS (nur lesbar) in den Ordner.
 
-Regeln: Images mit fester Version (kein `latest`, kein `build`), Daten nur
+Regeln: Images mit ausdrücklichem Tag – `latest` oder der Tag, den der
+Hersteller empfiehlt (z. B. `stable`, `release`); Datenbanken auf ihrer
+Hauptversion (z. B. `postgres:17-alpine`), weil sie Hauptversionen nicht
+selbst umziehen. `version` ist dann `<tag>-<revision>` (z. B. `latest-1`).
+Neue Images unter dem Tag findet die tägliche Update-Prüfung von orad.
+Kein `build`, keine Variablen im Image-Namen, Daten nur
 in den deklarierten Ordnern. **Hart verboten** (orad lehnt die App ab):
 `privileged`, Docker-Socket, Blockgeräte, Host-Pfade außerhalb der
 App-Ordner, `pid`/`ipc: host`, gefährliche `cap_add`; `network_mode: host`

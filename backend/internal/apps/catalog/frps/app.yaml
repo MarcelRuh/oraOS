@@ -1,6 +1,6 @@
 id: frps
 name: frps
-version: 0.72.1-1
+version: latest-1
 category: [network]
 description:
   de: frp-Server – macht Dienste hinter einem Router ohne Portfreigabe über diesen Server erreichbar.

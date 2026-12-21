@@ -1,6 +1,6 @@
 id: syncthing
 name: Syncthing
-version: 2.2.0-1
+version: latest-1
 category: [sync, files]
 description:
   de: Ordner zwischen Computern und Handys direkt synchronisieren – ohne Cloud.

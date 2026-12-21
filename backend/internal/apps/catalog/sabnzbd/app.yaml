@@ -1,6 +1,6 @@
 id: sabnzbd
 name: SABnzbd
-version: 5.2.0-1
+version: latest-1
 category: [media]
 description:
   de: Dateien aus dem Usenet herunterladen – arbeitet mit Radarr und Sonarr zusammen.

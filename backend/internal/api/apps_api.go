@@ -45,7 +45,37 @@ func (s *Server) handleAppCatalog(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"apps": list})
+	writeJSON(w, http.StatusOK, map[string]any{"apps": list, "updates": s.Apps.UpdatesStatus(r.Context())})
+}
+
+// POST /apps/updates/check – fragt die Registries der Hersteller nach neuen
+// Images (läuft im Hintergrund, Ergebnis kommt per Ereignis apps.updates).
+func (s *Server) handleCheckAppUpdates(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	if err := s.Apps.StartUpdateCheck(r.Context(), actorOf(r)); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, s.Apps.UpdatesStatus(r.Context()))
+}
+
+type appAutoUpdateRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
+// PUT /apps/{id}/autoupdate – App bei neuen Images automatisch aktualisieren.
+func (s *Server) handleAppAutoUpdate(w http.ResponseWriter, r *http.Request) {
+	var in appAutoUpdateRequest
+	if !s.appsReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := s.Apps.SetAutoUpdate(r.Context(), actorOf(r), r.PathValue("id"), in.Enabled); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"enabled": in.Enabled})
 }
 
 // GET /apps/catalog/{id}/icon – SVG aus dem eingebauten Katalog. Die strenge
@@ -97,7 +127,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"apps": list})
+	writeJSON(w, http.StatusOK, map[string]any{"apps": list, "updates": s.Apps.UpdatesStatus(r.Context())})
 }
 
 // GET /apps/{id}

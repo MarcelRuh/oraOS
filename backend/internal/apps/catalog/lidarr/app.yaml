@@ -1,6 +1,6 @@
 id: lidarr
 name: Lidarr
-version: 3.1.6-1
+version: latest-1
 category: [media]
 description:
   de: Musik automatisch finden, herunterladen und nach Künstlern und Alben ordnen.

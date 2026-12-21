@@ -1,6 +1,6 @@
 id: nginx-proxy-manager
 name: Nginx Proxy Manager
-version: 2.17.1-1
+version: latest-1
 category: [network, security]
 description:
   de: Leitet Domains an deine Apps weiter und besorgt automatisch HTTPS-Zertifikate von Let's Encrypt.

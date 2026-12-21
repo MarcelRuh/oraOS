@@ -1,6 +1,6 @@
 id: vaultwarden
 name: Vaultwarden
-version: 1.37.5-1
+version: latest-1
 category: [security]
 description:
   de: Passwort-Tresor für die ganze Familie – funktioniert mit den Bitwarden-Apps.

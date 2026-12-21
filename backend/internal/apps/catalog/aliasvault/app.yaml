@@ -1,6 +1,6 @@
 id: aliasvault
 name: AliasVault
-version: 0.32.0-1
+version: latest-1
 category: [security]
 description:
   de: Passwort-Manager mit eigenen E-Mail-Aliassen – Ende-zu-Ende verschlüsselt, mit Browser-Erweiterung und Handy-Apps.

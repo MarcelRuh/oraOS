@@ -1,6 +1,6 @@
 id: bazarr
 name: Bazarr
-version: 1.6.3-1
+version: latest-1
 category: [media]
 description:
   de: Lädt passende Untertitel für Filme und Serien automatisch – arbeitet mit Radarr und Sonarr zusammen.

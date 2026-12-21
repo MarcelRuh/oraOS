@@ -114,8 +114,12 @@ func TestReadCatalogValidation(t *testing.T) {
 	if _, err := ReadCatalog(demoFS(goodApp, goodCompose)); err != nil {
 		t.Fatalf("gültige App abgelehnt: %v", err)
 	}
+	if _, err := ReadCatalog(demoFS(goodApp, strings.Replace(goodCompose, "nginx:1.27", "nginx:latest", 1))); err != nil {
+		t.Fatalf("latest abgelehnt: %v", err)
+	}
 	cases := map[string][2]string{
-		"latest":           {goodApp, strings.Replace(goodCompose, "nginx:1.27", "nginx:latest", 1)},
+		"variable im tag":  {goodApp, strings.Replace(goodCompose, "nginx:1.27", "nginx:${TZ}", 1)},
+		"digest":           {goodApp, strings.Replace(goodCompose, "nginx:1.27", "nginx@sha256:"+strings.Repeat("a", 64), 1)},
 		"ohne tag":         {goodApp, strings.Replace(goodCompose, "nginx:1.27", "nginx", 1)},
 		"unbekannte var":   {goodApp, goodCompose + "    environment: {X: \"${HOME}\"}\n"},
 		"build":            {goodApp, goodCompose + "    build: .\n"},

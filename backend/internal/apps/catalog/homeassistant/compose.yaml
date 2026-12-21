@@ -1,6 +1,6 @@
 services:
   app:
-    image: homeassistant/home-assistant:2026.12.2
+    image: homeassistant/home-assistant:stable
     restart: unless-stopped
     network_mode: host
     environment:

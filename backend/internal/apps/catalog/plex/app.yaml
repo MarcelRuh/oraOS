@@ -1,6 +1,6 @@
 id: plex
 name: Plex
-version: 1.43.6-1
+version: latest-1
 category: [media]
 description:
   de: Filme, Serien und Musik mit der Plex-App auf Fernseher, Handy und Computer streamen.

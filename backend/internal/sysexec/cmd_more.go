@@ -1,6 +1,7 @@
 package sysexec
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -372,6 +373,28 @@ func ComposeLogs(p ComposeProject, lines int) (Cmd, error) {
 		return Cmd{}, invalid("Zeilenzahl außerhalb von 1–5000")
 	}
 	return composeCmd(p, time.Minute, "logs", "--no-color", "--timestamps", "--tail", strconv.Itoa(lines))
+}
+
+// imageRefRe begrenzt Image-Angaben für "docker image inspect" (Name, Tag,
+// Digest – kein Schalter, keine Leerzeichen).
+var imageRefRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$`)
+
+// ImageInspectFormat ist die feste Ausgabe von ImageInspect (JSON je Zeile).
+const ImageInspectFormat = "{{json .}}"
+
+// ImageInspect liest die Angaben eines lokalen Images (RepoDigests,
+// Labels) – nur lesend.
+func ImageInspect(ref string) (Cmd, error) {
+	if !imageRefRe.MatchString(ref) {
+		return Cmd{}, invalid("ungültiges Image %q", ref)
+	}
+	return newCmd(Docker, time.Minute, "image", "inspect", "--format", ImageInspectFormat, ref)
+}
+
+// ImagePrune entfernt nur verwaiste (dangling) Images, z. B. die alte
+// Fassung nach einem App-Update. Benannte Images bleiben.
+func ImagePrune() Cmd {
+	return mustCmd(Docker, 10*time.Minute, "image", "prune", "--force")
 }
 
 // DockerVersion prüft, ob Docker läuft.

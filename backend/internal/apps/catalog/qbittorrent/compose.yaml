@@ -1,6 +1,6 @@
 services:
   app:
-    image: lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls495
+    image: lscr.io/linuxserver/qbittorrent:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

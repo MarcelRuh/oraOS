@@ -221,6 +221,8 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/apps/custom", s.admin(s.limited(s.execLimit, s.handleInstallCustom)))
 	s.handle("GET /api/v1/apps/{id}", s.admin(s.handleApp))
 	s.handle("DELETE /api/v1/apps/{id}", s.admin(s.limited(s.execLimit, s.handleRemoveApp)))
+	s.handle("POST /api/v1/apps/updates/check", s.admin(s.limited(s.planLimit, s.handleCheckAppUpdates)))
+	s.handle("PUT /api/v1/apps/{id}/autoupdate", s.admin(s.limited(s.writeLimit, s.handleAppAutoUpdate)))
 	s.handle("POST /api/v1/apps/{id}/actions", s.admin(s.limited(s.execLimit, s.handleAppAction)))
 	s.handle("POST /api/v1/apps/{id}/backup", s.admin(s.limited(s.execLimit, s.handleBackupApp)))
 	s.handle("GET /api/v1/app-backups", s.admin(s.handleListAppBackups))

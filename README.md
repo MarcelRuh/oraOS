@@ -28,7 +28,9 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   ausfällt oder der Speicher voll wird.
 - **Updates & Sicherung** – oraOS-Updates per Knopf (mit Prüfsumme),
   Debian-Sicherheitsupdates automatisch, Sicherung der Einstellungen zum
-  Herunterladen.
+  Herunterladen. Apps laufen auf `latest` bzw. dem Tag des Herstellers;
+  oraOS prüft täglich, ob es eine neue Version gibt, und aktualisiert per
+  Knopf oder auf Wunsch automatisch.
 - **Fühlt sich an wie ein eigenes System** – Schreibtisch mit Dock,
   Fenstern, Startmenü (`Strg+K`), Mitteilungen und Kontrollzentrum direkt im
   Browser; hell/dunkel, mehrere Hintergründe, große Kacheln, am PC wie am

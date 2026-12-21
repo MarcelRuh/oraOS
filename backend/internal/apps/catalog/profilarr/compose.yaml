@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/dictionarry-hub/profilarr:2.3.1
+    image: ghcr.io/dictionarry-hub/profilarr:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

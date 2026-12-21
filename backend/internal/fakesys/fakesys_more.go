@@ -566,6 +566,17 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 	if len(args) > 0 && args[0] == "version" {
 		return okText("27.5.1\n")
 	}
+	if len(args) >= 2 && args[0] == "image" {
+		switch args[1] {
+		case "inspect":
+			// Lokal gebaut: ohne RepoDigests – die Update-Prüfung überspringt es.
+			b, _ := json.Marshal(map[string]any{"Id": "sha256:fake", "RepoDigests": []string{},
+				"Config": map[string]any{"Labels": map[string]string{}}})
+			return sysexec.Result{Stdout: append(b, '\n')}, nil
+		case "prune":
+			return okText("Total reclaimed space: 0B\n")
+		}
+	}
 	if len(args) < 8 || args[0] != "compose" {
 		return fail(1, "docker: unbekannter Befehl")
 	}

@@ -503,7 +503,8 @@ paths:
         WebSocket-Verbindung (nur angemeldet, Origin muss passen). Der Server
         schickt JSON-Nachrichten {"type": "...", "data": {...}}:
         job (Job), stats (SystemStats, alle 2 s), pool.changed, disks.changed,
-        apps.changed, shares.changed, notification (Notification).
+        apps.changed, apps.updates (Update-Prüfung der Apps), shares.changed,
+        notification (Notification).
       responses:
         "101": { description: Protokollwechsel zu WebSocket }
         default: { $ref: "#/components/responses/Error" }
@@ -1158,7 +1159,7 @@ paths:
       responses:
         "200":
           description: OK
-          content: { application/json: { schema: { type: object, required: [apps], properties: { apps: { type: array, items: { $ref: "#/components/schemas/App" } } } } } }
+          content: { application/json: { schema: { type: object, required: [apps, updates], properties: { apps: { type: array, items: { $ref: "#/components/schemas/App" } }, updates: { $ref: "#/components/schemas/AppUpdates" } } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
       tags: [apps]
@@ -1202,6 +1203,34 @@ paths:
       security: [{ sessionCookie: [], csrfHeader: [] }]
       responses:
         "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/updates/check:
+    post:
+      tags: [apps]
+      operationId: checkAppUpdates
+      summary: Bei den Herstellern nach neuen App-Images suchen
+      description: >-
+        Vergleicht den Digest der laufenden Images mit dem Tag in der Registry des Herstellers
+        (z. B. latest). Läuft im Hintergrund; das Ergebnis kommt mit dem Ereignis apps.updates
+        und steht danach bei den Apps (imageUpdate, newVersion). Täglich um 05:00 prüft oraOS
+        das von selbst.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "202": { description: Prüfung gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/AppUpdates" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/autoupdate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [apps]
+      operationId: setAppAutoUpdate
+      summary: App bei neuen Images automatisch aktualisieren
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [enabled], additionalProperties: false, properties: { enabled: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /apps/{id}/actions:
     parameters:
@@ -2698,7 +2727,11 @@ components:
         state: { type: string, enum: [installing, running, stopped, partial, error, removing, updating] }
         version: { type: string }
         latestVersion: { type: string, description: Version im App-Store, wenn neuer }
-        updateAvailable: { type: boolean }
+        updateAvailable: { type: boolean, description: Neues Image beim Hersteller oder neue Fassung im App-Store }
+        imageVersion: { type: string, description: Versionsnummer des laufenden Images (aus Labels bzw. Tags), leer wenn unbekannt }
+        newVersion: { type: string, description: Versionsnummer des neuen Images beim Hersteller }
+        imageUpdate: { type: boolean, description: Der Hersteller hat ein neues Image unter demselben Tag veröffentlicht }
+        autoUpdate: { type: boolean, description: App wird bei neuen Images automatisch aktualisiert }
         pool: { type: string, description: "Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter /DATA/AppData/<id>; Apps aus 0.3 behalten appdata/<id> im Datenordner von orad)" }
         dataset: { type: string, description: ZFS-Dataset der App-Daten; leer bei Apps auf der Systemplatte }
         ports: { type: object, additionalProperties: { type: integer } }
@@ -2719,6 +2752,16 @@ components:
         busy: { type: boolean, description: Ein Auftrag für diese App läuft gerade }
         createdAt: { type: string, format: date-time }
         hasIcon: { type: boolean, description: "Eigene App mit Original-Bild (aus x-casaos.icon bzw. x-oraos.icon der Compose-Datei, bei der Installation geladen) – abrufbar unter /apps/{id}/icon" }
+    AppUpdates:
+      type: object
+      required: [checkedAt, checking, nextRun, available]
+      properties:
+        checkedAt: { type: integer, format: int64, description: Letzte erfolgreiche Prüfung (Unix-Sekunden, 0 = noch nie) }
+        checking: { type: boolean }
+        disabled: { type: string, enum: [dev, "off"], description: Tägliche Prüfung aus (von Hand prüfen geht trotzdem) }
+        nextRun: { type: integer, format: int64, description: Nächste tägliche Prüfung (Unix-Sekunden, 0 = keine) }
+        error: { type: string, description: Fehler der letzten Prüfung }
+        available: { type: integer, description: Anzahl Apps mit Update }
     AppInstall:
       type: object
       required: [catalogId]

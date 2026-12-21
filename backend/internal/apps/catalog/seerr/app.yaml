@@ -1,6 +1,6 @@
 id: seerr
 name: Seerr
-version: 3.5.2-1
+version: latest-1
 category: [media]
 description:
   de: Wunschliste für Filme und Serien – Anfragen landen direkt in Radarr und Sonarr.

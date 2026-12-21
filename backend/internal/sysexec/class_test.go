@@ -105,6 +105,9 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	c, err = ComposeLogs(app, 100)
 	add("logs", ReadOnly, c, err)
 	add("docker version", ReadOnly, DockerVersion(), nil)
+	c, err = ImageInspect("ghcr.io/immich-app/immich-server:release")
+	add("image inspect", ReadOnly, c, err)
+	add("image prune", Change, ImagePrune(), nil)
 	c, err = WipefsAll(d)
 	add("wipefs", Destroy, c, err)
 
@@ -197,6 +200,11 @@ func TestClassifyFailsClosed(t *testing.T) {
 		{Docker, []string{"compose", "--project-name", "oraos-a", "rm", "-f"}},
 		{Docker, []string{"compose", "--project-name"}},
 		{Docker, []string{"system", "prune", "-af"}},
+		{Docker, []string{"image", "prune", "-af"}},
+		{Docker, []string{"image", "prune", "--force", "--all"}},
+		{Docker, []string{"image", "rm", "x"}},
+		{Docker, []string{"image", "inspect", "--format", "{{.Id}}", "x"}},
+		{Docker, []string{"image", "inspect", "--format", "{{json .}}", "-f"}},
 		{Docker, []string{"volume", "rm", "x"}},
 		{Udevadm, []string{"trigger"}},
 		{Program("perl"), []string{"-e", "1"}},

@@ -583,7 +583,7 @@ Enthalten sind 31 Apps (Liste, Variablen und Platzhalter:
 ```yaml
 id: jellyfin
 name: Jellyfin
-version: "10.10.0-1"          # Katalog-Version (App-Version + eigene Revision)
+version: "latest-1"            # Image-Tag + eigene Revision
 category: [media]
 description: { de: "Filme, Serien und Musik streamen", en: "Stream movies, shows and music" }
 web: { port: web, path: "/" }   # Link „Öffnen“ in der Oberfläche
@@ -601,7 +601,38 @@ requirements: { memoryMB: 1024 }
   `.env`-Datei, die `orad` schreibt (`ORAOS_PORT_WEB=8096`,
   `ORAOS_VOL_CONFIG=/mnt/tank/apps/jellyfin/config`, generierte Passwörter …).
   Kein eigener Template-Mechanismus nötig, Compose übernimmt die Ersetzung.
-- Images werden mit fester Version (Tag, möglichst Digest) angegeben.
+- Katalog-Apps laufen auf `latest` bzw. dem Tag, den der Hersteller empfiehlt
+  (z. B. `stable`, `release`, bei Nextcloud die Hauptversion `35-apache`).
+  Datenbanken bleiben auf ihrer Hauptversion (`postgres:17-alpine`,
+  `valkey:9-alpine`), weil ein Sprung dort eine Migration braucht. Ein Tag ist
+  Pflicht, Variablen im Tag und feste Digests lehnt `make lint-catalog` ab.
+- `version` ist der Tag plus eigene Revision (`latest-1`, `35-1`). Eine neue
+  Revision (geänderte Compose-Datei, neue Hauptversion) zeigt bei installierten
+  Apps ein Update an.
+
+### 10.3 Update-Prüfung (`apps/registry.go`, `apps/updates.go`)
+
+- Täglich um 05:00 Uhr (Ortszeit) fragt `orad` bei der Registry des
+  Herstellers (Docker Hub, GHCR, Quay, lscr.io …) nach, auf welchen Digest der
+  Tag jeder laufenden App gerade zeigt – per `HEAD` auf das Manifest, anonym
+  mit Bearer-Token, ohne Image-Schichten zu laden (bei Docker Hub kein Pull).
+  Verglichen wird mit `RepoDigests` des lokalen Images (`docker image inspect`).
+- Nur bei einem neuen Digest wird die echte Versionsnummer nachgeschlagen:
+  bei Docker Hub über einen Tag mit Nummer, der auf denselben Digest zeigt,
+  sonst über das Label `org.opencontainers.image.version` der
+  Image-Konfiguration (Plattform des Geräts aus dem Index).
+- Der HTTP-Client erreicht nur öffentliche Adressen und folgt Weiterleitungen
+  nur auf https. Fehler der Registry stehen im Status, die Apps laufen weiter.
+- Ergebnis: `imageVersion`, `newVersion`, `imageUpdate` je App; ein Update
+  wird nur einmal gemeldet (Benachrichtigung „Update verfügbar“). Apps mit
+  „Automatisch aktualisieren“ werden direkt aktualisiert (`compose pull` +
+  `up -d`, danach `image prune`). Läuft gerade eine Sicherung, wartet die
+  Prüfung. Mit `ORAD_UPDATE_CHECK=off` (bzw. im Entwicklungsmodus) ist die
+  tägliche Prüfung aus; „Jetzt prüfen“ geht trotzdem.
+- API: `GET /apps` liefert zusätzlich `updates` (letzte/nächste Prüfung,
+  Fehler, Anzahl), `POST /apps/updates/check` startet eine Prüfung (Ereignis
+  `apps.updates`), `PUT /apps/{id}/autoupdate` schaltet das automatische
+  Update je App (nur Admins).
 
 ### 10.2 Installation
 

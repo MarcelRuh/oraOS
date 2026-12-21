@@ -278,6 +278,13 @@ func run(args []string) int {
 		HTTP:     &http.Client{Timeout: 20 * time.Second},
 		Hostname: hostname}
 	backupSched := &backup.Scheduler{Store: st, Apps: appsSvc, Notify: notifySvc, Log: log, Events: hub}
+	appUpdates := &apps.UpdateChecker{S: appsSvc, Notify: notifySvc,
+		Busy: func(ctx context.Context) string {
+			if backupSched.Running() {
+				return "Es läuft gerade eine Sicherung."
+			}
+			return ""
+		}}
 
 	if err := shareSvc.Apply(ctx); err != nil {
 		log.Warn("Freigaben konnten beim Start nicht geschrieben werden", "err", err)
@@ -301,6 +308,8 @@ func run(args []string) int {
 	case !cfg.UpdateCheck:
 		autoUpdate.Disabled = "off"
 	}
+	appUpdates.Disabled = autoUpdate.Disabled
+	appUpdates.Attach()
 	// Netzwerk: Umstellen mit Bestätigungsfrist. Im Entwicklungsmodus nur
 	// ein Spielzeug-Netz unter dem Datenordner – das echte bleibt unberührt.
 	network := &system.Network{S: sysSvc}
@@ -337,6 +346,7 @@ func run(args []string) int {
 	// installieren (nur die öffentliche Release-Liste, keine Gerätedaten).
 	// Abschaltbar: ORAD_UPDATE_CHECK=off; im Entwicklungsmodus immer aus.
 	go autoUpdate.Run(ctx, 5*time.Minute)
+	go appUpdates.Run(ctx, 10*time.Minute)
 	// Eine unbestätigte Netzwerk-Umstellung (z. B. vor einem Neustart) weiter
 	// überwachen und nach Ablauf der Frist zurücksetzen.
 	network.Resume(ctx)

@@ -1,6 +1,6 @@
 id: prowlarr
 name: Prowlarr
-version: 3.1.0-1
+version: latest-1
 category: [media]
 description:
   de: Indexer an einer Stelle verwalten und an Radarr und Sonarr weitergeben.

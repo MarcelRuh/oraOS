@@ -1,6 +1,6 @@
 id: jellyfin
 name: Jellyfin
-version: 12.4-1
+version: latest-1
 category: [media]
 description:
   de: Eigene Filme, Serien und Musik auf Fernseher, Handy und Computer abspielen.

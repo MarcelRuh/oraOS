@@ -169,6 +169,15 @@ func classifyDocker(args []string) Class {
 			return ReadOnly
 		}
 		return Destroy
+	case "image":
+		switch {
+		case len(args) == 5 && args[1] == "inspect" && args[2] == "--format" && args[3] == ImageInspectFormat && imageRefRe.MatchString(args[4]):
+			return ReadOnly
+		case len(args) == 3 && args[1] == "prune" && args[2] == "--force":
+			// Nur verwaiste Images (ohne -a): benannte bleiben erhalten.
+			return Change
+		}
+		return Destroy
 	case "compose":
 	default:
 		return Destroy

@@ -1,6 +1,6 @@
 services:
   app:
-    image: lscr.io/linuxserver/bazarr:v1.6.3-ls377
+    image: lscr.io/linuxserver/bazarr:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

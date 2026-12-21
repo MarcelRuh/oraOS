@@ -1,6 +1,6 @@
 services:
   app:
-    image: syncthing/syncthing:2.2.0
+    image: syncthing/syncthing:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

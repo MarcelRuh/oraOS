@@ -1,6 +1,6 @@
 id: gitea
 name: Gitea
-version: 28.5.0-1
+version: latest-1
 category: [development]
 description:
   de: Eigener Git-Server mit Weboberfläche, Issues, Pull-Requests und Paketen.

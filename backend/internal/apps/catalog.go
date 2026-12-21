@@ -382,7 +382,9 @@ func (m *Manifest) envNames() map[string]bool {
 	return known
 }
 
-// checkCatalogImages verlangt feste Image-Versionen (kein latest).
+// checkCatalogImages verlangt einen ausdrücklichen Tag (z. B. latest, stable
+// oder eine Hauptversion wie 17-alpine) – neue Images unter dem Tag findet die
+// Update-Prüfung (updates.go). Keine Variablen im Image-Namen.
 func checkCatalogImages(m *Manifest) error {
 	var doc struct {
 		Services map[string]struct {
@@ -410,8 +412,11 @@ func checkCatalogImages(m *Manifest) error {
 		if i := strings.LastIndex(img, ":"); i >= 0 {
 			tag = img[i+1:]
 		}
-		if tag == "" || tag == "latest" || strings.Contains(s.Image, "${") {
-			return fmt.Errorf("Dienst %s: Image braucht eine feste Version", name)
+		if tag == "" || strings.Contains(s.Image, "${") {
+			return fmt.Errorf("Dienst %s: Image braucht einen Tag (z. B. :latest)", name)
+		}
+		if _, ok := parseImageRef(s.Image); !ok {
+			return fmt.Errorf("Dienst %s: Image %q ungültig", name, s.Image)
 		}
 		if s.NetworkMode == "host" && !m.Requirements.HostNetwork {
 			return fmt.Errorf("Dienst %s: network_mode host nicht angemeldet", name)

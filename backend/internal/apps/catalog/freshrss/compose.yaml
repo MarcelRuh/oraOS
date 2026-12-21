@@ -1,6 +1,6 @@
 services:
   app:
-    image: lscr.io/linuxserver/freshrss:1.31.0-ls337
+    image: lscr.io/linuxserver/freshrss:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

@@ -1,6 +1,6 @@
 id: adguardhome
 name: AdGuard Home
-version: v1.0.2-1
+version: latest-1
 category: [network, security]
 description:
   de: Blockiert Werbung und Tracker für alle Geräte im Heimnetz.

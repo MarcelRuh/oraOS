@@ -1,6 +1,6 @@
 services:
   app:
-    image: gitea/gitea:28.5.0
+    image: gitea/gitea:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

@@ -1,6 +1,6 @@
 services:
   app:
-    image: stirlingtools/stirling-pdf:3.6.2
+    image: stirlingtools/stirling-pdf:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

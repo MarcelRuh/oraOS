@@ -1,6 +1,6 @@
 id: stirling-pdf
 name: Stirling-PDF
-version: 3.6.2-1
+version: latest-1
 category: [documents]
 description:
   de: PDFs zusammenfügen, teilen, drehen, komprimieren, umwandeln und per Texterkennung durchsuchbar machen.

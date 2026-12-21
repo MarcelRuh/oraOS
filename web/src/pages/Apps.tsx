@@ -9,7 +9,9 @@ import { usePrefs } from '../lib/prefs'
 import { navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Tabs, TextArea, TextField } from '../components/ui'
+import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Tabs, TextArea, TextField, Toggle } from '../components/ui'
+import { useSession } from '../lib/session'
+import { dateTime } from '../lib/format'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { JobProgress } from '../components/JobProgress'
@@ -51,9 +53,9 @@ const INSTALLED_HREF = '/apps?view=installed'
 
 export function AppsPage() {
   const { t, lang } = usePrefs()
-  const apps = useApi<{ apps: App[] }>('/apps')
+  const apps = useApi<{ apps: App[]; updates?: S['AppUpdates'] }>('/apps')
   const catalog = useApi<{ apps: CatalogApp[] }>('/apps/catalog')
-  useEvents(['apps.changed', 'job'], (m) => {
+  useEvents(['apps.changed', 'apps.updates', 'job'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
     void apps.reload()
     void catalog.reload()
@@ -154,6 +156,7 @@ export function AppsPage() {
               <>
                 {apps.loading && <Loading />}
                 {apps.error && <Alert tone="crit">{apps.error}</Alert>}
+                {apps.data && view === 'updates' && apps.data.updates && <UpdateCheck st={apps.data.updates} reload={reload} />}
                 {apps.data && (
                   <Installed
                     apps={appsShown}
@@ -417,10 +420,74 @@ function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: 
   )
 }
 
+/* ---------------------------------------------------------------- Update-Prüfung */
+
+// tagOf macht aus der Katalog-Version (Image-Tag plus eigene Revision, z. B. latest-2) den Tag.
+const tagOf = (v?: string) => (v ?? '').replace(/-\d+$/, '')
+
+// versionText zeigt die echte Version des laufenden Images (aus dem Image-Label) und, falls es ein
+// Update gibt, wohin es geht.
+function versionText(a: App): { now: string; next: string } {
+  const now = a.imageVersion || tagOf(a.version) || '–'
+  let next = ''
+  if (a.updateAvailable) {
+    if (a.imageUpdate) next = a.newVersion ?? ''
+    if (!next && a.latestVersion && tagOf(a.latestVersion) !== tagOf(a.version)) next = tagOf(a.latestVersion)
+  }
+  return { now, next: next === now ? '' : next }
+}
+
+function UpdateCheck({ st, reload }: { st: S['AppUpdates']; reload: () => void }) {
+  const { t, lang } = usePrefs()
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const check = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      await api.post<S['AppUpdates']>('/apps/updates/check')
+      reload()
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const at = (u: number) => dateTime(new Date(u * 1000).toISOString(), lang)
+  const checking = st.checking || busy
+  return (
+    <section className="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200/80 bg-white/60 p-3 text-sm dark:border-ora-purple/15 dark:bg-white/[0.03]">
+      <Icon name="download" className="size-5 shrink-0 text-ora-cyan" />
+      <div className="min-w-0 flex-1 basis-48 space-y-0.5">
+        <p className="font-medium">
+          {checking
+            ? t('Suche nach Updates …', 'Checking for updates …')
+            : st.checkedAt > 0
+              ? t(`Zuletzt geprüft: ${at(st.checkedAt)}`, `Last checked: ${at(st.checkedAt)}`)
+              : t('Noch nicht geprüft', 'Not checked yet')}
+        </p>
+        <p className="text-xs text-stone-500 dark:text-stone-400">
+          {st.disabled
+            ? t('Die tägliche Prüfung ist aus. Von Hand prüfen geht trotzdem.', 'The daily check is off. You can still check by hand.')
+            : st.nextRun > 0
+              ? t(`oraOS fragt täglich beim Hersteller nach. Nächste Prüfung: ${at(st.nextRun)}`, `oraOS asks the vendor daily. Next check: ${at(st.nextRun)}`)
+              : t('oraOS fragt täglich beim Hersteller nach.', 'oraOS asks the vendor daily.')}
+        </p>
+        {st.error && !checking && <p className="text-xs text-amber-700 dark:text-amber-400">{st.error}</p>}
+        <ErrorText error={err} />
+      </div>
+      <Button size="sm" icon="refresh" busy={checking} disabled={checking} onClick={() => void check()}>
+        {t('Jetzt prüfen', 'Check now')}
+      </Button>
+    </section>
+  )
+}
+
 /* ---------------------------------------------------------------- Installiert */
 
 function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNode; reload: () => void }) {
   const { t } = usePrefs()
+  const { isAdmin } = useSession()
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
   const [logs, setLogs] = useState<App | null>(null)
   const [remove, setRemove] = useState<App | null>(null)
@@ -441,6 +508,19 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
     }
   }
 
+  const setAuto = async (a: App, enabled: boolean) => {
+    setBusy(a.id + 'auto')
+    setErr('')
+    try {
+      await api.put(`/apps/${enc(a.id)}/autoupdate`, { enabled })
+      reload()
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy('')
+    }
+  }
+
   return (
     <div className="space-y-4">
       <ErrorText error={err} />
@@ -452,6 +532,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
             const st = appState(a.state, t)
             const running = a.state === 'running' || a.state === 'partial'
             const off = a.busy || busy.startsWith(a.id)
+            const ver = versionText(a)
             return (
               <li key={a.id} className="flex">
                 <article className={cardClass}>
@@ -469,9 +550,9 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                   <dl className="grid grid-cols-2 gap-2 text-xs">
                     <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
                       <dt className="text-stone-500 dark:text-stone-400">{t('Version', 'Version')}</dt>
-                      <dd className="truncate font-medium" title={a.version}>
-                        {a.version || '–'}
-                        {a.updateAvailable && a.latestVersion ? ` → ${a.latestVersion}` : ''}
+                      <dd className="truncate font-medium" title={ver.next ? `${ver.now} → ${ver.next}` : ver.now}>
+                        {ver.now}
+                        {ver.next ? ` → ${ver.next}` : ''}
                       </dd>
                     </div>
                     <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
@@ -480,6 +561,15 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                     </div>
                   </dl>
                   {a.message && <p className="text-sm text-amber-700 dark:text-amber-400">{a.message}</p>}
+                  {isAdmin && (
+                    <Toggle
+                      checked={!!a.autoUpdate}
+                      disabled={off}
+                      onChange={(v) => void setAuto(a, v)}
+                      label={t('Automatisch aktualisieren', 'Update automatically')}
+                      hint={t('Neue Versionen spielt oraOS bei der täglichen Prüfung selbst ein.', 'oraOS installs new versions itself during the daily check.')}
+                    />
+                  )}
                   {a.links.some((l) => l.url !== a.webUrl) && (
                     <div className="flex flex-wrap gap-1.5">
                       {a.links
@@ -723,7 +813,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
             <div className="min-w-0">
               <p className="truncate font-semibold">{app.name}</p>
               <p className="text-xs text-stone-500 dark:text-stone-400">
-                {custom ? t('Eigene App', 'Custom app') : t('Aus dem App-Store', 'From the app store')} · {t('Version', 'Version')} {app.version || '–'} · {storageName(app.pool, t)}
+                {custom ? t('Eigene App', 'Custom app') : t('Aus dem App-Store', 'From the app store')} · {t('Version', 'Version')} {versionText(app).now} · {storageName(app.pool, t)}
               </p>
             </div>
           </div>
@@ -1020,7 +1110,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
             <div className="min-w-0 flex-1 space-y-1">
               <p className="truncate text-lg font-semibold">{app.name}</p>
               <p className="text-xs text-stone-500 dark:text-stone-400">
-                {t('Version', 'Version')} {app.version} · {catLine(app, t)}
+                {t('Version', 'Version')} {tagOf(app.version)} · {catLine(app, t)}
               </p>
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
                 <span className="inline-flex items-center gap-1">

@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/immich-app/immich-server:v3.4.2
+    image: ghcr.io/immich-app/immich-server:release
     restart: unless-stopped
     depends_on: [redis, database]
     environment:
@@ -15,14 +15,14 @@ services:
     volumes:
       - ${ORAOS_VOL_PHOTOS}:/data
   machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:v3.4.2
+    image: ghcr.io/immich-app/immich-machine-learning:release
     restart: unless-stopped
     environment:
       TZ: ${TZ}
     volumes:
       - ${ORAOS_VOL_MODELS}:/cache
   redis:
-    image: valkey/valkey:9.2.2-alpine
+    image: valkey/valkey:9-alpine
     restart: unless-stopped
   database:
     image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0

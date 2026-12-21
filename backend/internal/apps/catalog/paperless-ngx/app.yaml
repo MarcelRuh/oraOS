@@ -1,6 +1,6 @@
 id: paperless-ngx
 name: Paperless-ngx
-version: 3.6.1-1
+version: latest-1
 category: [documents]
 description:
   de: Papierkram einscannen, automatisch erkennen lassen und blitzschnell wiederfinden.

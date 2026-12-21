@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/mealie-recipes/mealie:v3.33.0
+    image: ghcr.io/mealie-recipes/mealie:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}

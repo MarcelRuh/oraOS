@@ -1,6 +1,6 @@
 id: radarr
 name: Radarr
-version: 7.0.3-1
+version: latest-1
 category: [media]
 description:
   de: Filme automatisch finden, herunterladen und sauber in die Mediathek einsortieren.

@@ -1,6 +1,6 @@
 id: uptime-kuma
 name: Uptime Kuma
-version: 2.5.13-1
+version: 2-1
 category: [network]
 description:
   de: Überwacht Webseiten, Server und Dienste und meldet Ausfälle per Push, Mail oder Chat.

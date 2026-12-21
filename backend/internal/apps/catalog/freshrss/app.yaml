@@ -1,6 +1,6 @@
 id: freshrss
 name: FreshRSS
-version: 1.31.0-1
+version: latest-1
 category: [productivity]
 description:
   de: Eigener RSS-Reader für Nachrichten und Blogs – im Browser und mit vielen Feed-Apps.

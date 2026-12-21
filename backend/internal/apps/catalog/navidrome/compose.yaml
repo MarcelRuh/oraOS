@@ -1,6 +1,6 @@
 services:
   app:
-    image: deluan/navidrome:0.65.0
+    image: deluan/navidrome:latest
     restart: unless-stopped
     environment:
       TZ: ${TZ}
