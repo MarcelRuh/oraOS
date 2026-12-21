@@ -863,9 +863,10 @@ func DevNetwork(n *Network, root string) error {
 	n.Dir = filepath.Join(root, "state")
 	n.EtcRoot = filepath.Join(root, "etc")
 	n.SysRoot = filepath.Join(root, "sys")
+	// resolv.conf wie hinter einer typischen Fritz!Box: IPv4 und zwei IPv6-Server.
 	seed := map[string]string{
 		"etc/network/interfaces":             "# Spielzeug-Netzwerk (Entwicklungsmodus)\nsource /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n\nallow-hotplug enp1s0\niface enp1s0 inet dhcp\n",
-		"etc/resolv.conf":                    "nameserver 192.168.178.1\n",
+		"etc/resolv.conf":                    "nameserver 192.168.178.1\nnameserver fdec:3921:ca4d:0:de39:6fff:fedf:9b73\nnameserver 2001:db8:343a:f601:de39:6fff:fedf:9b73\n",
 		"sys/class/net/enp1s0/address":       "52:54:00:4f:72:61\n",
 		"sys/class/net/enp1s0/operstate":     "up\n",
 		"sys/class/net/enp1s0/speed":         "1000\n",
@@ -889,7 +890,7 @@ func DevNetwork(n *Network, root string) error {
 		if st.mode == "static" && st.address != "" {
 			return []string{st.address}
 		}
-		return []string{"192.168.178.50/24"}
+		return []string{"192.168.178.50/24", "fdec:3921:ca4d:0:5054:ff:fe4f:7261/64", "2001:db8:343a:f601:5054:ff:fe4f:7261/64"}
 	}
 	return nil
 }

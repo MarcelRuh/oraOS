@@ -2,7 +2,7 @@
 // Frist bestätigt werden – sonst stellt oraOS die alte Einstellung wieder her.
 // NetworkConfirmPage ist die öffentliche Seite /network-confirm#<Code>, die unter
 // der neuen Adresse geöffnet wird (dort gibt es noch keine Anmeldung).
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
@@ -21,6 +21,26 @@ let pendingToken = ''
 
 const IPV4 = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
 const validIP = (s: string) => IPV4.test(s)
+// IPv6 ohne Zone (fe80::1%eth0 kann kein DNS-Server in resolv.conf sein).
+// Der URL-Parser prüft die Schreibweise vollständig.
+const validIP6 = (s: string) => {
+  if (!s.includes(':') || s.includes('%') || s.includes('/')) return false
+  try {
+    return new URL(`http://[${s}]/`).hostname !== ''
+  } catch {
+    return false
+  }
+}
+const validDNS = (s: string) => validIP(s) || validIP6(s)
+// Vorbelegung für DNS: Liefert der Router IPv4-Server, nur diese – IPv6-
+// Adressen aus dem Präfix des Anbieters ändern sich oft. resolv.conf nimmt
+// höchstens drei Server.
+const dnsDefault = (list: string[]) => {
+  const v4 = list.filter(validIP)
+  return (v4.length ? v4 : list).slice(0, 3)
+}
+// Adressen geordnet: IPv4 zuerst.
+const sortAddrs = (list: string[]) => [...list].sort((a, b) => Number(a.includes(':')) - Number(b.includes(':')))
 const validCIDR = (s: string) => {
   const [ip, p, ...rest] = s.split('/')
   return rest.length === 0 && validIP(ip) && /^\d{1,2}$/.test(p ?? '') && Number(p) >= 1 && Number(p) <= 32
@@ -254,6 +274,41 @@ function WebPortsForm({ view, onSaved }: { view: Ports; onSaved: () => void }) {
   )
 }
 
+// Eine Adresse pro Zeile. Passt eine nicht, bricht sie nach einem Doppelpunkt um – nie im Präfix (/64).
+function Addr({ value }: { value: string }) {
+  const cut = value.indexOf('/')
+  const ip = cut < 0 ? value : value.slice(0, cut)
+  const parts = ip.split(':')
+  return (
+    <>
+      {parts.map((p, n) => (
+        <Fragment key={n}>
+          {p}
+          {n < parts.length - 1 && (
+            <>
+              :<wbr />
+            </>
+          )}
+        </Fragment>
+      ))}
+      {cut >= 0 && <span className="whitespace-nowrap">{value.slice(cut)}</span>}
+    </>
+  )
+}
+
+function AddrList({ list }: { list: string[] }) {
+  if (list.length === 0) return <>–</>
+  return (
+    <ul className="space-y-0.5">
+      {list.map((a) => (
+        <li key={a} className="wrap-anywhere">
+          <Addr value={a} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function OverviewCard({ view }: { view: View }) {
   const { t, lang } = usePrefs()
   const modeText = (m: Iface['mode']) => (m === 'dhcp' ? t('Automatisch (DHCP)', 'Automatic (DHCP)') : m === 'static' ? t('Fest eingestellt', 'Static') : t('Von Hand gepflegt', 'Managed manually'))
@@ -269,8 +324,10 @@ function OverviewCard({ view }: { view: View }) {
                 <Badge tone={i.up ? 'ok' : 'warn'}>{i.up ? (i.speedMbps ? `${t('Verbunden', 'Connected')} · ${i.speedMbps} Mbit/s` : t('Verbunden', 'Connected')) : t('Kein Kabel', 'No link')}</Badge>
               </div>
               <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
-                <dt className="text-stone-500 dark:text-stone-400">{t('Adresse', 'Address')}</dt>
-                <dd className="min-w-0 font-mono break-all">{i.addresses.length ? i.addresses.join(', ') : '–'}</dd>
+                <dt className="text-stone-500 dark:text-stone-400">{i.addresses.length > 1 ? t('Adressen', 'Addresses') : t('Adresse', 'Address')}</dt>
+                <dd className="min-w-0 font-mono">
+                  <AddrList list={sortAddrs(i.addresses)} />
+                </dd>
                 <dt className="text-stone-500 dark:text-stone-400">{t('Einstellung', 'Setting')}</dt>
                 <dd>{modeText(i.mode)}</dd>
                 <dt className="text-stone-500 dark:text-stone-400">MAC</dt>
@@ -282,7 +339,7 @@ function OverviewCard({ view }: { view: View }) {
         <KV
           items={[
             [t('Gateway', 'Gateway'), view.gateway || '–'],
-            ['DNS', view.dns.length ? view.dns.join(', ') : '–'],
+            ['DNS', <AddrList list={sortAddrs(view.dns)} />],
           ]}
         />
         {view.last && (
@@ -344,7 +401,7 @@ function NetForm({ iface, window: win, gateway: curGw, dns: curDns, onApplied }:
   const [mode, setMode] = useState<Mode>(iface.mode === 'static' ? 'static' : 'dhcp')
   const [address, setAddress] = useState(firstAddr)
   const [gateway, setGateway] = useState(iface.gateway || curGw)
-  const [dns, setDns] = useState((iface.dns.length ? iface.dns : curDns).join(', '))
+  const [dns, setDns] = useState((iface.dns.length ? iface.dns : dnsDefault(curDns)).join(', '))
   const [ask, setAsk] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -354,7 +411,7 @@ function NetForm({ iface, window: win, gateway: curGw, dns: curDns, onApplied }:
     .filter(Boolean)
   const addrOk = validCIDR(address)
   const gwOk = validIP(gateway)
-  const dnsOk = dnsList.length <= 3 && dnsList.every(validIP)
+  const dnsOk = dnsList.length <= 3 && dnsList.every(validDNS)
   const valid = mode === 'dhcp' || (addrOk && gwOk && dnsOk)
   const same = mode === 'dhcp' ? iface.mode === 'dhcp' : iface.mode === 'static' && address === iface.address && gateway === (iface.gateway ?? '') && dnsList.join(',') === iface.dns.join(',')
   const apply = async () => {
@@ -404,8 +461,14 @@ function NetForm({ iface, window: win, gateway: curGw, dns: curDns, onApplied }:
             />
             <TextField
               label="DNS"
-              hint={t('Bis zu 3, durch Komma getrennt. Leer = Gateway.', 'Up to 3, comma separated. Empty = gateway.')}
-              error={!dnsOk ? t('Bis zu 3 gültige IPv4-Adressen.', 'Up to 3 valid IPv4 addresses.') : undefined}
+              hint={t('Bis zu 3, durch Komma getrennt, IPv4 oder IPv6. Leer = Gateway.', 'Up to 3, comma separated, IPv4 or IPv6. Empty = gateway.')}
+              error={
+                dnsList.length > 3
+                  ? t(`Höchstens 3 Server (jetzt ${dnsList.length}).`, `At most 3 servers (now ${dnsList.length}).`)
+                  : !dnsOk
+                    ? t('Bitte nur gültige IP-Adressen eintragen.', 'Please enter valid IP addresses only.')
+                    : undefined
+              }
               autoComplete="off"
               spellCheck={false}
               value={dns}
