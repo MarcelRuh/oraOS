@@ -1,29 +1,33 @@
-// App-Kacheln im oraOS-Stil: abgerundete Kachel (Squircle) mit sanftem Farbverlauf,
-// Lichtkante oben und weichem Licht von links oben. Darauf ein zweifarbiges Symbol
-// (Weiß + gedämpftes Weiß, Details in der Kachelfarbe) mit leichtem Schatten.
-// Kein Neon, kein Leuchten. Reines SVG mit Präsentationsattributen – keine Inline-Styles (strenge CSP).
+// App-Kacheln im oraOS-Stil: Glas-Kachel (Squircle) – halbtransparent, mit Lichtkante,
+// zartem Schimmer oben links und einem Hauch der App-Farbe. Darauf ein Symbol im
+// ora-Farbverlauf (je App ein eigener Ausschnitt des ora-Spektrums Pink → Lila → Blau → Cyan).
+// Details sind echte Aussparungen (SVG-Maske), durch die man das Glas sieht.
+// Kein Neon, kein Leuchten. Reines SVG mit Präsentationsattributen und Klassen – keine Inline-Styles (strenge CSP).
 import { useId } from 'react'
 import type { SystemApp } from '../lib/apps'
 import { type IconName, IconShapes } from './icons'
 import { cx } from './ui'
 
-// Kachelfarben: [oben, unten] – kräftig, aber gedeckt
+// Symbolfarben: [oben links, unten rechts] – kräftig, auf hellem wie dunklem Glas lesbar
 const palette = {
-  brand: ['#5F8BC4', '#2E5186'],
-  teal: ['#43A096', '#1E5C57'],
-  slate: ['#7189A0', '#3C4F62'],
-  amber: ['#CF9C3E', '#8C5E17'],
-  violet: ['#9480C4', '#574287'],
-  blue: ['#5397C9', '#285986'],
-  rose: ['#D3707F', '#8D3445'],
-  stone: ['#8C8A84', '#4D4C48'],
-  graphite: ['#6D80A0', '#36435D'],
-  fuchsia: ['#B874A6', '#713D64'],
-  orange: ['#DE8853', '#9A4820'],
-  green: ['#62A877', '#2D6440'],
+  brand: ['#FF3D8F', '#8338EC'],
+  teal: ['#2CCFE6', '#0089B0'],
+  slate: ['#7FA2FF', '#3F5FD6'],
+  amber: ['#FFB52E', '#DC760A'],
+  violet: ['#B57BFF', '#7429EA'],
+  blue: ['#4CBFFF', '#3767EE'],
+  rose: ['#FF5C9A', '#E6005F'],
+  stone: ['#A9A5C2', '#625E7C'],
+  graphite: ['#8F8CFF', '#5350D0'],
+  fuchsia: ['#F06EE0', '#A818C4'],
+  orange: ['#FF9F57', '#F0502E'],
+  green: ['#36DB9C', '#0C9C6B'],
 } as const
 
 export type TileColor = keyof typeof palette
+
+// Akzent (z. B. Hinweis-Punkt der Glocke) – das Cyan aus dem ora-Logo
+const ACCENT = '#00B4D8'
 
 // Squircle über die ganze Kachel (64 × 64) und leicht eingerückt für die Lichtkante
 const SQ = 'M32 0C59 0 64 5 64 32S59 64 32 64 0 59 0 32 5 0 32 0Z'
@@ -34,7 +38,7 @@ const rr = (x: number, y: number, w: number, h: number, r: number) =>
   `M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`
 const circ = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
 
-// Töne: w = Weiß, s = gedämpftes Weiß, t = zartes Weiß, d = dunkle Kachelfarbe (Details), a = warmer Akzent
+// Töne: w = voller Verlauf, s = gedämpft, t = zart, d = Aussparung (schneidet frühere Ebenen aus), a = Akzent
 type Tone = 'w' | 's' | 't' | 'd' | 'a'
 type Layer = [Tone, string]
 
@@ -109,6 +113,7 @@ const glyphs: Partial<Record<IconName, Layer[]>> = {
     ['s', 'M26.5 46.5H37.5Q37 53 32 53Q27 53 26.5 46.5Z'],
     ['w', 'M32 11.5Q34 11.5 34 13.5V15.2Q44.5 17.5 44.5 30V36.5L48.8 41.6Q50.2 44 47.5 44H16.5Q13.8 44 15.2 41.6L19.5 36.5V30Q19.5 17.5 30 15.2V13.5Q30 11.5 32 11.5Z'],
     ['t', rr(22.5, 38.5, 19, 2.4, 1.2)],
+    ['d', circ(46.5, 16, 7)],
     ['a', circ(46.5, 16, 4.6)],
   ],
   // System: drei Regler
@@ -147,43 +152,78 @@ const glyphs: Partial<Record<IconName, Layer[]>> = {
 
 const sizes = { sm: 'size-7', md: 'size-12', lg: 'size-16' } as const
 
+const opacityOf: Record<Exclude<Tone, 'd'>, number> = { w: 1, s: 0.62, t: 0.3, a: 1 }
+
 export function AppTile({ app, size = 'md', className }: { app: Pick<SystemApp, 'icon' | 'tile'>; size?: keyof typeof sizes; className?: string }) {
-  // eindeutige Kennungen für Verläufe/Filter (React liefert Sonderzeichen – für url(#…) entfernen)
+  // eindeutige Kennungen für Verläufe/Filter/Masken (React liefert Sonderzeichen – für url(#…) entfernen)
   const uid = 't' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const [top, bottom] = palette[app.tile]
+  const [c1, c2] = palette[app.tile]
   const layers = glyphs[app.icon]
-  const fillOf: Record<Tone, string> = { w: '#fff', s: '#fff', t: '#fff', d: bottom, a: '#FFD27A' }
-  const opacityOf: Record<Tone, number> = { w: 1, s: 0.68, t: 0.36, d: 1, a: 1 }
+  // Jede Ebene wird von allen später folgenden Aussparungen (d) maskiert.
+  const masks: { id: string; cuts: string[] }[] = []
+  const shapes = (layers ?? []).flatMap(([tone, d], i) => {
+    if (tone === 'd') return []
+    const cuts = layers!.slice(i + 1).flatMap(([t2, d2]) => (t2 === 'd' ? [d2] : []))
+    let mask: string | undefined
+    if (cuts.length) {
+      const key = cuts.join('|')
+      let m = masks.find((x) => x.cuts.join('|') === key)
+      if (!m) masks.push((m = { id: `${uid}m${masks.length}`, cuts }))
+      mask = `url(#${m.id})`
+    }
+    return [<path key={i} d={d} fill={tone === 'a' ? ACCENT : `url(#${uid}c)`} fillOpacity={opacityOf[tone]} mask={mask} />]
+  })
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={cx('app-tile shrink-0', sizes[size], className)}>
       <defs>
-        <linearGradient id={`${uid}g`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={top} />
-          <stop offset="1" stopColor={bottom} />
+        {/* Symbol-Verlauf (diagonal wie im ora-Logo) */}
+        <linearGradient id={`${uid}c`} gradientUnits="userSpaceOnUse" x1="12" y1="10" x2="52" y2="54">
+          <stop offset="0" stopColor={c1} />
+          <stop offset="1" stopColor={c2} />
         </linearGradient>
-        <radialGradient id={`${uid}l`} cx="0.28" cy="0.08" r="0.85">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.32" />
+        <linearGradient id={`${uid}f`} gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22">
+          <stop offset="0" stopColor={c1} />
+          <stop offset="1" stopColor={c2} />
+        </linearGradient>
+        {/* Glas: Hauch der App-Farbe */}
+        <linearGradient id={`${uid}g`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={c1} />
+          <stop offset="1" stopColor={c2} />
+        </linearGradient>
+        {/* Schimmer von links oben */}
+        <radialGradient id={`${uid}l`} cx="0.22" cy="0" r="0.95">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.6" />
+          <stop offset="0.55" stopColor="#fff" stopOpacity="0.08" />
           <stop offset="1" stopColor="#fff" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={`${uid}r`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.55" />
-          <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.8" stopColor="#000" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.28" />
+        {/* Lichtkante: oben hell, unten mit Farbe der App */}
+        <linearGradient id={`${uid}r`} x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
+          <stop offset="0.45" stopColor="#fff" stopOpacity="0.18" />
+          <stop offset="1" stopColor={c2} stopOpacity="0.45" />
         </linearGradient>
         <filter id={`${uid}s`} x="-20%" y="-20%" width="140%" height="150%" colorInterpolationFilters="sRGB">
-          <feDropShadow dx="0" dy="1.4" stdDeviation="1.3" floodColor="#000" floodOpacity="0.28" />
+          <feDropShadow dx="0" dy="1.2" stdDeviation="1.1" floodColor="#1A0B33" floodOpacity="0.22" />
         </filter>
+        {masks.map((m) => (
+          <mask key={m.id} id={m.id} maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+            <rect width="64" height="64" fill="#fff" />
+            {m.cuts.map((d, j) => (
+              <path key={j} d={d} fill="#000" />
+            ))}
+          </mask>
+        ))}
       </defs>
-      <path d={SQ} fill={`url(#${uid}g)`} />
-      <path d={SQ} fill={`url(#${uid}l)`} />
-      <path d={SQ_IN} fill="none" stroke={`url(#${uid}r)`} strokeWidth={1.5} />
+      <path d={SQ} fill="#fff" className="opacity-55 dark:opacity-[0.07]" />
+      <path d={SQ} fill={`url(#${uid}g)`} className="opacity-[0.13] dark:opacity-[0.2]" />
+      <path d={SQ} fill={`url(#${uid}l)`} className="dark:opacity-45" />
+      <path d={SQ_IN} fill="none" stroke={`url(#${uid}r)`} strokeWidth={1.3} className="dark:opacity-70" />
       <g filter={`url(#${uid}s)`}>
         {layers ? (
-          layers.map(([tone, d], i) => <path key={i} d={d} fill={fillOf[tone]} fillOpacity={opacityOf[tone]} />)
+          shapes
         ) : (
-          <svg x="16" y="16" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-            <IconShapes name={app.icon} tint="#fff" />
+          <svg x="16" y="16" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke={`url(#${uid}f)`} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+            <IconShapes name={app.icon} tint={`url(#${uid}f)`} />
           </svg>
         )}
       </g>
