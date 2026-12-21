@@ -1,7 +1,7 @@
 // Gemeinsame Bausteine: Knöpfe, Kacheln, Formularfelder, Dialoge, Hinweise.
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -43,7 +43,7 @@ export function Button({ variant = 'secondary', icon, busy, size = 'md', classNa
       disabled={disabled || busy}
       className={cx(
         'ora-press inline-flex items-center justify-center gap-2 rounded-md font-medium disabled:cursor-not-allowed disabled:opacity-50',
-        size === 'md' ? 'min-h-11 px-4 text-sm' : 'min-h-9 px-3 text-sm',
+        size === 'md' ? 'min-h-11 px-4 text-sm' : 'min-h-9 pointer-coarse:min-h-11 px-3 text-sm',
         variants[variant],
         className,
       )}
@@ -62,7 +62,7 @@ export function IconButton({ icon, label, className, ...rest }: ButtonHTMLAttrib
       aria-label={label}
       title={label}
       className={cx(
-        'ora-press inline-flex size-10 items-center justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 disabled:opacity-40 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400',
+        'ora-press inline-flex size-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 disabled:opacity-40 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400',
         className,
       )}
       {...rest}
@@ -200,8 +200,8 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
         {label}
       </label>
       {children}
-      {hint && !error && <p className="text-xs text-stone-500 dark:text-stone-400">{hint}</p>}
-      {error && <p className="text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
+      {hint && !error && <p id={htmlFor ? `${htmlFor}-hint` : undefined} className="text-xs text-stone-500 dark:text-stone-400">{hint}</p>}
+      {error && <p id={htmlFor ? `${htmlFor}-error` : undefined} className="text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
     </div>
   )
 }
@@ -226,11 +226,13 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 }
 
 // TextField = Field + Input mit automatisch verknüpfter id.
-export function TextField({ label, hint, error, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode; error?: string }) {
-  const id = useId()
+export function TextField({ label, hint, error, id: suppliedId, 'aria-describedby': description, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode; error?: string }) {
+  const generatedId = useId()
+  const id = suppliedId ?? generatedId
+  const message = error ? `${id}-error` : hint ? `${id}-hint` : undefined
   return (
     <Field label={label} hint={hint} error={error} htmlFor={id}>
-      <Input id={id} aria-invalid={error ? true : undefined} {...rest} />
+      <Input id={id} aria-describedby={[description, message].filter(Boolean).join(' ') || undefined} aria-invalid={error ? true : undefined} {...rest} />
     </Field>
   )
 }
@@ -273,6 +275,7 @@ export function Modal({
   children,
   footer,
   wide,
+  closeDisabled,
 }: {
   open: boolean
   onClose: () => void
@@ -280,28 +283,31 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  closeDisabled?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const t = useT()
-  useEffect(() => {
+  const titleId = useId()
+  useLayoutEffect(() => {
     const d = ref.current
-    if (!d) return
-    if (open && !d.open) {
+    if (!open || !d) return
+    if (!d.open) {
       d.showModal()
       // showModal() setzt den Fokus auf das erste Bedienelement (Schließen-Knopf) und
       // überschreibt damit Reacts autoFocus – gewünschtes Feld per data-autofocus nachziehen.
       d.querySelector<HTMLElement>('[data-autofocus]')?.focus()
     }
-    if (!open && d.open) d.close()
+    return () => d.close()
   }, [open])
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       onCancel={(e) => {
         // Bei verschachtelten Fenstern nur das oberste schließen
         e.preventDefault()
         e.stopPropagation()
-        onClose()
+        if (!closeDisabled) onClose()
       }}
       className={cx(
         'm-auto max-h-[92dvh] w-[calc(100%-1.5rem)] animate-window-in overflow-hidden rounded-lg bg-white p-0 text-stone-900 shadow-2xl ring-1 ring-stone-200 dark:bg-card dark:text-stone-100 dark:shadow-[0_0_40px_rgb(131_56_236/0.2)] dark:ring-ora-purple/30',
@@ -312,10 +318,10 @@ export function Modal({
         <div className="flex max-h-[92dvh] flex-col">
           <div className="ora-fill-3 h-0.5 shrink-0" aria-hidden="true" />
           <div className="flex items-center justify-between gap-4 border-b border-stone-200 px-5 py-4 dark:border-ora-purple/15">
-            <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-            <IconButton icon="x" label={t('Schließen', 'Close')} onClick={onClose} />
+            <h2 id={titleId} className="text-lg font-semibold tracking-tight">{title}</h2>
+            <IconButton icon="x" label={t('Schließen', 'Close')} disabled={closeDisabled} onClick={onClose} />
           </div>
-          <div className="space-y-4 overflow-y-auto px-5 py-5">{children}</div>
+          <div className="space-y-4 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
           {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-stone-200 px-5 py-4 dark:border-ora-purple/15 dark:bg-black/20">{footer}</div>}
         </div>
       )}
@@ -366,15 +372,30 @@ export function CopyText({ text, mono = true }: { text: string; mono?: boolean }
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void }) {
   return (
     <div role="tablist" className="mb-6 flex gap-1 overflow-x-auto rounded-md bg-stone-200/70 p-1 ring-1 ring-stone-300/60 dark:bg-white/[0.03] dark:ring-ora-purple/20">
-      {tabs.map((tab) => (
+      {tabs.map((tab, index) => (
         <button
           key={tab.id}
           role="tab"
           type="button"
           aria-selected={value === tab.id}
+          tabIndex={value === tab.id ? 0 : -1}
+          onKeyDown={(e) => {
+            if (e.altKey || e.ctrlKey || e.metaKey) return
+            let next: number
+            switch (e.key) {
+              case 'ArrowRight': next = (index + 1) % tabs.length; break
+              case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
+              case 'Home': next = 0; break
+              case 'End': next = tabs.length - 1; break
+              default: return
+            }
+            e.preventDefault()
+            e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+            onChange(tabs[next].id)
+          }}
           onClick={() => onChange(tab.id)}
           className={cx(
-            'ora-press min-h-10 shrink-0 rounded-sm px-4 text-sm font-medium whitespace-nowrap',
+            'ora-press min-h-10 pointer-coarse:min-h-11 shrink-0 rounded-sm px-4 text-sm font-medium whitespace-nowrap',
             value === tab.id
               ? 'bg-white text-stone-900 shadow-[inset_0_-2px_0_#ff006e] dark:bg-brand-500/10 dark:text-white dark:shadow-[inset_0_-2px_0_#ff006e,0_0_14px_-6px_rgb(255_0_110/0.7)]'
               : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-white/[0.04] dark:hover:text-white',

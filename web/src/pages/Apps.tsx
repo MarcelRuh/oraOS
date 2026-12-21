@@ -77,10 +77,23 @@ export function AppsPage() {
   const installed = apps.data?.apps ?? []
   const store = catalog.data?.apps ?? []
   const updates = installed.filter((a) => a.updateAvailable)
-  const cats = CATS.filter((c) => store.some((a) => a.category.includes(c)))
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<Cat, number>()
+    for (const app of catalog.data?.apps ?? []) {
+      for (const category of app.category) counts.set(category, (counts.get(category) ?? 0) + 1)
+    }
+    return counts
+  }, [catalog.data])
   const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : isCat(catQ) ? 'cat' : 'discover'
   const cat = view === 'cat' ? (catQ as Cat) : undefined
-  const instFor = (c: CatalogApp) => installed.find((a) => a.catalogId === c.id)
+  const byCatalogId = useMemo(() => {
+    const byId = new Map<string, App>()
+    for (const app of apps.data?.apps ?? []) {
+      if (app.catalogId && !byId.has(app.catalogId)) byId.set(app.catalogId, app)
+    }
+    return byId
+  }, [apps.data])
+  const instFor = (c: CatalogApp) => apps.data && !apps.error ? byCatalogId.get(c.id) : null
 
   const q = search.trim().toLocaleLowerCase()
   const hit = (...v: (string | undefined)[]) => !q || v.some((s) => s?.toLocaleLowerCase().includes(q))
@@ -103,8 +116,7 @@ export function AppsPage() {
     <StoreSidebar
       view={view}
       cat={cat}
-      cats={cats}
-      store={store}
+      categoryCounts={categoryCounts}
       installedCount={apps.data ? installed.length : undefined}
       updateCount={updates.length}
       onCustom={() => {
@@ -184,6 +196,12 @@ export function AppsPage() {
 
             {(view === 'discover' || view === 'cat') && (
               <>
+                {apps.error && (
+                  <Alert tone="crit" title={t('Installierte Apps konnten nicht geladen werden.', 'Could not load installed apps.')}>
+                    <p>{apps.error}</p>
+                    <Button size="sm" onClick={() => void apps.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+                  </Alert>
+                )}
                 {catalog.loading && <Loading />}
                 {catalog.error && <Alert tone="crit">{catalog.error}</Alert>}
                 {catalog.data && view === 'discover' && !q && <Hero apps={store} instFor={instFor} onInstall={setInstall} />}
@@ -222,8 +240,7 @@ export function AppsPage() {
 function StoreSidebar({
   view,
   cat,
-  cats,
-  store,
+  categoryCounts,
   installedCount,
   updateCount,
   onCustom,
@@ -232,8 +249,7 @@ function StoreSidebar({
 }: {
   view: View
   cat?: Cat
-  cats: Cat[]
-  store: CatalogApp[]
+  categoryCounts: Map<Cat, number>
   installedCount?: number
   updateCount: number
   onCustom: () => void
@@ -267,16 +283,16 @@ function StoreSidebar({
         </li>
       </ul>
 
-      {cats.length > 0 && (
+      {categoryCounts.size > 0 && (
         <NavGroup title={t('Kategorien', 'Categories')}>
-          {cats.map((c) => (
+          {CATS.filter((c) => categoryCounts.has(c)).map((c) => (
             <li key={c}>
               <NavItem
                 to={'/apps?cat=' + c}
                 icon={catLook[c].icon}
                 tone={catLook[c].tone}
                 label={catName(c, t)}
-                badge={String(store.filter((a) => a.category.includes(c)).length)}
+                badge={String(categoryCounts.get(c))}
                 active={view === 'cat' && cat === c}
                 onNav={onNav}
               />
@@ -316,7 +332,8 @@ function AppIcon({ src, name, size = 'md' }: { src?: string; name: string; size?
 }
 
 // Aktion zu einer Katalog-App: öffnen (installiert), Hinweis oder Installieren.
-function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?: App; onInstall: () => void; t: T; hero?: boolean }) {
+function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?: App | null; onInstall: () => void; t: T; hero?: boolean }) {
+  if (inst === null) return <Badge>{t('Installationsstatus unbekannt', 'Installation status unknown')}</Badge>
   if (inst?.webUrl)
     return (
       <a
@@ -341,9 +358,9 @@ function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?
 }
 
 // Großes Banner oben mit empfohlenen Apps (noch nicht installiert), zum Durchblättern.
-function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: CatalogApp) => App | undefined; onInstall: (a: CatalogApp) => void }) {
+function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: CatalogApp) => App | null | undefined; onInstall: (a: CatalogApp) => void }) {
   const { t, lang } = usePrefs()
-  const fresh = apps.filter((a) => a.supported && !instFor(a))
+  const fresh = apps.filter((a) => a.supported && instFor(a) === undefined)
   const list = fresh.length > 0 ? fresh : apps
   const [i, setI] = useState(0)
   if (list.length === 0) return null
@@ -353,7 +370,7 @@ function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: C
     <section aria-roledescription={t('Karussell', 'carousel')} aria-label={t('Empfohlene Apps', 'Featured apps')} className="relative isolate overflow-hidden rounded-2xl bg-linear-to-br from-[#2b0a3d] via-[#150f2c] to-ink text-white shadow-[0_20px_50px_-28px_rgb(131_56_236/0.8)] ring-1 ring-ora-purple/30">
       <div aria-hidden="true" className="pointer-events-none absolute -top-28 -right-16 -z-10 size-80 rounded-full bg-brand-500/30 blur-3xl" />
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/4 -z-10 size-80 rounded-full bg-ora-cyan/15 blur-3xl" />
-      <div key={a.id} className="flex animate-fade-in flex-col-reverse gap-6 p-6 pb-12 @xl:flex-row @xl:items-center @xl:px-8 @xl:pt-8 @4xl:px-10 @4xl:pt-10">
+      <div key={a.id} className="flex animate-fade-in flex-col-reverse gap-6 p-6 pb-2 @xl:flex-row @xl:items-center @xl:px-8 @xl:pt-8 @4xl:px-10 @4xl:pt-10">
         <div className="min-w-0 flex-1 space-y-3">
           <p className="text-xs font-semibold tracking-wide text-brand-200 uppercase">{fresh.length > 0 ? t('Empfohlen', 'Featured') : t('Im App-Store', 'In the app store')}</p>
           <h2 className="text-3xl font-bold tracking-tight @xl:text-4xl">{a.name}</h2>
@@ -384,12 +401,15 @@ function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: C
         </div>
       </div>
       {list.length > 1 && (
-        <div className="absolute right-4 bottom-3 flex items-center gap-0.5 @xl:right-6 @xl:bottom-4">
-          {list.map((x, n) => (
-            <button key={x.id} type="button" aria-label={x.name} aria-current={n === i % list.length ? 'true' : undefined} onClick={() => setI(n)} className="group grid h-8 min-w-6 place-items-center px-1">
-              <span className={cx('block h-1.5 rounded-full transition-[width,background-color] duration-300', n === i % list.length ? 'w-6 bg-white' : 'w-1.5 bg-white/35 group-hover:bg-white/70')} />
-            </button>
-          ))}
+        <div className="mx-4 mb-3 flex items-center justify-end gap-2 text-sm text-white">
+          <button type="button" aria-label={t('Vorherige Empfehlung', 'Previous recommendation')} onClick={() => setI((n) => (n + list.length - 1) % list.length)} className="ora-press grid size-11 place-items-center rounded-md hover:bg-white/10">
+            <Icon name="back" className="size-5" />
+          </button>
+          <span className="tabular-nums" aria-hidden="true">{i % list.length + 1} / {list.length}</span>
+          <span className="sr-only" role="status">{t(`Empfehlung ${i % list.length + 1} von ${list.length}`, `Recommendation ${i % list.length + 1} of ${list.length}`)} · {a.name}</span>
+          <button type="button" aria-label={t('Nächste Empfehlung', 'Next recommendation')} onClick={() => setI((n) => (n + 1) % list.length)} className="ora-press grid size-11 place-items-center rounded-md hover:bg-white/10">
+            <Icon name="chevron" className="size-5" />
+          </button>
         </div>
       )}
     </section>
@@ -398,7 +418,7 @@ function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: C
 
 const cardClass = 'flex w-full flex-col gap-3 rounded-xl bg-white/80 p-4 ring-1 ring-stone-200/90 transition-shadow dark:bg-white/[0.035] dark:ring-white/[0.07]'
 
-function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: App; onInstall: () => void; t: T; lang: string }) {
+function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: App | null; onInstall: () => void; t: T; lang: string }) {
   return (
     <article className={cx(cardClass, 'hover:shadow-[0_10px_30px_-18px_rgb(131_56_236/0.6)] hover:ring-ora-purple/40 dark:hover:bg-white/[0.055] dark:hover:ring-ora-purple/40')}>
       <div className="flex items-center gap-3">

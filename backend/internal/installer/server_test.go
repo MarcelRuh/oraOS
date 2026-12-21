@@ -162,8 +162,23 @@ func TestRemoteRequiresLogin(t *testing.T) {
 	if info.Local || info.Authenticated || !info.RemoteEnabled || info.Product != "oraOS" || info.MinPassword == 0 {
 		t.Errorf("info: %+v", info)
 	}
-	if w.Header().Get("X-Frame-Options") != "DENY" || w.Header().Get("Content-Security-Policy") == "" {
+	if w.Header().Get("X-Frame-Options") != "DENY" || w.Header().Get("Content-Security-Policy") == "" ||
+		w.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" || w.Header().Get("Permissions-Policy") == "" {
 		t.Errorf("Sicherheits-Header fehlen: %v", w.Header())
+	}
+	pp := map[string]bool{}
+	for _, d := range strings.Split(w.Header().Get("Permissions-Policy"), ",") {
+		pp[strings.TrimSpace(d)] = true
+	}
+	for _, f := range []string{"camera", "microphone", "geolocation", "payment", "usb", "serial"} {
+		if !pp[f+"=()"] {
+			t.Errorf("Permissions-Policy ohne %s=(): %q", f, w.Header().Get("Permissions-Policy"))
+		}
+	}
+	for _, d := range []string{"object-src 'none'", "frame-ancestors 'none'", "script-src 'self'"} {
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), d) {
+			t.Errorf("CSP ohne %s: %q", d, w.Header().Get("Content-Security-Policy"))
+		}
 	}
 
 	for _, p := range []string{"/api/install/disks", "/api/install/status", "/api/install/log"} {

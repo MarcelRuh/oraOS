@@ -10,34 +10,35 @@ export type Loaded<T> = {
 
 // useApi lädt path und hält das Ergebnis; reload() lädt still neu.
 export function useApi<T>(path: string | null): Loaded<T> {
-  const [data, setData] = useState<T>()
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(path !== null)
-  const seq = useRef(0)
+  const [result, setResult] = useState<{ path: string | null; data?: T; error: string; loading: boolean }>({ path, error: '', loading: path !== null })
+  if (result.path !== path) setResult({ path, error: '', loading: path !== null })
+
+  const activePath = useRef<string | null>(null)
+  const request = useRef<AbortController | null>(null)
 
   const reload = useCallback(async () => {
-    if (path === null) return
-    const n = ++seq.current
+    if (path === null || activePath.current !== path) return
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
     try {
-      const d = await api.get<T>(path)
-      if (n === seq.current) {
-        setData(d)
-        setError('')
-      }
+      const data = await api.get<T>(path, controller.signal)
+      if (!controller.signal.aborted) setResult({ path, data, error: '', loading: false })
     } catch (e) {
-      if (n === seq.current) setError(errorText(e))
-    } finally {
-      if (n === seq.current) setLoading(false)
+      if (!controller.signal.aborted) setResult((previous) => ({ ...previous, error: errorText(e), loading: false }))
     }
   }, [path])
 
   useEffect(() => {
-    // Daten vom Server laden (setState erst nach dem await)
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    activePath.current = path
     void reload()
-  }, [reload])
+    return () => {
+      activePath.current = null
+      request.current?.abort()
+    }
+  }, [path, reload])
 
-  return { data, error, loading, reload }
+  return { data: result.data, error: result.error, loading: result.loading, reload }
 }
 
 // useInterval ruft fn regelmäßig auf, solange die Seite sichtbar ist.

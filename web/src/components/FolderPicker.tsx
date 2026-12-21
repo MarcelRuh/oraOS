@@ -53,7 +53,6 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
   const rootList = roots.data?.roots ?? []
   const favs = roots.data?.favorites ?? []
   const root = cur ? rootFor(cur, rootList) : undefined
-  // useApi behält beim Wechsel die alten Daten, bis die neuen da sind.
   const shown = listing.data && norm(listing.data.path) === norm(cur) ? listing.data : undefined
   const dirs = (shown?.entries ?? []).filter((e) => e.kind === 'dir' && !e.name.startsWith('.'))
   const up = !root || norm(cur) === norm(root.path) ? '' : parentOf(cur)

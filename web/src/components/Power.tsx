@@ -1,6 +1,6 @@
 // Ein/Aus: Neustart und Ausschalten des Geräts aus Kontrollzentrum, Startmenü und System-App.
 // Ein gemeinsamer Ablauf: Rückfrage → Befehl → Wartebildschirm, der nach dem Neustart selbst neu lädt.
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, errorText } from '../api/client'
 import { usePrefs } from '../lib/prefs'
 import { Icon } from './icons'
@@ -75,6 +75,7 @@ function PowerDialog({ step }: { step: Step | null }) {
   return (
     <Modal
       open={!!step}
+      closeDisabled={busy}
       onClose={close}
       title={title}
       footer={
@@ -82,7 +83,7 @@ function PowerDialog({ step }: { step: Step | null }) {
           <Button onClick={close}>{t('Abbrechen', 'Cancel')}</Button>
         ) : (
           <>
-            <Button onClick={close}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={close}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant={step === 'poweroff' ? 'danger' : 'primary'} icon={step === 'poweroff' ? 'power' : 'refresh'} busy={busy} onClick={() => step && void go(step)}>
               {step === 'reboot' ? t('Neu starten', 'Restart') : t('Ausschalten', 'Shut down')}
             </Button>
@@ -157,70 +158,89 @@ function PowerWait({ action }: { action: PowerAction }) {
   const { t } = usePrefs()
   const [phase, setPhase] = useState<Phase>('going')
   const [slow, setSlow] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
 
   useEffect(() => {
     let stop = false
     let wasDown = false
     let firstUptime: number | null = null
-    const started = Date.now()
+    const slowTimer = window.setTimeout(() => setSlow(true), 180_000)
+    let request: AbortController
+    let timer: number
     const tick = async () => {
       if (stop) return
-      if (Date.now() - started > 180_000) setSlow(true)
+      request = new AbortController()
+      const timeout = window.setTimeout(() => request.abort(), 5_000)
       try {
-        const res = await fetch('/api/v1/health', { cache: 'no-store' })
+        const res = await fetch('/api/v1/health', { cache: 'no-store', signal: request.signal })
         if (!res.ok) throw new Error(String(res.status))
         const body = (await res.json()) as { uptimeSeconds?: number }
+        if (stop) return
         const up = typeof body.uptimeSeconds === 'number' ? body.uptimeSeconds : null
         if (firstUptime === null && up !== null) firstUptime = up
         const restarted = up !== null && firstUptime !== null && up < firstUptime
         if (action === 'reboot' && (wasDown || restarted)) {
           setPhase('back')
           stop = true
-          setTimeout(() => location.reload(), 800)
+          timer = window.setTimeout(() => location.reload(), 800)
           return
         }
+        setPhase(wasDown ? 'back' : 'going')
       } catch {
         wasDown = true
         if (!stop) setPhase('down')
+      } finally {
+        window.clearTimeout(timeout)
       }
-      if (!stop) setTimeout(() => void tick(), 3000)
+      if (!stop) timer = window.setTimeout(() => void tick(), 3000)
     }
-    const first = setTimeout(() => void tick(), 2500)
+    timer = window.setTimeout(() => void tick(), 2500)
     return () => {
       stop = true
-      clearTimeout(first)
+      request?.abort()
+      window.clearTimeout(timer)
+      window.clearTimeout(slowTimer)
     }
   }, [action])
 
   const reboot = action === 'reboot'
-  const title = reboot
-    ? phase === 'back'
-      ? t('oraOS ist wieder da', 'oraOS is back')
-      : t('Gerät startet neu', 'Device is restarting')
+  const title = phase === 'back'
+    ? t('oraOS ist wieder da', 'oraOS is back')
+    : reboot ? t('Gerät startet neu', 'Device is restarting')
     : phase === 'down'
-      ? t('Gerät ist ausgeschaltet', 'Device is off')
+      ? t('Gerät nicht erreichbar', 'Device unreachable')
       : t('Gerät wird ausgeschaltet', 'Device is shutting down')
   const text = reboot
     ? phase === 'back'
       ? t('Die Oberfläche wird neu geladen …', 'Reloading the interface …')
       : t('Das dauert meist ein bis zwei Minuten. Diese Seite lädt danach von selbst neu.', 'This usually takes a minute or two. This page reloads by itself afterwards.')
+    : phase === 'back'
+      ? t('Das Gerät antwortet wieder. Du kannst die Weboberfläche neu laden.', 'The device is responding again. You can reload the interface.')
     : phase === 'down'
-      ? t('Du kannst das Gerät jetzt vom Strom trennen und dieses Fenster schließen.', 'You can unplug the device now and close this window.')
+      ? t('Prüfe direkt am Gerät, ob es vollständig ausgeschaltet ist, bevor du es vom Strom trennst.', 'Check the device itself to make sure it has fully shut down before unplugging it.')
       : t('Warte, bis das Gerät aus ist, bevor du es vom Strom trennst.', 'Wait until the device is off before unplugging it.')
-  const off = !reboot && phase === 'down'
+  const unreachable = !reboot && phase === 'down'
+  const canReload = phase === 'back' ? !reboot : slow && !unreachable
 
   return (
-    <div
+    <dialog
+      ref={dialog}
+      onCancel={(event) => event.preventDefault()}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="power-wait-title"
-      className="fixed inset-0 z-[100] flex animate-fade-in items-center justify-center bg-stone-950/55 p-4 backdrop-blur-md"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none animate-fade-in items-center justify-center bg-transparent p-4 text-inherit open:flex backdrop:bg-stone-950/55 backdrop:backdrop-blur-md"
     >
       <div className="glass-strong w-full max-w-md animate-window-in overflow-hidden rounded-xl p-6 text-center sm:p-8">
         <div className="relative mx-auto mb-5 grid size-20 place-items-center">
-          {!off && <div className="absolute inset-1 animate-glow rounded-full bg-ora-purple/30 blur-xl" aria-hidden="true" />}
+          {!unreachable && <div className="absolute inset-1 animate-glow rounded-full bg-ora-purple/30 blur-xl" aria-hidden="true" />}
           <span className="relative grid size-16 place-items-center rounded-full bg-white/60 text-ora-purple ring-1 ring-ora-purple/30 dark:bg-ink/70 dark:text-violet-300">
-            {off ? <Icon name="power" className="size-8" /> : phase === 'back' ? <Icon name="check" className="size-8" /> : <Spinner className="size-8" />}
+            {unreachable ? <Icon name="power" className="size-8" /> : phase === 'back' ? <Icon name="check" className="size-8" /> : <Spinner className="size-8" />}
           </span>
         </div>
         <h2 id="power-wait-title" className="text-xl font-bold tracking-tight">
@@ -229,15 +249,15 @@ function PowerWait({ action }: { action: PowerAction }) {
         <p role="status" className="mt-2 text-stone-600 dark:text-stone-300">
           {text}
         </p>
-        {reboot && slow && phase !== 'back' && (
+        {canReload && (
           <div className="mt-6 space-y-3">
-            <p className="text-sm text-stone-600 dark:text-stone-400">{t('Das dauert länger als üblich.', 'This is taking longer than usual.')}</p>
+            {phase !== 'back' && <p className="text-sm text-stone-600 dark:text-stone-400">{t('Das dauert länger als üblich.', 'This is taking longer than usual.')}</p>}
             <Button variant="primary" icon="refresh" onClick={() => location.reload()}>
               {t('Seite neu laden', 'Reload page')}
             </Button>
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   )
 }

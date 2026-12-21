@@ -7,9 +7,17 @@ import (
 	"time"
 )
 
+// permissionsPolicy sperrt Browser-Funktionen, die die Oberfläche nie nutzt.
+// Chromium unter Linux meldet für "bluetooth" eine harmlose Konsolenwarnung
+// (Web Bluetooth gibt es dort nicht); die Sperre gilt trotzdem überall sonst.
+const permissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), " +
+	"bluetooth=(), hid=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=()"
+
 // securityHeaders setzt Header, die typische Browser-Angriffe erschweren.
 // Die Content-Security-Policy ist streng: nur eigene Skripte/Styles, keine
 // fremden Quellen (oraOS lädt nichts aus dem Internet nach).
+// HSTS fehlt bewusst: oraOS läuft oft mit selbstsigniertem Zertifikat, und
+// HSTS würde dann jede Ausnahme im Browser dauerhaft unmöglich machen.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -17,9 +25,13 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		// Fremde Seiten dürfen Antworten (z. B. Downloads, Icons) nicht
+		// einbetten; die Oberfläche braucht keine Geräte-Schnittstellen.
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", permissionsPolicy)
 		h.Set("Content-Security-Policy",
 			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "+
-				"connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+				"connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }

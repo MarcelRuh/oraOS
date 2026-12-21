@@ -71,7 +71,7 @@ function errorFrom(status: number, text: string): ApiError {
 
 type Body = object | FormData | undefined
 
-async function send(method: string, path: string, body?: Body, retry = true): Promise<Response> {
+async function send(method: string, path: string, body?: Body, retry = true, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   let payload: BodyInit | undefined
   if (body instanceof FormData) payload = body
@@ -82,29 +82,31 @@ async function send(method: string, path: string, body?: Body, retry = true): Pr
   if (method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = await ensureCsrf()
   let r: Response
   try {
-    r = await fetch(BASE + path, { method, headers, body: payload, credentials: 'same-origin' })
+    r = await fetch(BASE + path, { method, headers, body: payload, credentials: 'same-origin', signal })
   } catch {
+    signal?.throwIfAborted()
     throw new ApiError(0, 'network', NETWORK_MSG)
   }
   if (r.ok) return r
   const err = await toError(r)
+  signal?.throwIfAborted()
   if (err.code === 'csrf_failed' && retry) {
     csrf = ''
-    return send(method, path, body, false)
+    return send(method, path, body, false, signal)
   }
   if (r.status === 401 && path !== '/auth/login' && path !== '/auth/session') onUnauthorized?.()
   throw err
 }
 
-async function json<T>(method: string, path: string, body?: Body): Promise<T> {
-  const r = await send(method, path, body)
+async function json<T>(method: string, path: string, body?: Body, signal?: AbortSignal): Promise<T> {
+  const r = await send(method, path, body, true, signal)
   if (r.status === 204) return undefined as T
   const text = await r.text()
   return (text ? JSON.parse(text) : undefined) as T
 }
 
 export const api = {
-  get: <T>(path: string) => json<T>('GET', path),
+  get: <T>(path: string, signal?: AbortSignal) => json<T>('GET', path, undefined, signal),
   post: <T>(path: string, body?: Body) => json<T>('POST', path, body ?? {}),
   put: <T>(path: string, body?: Body) => json<T>('PUT', path, body ?? {}),
   patch: <T>(path: string, body?: Body) => json<T>('PATCH', path, body ?? {}),
@@ -118,6 +120,7 @@ export function upload<T>(path: string, form: FormData, onProgress?: (loaded: nu
   const once = async (retry: boolean): Promise<T> => {
     if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
     const token = await ensureCsrf()
+    if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
     const res = await new Promise<{ status: number; text: string }>((resolve, reject) => {
       const x = new XMLHttpRequest()
       const stop = () => x.abort()

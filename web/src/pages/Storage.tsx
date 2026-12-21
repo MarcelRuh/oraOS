@@ -74,6 +74,7 @@ function PoolsTab() {
 
   if (pools.loading) return <Loading />
   if (pools.error) return <Alert tone="crit">{pools.error}</Alert>
+  if (pools.data && !pools.data.zfsAvailable && inv.loading) return <Loading />
   if (pools.data && !pools.data.zfsAvailable && inv.data?.container)
     return (
       <Alert tone="info" title={t('Speicherverwaltung im Container nicht möglich', 'Storage management is not possible in a container')}>
@@ -95,17 +96,21 @@ function PoolsTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-stone-600 dark:text-stone-400">
-          {free.length === 1
+          {inv.error ? t('Freie Festplatten unbekannt.', 'Available disks unknown.') : inv.loading ? t('Festplatten werden geladen …', 'Loading disks …') : free.length === 1
             ? t('1 freie Festplatte verfügbar.', '1 free disk available.')
             : t(`${free.length} freie Festplatten verfügbar.`, `${free.length} free disks available.`)}
         </p>
-        <Button variant="primary" icon="plus" onClick={() => setCreating(true)} disabled={free.length === 0}>
+        <Button variant="primary" icon="plus" onClick={() => setCreating(true)} disabled={!!inv.error || free.length === 0}>
           {t('Speicher anlegen', 'Create storage')}
         </Button>
       </div>
       <ErrorText error={plan.error} />
+      {inv.error && <Alert tone="crit" title={t('Festplatten konnten nicht geladen werden.', 'Could not load disks.')}>
+        <p>{inv.error}</p>
+        <Button size="sm" onClick={() => void inv.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+      </Alert>}
       <RunningJobs prefix="pool." />
-      {list.length === 0 && (
+      {list.length === 0 && !inv.error && !inv.loading && (
         <Empty icon="storage" title={t('Noch kein Speicher angelegt', 'No storage yet')}>
           {free.length > 0
             ? t('Klicke auf „Speicher anlegen“ und wähle die Festplatten aus, die du nutzen möchtest.', 'Click “Create storage” and choose the disks you want to use.')
@@ -116,7 +121,7 @@ function PoolsTab() {
         <PoolCard
           key={p.name}
           pool={p}
-          freeCount={free.length}
+          freeCount={inv.error ? 0 : free.length}
           onChanged={reload}
           onExpand={() => setExpandPool(p)}
           onReplace={() => setReplacePool(p)}
@@ -435,7 +440,9 @@ function CreatePoolModal({
           <p className="text-sm text-stone-600 dark:text-stone-400">
             {t('Schritt 1 von 2: Welche Festplatten sollen zum Speicher gehören?', 'Step 1 of 2: Which disks should belong to the storage?')}
           </p>
-          <DiskCheckList disks={disks} selected={sel} onToggle={toggle} multi />
+          <fieldset disabled={loading} aria-label={t('Festplatten', 'Disks')}>
+            <DiskCheckList disks={disks} selected={sel} onToggle={toggle} multi />
+          </fieldset>
         </>
       )}
       {step === 2 && choice && (
@@ -443,7 +450,7 @@ function CreatePoolModal({
           <p className="text-sm text-stone-600 dark:text-stone-400">
             {t('Schritt 2 von 2: Wie sollen die Platten zusammenarbeiten?', 'Step 2 of 2: How should the disks work together?')}
           </p>
-          <div className="space-y-2" role="radiogroup">
+          <div className="space-y-2" role="radiogroup" aria-label={t('Speicherlayout', 'Storage layout')}>
             {choice.options.map((o) => (
               <label
                 key={o.kind}
@@ -824,7 +831,7 @@ function SnapshotsTab() {
       <Card>
         <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
           <Field label={t('Ordner', 'Folder')} htmlFor="snap-ds">
-            <Select id="snap-ds" value={dataset} onChange={(e) => setPicked(e.target.value)}>
+            <Select id="snap-ds" disabled={busy || plan.busy} value={dataset} onChange={(e) => setPicked(e.target.value)}>
               {targets.map((d) => (
                 <option key={d.name} value={d.name}>
                   {d.name}
@@ -837,6 +844,7 @@ function SnapshotsTab() {
             placeholder={t('vor-update', 'before-update')}
             value={label}
             maxLength={40}
+            disabled={busy}
             onChange={(e) => setLabel(e.target.value.toLowerCase())}
             error={!labelOk ? t('Nur Kleinbuchstaben, Ziffern und -.', 'Only lowercase letters, digits and -.') : undefined}
           />
@@ -918,15 +926,20 @@ function PolicyCard({ dataset }: { dataset: string }) {
     }
   }
   const num = (k: 'hourly' | 'daily' | 'weekly' | 'monthly', de: string, en: string) => (
-    <TextField label={t(de, en)} type="number" min={0} max={1000} value={String(cur[k])} disabled={!cur.enabled} onChange={(e) => set({ [k]: Math.max(0, Math.min(1000, Number(e.target.value) || 0)) })} />
+    <TextField label={t(de, en)} type="number" min={0} max={1000} value={String(cur[k])} disabled={busy || !cur.enabled} onChange={(e) => set({ [k]: Math.max(0, Math.min(1000, Number(e.target.value) || 0)) })} />
   )
   return (
     <Card title={t('Automatische Sicherungspunkte', 'Automatic restore points')} icon="refresh">
       {pol.loading ? (
         <Loading />
+      ) : pol.error ? (
+        <Alert tone="crit">
+          <p>{pol.error}</p>
+          <Button size="sm" onClick={() => void pol.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
       ) : (
         <div className="space-y-4">
-          <Toggle checked={cur.enabled} onChange={(v) => set({ enabled: v })} label={t(`Für „${dataset}“ automatisch anlegen`, `Create automatically for “${dataset}”`)} hint={t('Ältere werden nach den Zahlen unten automatisch aufgeräumt.', 'Older ones are cleaned up according to the numbers below.')} />
+          <Toggle disabled={busy} checked={cur.enabled} onChange={(v) => set({ enabled: v })} label={t(`Für „${dataset}“ automatisch anlegen`, `Create automatically for “${dataset}”`)} hint={t('Ältere werden nach den Zahlen unten automatisch aufgeräumt.', 'Older ones are cleaned up according to the numbers below.')} />
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {num('hourly', 'Stündliche behalten', 'Keep hourly')}
             {num('daily', 'Tägliche behalten', 'Keep daily')}
@@ -939,7 +952,7 @@ function PolicyCard({ dataset }: { dataset: string }) {
               {t('Speichern', 'Save')}
             </Button>
           </div>
-          <ErrorText error={err || pol.error} />
+          <ErrorText error={err} />
         </div>
       )}
     </Card>

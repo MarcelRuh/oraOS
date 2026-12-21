@@ -84,9 +84,30 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	for _, h := range []string{"X-Content-Type-Options", "X-Frame-Options", "Content-Security-Policy", "Referrer-Policy"} {
+	for _, h := range []string{"X-Content-Type-Options", "X-Frame-Options", "Content-Security-Policy", "Referrer-Policy",
+		"Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy", "Permissions-Policy"} {
 		if res.Header.Get(h) == "" {
 			t.Errorf("Header %s fehlt", h)
+		}
+	}
+	if got := res.Header.Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+		t.Errorf("Cross-Origin-Resource-Policy = %q", got)
+	}
+	// Jede Sperre muss mit leerer Freigabeliste gesetzt sein.
+	pp := map[string]bool{}
+	for _, d := range strings.Split(res.Header.Get("Permissions-Policy"), ",") {
+		pp[strings.TrimSpace(d)] = true
+	}
+	for _, f := range []string{"camera", "microphone", "geolocation", "payment", "usb", "serial",
+		"bluetooth", "hid", "midi", "magnetometer", "gyroscope", "accelerometer"} {
+		if !pp[f+"=()"] {
+			t.Errorf("Permissions-Policy ohne %s=(): %q", f, res.Header.Get("Permissions-Policy"))
+		}
+	}
+	csp := res.Header.Get("Content-Security-Policy")
+	for _, want := range []string{"object-src 'none'", "frame-ancestors 'none'", "script-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP ohne %s: %q", want, csp)
 		}
 	}
 }

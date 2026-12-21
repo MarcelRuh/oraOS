@@ -2,7 +2,7 @@
 // hoch- und herunterladen, Ordner anlegen, umbenennen, in den Papierkorb legen.
 // Nur für Admins. Was oraOS selbst verwaltet (Einhängepunkte, Datenordner der
 // Apps), ist geschützt. Aufbau: Seitenleiste (Orte), Kopfzeile, Inhalt, Fußzeile.
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { api, ApiError, enc, errorText, upload, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs, type Theme } from '../lib/prefs'
@@ -97,12 +97,16 @@ export function FilesPage() {
 
   const text = filter.path === cur ? filter.text : ''
   const data = listing.data && !listing.error && listing.data.path === cur ? listing.data : undefined
-  const shown = (data?.entries ?? []).filter((e) => !text || e.name.toLocaleLowerCase().includes(text.toLocaleLowerCase()))
+  const shown = useMemo(() => {
+    const entries = data?.entries ?? []
+    const query = text.toLocaleLowerCase()
+    return query ? entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : entries
+  }, [data, text])
   const home = root?.path ?? rootList[0]?.path
   const favByPath = new Map(favs.map((f) => [f.path, f]))
   const fav = favByPath.get(cur)
   const title = trashMode ? t('Papierkorb', 'Trash') : fav ? favView(fav, rootList, t).label : root && cur === root.path ? rootLabel(root, t) : cur ? baseName(cur) : t('Dateien', 'Files')
-  const canWrite = !trashMode && !!cur && !listing.error
+  const canWrite = !trashMode && !!data
 
   // Ordner an die Seitenleiste „Favorisiert“ heften oder davon lösen
   const toggleFav: FavToggle = (path, on) => {
@@ -194,7 +198,7 @@ export function FilesPage() {
               </Button>
             </div>
           ) : (
-            <div className="flex w-full items-center justify-end gap-1 sm:w-auto">
+            <div className="flex w-full flex-wrap items-center justify-end gap-1 sm:w-auto">
               {cur && <StarButton on={!!fav} name={title} disabled={!data || !!favBusy} onClick={() => toggleFav(cur, !fav)} />}
               {search && data ? (
                 <div className="relative w-full sm:w-52">
@@ -252,7 +256,8 @@ export function FilesPage() {
                 {roots.loading && <Loading />}
                 {roots.error && (
                   <Alert tone="crit" className="m-4">
-                    {roots.error}
+                    <p>{roots.error}</p>
+                    <Button size="sm" onClick={() => void roots.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
                   </Alert>
                 )}
                 {roots.data && rootList.length === 0 && (

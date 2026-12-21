@@ -1,5 +1,5 @@
 // Bestätigung riskanter Aktionen: Vorschau (Probelauf) → Namen eintippen → ausführen.
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { bytes } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
@@ -11,6 +11,8 @@ type Summary = { text?: string; warnings?: string[]; disks?: SummaryDisk[]; wipe
 
 export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['Preview'] | null; title: string; onClose: () => void; onDone?: () => void }) {
   const { t, lang } = usePrefs()
+  const confirmId = useId()
+  const executing = useRef(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -18,6 +20,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
   const [finished, setFinished] = useState(false)
 
   const close = () => {
+    if (executing.current) return
     if (preview && !jobId) void api.del('/plans/' + enc(preview.id)).catch(() => {})
     setTyped('')
     setError('')
@@ -35,7 +38,8 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
         : t('den Namen', 'the name')
 
   const run = async () => {
-    if (!preview) return
+    if (!preview || !ok || jobId || executing.current) return
+    executing.current = true
     setBusy(true)
     setError('')
     try {
@@ -44,17 +48,19 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
     } catch (e) {
       setError(errorText(e))
     } finally {
+      executing.current = false
       setBusy(false)
     }
   }
 
   const disks = sum.disks ?? []
-  const ok = preview && typed === preview.confirmText
+  const ok = preview && preview.state !== 'expired' && typed === preview.confirmText
 
   return (
     <Modal
       open={preview !== null}
       onClose={close}
+      closeDisabled={busy}
       title={title}
       wide
       footer={
@@ -64,7 +70,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
           </Button>
         ) : (
           <>
-            <Button onClick={close}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={close}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="danger" disabled={!ok} busy={busy} onClick={run}>
               {t('Jetzt ausführen', 'Run now')}
             </Button>
@@ -105,13 +111,14 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
             <Alert tone="warn">{t('Diese Vorschau ist abgelaufen. Bitte schließen und neu starten.', 'This preview expired. Please close and start again.')}</Alert>
           ) : (
             <div className="space-y-2">
-              <label htmlFor="plan-confirm" className="block text-sm font-medium">
+              <label htmlFor={confirmId} className="block text-sm font-medium">
                 {t('Zum Bestätigen bitte ', 'To confirm, type ')}
                 {what}
                 {t(' eintippen:', ':')} <span className="rounded bg-stone-200 px-1.5 py-0.5 font-mono dark:bg-stone-800">{preview.confirmText}</span>
               </label>
               <Input
-                id="plan-confirm"
+                id={confirmId}
+                disabled={busy}
                 value={typed}
                 autoComplete="off"
                 spellCheck={false}
