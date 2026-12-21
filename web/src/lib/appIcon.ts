@@ -34,6 +34,9 @@ const imageLogos: [string, string][] = [
   ['freshrss', 'freshrss'],
   ['memos', 'memos'],
   ['kavita', 'kavita'],
+  ['nginx-proxy-manager', 'nginx-proxy-manager'],
+  ['frps', 'frps'],
+  ['frpc', 'frpc'],
 ]
 
 // imageRepo liefert den Namen des Images ohne Registry, Pfad, Tag und Digest,

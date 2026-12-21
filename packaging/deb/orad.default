@@ -3,6 +3,12 @@
 #
 # Adresse des Webservers. Standard: alle Netzwerkkarten, Port 443 (HTTPS mit
 # selbstsigniertem Zertifikat aus /var/lib/oraos/tls).
+#
+# Die Ports lassen sich auch in der Oberfläche ändern (Netzwerk → Weboberfläche),
+# z. B. damit ein Reverse-Proxy 80/443 bekommt. Steht hier ORAD_LISTEN oder
+# ORAD_REDIRECT, gelten diese Werte und die Einstellung in der Oberfläche ist
+# gesperrt. Notfall: Ist oraOS nach einem Portwechsel nicht mehr erreichbar,
+# hier z. B. ORAD_LISTEN=:443 setzen und orad neu starten.
 #ORAD_LISTEN=:443
 
 # HTTPS ein/aus. Bitte nur ausschalten, wenn ein anderer Dienst (z. B. ein

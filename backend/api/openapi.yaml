@@ -640,6 +640,30 @@ paths:
                 properties:
                   confirmed: { type: boolean }
         default: { $ref: "#/components/responses/Error" }
+  /system/webports:
+    get:
+      tags: [system]
+      operationId: getWebPorts
+      summary: Ports der Weboberfläche (HTTPS und Umleitung von http://, nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebPortsView" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setWebPorts
+      summary: Ports der Weboberfläche ändern (nur Admin)
+      description: |
+        orad öffnet die neuen Ports, speichert die Einstellung und schließt die alten
+        nach wenigen Sekunden – ohne Neustart. Ports von Apps, Systemdiensten und
+        belegte Ports werden abgelehnt (409), ungültige mit 400. Stehen ORAD_LISTEN/ORAD_REDIRECT in
+        /etc/default/orad, sind die Ports gesperrt (409 ports_locked).
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WebPorts" } } }
+      responses:
+        "200": { description: Umgestellt, content: { application/json: { schema: { $ref: "#/components/schemas/WebPortsView" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /home/order:
     get:
       tags: [system]
@@ -2431,6 +2455,22 @@ components:
       required: [token]
       properties:
         token: { type: string }
+    WebPorts:
+      type: object
+      required: [https, http]
+      properties:
+        https: { type: integer, minimum: 1, maximum: 65535, examples: [8443] }
+        http: { type: integer, minimum: 0, maximum: 65535, description: "Umleitung von http:// (0 = aus)", examples: [8080] }
+    WebPortsView:
+      allOf:
+        - $ref: "#/components/schemas/WebPorts"
+        - type: object
+          required: [tls, locked, defaults, redirectActive]
+          properties:
+            tls: { type: boolean, description: "Oberfläche läuft über HTTPS" }
+            locked: { type: boolean, description: "Ports stehen in /etc/default/orad und sind hier nicht änderbar" }
+            defaults: { $ref: "#/components/schemas/WebPorts" }
+            redirectActive: { type: boolean, description: "Umleitung von http:// läuft gerade" }
     Dataset:
       type: object
       required: [name, pool, mountpoint, usedBytes, availableBytes, quotaBytes, kind]

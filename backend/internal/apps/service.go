@@ -115,6 +115,10 @@ type Service struct {
 	FolderRoots func(ctx context.Context) []string
 	Now         func() time.Time
 
+	resMu    sync.RWMutex
+	reserved []PortUse
+	resSet   bool
+
 	once    sync.Once
 	catErr  error
 	mu      sync.Mutex

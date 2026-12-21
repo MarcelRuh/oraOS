@@ -1,0 +1,45 @@
+id: frps
+name: frps
+version: 0.72.1-1
+category: [network]
+description:
+  de: frp-Server – macht Dienste hinter einem Router ohne Portfreigabe über diesen Server erreichbar.
+  en: frp server – makes services behind a router reachable through this server without port forwarding.
+website: https://github.com/fatedier/frp
+web: {port: web}
+ports:
+  - name: web
+    container: 7500
+    default: 7500
+    fixed: true
+    description: {de: Dashboard, en: Dashboard}
+  - name: bind
+    container: 7000
+    default: 7000
+    fixed: true
+    description: {de: Verbindung für frpc, en: Connection for frpc}
+volumes:
+  - name: config
+    shared: true
+    description: {de: "Konfiguration (frps.toml)", en: "Configuration (frps.toml)"}
+settings:
+  - key: token
+    title: {de: Token für die Clients, en: Token for the clients}
+    type: password
+    required: true
+  - key: dashboard_password
+    title: {de: Passwort für das Dashboard (Benutzer admin), en: Dashboard password (user admin)}
+    type: password
+    required: true
+env:
+  - {name: FRP_TOKEN, value: "{{setting:token}}"}
+  - {name: FRP_DASHBOARD_PASSWORD, value: "{{setting:dashboard_password}}"}
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 64
+  arch: [amd64, arm64]
+  hostNetwork: true
+notes:
+  de: Gedacht für einen Server mit öffentlicher Adresse. Clients (frpc) melden sich auf Port 7000 mit dem Token an und dürfen die Ports 6000 bis 6999 öffnen – gib diese im Router oder in der Firewall frei. Weitere Einstellungen stehen in frps.toml im Ordner „config“.
+  en: Meant for a server with a public address. Clients (frpc) connect on port 7000 with the token and may open ports 6000 to 6999 – allow these in your router or firewall. More settings are in frps.toml in the “config” folder.

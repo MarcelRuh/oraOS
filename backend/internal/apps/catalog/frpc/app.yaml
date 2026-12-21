@@ -1,0 +1,51 @@
+id: frpc
+name: frpc
+version: 0.72.1-1
+category: [network]
+description:
+  de: frp-Client – macht Dienste dieses Servers über einen frp-Server im Internet erreichbar, ganz ohne Portfreigabe im Router.
+  en: frp client – makes services on this server reachable through an frp server on the internet, without port forwarding in your router.
+website: https://github.com/fatedier/frp
+web: {port: web}
+ports:
+  - name: web
+    container: 7400
+    default: 7400
+    fixed: true
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+    shared: true
+    description: {de: "Konfiguration (frpc.toml)", en: "Configuration (frpc.toml)"}
+settings:
+  - key: server_addr
+    title: {de: Adresse des frp-Servers, en: frp server address}
+    type: text
+    required: true
+  - key: server_port
+    title: {de: Port des frp-Servers, en: frp server port}
+    type: number
+    default: "7000"
+    required: true
+  - key: token
+    title: {de: Token des frp-Servers, en: frp server token}
+    type: password
+    required: true
+  - key: admin_password
+    title: {de: Passwort für die Weboberfläche (Benutzer admin), en: Web interface password (user admin)}
+    type: password
+    required: true
+env:
+  - {name: FRP_SERVER_ADDR, value: "{{setting:server_addr}}"}
+  - {name: FRP_SERVER_PORT, value: "{{setting:server_port}}"}
+  - {name: FRP_TOKEN, value: "{{setting:token}}"}
+  - {name: FRP_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 64
+  arch: [amd64, arm64]
+  hostNetwork: true
+notes:
+  de: Tunnel legst du in der Weboberfläche von frpc an oder in frpc.toml im Ordner „config“. Als lokale Adresse funktioniert 127.0.0.1, weil frpc das Netz dieses Servers nutzt.
+  en: Create tunnels in the frpc web interface or in frpc.toml in the “config” folder. 127.0.0.1 works as local address because frpc uses this server's network.

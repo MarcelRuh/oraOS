@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -50,6 +52,7 @@ import (
 	"oraos/internal/system"
 	"oraos/internal/tlsutil"
 	"oraos/internal/version"
+	"oraos/internal/webport"
 	"oraos/internal/webui"
 	"oraos/internal/zevent"
 )
@@ -172,10 +175,14 @@ func run(args []string) int {
 		log.Info("HTTPS-Zertifikat", "sha256", tlsutil.Fingerprint(cert))
 	}
 
+	// HTTPS-Port der Weboberfläche – kann sich zur Laufzeit ändern (webport).
+	var webPort atomic.Int64
 	sysSvc := &system.Service{
 		Store: st, Run: runner, Log: log, Events: hub, Dev: cfg.Dev,
 		Version: version.Version, HTTPS: cfg.TLS, Port: listenPort(cfg.Listen),
+		PortFunc: func() int { return int(webPort.Load()) },
 	}
+	webPort.Store(int64(listenPort(cfg.Listen)))
 	if cfg.TLS {
 		fp := tlsutil.Fingerprint(cert)
 		sysSvc.TLSFingerprint = func() string { return fp }
@@ -204,7 +211,7 @@ func run(args []string) int {
 		CertDir:         filepath.Join(cfg.DataDir, "tls"),
 		Hostname:        hostname,
 		Timezone:        sysSvc.Timezone,
-		Reserved:        reservedPorts(cfg),
+		Reserved:        reservedPorts(webport.Ports{HTTPS: listenPort(cfg.Listen), HTTP: listenPort(cfg.Redirect)}),
 	}
 	if cfg.Dev {
 		devfs := filepath.Join(cfg.DataDir, "devfs")
@@ -312,7 +319,9 @@ func run(args []string) int {
 	if cfg.Dev {
 		issue = "" // im Entwicklungsmodus nichts unter /etc schreiben
 	}
-	authMgr.OnSetupCode = setupCodeNotifier(log, filepath.Join(cfg.DataDir, SetupCodeFile), issue)
+	setupNotify := &setupCodeNotifier{log: log, path: filepath.Join(cfg.DataDir, SetupCodeFile), issue: issue,
+		port: func() int { return int(webPort.Load()) }}
+	authMgr.OnSetupCode = setupNotify.Notify
 	if err := authMgr.EnsureSetupCode(ctx, true); err != nil {
 		log.Error("Einrichtungs-Code konnte nicht erzeugt werden", "err", err)
 		return 1
@@ -383,31 +392,43 @@ func run(args []string) int {
 	}
 
 	errCh := make(chan error, 2)
-	go func() {
-		log.Info("orad startet", "version", version.Version, "listen", cfg.Listen, "https", cfg.TLS, "dataDir", cfg.DataDir)
-		if cfg.TLS {
-			errCh <- srv.ListenAndServeTLS("", "")
-		} else {
-			errCh <- srv.ListenAndServe()
-		}
-	}()
-	var redirect *http.Server
-	if cfg.Redirect != "" {
-		redirect = &http.Server{
-			Addr:              cfg.Redirect,
-			Handler:           redirectHandler(listenPort(cfg.Listen)),
-			ReadHeaderTimeout: 5 * time.Second,
-			ReadTimeout:       10 * time.Second,
-			IdleTimeout:       30 * time.Second,
-			MaxHeaderBytes:    16 << 10,
-			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
-		}
-		go func() {
-			if err := redirect.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				// Ohne Umleitung geht es auch – nur http:// funktioniert dann nicht.
-				log.Warn("Umleitung von http auf https nicht möglich", "listen", cfg.Redirect, "err", err)
+	defaults := webport.Ports{HTTPS: listenPort(cfg.Listen), HTTP: listenPort(cfg.Redirect)}
+	if !cfg.TLS {
+		defaults.HTTP = 0
+	}
+	bindHost, _, _ := net.SplitHostPort(cfg.Listen)
+	redirect := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+	}
+	var ports *webport.Manager
+	ports = &webport.Manager{
+		Host: bindHost, TLS: cfg.TLS, Defaults: defaults,
+		// Im Entwicklungsmodus (-listen 127.0.0.1:…) lässt sich der Port trotzdem
+		// ausprobieren; die Bind-Adresse bleibt dabei erhalten.
+		Locked: cfg.PortsFixed && !cfg.Dev,
+		Store:  st, Server: srv, Redirect: redirect, Errors: errCh, Log: log,
+		InUse: appsSvc.PortOwner,
+		OnChange: func(p webport.Ports) {
+			webPort.Store(int64(p.HTTPS))
+			appsSvc.SetReserved(reservedPorts(p))
+			if !cfg.Dev {
+				if err := writeAvahiService(avahiServicePath, p.HTTPS); err != nil {
+					log.Warn("Avahi-Dienst nicht aktualisiert", "err", err)
+				}
+				setupNotify.Refresh()
 			}
-		}()
+			hub.Publish("webports", ports.View())
+		},
+	}
+	apiSrv.WebPorts = ports
+	log.Info("orad startet", "version", version.Version, "listen", cfg.Listen, "https", cfg.TLS, "dataDir", cfg.DataDir)
+	if err := ports.Start(ctx); err != nil {
+		log.Error("Webserver konnte nicht starten", "err", err)
+		return 1
 	}
 
 	code := 0
@@ -424,9 +445,7 @@ func run(args []string) int {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if redirect != nil {
-		_ = redirect.Shutdown(shutdownCtx)
-	}
+	_ = redirect.Shutdown(shutdownCtx)
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Error("sauberes Beenden des Webservers fehlgeschlagen", "err", err)
 		code = 1
@@ -457,28 +476,6 @@ func listenPort(addr string) int {
 	return n
 }
 
-// redirectHandler leitet http:// dauerhaft auf https:// um.
-func redirectHandler(httpsPort int) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
-		if host == "" || strings.ContainsAny(host, "/\\@ ") {
-			http.Error(w, "Bitte https:// verwenden.", http.StatusBadRequest)
-			return
-		}
-		if strings.Contains(host, ":") { // IPv6
-			host = "[" + strings.Trim(host, "[]") + "]"
-		}
-		if httpsPort != 0 && httpsPort != 443 {
-			host += ":" + strconv.Itoa(httpsPort)
-		}
-		w.Header().Set("Connection", "close")
-		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusPermanentRedirect)
-	})
-}
-
 // restartSelf startet orad nach einer Wiederherstellung neu (systemd).
 func restartSelf(run sysexec.Runner, log *slog.Logger) {
 	c, err := sysexec.SystemctlUnit("restart", "orad")
@@ -496,21 +493,40 @@ func restartSelf(run sysexec.Runner, log *slog.Logger) {
 // setupCodeNotifier zeigt den Einrichtungs-Code im Journal und schreibt ihn
 // in eine Datei; code == "" löscht die Datei. Ist issue gesetzt, erscheint
 // der Code (und immer die Adresse der Weboberfläche) am Bildschirm.
-func setupCodeNotifier(log *slog.Logger, path, issue string) func(string, time.Time) {
-	write := auth.CodeFile(path)
-	return func(code string, expires time.Time) {
-		if code != "" {
-			log.Warn("Einrichtungs-Code für den ersten Admin (nur in der Weboberfläche eingeben)",
-				"code", code, "gültigBis", expires.UTC().Format(time.RFC3339), "datei", path)
-		}
-		if err := write(code, expires); err != nil {
-			log.Error("Einrichtungs-Code-Datei konnte nicht geschrieben werden", "path", path, "err", err)
-		}
-		if issue != "" {
-			if err := writeIssue(issue, agettyReload, code, expires); err != nil {
-				log.Warn("Hinweis für den Bildschirm konnte nicht geschrieben werden", "path", issue, "err", err)
-			}
-		}
+type setupCodeNotifier struct {
+	log         *slog.Logger
+	path, issue string
+	port        func() int
+
+	mu      sync.Mutex
+	code    string
+	expires time.Time
+}
+
+// Notify wird bei jedem neuen (oder gelöschten) Einrichtungs-Code aufgerufen.
+func (n *setupCodeNotifier) Notify(code string, expires time.Time) {
+	if code != "" {
+		n.log.Warn("Einrichtungs-Code für den ersten Admin (nur in der Weboberfläche eingeben)",
+			"code", code, "gültigBis", expires.UTC().Format(time.RFC3339), "datei", n.path)
+	}
+	if err := auth.CodeFile(n.path)(code, expires); err != nil {
+		n.log.Error("Einrichtungs-Code-Datei konnte nicht geschrieben werden", "path", n.path, "err", err)
+	}
+	n.mu.Lock()
+	n.code, n.expires = code, expires
+	n.mu.Unlock()
+	n.Refresh()
+}
+
+// Refresh schreibt den Bildschirmtext neu (z. B. nach einem Portwechsel).
+func (n *setupCodeNotifier) Refresh() {
+	if n.issue == "" {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := writeIssue(n.issue, agettyReload, n.code, n.expires, n.port()); err != nil {
+		n.log.Warn("Hinweis für den Bildschirm konnte nicht geschrieben werden", "path", n.issue, "err", err)
 	}
 }
 
@@ -532,14 +548,14 @@ func purgeLoop(ctx context.Context, st *store.Store, log *slog.Logger, every tim
 
 // reservedPorts sind die Ports, die orad selbst und die Grunddienste
 // (SSH, Samba, Avahi) belegen – Apps dürfen sie nicht nehmen.
-func reservedPorts(cfg config.Config) []apps.PortUse {
+func reservedPorts(p webport.Ports) []apps.PortUse {
 	out := []apps.PortUse{
 		{Port: 22, Proto: "tcp"}, {Port: 139, Proto: "tcp"}, {Port: 445, Proto: "tcp"},
 		{Port: 137, Proto: "udp"}, {Port: 138, Proto: "udp"}, {Port: 5353, Proto: "udp"},
 	}
-	for _, addr := range []string{cfg.Listen, cfg.Redirect} {
-		if p := listenPort(addr); p > 0 {
-			out = append(out, apps.PortUse{Port: p, Proto: "tcp"})
+	for _, port := range []int{p.HTTPS, p.HTTP} {
+		if port > 0 {
+			out = append(out, apps.PortUse{Port: port, Proto: "tcp"})
 		}
 	}
 	return out

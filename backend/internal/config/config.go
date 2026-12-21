@@ -44,6 +44,10 @@ type Config struct {
 	// öffentliche Release-Liste abgefragt,
 	// es werden keine Gerätedaten übertragen.
 	UpdateCheck bool
+	// PortsFixed meldet, dass Listen oder Redirect ausdrücklich gesetzt sind
+	// (ORAD_LISTEN/ORAD_REDIRECT oder Flag). Dann lassen sich die Ports der
+	// Weboberfläche nicht in der Oberfläche ändern.
+	PortsFixed bool
 }
 
 // DefaultListen ist die Standardadresse der Weboberfläche (HTTPS).
@@ -83,6 +87,11 @@ func Load(args []string, getenv func(string) string) (Config, bool, error) {
 	if err := fs.Parse(args); err != nil {
 		return cfg, false, err
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "listen" || f.Name == "redirect" {
+			cfg.PortsFixed = true
+		}
+	})
 	if fs.NArg() > 0 {
 		return cfg, false, fmt.Errorf("unbekanntes Argument: %q", fs.Arg(0))
 	}
@@ -95,6 +104,7 @@ func Load(args []string, getenv func(string) string) (Config, bool, error) {
 func applyEnv(cfg *Config, getenv func(string) string) {
 	if v := getenv("ORAD_LISTEN"); v != "" {
 		cfg.Listen = v
+		cfg.PortsFixed = true
 	}
 	if v, ok := lookup(getenv, "ORAD_TLS"); ok {
 		cfg.TLS = !(v == "0" || strings.EqualFold(v, "false") || strings.EqualFold(v, "no"))
@@ -104,6 +114,7 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 			v = ""
 		}
 		cfg.Redirect = v
+		cfg.PortsFixed = true
 	}
 	if v := getenv("ORAD_DATA_DIR"); v != "" {
 		cfg.DataDir = v

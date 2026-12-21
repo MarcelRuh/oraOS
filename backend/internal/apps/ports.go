@@ -9,9 +9,11 @@ import (
 	"strings"
 )
 
-// Ports, die oraOS selbst braucht (SSH, Web, Samba, rpcbind, mDNS).
+// Ports, die oraOS selbst braucht (SSH, Samba, rpcbind, mDNS). Die Ports der
+// Weboberfläche kommen über Reserved/SetReserved, weil sie sich ändern lassen
+// (z. B. damit ein Reverse-Proxy 80/443 übernehmen kann).
 var systemPorts = []PortUse{
-	{22, "tcp"}, {80, "tcp"}, {443, "tcp"}, {111, "tcp"}, {111, "udp"},
+	{22, "tcp"}, {111, "tcp"}, {111, "udp"},
 	{139, "tcp"}, {445, "tcp"}, {137, "udp"}, {138, "udp"}, {5353, "udp"},
 }
 
@@ -62,7 +64,7 @@ func (s *Service) usedPorts(ctx context.Context, self string) (*portPlan, error)
 	for _, p := range systemPorts {
 		pp.used[p] = "oraOS"
 	}
-	for _, p := range s.Reserved {
+	for _, p := range s.reservedPorts() {
 		pp.used[p] = "oraOS"
 	}
 	listening := map[PortUse]bool{}
@@ -90,6 +92,41 @@ func (s *Service) usedPorts(ctx context.Context, self string) (*portPlan, error)
 		}
 	}
 	return pp, nil
+}
+
+// SetReserved ersetzt die Ports, die orad selbst nutzt (nach einem Wechsel
+// der Ports der Weboberfläche).
+func (s *Service) SetReserved(ports []PortUse) {
+	s.resMu.Lock()
+	defer s.resMu.Unlock()
+	s.reserved = append([]PortUse(nil), ports...)
+	s.resSet = true
+}
+
+func (s *Service) reservedPorts() []PortUse {
+	s.resMu.RLock()
+	defer s.resMu.RUnlock()
+	if s.resSet {
+		return s.reserved
+	}
+	return s.Reserved
+}
+
+// PortOwner nennt die installierte App, die den TCP-Port auf dem Rechner
+// belegt ("" = keine). Für den Wechsel der Ports der Weboberfläche.
+func (s *Service) PortOwner(ctx context.Context, port int) string {
+	all, err := s.Store.ListApps(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, a := range all {
+		for name, p := range a.Ports {
+			if p == port && protoOf(name) == "tcp" {
+				return a.Name
+			}
+		}
+	}
+	return ""
 }
 
 // Ports werden in der Datenbank als name → Port gespeichert. Der Name trägt

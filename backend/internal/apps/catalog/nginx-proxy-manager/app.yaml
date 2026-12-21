@@ -1,0 +1,33 @@
+id: nginx-proxy-manager
+name: Nginx Proxy Manager
+version: 2.17.1-1
+category: [network, security]
+description:
+  de: Leitet Domains an deine Apps weiter und besorgt automatisch HTTPS-Zertifikate von Let's Encrypt.
+  en: Forwards domains to your apps and gets HTTPS certificates from Let's Encrypt automatically.
+website: https://nginxproxymanager.com
+web: {port: web}
+ports:
+  - name: web
+    container: 81
+    default: 81
+    description: {de: Verwaltung, en: Administration}
+  - name: http
+    container: 80
+    default: 80
+    fixed: true
+    description: {de: Weiterleitung (HTTP), en: Proxy (HTTP)}
+  - name: https
+    container: 443
+    default: 443
+    fixed: true
+    description: {de: Weiterleitung (HTTPS), en: Proxy (HTTPS)}
+volumes:
+  - name: data
+  - name: letsencrypt
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: Die Ports 80 und 443 braucht Nginx Proxy Manager selbst. Stelle deshalb vorher unter Netzwerk → Weboberfläche oraOS auf andere Ports um, zum Beispiel 8443 und 8080. Danach öffnest du die Verwaltung und legst beim ersten Aufruf das Administratorkonto an.
+  en: Nginx Proxy Manager needs ports 80 and 443 itself. So first move oraOS to other ports under Network → Web interface, for example 8443 and 8080. Then open the administration and create the administrator account on first visit.

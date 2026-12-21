@@ -33,6 +33,7 @@ import (
 	"oraos/internal/sysexec"
 	"oraos/internal/system"
 	"oraos/internal/version"
+	"oraos/internal/webport"
 )
 
 // DiskScanner liest den Plattenbestand. *disks.Scanner erfüllt es.
@@ -73,6 +74,8 @@ type Deps struct {
 	Backups *system.Backups
 	// AppBackups: Sicherungsplan für Apps (Ordner, Uhrzeit, Discord).
 	AppBackups *backup.Scheduler
+	// WebPorts: Ports der Weboberfläche (HTTPS und Umleitung von HTTP).
+	WebPorts *webport.Manager
 	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
 	Hub *events.Hub
 	// Web liefert die Weboberfläche aus (alles außerhalb von /api/).
@@ -150,6 +153,8 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/system/update/schedule", s.admin(s.limited(s.writeLimit, s.handleSaveUpdateSchedule)))
 	s.handle("GET /api/v1/system/network", s.admin(s.handleNetwork))
 	s.handle("PUT /api/v1/system/network", s.admin(s.limited(s.writeLimit, s.handleSaveNetwork)))
+	s.handle("GET /api/v1/system/webports", s.admin(s.handleWebPorts))
+	s.handle("PUT /api/v1/system/webports", s.admin(s.limited(s.writeLimit, s.handleSaveWebPorts)))
 	s.handle("GET /api/v1/home/order", s.authed(s.handleHomeOrder))
 	s.handle("PUT /api/v1/home/order", s.authed(s.handleSetHomeOrder))
 	s.handle("GET /api/v1/home/links", s.authed(s.handleHomeLinks))

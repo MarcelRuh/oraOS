@@ -105,7 +105,7 @@ type Catalog struct {
 }
 
 // HostNetworkAllowed sind die Apps, die network_mode: host nutzen dürfen.
-var HostNetworkAllowed = []string{"homeassistant"}
+var HostNetworkAllowed = []string{"homeassistant", "frps", "frpc"}
 
 var (
 	idRe       = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)

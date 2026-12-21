@@ -168,6 +168,8 @@ func status(err error) int {
 var settingsFor = map[string]map[string]string{
 	"nextcloud":     {"admin_password": "geheim12345"},
 	"paperless-ngx": {"admin_password": "geheim12345"},
+	"frps":          {"token": "tokentoken123", "dashboard_password": "geheim12345"},
+	"frpc":          {"server_addr": "frp.example.org", "token": "tokentoken123", "admin_password": "geheim12345"},
 }
 
 func TestInstallAllCatalogApps(t *testing.T) {
@@ -177,9 +179,14 @@ func TestInstallAllCatalogApps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat) != 28 {
+	if len(cat) != 31 {
 		t.Fatalf("Katalog hat %d Apps", len(cat))
 	}
+	// Nginx Proxy Manager braucht 80/443: solange oraOS dort lauscht, abgelehnt.
+	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "nginx-proxy-manager", Pool: "tank"}); status(err) != 409 || !strings.Contains(err.Error(), "443") {
+		t.Fatalf("NPM trotz belegtem 443: %v", err)
+	}
+	e.s.SetReserved([]PortUse{{8443, "tcp"}, {8080, "tcp"}})
 	for _, c := range cat {
 		if !c.Supported {
 			t.Errorf("%s: nicht unterstützt", c.ID)
@@ -760,5 +767,31 @@ func TestPortsOfInstalledAppsAreTaken(t *testing.T) {
 	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank", Ports: map[string]int{"web": ag.Ports["web"]}}); status(err) != 409 ||
 		!strings.Contains(userMsg(err), "AdGuard") {
 		t.Errorf("Port einer anderen App: %v (%s)", err, userMsg(err))
+	}
+}
+
+func TestReservedPortsCanMove(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// Standard: 443 gehört oraOS, 80 ist frei (z. B. für einen Reverse-Proxy).
+	pp, err := e.s.usedPorts(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pp.free(PortUse{443, "tcp"}) || !pp.free(PortUse{80, "tcp"}) {
+		t.Errorf("Standard: %+v", pp.used)
+	}
+	// Nach dem Wechsel der Weboberfläche auf 8443 ist 443 frei.
+	e.s.SetReserved([]PortUse{{8443, "tcp"}})
+	if pp, _ = e.s.usedPorts(ctx, ""); !pp.free(PortUse{443, "tcp"}) || pp.free(PortUse{8443, "tcp"}) {
+		t.Errorf("nach Wechsel: %+v", pp.used)
+	}
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "adguardhome", Pool: "tank"}))
+	ag := e.app(t, "adguardhome")
+	if got := e.s.PortOwner(ctx, ag.Ports["web"]); got == "" {
+		t.Error("PortOwner kennt AdGuard nicht")
+	}
+	if got := e.s.PortOwner(ctx, 1); got != "" {
+		t.Errorf("PortOwner(1) = %q", got)
 	}
 }

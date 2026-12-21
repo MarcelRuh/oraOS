@@ -111,11 +111,16 @@ func ipv4Field() string {
 	return "\\4"
 }
 
-// issueText baut den Text für die Konsole.
-func issueText(code string, expires time.Time) string {
+// issueText baut den Text für die Konsole; port ist der HTTPS-Port der
+// Weboberfläche (443 bzw. 0 = ohne Angabe in der Adresse).
+func issueText(code string, expires time.Time, port int) string {
 	var b strings.Builder
+	suffix := ""
+	if port > 0 && port != 443 {
+		suffix = ":" + strconv.Itoa(port)
+	}
 	b.WriteString("\noraOS - Weboberfläche im Browser öffnen:\n")
-	fmt.Fprintf(&b, "  https://%s   oder   https://\\n.local\n", ipv4Field())
+	fmt.Fprintf(&b, "  https://%s%s   oder   https://\\n.local%s\n", ipv4Field(), suffix, suffix)
 	if code != "" {
 		// Der Code enthält nur Buchstaben, Ziffern und Bindestriche; Backslashes
 		// würden von agetty als Platzhalter gelesen und werden entfernt.
@@ -131,8 +136,8 @@ func issueText(code string, expires time.Time) string {
 
 // writeIssue schreibt den Konsolentext atomar und lässt laufende agettys
 // die Anzeige erneuern (wie „agetty --reload“, ohne ein Programm zu starten).
-func writeIssue(path, reload, code string, expires time.Time) error {
-	return writeIssueFile(path, reload, issueText(code, expires))
+func writeIssue(path, reload, code string, expires time.Time, port int) error {
+	return writeIssueFile(path, reload, issueText(code, expires, port))
 }
 
 // installerIssueText baut den Konsolentext im Installationsmodus: Adresse,

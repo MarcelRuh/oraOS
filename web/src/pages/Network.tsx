@@ -83,6 +83,173 @@ export function NetworkTab() {
     <div className="grid gap-6 lg:grid-cols-2">
       {v.pending ? <PendingCard view={v} lost={!!net.error} /> : <SettingsCard view={v} onApplied={() => void net.reload()} />}
       <OverviewCard view={v} />
+      <WebPortsCard />
+    </div>
+  )
+}
+
+type Ports = S['WebPortsView']
+
+// Port, unter dem der Browser die Oberfläche gerade erreicht.
+const browserPort = () => Number(location.port) || (location.protocol === 'https:' ? 443 : 80)
+const portURL = (port: number, tls = true, path = location.pathname) => `${tls ? 'https' : 'http'}://${location.hostname}${port === (tls ? 443 : 80) ? '' : `:${port}`}${path}`
+const validPort = (s: string) => /^\d{1,5}$/.test(s) && Number(s) >= 1 && Number(s) <= 65535
+
+// Ports der Weboberfläche (HTTPS und Umleitung von http://). Typischer Grund:
+// Ein Reverse-Proxy (z. B. Nginx Proxy Manager) soll 80/443 bekommen.
+function WebPortsCard() {
+  const { t } = usePrefs()
+  const ports = useApi<Ports>('/system/webports')
+  const reload = ports.reload
+  useEvents(['webports'], () => void reload())
+  if (ports.loading && !ports.data) return <Loading />
+  if (!ports.data) return <Alert tone="crit">{ports.error}</Alert>
+  return (
+    <Card title={t('Weboberfläche', 'Web interface')} icon="globe">
+      <WebPortsForm key={`${ports.data.https}/${ports.data.http}`} view={ports.data} onSaved={() => void reload()} />
+    </Card>
+  )
+}
+
+function WebPortsForm({ view, onSaved }: { view: Ports; onSaved: () => void }) {
+  const { t } = usePrefs()
+  const [https, setHttps] = useState(String(view.https))
+  const [http, setHttp] = useState(view.http ? String(view.http) : '')
+  const [ask, setAsk] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [moved, setMoved] = useState(0)
+  const [movedTLS, setMovedTLS] = useState(true)
+  const httpsOk = validPort(https)
+  const httpOk = http === '' || http === '0' || validPort(http)
+  const httpNum = http === '' ? 0 : Number(http)
+  const clash = httpsOk && httpOk && httpNum === Number(https)
+  const valid = httpsOk && httpOk && !clash
+  const same = Number(https) === view.https && httpNum === view.http
+  const save = async () => {
+    setBusy(true)
+    setErr('')
+    const oldHttps = view.https
+    try {
+      const res = await api.put<Ports>('/system/webports', { https: Number(https), http: view.tls ? httpNum : 0 } satisfies S['WebPorts'])
+      setAsk(false)
+      if (res.https !== oldHttps && browserPort() === oldHttps) {
+        // Der alte Port schließt in wenigen Sekunden – gleich umziehen.
+        setMovedTLS(res.tls)
+        setMoved(res.https)
+        window.setTimeout(() => location.assign(portURL(res.https, res.tls)), 1500)
+        return
+      }
+      onSaved()
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (moved)
+    return (
+      <Alert tone="ok" title={t('Port geändert', 'Port changed')}>
+        <p>{t('Du wirst gleich zur neuen Adresse weitergeleitet. Der Browser warnt dort einmal wegen des Zertifikats.', 'You will be redirected to the new address. The browser warns once there because of the certificate.')}</p>
+        <p className="font-mono break-all">
+          <a className="underline" href={portURL(moved, movedTLS)}>
+            {portURL(moved, movedTLS)}
+          </a>
+        </p>
+      </Alert>
+    )
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-stone-600 dark:text-stone-400">
+        {t(
+          'Unter diesen Ports ist oraOS im Browser erreichbar. Soll ein Reverse-Proxy (z. B. Nginx Proxy Manager) die Ports 80 und 443 bekommen, stelle oraOS hier zuerst auf andere Ports um, z. B. 8443 und 8080.',
+          'oraOS is reachable in the browser on these ports. If a reverse proxy (e.g. Nginx Proxy Manager) should get ports 80 and 443, first move oraOS to other ports here, e.g. 8443 and 8080.',
+        )}
+      </p>
+      {view.locked && (
+        <Alert tone="info">
+          {t(
+            'Die Ports sind in /etc/default/orad (ORAD_LISTEN/ORAD_REDIRECT) festgelegt und lassen sich deshalb hier nicht ändern.',
+            'The ports are set in /etc/default/orad (ORAD_LISTEN/ORAD_REDIRECT) and therefore cannot be changed here.',
+          )}
+        </Alert>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          label={view.tls ? t('HTTPS-Port', 'HTTPS port') : t('Port', 'Port')}
+          hint={t(`Standard: ${view.defaults.https}`, `Default: ${view.defaults.https}`)}
+          error={https && !httpsOk ? t('1 bis 65535', '1 to 65535') : undefined}
+          inputMode="numeric"
+          autoComplete="off"
+          disabled={view.locked}
+          value={https}
+          onChange={(e) => setHttps(e.target.value.trim())}
+        />
+        {view.tls && (
+          <TextField
+            label={t('Umleitung von http://', 'Redirect from http://')}
+            hint={t(`Leer = aus. Standard: ${view.defaults.http || '–'}`, `Empty = off. Default: ${view.defaults.http || '–'}`)}
+            error={!httpOk ? t('1 bis 65535 oder leer', '1 to 65535 or empty') : clash ? t('Muss sich vom HTTPS-Port unterscheiden.', 'Must differ from the HTTPS port.') : undefined}
+            inputMode="numeric"
+            autoComplete="off"
+            disabled={view.locked}
+            value={http}
+            onChange={(e) => setHttp(e.target.value.trim())}
+          />
+        )}
+      </div>
+      <KV
+        items={[
+          [t('Adresse', 'Address'), <span className="font-mono break-all">{portURL(view.https, view.tls, '/')}</span>],
+          [t('Umleitung', 'Redirect'), view.redirectActive ? t(`aktiv auf Port ${view.http}`, `active on port ${view.http}`) : t('aus', 'off')],
+        ]}
+      />
+      <ErrorText error={err} />
+      {!view.locked && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" disabled={!valid || same} onClick={() => setAsk(true)}>
+            {t('Übernehmen …', 'Apply …')}
+          </Button>
+          {(view.https !== view.defaults.https || view.http !== view.defaults.http) && (
+            <Button
+              onClick={() => {
+                setHttps(String(view.defaults.https))
+                setHttp(view.defaults.http ? String(view.defaults.http) : '')
+              }}
+            >
+              {t('Standard', 'Defaults')}
+            </Button>
+          )}
+        </div>
+      )}
+      <Modal
+        open={ask}
+        onClose={() => setAsk(false)}
+        title={t('Ports jetzt ändern?', 'Change ports now?')}
+        footer={
+          <>
+            <Button onClick={() => setAsk(false)}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button variant="primary" busy={busy} onClick={() => void save()}>
+              {t('Ändern', 'Change')}
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {t(
+            `oraOS ist danach unter Port ${https} erreichbar. Die alten Ports bleiben noch einige Sekunden offen, dann werden sie geschlossen.`,
+            `oraOS will then be reachable on port ${https}. The old ports stay open for a few seconds, then they are closed.`,
+          )}
+        </p>
+        <p className="font-mono text-sm break-all">{validPort(https) ? portURL(Number(https), view.tls, '/') : ''}</p>
+        <p className="text-sm text-stone-600 dark:text-stone-400">
+          {t(
+            'Der Browser warnt unter der neuen Adresse einmal wegen des Zertifikats. Lesezeichen musst du anpassen. Notfalls lassen sich die Ports über ORAD_LISTEN in /etc/default/orad zurücksetzen.',
+            'The browser warns once at the new address because of the certificate. Update your bookmarks. If needed, the ports can be reset via ORAD_LISTEN in /etc/default/orad.',
+          )}
+        </p>
+        <ErrorText error={err} />
+      </Modal>
     </div>
   )
 }

@@ -57,7 +57,7 @@ Zeitpläne, App-Zuordnungen, Audit-Log).
 
 ```
  Browser (Handy, PC, Mac)
-   │  HTTPS :443  (HTTP :80 leitet nur weiter)
+   │  HTTPS :443  (HTTP :80 leitet nur weiter; beide Ports änderbar)
    ▼
 ┌───────────────────────────── orad (Go, ein Programm, systemd) ─────────────────────────────┐
 │  Weboberfläche (eingebettet)   REST /api/v1/…   WebSocket /api/v1/ws   OpenAPI              │
@@ -111,6 +111,7 @@ Pakete unter `backend/internal/` (Auswahl):
 | `notify`     | E-Mail (SMTP), ntfy, Telegram; Entprellung |
 | `system`     | Hostname, Zeitzone, Sprache, Dashboard-Werte, Updates, Konfig-Backup |
 | `audit`      | Audit-Log schreiben und lesen |
+| `webport`    | Ports der Weboberfläche (HTTPS, HTTP-Umleitung): zur Laufzeit änderbar unter Netzwerk → Weboberfläche, alte Ports bleiben kurz offen; `ORAD_LISTEN`/`ORAD_REDIRECT` in `/etc/default/orad` haben Vorrang und sperren die Einstellung |
 
 Abhängigkeiten werden bewusst klein gehalten. Geplant sind nur:
 `modernc.org/sqlite` (SQLite ohne cgo), `golang.org/x/crypto` (Argon2id) und
@@ -574,7 +575,7 @@ backend/internal/apps/catalog/jellyfin/
   icon.svg
 ```
 
-Enthalten sind 28 Apps (Liste, Variablen und Platzhalter:
+Enthalten sind 31 Apps (Liste, Variablen und Platzhalter:
 `catalog/README.md`).
 
 `app.yaml` (Auszug):
@@ -639,7 +640,8 @@ man wegklicken kann:
   `SYS_PTRACE`, `NET_ADMIN`, `DAC_READ_SEARCH`, `ALL`).
 
 `network_mode: host` ist nur für Apps auf einer festen Erlaubnisliste im
-Katalog zulässig (derzeit Home Assistant – Geräteerkennung per mDNS/SSDP),
+Katalog zulässig (derzeit Home Assistant – Geräteerkennung per mDNS/SSDP –
+sowie frps/frpc, deren Tunnel-Ports erst zur Laufzeit feststehen),
 sonst ebenfalls abgelehnt. Eigene Compose-Dateien bleiben im Bereich
 „Erweitert“ und brauchen zusätzlich eine ausdrückliche Bestätigung.
 

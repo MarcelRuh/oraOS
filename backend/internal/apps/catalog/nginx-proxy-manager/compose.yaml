@@ -1,0 +1,13 @@
+services:
+  app:
+    image: jc21/nginx-proxy-manager:2.17.1
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "${ORAOS_PORT_HTTP}:80"
+      - "${ORAOS_PORT_HTTPS}:443"
+      - "${ORAOS_PORT_WEB}:81"
+    volumes:
+      - ${ORAOS_VOL_DATA}:/data
+      - ${ORAOS_VOL_LETSENCRYPT}:/etc/letsencrypt

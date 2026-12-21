@@ -48,6 +48,9 @@ type Service struct {
 	HTTPS bool
 	// Port ist der Port der Oberfläche (0 = Standardport).
 	Port int
+	// PortFunc liefert den aktuellen Port, falls er sich zur Laufzeit ändern
+	// kann (nil = Port).
+	PortFunc func() int
 	// PowerDelay ist die Wartezeit vor Neustart/Ausschalten (Antwort soll noch ankommen).
 	PowerDelay time.Duration
 
@@ -246,9 +249,13 @@ func (s *Service) URLs(hostname string) []string {
 	if s.HTTPS {
 		scheme, def = "https", 443
 	}
+	cur := s.Port
+	if s.PortFunc != nil {
+		cur = s.PortFunc()
+	}
 	port := ""
-	if s.Port != 0 && s.Port != def {
-		port = ":" + strconv.Itoa(s.Port)
+	if cur != 0 && cur != def {
+		port = ":" + strconv.Itoa(cur)
 	}
 	out := []string{}
 	if hostname != "" {

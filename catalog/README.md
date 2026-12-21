@@ -17,7 +17,7 @@ Enthalten: Jellyfin, Nextcloud, Immich, Vaultwarden, Home Assistant,
 AdGuard Home, Paperless-ngx, Syncthing, AliasVault, Plex, Radarr, Sonarr,
 Prowlarr, Seerr, Profilarr, SABnzbd, Lidarr, Bazarr, qBittorrent,
 Audiobookshelf, Navidrome, Uptime Kuma, Gitea, Mealie, Stirling-PDF, FreshRSS,
-Memos, Kavita.
+Memos, Kavita, Nginx Proxy Manager, frps, frpc.
 
 Variablen in `compose.yaml` (orad schreibt sie in die `.env` des Projekts):
 
@@ -44,7 +44,7 @@ Regeln: Images mit fester Version (kein `latest`, kein `build`), Daten nur
 in den deklarierten Ordnern. **Hart verboten** (orad lehnt die App ab):
 `privileged`, Docker-Socket, Blockgeräte, Host-Pfade außerhalb der
 App-Ordner, `pid`/`ipc: host`, gefährliche `cap_add`; `network_mode: host`
-nur für Apps auf der Erlaubnisliste (Home Assistant). Geprüft wird die
+nur für Apps auf der Erlaubnisliste (Home Assistant, frps, frpc). Geprüft wird die
 Ausgabe von `docker compose config` – vor jedem Start und jedem Update.
 Details: ARCHITECTURE.md, Abschnitt 10.2.
 

@@ -1,0 +1,44 @@
+services:
+  app:
+    image: fatedier/frpc:v0.72.1
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: ${TZ}
+      FRP_SERVER_ADDR: ${FRP_SERVER_ADDR}
+      FRP_SERVER_PORT: ${FRP_SERVER_PORT}
+      FRP_TOKEN: ${FRP_TOKEN}
+      FRP_ADMIN_PASSWORD: ${FRP_ADMIN_PASSWORD}
+    configs:
+      - source: seed
+        target: /seed/frpc.toml
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "[ -f /etc/frp/frpc.toml ] || { cp /seed/frpc.toml /etc/frp/frpc.toml && chmod 644 /etc/frp/frpc.toml && chown ${PUID}:${PGID} /etc/frp/frpc.toml; }; exec /usr/bin/frpc -c /etc/frp/frpc.toml"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/etc/frp
+configs:
+  seed:
+    content: |
+      # frpc-Konfiguration von oraOS. Server, Token und Passwort kommen aus den
+      # Einstellungen der App. Tunnel trägst du unten ein oder in der
+      # Weboberfläche von frpc (Port 7400).
+      serverAddr = '{{ .Envs.FRP_SERVER_ADDR }}'
+      serverPort = {{ .Envs.FRP_SERVER_PORT }}
+      loginFailExit = false
+      auth.method = "token"
+      auth.token = '{{ .Envs.FRP_TOKEN }}'
+
+      webServer.addr = "0.0.0.0"
+      webServer.port = 7400
+      webServer.user = "admin"
+      webServer.password = '{{ .Envs.FRP_ADMIN_PASSWORD }}'
+
+      # Beispiel: die oraOS-Weboberfläche über den Server auf Port 6443 erreichbar machen.
+      # [[proxies]]
+      # name = "oraos"
+      # type = "tcp"
+      # localIP = "127.0.0.1"
+      # localPort = 443
+      # remotePort = 6443

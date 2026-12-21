@@ -131,3 +131,26 @@ func TestUpdateCheck(t *testing.T) {
 		t.Errorf("Flag: an=%v err=%v", cfg.UpdateCheck, err)
 	}
 }
+
+func TestPortsFixed(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args []string
+		env  map[string]string
+		want bool
+	}{
+		{"Standard", nil, nil, false},
+		{"anderes Env", nil, map[string]string{"ORAD_LOG_LEVEL": "debug"}, false},
+		{"ORAD_LISTEN", nil, map[string]string{"ORAD_LISTEN": ":8443"}, true},
+		{"ORAD_REDIRECT", nil, map[string]string{"ORAD_REDIRECT": ":8080"}, true},
+		{"Flag", []string{"-redirect", ":8080"}, nil, true},
+	} {
+		cfg, _, err := Load(c.args, env(c.env))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if cfg.PortsFixed != c.want {
+			t.Errorf("%s: PortsFixed = %v", c.name, cfg.PortsFixed)
+		}
+	}
+}

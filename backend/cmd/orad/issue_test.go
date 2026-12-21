@@ -21,7 +21,7 @@ func TestIssue(t *testing.T) {
 	path := filepath.Join(dir, "issue.d", "oraos.issue")
 	reload := filepath.Join(dir, "agetty.reload")
 	exp := time.Date(2026, 1, 2, 14, 30, 0, 0, time.Local)
-	if err := writeIssue(path, reload, "ABCD-EFGH", exp); err != nil {
+	if err := writeIssue(path, reload, "ABCD-EFGH", exp, 443); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -41,21 +41,24 @@ func TestIssue(t *testing.T) {
 		t.Errorf("agetty nicht benachrichtigt: %v", err)
 	}
 	// Nach der Einrichtung: nur noch die Adresse.
-	if err := writeIssue(path, reload, "", time.Time{}); err != nil {
+	if err := writeIssue(path, reload, "", time.Time{}, 443); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(path)
 	if strings.Contains(string(b), "Code") || !strings.Contains(string(b), "https://") {
 		t.Errorf("nach Einrichtung: %q", b)
 	}
-	if !strings.Contains(issueText("A\\4B", exp), "A4B") {
+	if !strings.Contains(issueText("A\\4B", exp, 443), "A4B") {
 		t.Error("Backslash im Code nicht entfernt")
 	}
 }
 
 func TestIssueNIC(t *testing.T) {
 	noNIC(t, "enp1s0")
-	if s := issueText("", time.Time{}); !strings.Contains(s, "https://\\4{enp1s0}   oder") {
+	if s := issueText("", time.Time{}, 8443); !strings.Contains(s, "https://\\4{enp1s0}:8443   oder   https://\\n.local:8443") {
+		t.Errorf("Port fehlt: %q", s)
+	}
+	if s := issueText("", time.Time{}, 0); !strings.Contains(s, "https://\\4{enp1s0}   oder") {
 		t.Errorf("Karte fehlt: %q", s)
 	}
 	if s := installerIssueText("ABCD-2345", "", 8443); !strings.Contains(s, "https://\\4{enp1s0}:8443") {

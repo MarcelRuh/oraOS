@@ -541,6 +541,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/webports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ports der Weboberfläche (HTTPS und Umleitung von http://, nur Admin) */
+        get: operations["getWebPorts"];
+        /**
+         * Ports der Weboberfläche ändern (nur Admin)
+         * @description orad öffnet die neuen Ports, speichert die Einstellung und schließt die alten
+         *     nach wenigen Sekunden – ohne Neustart. Ports von Apps, Systemdiensten und
+         *     belegte Ports werden abgelehnt (409), ungültige mit 400. Stehen ORAD_LISTEN/ORAD_REDIRECT in
+         *     /etc/default/orad, sind die Ports gesperrt (409 ports_locked).
+         */
+        put: operations["setWebPorts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home/order": {
         parameters: {
             query?: never;
@@ -2300,6 +2324,24 @@ export interface components {
         NetworkConfirm: {
             token: string;
         };
+        WebPorts: {
+            /** @example 8443 */
+            https: number;
+            /**
+             * @description Umleitung von http:// (0 = aus)
+             * @example 8080
+             */
+            http: number;
+        };
+        WebPortsView: components["schemas"]["WebPorts"] & {
+            /** @description Oberfläche läuft über HTTPS */
+            tls: boolean;
+            /** @description Ports stehen in /etc/default/orad und sind hier nicht änderbar */
+            locked: boolean;
+            defaults: components["schemas"]["WebPorts"];
+            /** @description Umleitung von http:// läuft gerade */
+            redirectActive: boolean;
+        };
         Dataset: {
             /** @example tank/fotos */
             name: string;
@@ -3642,6 +3684,52 @@ export interface operations {
                     "application/json": {
                         confirmed: boolean;
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWebPorts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPortsView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setWebPorts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPorts"];
+            };
+        };
+        responses: {
+            /** @description Umgestellt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPortsView"];
                 };
             };
             default: components["responses"]["Error"];

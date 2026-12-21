@@ -10,6 +10,7 @@ import (
 
 	"oraos/internal/plans"
 	"oraos/internal/system"
+	"oraos/internal/webport"
 )
 
 // Handler für Geräteangaben, Auslastung, Einstellungen, Ein/Aus, Updates
@@ -196,6 +197,33 @@ func (s *Server) handleSaveNetwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, v)
+}
+
+// GET /system/webports
+func (s *Server) handleWebPorts(w http.ResponseWriter, r *http.Request) {
+	if s.WebPorts == nil {
+		unavailable(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.WebPorts.View())
+}
+
+// PUT /system/webports – wechselt die Ports ohne Neustart.
+func (s *Server) handleSaveWebPorts(w http.ResponseWriter, r *http.Request) {
+	var in webport.Ports
+	if s.WebPorts == nil {
+		unavailable(w)
+		return
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	v, err := s.WebPorts.Apply(r.Context(), actorOf(r), in)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // POST /system/network/confirm (ohne Sitzung, mit Einmal-Code)
