@@ -2,6 +2,7 @@ id: apprise-api
 name: "Apprise API"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Zentrale Schnittstelle, die Benachrichtigungen an über hundert Dienste wie Telegram, E-Mail oder Discord verteilt."
   en: "Central endpoint that forwards notifications to more than a hundred services such as Telegram, email or Discord."

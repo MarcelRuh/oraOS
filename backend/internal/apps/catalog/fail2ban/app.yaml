@@ -2,6 +2,7 @@ id: fail2ban
 name: "Fail2ban"
 version: "latest-1"
 category: [security]
+icon: icon.png
 description:
   de: "Sperrt IP-Adressen nach wiederholten fehlgeschlagenen Anmeldungen."
   en: "Bans IP addresses after repeated failed logins."

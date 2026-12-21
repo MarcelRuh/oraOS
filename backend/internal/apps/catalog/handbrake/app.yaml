@@ -2,6 +2,7 @@ id: handbrake
 name: "HandBrake"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Videos in andere Formate umwandeln, als Desktop im Browser."
   en: "Convert videos to other formats, as a desktop in your browser."

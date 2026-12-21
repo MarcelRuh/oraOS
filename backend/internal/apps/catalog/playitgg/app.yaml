@@ -2,6 +2,7 @@ id: playitgg
 name: "playit.gg"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Macht Spieleserver ohne Portfreigabe aus dem Internet erreichbar."
   en: "Makes game servers reachable from the internet without port forwarding."

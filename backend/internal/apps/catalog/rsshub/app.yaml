@@ -2,6 +2,7 @@ id: rsshub
 name: "RSSHub"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Erzeugt RSS-Feeds für Websites, die selbst keine anbieten."
   en: "Generates RSS feeds for websites that don't offer one."

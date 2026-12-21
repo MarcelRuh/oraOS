@@ -2,6 +2,7 @@ id: nightlio
 name: "Nightlio"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Stimmungstracker und Tagebuch mit Fokus auf Privatsphäre."
   en: "Mood tracker and journal with a focus on privacy."

@@ -2,6 +2,7 @@ id: shadps4
 name: "shadPS4"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Experimenteller PlayStation-4-Emulator, als Desktop im Browser."
   en: "Experimental PlayStation 4 emulator, as a desktop in your browser."

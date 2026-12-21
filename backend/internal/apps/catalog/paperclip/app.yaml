@@ -2,6 +2,7 @@ id: paperclip
 name: "Paperclip"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Board zur Steuerung von KI-Coding-Agenten und ihren Aufgaben."
   en: "Board for managing AI coding agents and their tasks."

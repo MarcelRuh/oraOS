@@ -2,6 +2,7 @@ id: raneto
 name: "Raneto"
 version: "latest-1"
 category: [documents]
+icon: icon.png
 description:
   de: "Wissensdatenbank aus einfachen Markdown-Dateien."
   en: "Knowledge base built from plain Markdown files."

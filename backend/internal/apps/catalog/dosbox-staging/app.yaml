@@ -2,6 +2,7 @@ id: dosbox-staging
 name: "DOSBox Staging"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Moderner DOS-Emulator für alte PC-Spiele, im Browser."
   en: "Modern DOS emulator for classic PC games, in your browser."

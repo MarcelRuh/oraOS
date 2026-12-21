@@ -2,6 +2,7 @@ id: babybuddy
 name: "Baby Buddy"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Hilft Eltern, Schlaf, Mahlzeiten, Windeln und Bauchzeit des Babys festzuhalten."
   en: "Helps parents log their baby's sleep, feedings, diaper changes and tummy time."

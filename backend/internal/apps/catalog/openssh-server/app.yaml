@@ -2,6 +2,7 @@ id: openssh-server
 name: "OpenSSH Server"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Abgeschotteter SSH-Zugang, z. B. für Dateiübertragung."
   en: "Sandboxed SSH access, e.g. for file transfers."

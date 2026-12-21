@@ -2,6 +2,7 @@ id: webdav
 name: "WebDAV"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Einfacher WebDAV-Server für den Dateizugriff übers Netz."
   en: "Simple WebDAV server for file access over the network."

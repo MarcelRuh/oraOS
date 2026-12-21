@@ -2,6 +2,7 @@ id: pcsx2
 name: "PCSX2"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "PlayStation-2-Emulator, im Browser spielbar."
   en: "PlayStation 2 emulator, playable in your browser."

@@ -2,6 +2,7 @@ id: anse
 name: "Anse"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Schlanke Chat-Oberfläche für verschiedene KI-Sprachmodelle."
   en: "Lightweight chat interface for various AI language models."

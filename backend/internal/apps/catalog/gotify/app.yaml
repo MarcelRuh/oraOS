@@ -2,6 +2,7 @@ id: gotify
 name: "Gotify"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Eigener Server zum Senden und Empfangen von Push-Nachrichten."
   en: "Your own server for sending and receiving push messages."

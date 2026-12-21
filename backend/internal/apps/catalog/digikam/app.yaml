@@ -2,6 +2,7 @@ id: digikam
 name: "digiKam"
 version: "latest-1"
 category: [photos]
+icon: icon.png
 description:
   de: "Professionelle Fotoverwaltung, als Desktop im Browser."
   en: "Professional photo management, as a desktop in your browser."

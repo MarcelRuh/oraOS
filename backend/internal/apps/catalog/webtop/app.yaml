@@ -2,6 +2,7 @@ id: webtop
 name: "Webtop"
 version: "arch-kde-1"
 category: [other]
+icon: icon.png
 description:
   de: "Kompletter Linux-Desktop, im Browser."
   en: "Full Linux desktop, in your browser."

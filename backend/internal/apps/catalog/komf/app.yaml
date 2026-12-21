@@ -2,6 +2,7 @@ id: komf
 name: "Komf"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Holt Metadaten für Comics und Mangas in Komga und Kavita."
   en: "Fetches metadata for comics and manga in Komga and Kavita."

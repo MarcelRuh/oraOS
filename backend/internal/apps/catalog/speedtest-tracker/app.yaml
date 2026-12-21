@@ -2,6 +2,7 @@ id: speedtest-tracker
 name: "Speedtest Tracker"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Speedtests nach Zeitplan ausführen und Ergebnisse auswerten."
   en: "Run scheduled speed tests and analyze the results."

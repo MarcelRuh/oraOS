@@ -2,6 +2,7 @@ id: synclounge
 name: "SyncLounge"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Plex-Inhalte gemeinsam und synchron mit anderen schauen."
   en: "Watch Plex content together, in sync with others."

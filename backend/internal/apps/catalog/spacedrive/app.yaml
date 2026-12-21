@@ -2,6 +2,7 @@ id: spacedrive
 name: "Spacedrive"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Dateimanager über alle Geräte und Speicherorte hinweg."
   en: "File manager across all your devices and storage locations."

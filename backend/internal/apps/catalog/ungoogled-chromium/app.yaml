@@ -2,6 +2,7 @@ id: ungoogled-chromium
 name: "Ungoogled Chromium"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Chromium ohne Google-Dienste, als Desktop im Browser."
   en: "Chromium without Google services, as a desktop in your browser."

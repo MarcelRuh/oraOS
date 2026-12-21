@@ -2,6 +2,7 @@ id: ihatemoney
 name: "I Hate Money"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Gemeinsame Ausgaben in Gruppen fair aufteilen."
   en: "Split shared expenses fairly within a group."

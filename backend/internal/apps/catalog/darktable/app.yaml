@@ -2,6 +2,7 @@ id: darktable
 name: "darktable"
 version: "latest-1"
 category: [photos]
+icon: icon.png
 description:
   de: "RAW-Entwickler und Foto-Workflow, als Desktop im Browser."
   en: "RAW developer and photo workflow, as a desktop in your browser."

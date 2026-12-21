@@ -2,6 +2,7 @@ id: dolphin
 name: "Dolphin"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Emulator für GameCube- und Wii-Spiele, im Browser spielbar."
   en: "Emulator for GameCube and Wii games, playable in your browser."

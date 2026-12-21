@@ -2,6 +2,7 @@ id: calligra
 name: "Calligra"
 version: "latest-1"
 category: [documents]
+icon: icon.png
 description:
   de: "Office- und Grafiksuite von KDE, als Desktop im Browser."
   en: "Office and graphics suite by KDE, as a desktop in your browser."

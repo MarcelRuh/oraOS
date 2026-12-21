@@ -2,6 +2,7 @@ id: helium
 name: "Helium"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Schlanker, datenschutzfreundlicher Chromium-Browser, im Browser."
   en: "Lean, privacy-friendly Chromium-based browser, in your browser."

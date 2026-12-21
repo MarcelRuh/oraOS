@@ -2,6 +2,7 @@ id: duckstation
 name: "DuckStation"
 version: "version-latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Emulator für PlayStation-Spiele der ersten Generation, im Browser."
   en: "Emulator for first-generation PlayStation games, in your browser."

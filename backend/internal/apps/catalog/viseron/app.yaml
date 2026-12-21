@@ -2,6 +2,7 @@ id: viseron
 name: "Viseron"
 version: "latest-1"
 category: [smarthome]
+icon: icon.png
 description:
   de: "Lokaler Videorekorder für Kameras mit Objekterkennung."
   en: "Local video recorder for cameras with object detection."

@@ -2,6 +2,7 @@ id: hermes
 name: "Hermes Agent"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "KI-Agent mit Gateway-Schnittstelle und Werkzeugen für eigene Aufgaben."
   en: "AI agent with a gateway API and tools for your own tasks."

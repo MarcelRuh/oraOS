@@ -2,6 +2,7 @@ id: ppsspp
 name: "PPSSPP"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "PSP-Emulator, im Browser spielbar."
   en: "PSP emulator, playable in your browser."

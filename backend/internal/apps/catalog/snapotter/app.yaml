@@ -2,6 +2,7 @@ id: snapotter
 name: "SnapOtter"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Werkzeugkasten zum Bearbeiten und Umwandeln von Dateien."
   en: "Toolkit for editing and converting files."

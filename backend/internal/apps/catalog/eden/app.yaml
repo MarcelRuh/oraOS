@@ -2,6 +2,7 @@ id: eden
 name: "Eden"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Experimenteller Nintendo-Switch-Emulator, im Browser."
   en: "Experimental Nintendo Switch emulator, in your browser."

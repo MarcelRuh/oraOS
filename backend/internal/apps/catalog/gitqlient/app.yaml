@@ -2,6 +2,7 @@ id: gitqlient
 name: "GitQlient"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Plattformübergreifender Git-Client, als Desktop im Browser."
   en: "Cross-platform Git client, as a desktop in your browser."

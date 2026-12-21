@@ -2,6 +2,7 @@ id: melonds
 name: "melonDS"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Nintendo-DS-Emulator, im Browser spielbar."
   en: "Nintendo DS emulator, playable in your browser."

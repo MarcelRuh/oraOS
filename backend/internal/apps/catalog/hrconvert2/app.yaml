@@ -2,6 +2,7 @@ id: hrconvert2
 name: "HRConvert2"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Dateien per Drag & Drop in andere Formate umwandeln."
   en: "Convert files to other formats with drag and drop."

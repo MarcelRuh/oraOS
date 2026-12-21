@@ -2,6 +2,7 @@ id: microbin
 name: "MicroBin"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Kleiner Pastebin zum Teilen von Texten, Dateien und Links."
   en: "Small pastebin for sharing text, files and links."

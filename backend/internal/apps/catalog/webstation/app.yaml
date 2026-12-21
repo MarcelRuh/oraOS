@@ -2,6 +2,7 @@ id: webstation
 name: "Webstation"
 version: "0.15.3-romm-1"
 category: [other]
+icon: icon.png
 description:
   de: "Leichter Linux-Desktop mit Emulatoren, im Browser."
   en: "Lightweight Linux desktop with emulators, in your browser."

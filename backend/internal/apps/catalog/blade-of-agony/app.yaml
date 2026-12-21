@@ -2,6 +2,7 @@ id: blade-of-agony
 name: "Blade of Agony"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Storybasierter Shooter im Zweiten Weltkrieg, im Browser spielbar."
   en: "Story-driven World War II shooter, playable in your browser."

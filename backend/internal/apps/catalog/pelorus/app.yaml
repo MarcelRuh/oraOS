@@ -2,6 +2,7 @@ id: pelorus
 name: "Pelorus"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "KI-Assistent, der Linux-Desktops im Browser bedienen kann."
   en: "AI assistant that can operate Linux desktops in the browser."

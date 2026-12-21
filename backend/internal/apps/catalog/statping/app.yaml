@@ -2,6 +2,7 @@ id: statping
 name: "Statping"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Statusseite und Überwachung für deine Dienste."
   en: "Status page and monitoring for your services."

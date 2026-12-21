@@ -2,6 +2,7 @@ id: ubooquity
 name: "Ubooquity"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Heimserver für E-Books und Comics."
   en: "Home server for e-books and comics."

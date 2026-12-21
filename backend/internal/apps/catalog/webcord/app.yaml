@@ -2,6 +2,7 @@ id: webcord
 name: "WebCord"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Discord-Client mit Fokus auf Privatsphäre, als Desktop im Browser."
   en: "Privacy-focused Discord client, as a desktop in your browser."

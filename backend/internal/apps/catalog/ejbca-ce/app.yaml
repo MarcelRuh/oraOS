@@ -2,6 +2,7 @@ id: ejbca-ce
 name: "EJBCA Community"
 version: "latest-1"
 category: [security]
+icon: icon.png
 description:
   de: "Eigene Zertifizierungsstelle (PKI) für Zertifikate im Netzwerk."
   en: "Your own certificate authority (PKI) for network certificates."

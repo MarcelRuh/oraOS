@@ -2,6 +2,7 @@ id: fireshare
 name: "Fireshare"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Eigene Videoclips und Bilder hochladen und per Link teilen."
   en: "Upload your own video clips and images and share them by link."

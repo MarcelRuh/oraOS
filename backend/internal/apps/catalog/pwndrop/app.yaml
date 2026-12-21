@@ -2,6 +2,7 @@ id: pwndrop
 name: "Pwndrop"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Dateien schnell über eigene Download-Links bereitstellen."
   en: "Quickly serve files through your own download links."

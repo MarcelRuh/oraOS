@@ -2,6 +2,7 @@ id: faster-whisper
 name: "Faster Whisper"
 version: "latest-1"
 category: [smarthome]
+icon: icon.png
 description:
   de: "Schnelle lokale Spracherkennung, z. B. für Sprachassistenten."
   en: "Fast local speech recognition, e.g. for voice assistants."

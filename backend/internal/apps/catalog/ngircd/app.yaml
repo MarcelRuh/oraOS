@@ -2,6 +2,7 @@ id: ngircd
 name: "ngIRCd"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Leichter, portabler IRC-Server."
   en: "Lightweight, portable IRC server."

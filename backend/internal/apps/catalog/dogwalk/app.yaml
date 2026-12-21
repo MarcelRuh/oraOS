@@ -2,6 +2,7 @@ id: dogwalk
 name: "Dogwalk"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Kleines Abenteuerspiel mit Hund im Schnee, im Browser spielbar."
   en: "Small adventure game with a dog in the snow, playable in your browser."

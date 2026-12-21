@@ -2,6 +2,7 @@ id: lancache
 name: "LANCache"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Zwischenspeicher für Spiele-Downloads im Heimnetz."
   en: "Cache for game downloads on your home network."

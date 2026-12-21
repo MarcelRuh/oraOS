@@ -2,6 +2,7 @@ id: wallos
 name: "Wallos"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Abos und wiederkehrende Kosten im Blick behalten."
   en: "Keep track of subscriptions and recurring costs."

@@ -2,6 +2,7 @@ id: goaway
 name: "GoAway"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Leichter DNS-Filter gegen Werbung und Tracker im ganzen Netzwerk."
   en: "Lightweight DNS filter against ads and trackers across your network."

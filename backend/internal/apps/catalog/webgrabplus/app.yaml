@@ -2,6 +2,7 @@ id: webgrabplus
 name: "WebGrab+Plus"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Sammelt Fernsehprogramm-Daten (EPG) als XMLTV."
   en: "Collects TV guide data (EPG) as XMLTV."

@@ -2,6 +2,7 @@ id: dashy
 name: "Dashy"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Anpassbares Startseiten-Dashboard für alle deine Dienste."
   en: "Customizable start page dashboard for all your services."

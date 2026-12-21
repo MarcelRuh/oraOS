@@ -2,6 +2,7 @@ id: omniroute
 name: "OmniRoute"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Verteilt Anfragen an verschiedene KI-Sprachmodelle über eine gemeinsame API."
   en: "Routes requests to different AI language models through one shared API."

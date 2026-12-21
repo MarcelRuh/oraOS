@@ -2,6 +2,7 @@ id: azahar
 name: "Azahar"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Emulator für Nintendo-3DS-Spiele, im Browser spielbar."
   en: "Emulator for Nintendo 3DS games, playable in your browser."

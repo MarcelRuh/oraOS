@@ -2,6 +2,7 @@ id: portainer-tools
 name: "Portainer Tools"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Eigene App-Vorlagen für Portainer verwalten und bereitstellen."
   en: "Manage and serve your own app templates for Portainer."

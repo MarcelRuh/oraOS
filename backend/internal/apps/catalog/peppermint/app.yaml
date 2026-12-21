@@ -2,6 +2,7 @@ id: peppermint
 name: "Peppermint"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Ticketsystem und Helpdesk für Teams."
   en: "Ticketing system and help desk for teams."

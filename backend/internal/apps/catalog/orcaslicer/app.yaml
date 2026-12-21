@@ -2,6 +2,7 @@ id: orcaslicer
 name: "OrcaSlicer"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Slicer für FDM-3D-Drucker, als Desktop im Browser."
   en: "Slicer for FDM 3D printers, as a desktop in your browser."

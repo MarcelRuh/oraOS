@@ -1147,9 +1147,13 @@ paths:
     get:
       tags: [apps]
       operationId: getCatalogIcon
-      summary: Symbol der App (SVG)
+      summary: Symbol der App (SVG oder PNG)
       responses:
-        "200": { description: SVG, content: { image/svg+xml: { schema: { type: string } } } }
+        "200":
+          description: SVG oder PNG
+          content:
+            image/svg+xml: { schema: { type: string } }
+            image/png: { schema: { type: string, format: binary } }
         default: { $ref: "#/components/responses/Error" }
   /apps:
     get:

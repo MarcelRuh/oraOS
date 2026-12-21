@@ -2,6 +2,7 @@ id: manyfold
 name: "Manyfold"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Verwaltet deine Sammlung an 3D-Druck-Modellen."
   en: "Manages your collection of 3D printing models."

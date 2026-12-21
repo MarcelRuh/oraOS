@@ -2,6 +2,7 @@ id: limnoria
 name: "Limnoria"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Erweiterbarer IRC-Bot mit vielen Plugins."
   en: "Extensible IRC bot with many plugins."

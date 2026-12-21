@@ -2,6 +2,7 @@ id: swag
 name: "SWAG"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Nginx-Reverse-Proxy mit automatischen Zertifikaten und Fail2ban."
   en: "Nginx reverse proxy with automatic certificates and Fail2ban."

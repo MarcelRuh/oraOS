@@ -2,6 +2,7 @@ id: doublecommander
 name: "Double Commander"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Zweispaltiger Dateimanager, als Desktop im Browser."
   en: "Dual-pane file manager, as a desktop in your browser."

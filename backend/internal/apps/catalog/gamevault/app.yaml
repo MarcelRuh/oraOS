@@ -2,6 +2,7 @@ id: gamevault
 name: "GameVault"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Bibliothek für DRM-freie Spiele mit Metadaten und Downloads."
   en: "Library for DRM-free games with metadata and downloads."

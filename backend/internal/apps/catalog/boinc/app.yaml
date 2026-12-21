@@ -2,6 +2,7 @@ id: boinc
 name: "BOINC"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Spendet ungenutzte Rechenleistung an wissenschaftliche Forschungsprojekte."
   en: "Donates idle computing power to scientific research projects."

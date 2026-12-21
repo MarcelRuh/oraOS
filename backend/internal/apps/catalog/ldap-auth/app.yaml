@@ -2,6 +2,7 @@ id: ldap-auth
 name: "LDAP Auth"
 version: "latest-1"
 category: [security]
+icon: icon.png
 description:
   de: "Prüft Anmeldungen an Webdiensten gegen einen LDAP-Server."
   en: "Checks logins to web services against an LDAP server."

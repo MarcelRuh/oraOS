@@ -2,6 +2,7 @@ id: composetoolbox
 name: "Compose Toolbox"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Docker-Compose-Dateien bearbeiten, prüfen und verbessern lassen."
   en: "Edit, validate and get suggestions for Docker Compose files."

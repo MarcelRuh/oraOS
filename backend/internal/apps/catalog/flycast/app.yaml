@@ -2,6 +2,7 @@ id: flycast
 name: "Flycast"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Emulator für Dreamcast- und Naomi-Spiele, im Browser."
   en: "Emulator for Dreamcast and Naomi games, in your browser."

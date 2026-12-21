@@ -2,6 +2,7 @@ id: domainlocker
 name: "Domain Locker"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Behält alle deine Domains, Ablaufdaten und DNS-Einträge im Blick."
   en: "Keeps track of all your domains, expiry dates and DNS records."

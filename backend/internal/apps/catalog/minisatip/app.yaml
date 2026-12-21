@@ -2,6 +2,7 @@ id: minisatip
 name: "minisatip"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "SAT>IP-Server, der DVB-Tuner im Netzwerk bereitstellt."
   en: "SAT>IP server that shares DVB tuners on your network."

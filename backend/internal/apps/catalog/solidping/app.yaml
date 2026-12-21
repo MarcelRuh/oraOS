@@ -2,6 +2,7 @@ id: solidping
 name: "SolidPing"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Überwacht Websites, Ports, DNS und Zertifikate."
   en: "Monitors websites, ports, DNS and certificates."

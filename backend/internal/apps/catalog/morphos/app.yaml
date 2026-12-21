@@ -2,6 +2,7 @@ id: morphos
 name: "Morphos"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Dateien lokal konvertieren statt bei fremden Diensten."
   en: "Convert files locally instead of using third-party services."

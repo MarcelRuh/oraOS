@@ -583,17 +583,17 @@ func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
 	return out, nil
 }
 
-// Icon liefert das Symbol einer App (SVG).
-func (s *Service) Icon(id string) ([]byte, error) {
+// Icon liefert das Symbol einer Katalog-App (SVG oder PNG) mit Content-Type.
+func (s *Service) Icon(id string) ([]byte, string, error) {
 	cat, err := s.catalog()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	m, ok := cat.Get(id)
 	if !ok {
-		return nil, svc.NotFound("app_not_found", "Diese App gibt es nicht im Katalog.")
+		return nil, "", svc.NotFound("app_not_found", "Diese App gibt es nicht im Katalog.")
 	}
-	return m.IconData, nil
+	return m.IconData, iconTypes[iconExt(m.IconData)], nil
 }
 
 // --- Liste und Details ------------------------------------------------------

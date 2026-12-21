@@ -2,6 +2,7 @@ id: docmost
 name: "Docmost"
 version: "latest-1"
 category: [documents]
+icon: icon.png
 description:
   de: "Gemeinsames Wiki und Dokumentation – Confluence- und Notion-Alternative."
   en: "Collaborative wiki and documentation – a Confluence and Notion alternative."

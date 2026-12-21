@@ -2,6 +2,7 @@ id: pidgin
 name: "Pidgin"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Messenger für mehrere Chat-Netzwerke, als Desktop im Browser."
   en: "Messenger for multiple chat networks, as a desktop in your browser."

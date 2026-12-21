@@ -2,6 +2,7 @@ id: convertx
 name: "ConvertX"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Konvertiert Dateien zwischen über tausend Formaten."
   en: "Converts files between more than a thousand formats."

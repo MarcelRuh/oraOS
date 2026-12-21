@@ -2,6 +2,7 @@ id: beets
 name: "Beets"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Verwaltet und taggt die Musiksammlung automatisch über die Kommandozeile."
   en: "Organizes and tags your music collection automatically from the command line."

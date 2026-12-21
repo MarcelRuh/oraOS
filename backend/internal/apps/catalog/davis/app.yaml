@@ -2,6 +2,7 @@ id: davis
 name: "Davis"
 version: "latest-1"
 category: [sync]
+icon: icon.png
 description:
   de: "CalDAV-, CardDAV- und WebDAV-Server mit Verwaltungsoberfläche."
   en: "CalDAV, CardDAV and WebDAV server with an admin interface."

@@ -78,19 +78,20 @@ func (s *Server) handleAppAutoUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": in.Enabled})
 }
 
-// GET /apps/catalog/{id}/icon – SVG aus dem eingebauten Katalog. Die strenge
-// CSP verhindert, dass Skripte im Bild ausgeführt würden (der Katalogtest
-// schließt <script> zusätzlich aus).
+// GET /apps/catalog/{id}/icon – SVG oder PNG aus dem eingebauten Katalog. Die
+// strenge CSP und nosniff verhindern, dass Skripte im Bild ausgeführt würden
+// (der Katalogtest schließt <script> zusätzlich aus).
 func (s *Server) handleAppIcon(w http.ResponseWriter, r *http.Request) {
 	if !s.appsReady(w) {
 		return
 	}
-	data, err := s.Apps.Icon(r.PathValue("id"))
+	data, ct, err := s.Apps.Icon(r.PathValue("id"))
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	w.WriteHeader(http.StatusOK)

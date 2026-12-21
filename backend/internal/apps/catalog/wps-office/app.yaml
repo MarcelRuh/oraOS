@@ -2,6 +2,7 @@ id: wps-office
 name: "WPS Office"
 version: "latest-1"
 category: [documents]
+icon: icon.png
 description:
   de: "Office-Paket, als Desktop im Browser."
   en: "Office suite, as a desktop in your browser."

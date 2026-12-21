@@ -2,6 +2,7 @@ id: znc
 name: "ZNC"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "IRC-Bouncer, der dich dauerhaft mit dem Netzwerk verbindet."
   en: "IRC bouncer that keeps you connected to the network."

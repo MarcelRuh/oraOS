@@ -2,6 +2,7 @@ id: psitransfer
 name: "PsiTransfer"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Schlichtes Teilen von Dateien per Link, auch große Uploads."
   en: "Simple file sharing by link, including large uploads."

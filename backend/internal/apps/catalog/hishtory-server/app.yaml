@@ -2,6 +2,7 @@ id: hishtory-server
 name: "hiSHtory Server"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Synchronisiert und durchsucht deine Shell-Historie über mehrere Rechner."
   en: "Syncs and searches your shell history across machines."

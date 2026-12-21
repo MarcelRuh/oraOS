@@ -2,6 +2,7 @@ id: openshot
 name: "OpenShot"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Einfacher Videoeditor, als Desktop im Browser."
   en: "Easy video editor, as a desktop in your browser."

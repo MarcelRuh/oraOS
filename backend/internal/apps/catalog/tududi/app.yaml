@@ -2,6 +2,7 @@ id: tududi
 name: "tududi"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Aufgaben und Projekte übersichtlich organisieren."
   en: "Organize tasks and projects clearly."

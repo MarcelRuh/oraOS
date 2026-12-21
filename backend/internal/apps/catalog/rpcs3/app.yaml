@@ -2,6 +2,7 @@ id: rpcs3
 name: "RPCS3"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "PlayStation-3-Emulator, als Desktop im Browser."
   en: "PlayStation 3 emulator, as a desktop in your browser."

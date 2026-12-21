@@ -2,6 +2,7 @@ id: xemu
 name: "xemu"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Emulator für die erste Xbox, als Desktop im Browser."
   en: "Emulator for the original Xbox, as a desktop in your browser."

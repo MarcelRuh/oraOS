@@ -2,6 +2,7 @@ id: diskover
 name: "Diskover"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Indiziert Dateisysteme und macht große Datenbestände durchsuchbar."
   en: "Indexes file systems and makes large data stores searchable."

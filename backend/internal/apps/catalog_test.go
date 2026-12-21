@@ -1,7 +1,10 @@
 package apps
 
 import (
+	"bytes"
 	"encoding/xml"
+	"image"
+	"image/png"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +17,9 @@ var coreCatalogApps = []string{"adguardhome", "aliasvault", "audiobookshelf", "b
 
 // minCatalogApps schützt davor, dass beim Einbetten versehentlich Apps verloren gehen.
 const minCatalogApps = 332
+
+// maxCatalogPNG begrenzt die Größe der PNG-Symbole im Katalog.
+const maxCatalogPNG = 48 << 10
 
 // noWebApps sind Dienste ohne Browser-Oberfläche (Spielserver, Tunnel, Sprach-Dienste).
 var noWebApps = []string{"faster-whisper", "luanti", "playitgg"}
@@ -64,6 +70,20 @@ var forbiddenIconContent = regexp.MustCompile(`(?i)<(script|text|foreignobject|i
 
 func checkCatalogIcon(t *testing.T, id string, data []byte) {
 	t.Helper()
+	// Original-Logos, die es nur als Pixelbild gibt, liegen als fertige
+	// quadratische PNG-Kachel im Katalog.
+	if iconExt(data) == "png" {
+		if len(data) >= maxCatalogPNG {
+			t.Errorf("%s: PNG-Symbol ist %d Bytes groß, erlaubt sind weniger als %d", id, len(data), maxCatalogPNG)
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Errorf("%s: ungültiges PNG: %v", id, err)
+		} else if cfg.Width != cfg.Height || cfg.Width < 128 || cfg.Width > 256 {
+			t.Errorf("%s: PNG-Symbol ist %dx%d, erwartet quadratisch 128–256 px", id, cfg.Width, cfg.Height)
+		}
+		return
+	}
 	// Original-Logos (z. B. Vaultwarden) sind etwas größer als einfache Symbole.
 	if len(data) >= 8192 {
 		t.Errorf("%s: Symbol ist %d Bytes groß, erlaubt sind weniger als 8192", id, len(data))
@@ -160,6 +180,30 @@ func TestReadCatalogValidation(t *testing.T) {
 				t.Fatal("Fehler erwartet")
 			}
 		})
+	}
+}
+
+func TestReadCatalogPNGIcon(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 128, 128))); err != nil {
+		t.Fatal(err)
+	}
+	fsys := demoFS(goodApp+"icon: icon.png\n", goodCompose)
+	fsys["demo/icon.png"] = &fstest.MapFile{Data: buf.Bytes()}
+	cat, err := ReadCatalog(fsys)
+	if err != nil {
+		t.Fatalf("PNG-Symbol abgelehnt: %v", err)
+	}
+	if m, _ := cat.Get("demo"); iconTypes[iconExt(m.IconData)] != "image/png" {
+		t.Fatal("PNG-Symbol nicht erkannt")
+	}
+	// Ein SVG unter .png-Namen bekäme den falschen Content-Type.
+	fsys["demo/icon.png"] = &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)}
+	if _, err := ReadCatalog(fsys); err == nil {
+		t.Fatal("SVG als icon.png angenommen")
+	}
+	if _, err := ReadCatalog(demoFS(goodApp+"icon: icon.jpg\n", goodCompose)); err == nil {
+		t.Fatal("icon.jpg angenommen")
 	}
 }
 

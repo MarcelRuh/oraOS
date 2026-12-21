@@ -2,6 +2,7 @@ id: plant-it
 name: "Plant-it"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Pflanzentagebuch mit Erinnerungen fürs Gießen und Pflegen."
   en: "Plant journal with reminders for watering and care."

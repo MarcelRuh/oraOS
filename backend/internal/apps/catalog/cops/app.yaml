@@ -2,6 +2,7 @@ id: cops
 name: "COPS"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "OPDS-Katalog für Calibre-Bibliotheken – E-Reader laden Bücher direkt."
   en: "OPDS catalogue for Calibre libraries – e-readers download books directly."

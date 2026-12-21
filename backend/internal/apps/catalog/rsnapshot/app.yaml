@@ -2,6 +2,7 @@ id: rsnapshot
 name: "rsnapshot"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Regelmäßige Datei-Schnappschüsse auf Basis von rsync."
   en: "Regular file snapshots based on rsync."

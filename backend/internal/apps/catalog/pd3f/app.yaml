@@ -2,6 +2,7 @@ id: pd3f
 name: "pd3f"
 version: "latest-1"
 category: [documents]
+icon: icon.png
 description:
   de: "Extrahiert sauberen Text aus PDF-Dateien, lokal."
   en: "Extracts clean text from PDF files, locally."

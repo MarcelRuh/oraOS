@@ -2,6 +2,7 @@ id: altus
 name: "Altus"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "WhatsApp-Web-Client mit Themes und mehreren Konten, im Browser bedienbar."
   en: "WhatsApp Web client with themes and multi-account support, usable from the browser."

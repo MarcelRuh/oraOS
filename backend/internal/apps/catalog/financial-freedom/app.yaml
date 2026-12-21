@@ -2,6 +2,7 @@ id: financial-freedom
 name: "Financial Freedom"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Persönliche Finanzverwaltung mit Konten, Budgets und Prognosen."
   en: "Personal finance management with accounts, budgets and forecasts."

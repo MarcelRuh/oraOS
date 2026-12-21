@@ -112,7 +112,7 @@ var (
 	keyRe      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}$`)
 	versionRe  = regexp.MustCompile(`^[0-9A-Za-z.+_-]+-[0-9]+$`)
 	envNameRe  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
-	iconRe     = regexp.MustCompile(`^[a-z0-9._-]+\.svg$`)
+	iconRe     = regexp.MustCompile(`^[a-z0-9._-]+\.(svg|png)$`)
 	deviceRe   = regexp.MustCompile(`^/dev/(dri(/(card|renderD)[0-9]{1,3})?|ttyUSB[0-9]{1,3}|ttyACM[0-9]{1,3}|serial/by-id/[A-Za-z0-9][A-Za-z0-9._:+-]{0,199}|net/tun)$`)
 	placeRe    = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
 	varRefRe   = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}`)
@@ -187,6 +187,11 @@ func readApp(fsys fs.FS, dir string) (*Manifest, error) {
 	}
 	if m.IconData, err = fs.ReadFile(fsys, path.Join(dir, m.Icon)); err != nil {
 		return nil, err
+	}
+	// Endung und Inhalt müssen zusammenpassen, sonst ginge ein falscher
+	// Content-Type an den Browser.
+	if ext := path.Ext(m.Icon)[1:]; iconExt(m.IconData) != ext {
+		return nil, fmt.Errorf("Symbol %q ist kein %s-Bild", m.Icon, strings.ToUpper(ext))
 	}
 	for i := range m.Ports {
 		if m.Ports[i].Protocol == "" {

@@ -2,6 +2,7 @@ id: gemdigest
 name: "GemDigest"
 version: "1.0-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Telegram-Bot, der Artikel und Links per KI zusammenfasst."
   en: "Telegram bot that summarizes articles and links using AI."

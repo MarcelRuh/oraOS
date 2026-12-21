@@ -2,6 +2,7 @@ id: smokeping
 name: "SmokePing"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Misst Latenz und Paketverlust im Netzwerk über die Zeit."
   en: "Measures network latency and packet loss over time."

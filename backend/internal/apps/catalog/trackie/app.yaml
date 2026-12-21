@@ -2,6 +2,7 @@ id: trackie
 name: "Trackie"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Server für die Haushaltsbuch-App Actual mit Anmeldung über OpenID."
   en: "Server for the Actual budgeting app with OpenID sign-in."

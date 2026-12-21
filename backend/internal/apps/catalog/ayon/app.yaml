@@ -2,6 +2,7 @@ id: ayon
 name: "AYON"
 version: "latest-1"
 category: [development]
+icon: icon.png
 description:
   de: "Pipeline-Server für Film-, Animations- und VFX-Produktionen."
   en: "Pipeline server for film, animation and VFX productions."

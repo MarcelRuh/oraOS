@@ -2,6 +2,7 @@ id: lollypop
 name: "Lollypop"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Musikplayer für GNOME, als Desktop im Browser."
   en: "Music player for GNOME, as a desktop in your browser."

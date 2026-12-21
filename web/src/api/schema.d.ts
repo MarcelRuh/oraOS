@@ -1076,7 +1076,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Symbol der App (SVG) */
+        /** Symbol der App (SVG oder PNG) */
         get: operations["getCatalogIcon"];
         put?: never;
         post?: never;
@@ -4906,13 +4906,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SVG */
+            /** @description SVG oder PNG */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "image/svg+xml": string;
+                    "image/png": string;
                 };
             };
             default: components["responses"]["Error"];

@@ -2,6 +2,7 @@ id: linkwarden
 name: "Linkwarden"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Lesezeichen sammeln, ordnen und Seiten dauerhaft sichern."
   en: "Collect and organize bookmarks and preserve the pages."

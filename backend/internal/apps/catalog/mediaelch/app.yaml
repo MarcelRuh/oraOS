@@ -2,6 +2,7 @@ id: mediaelch
 name: "MediaElch"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Medienverwaltung für Kodi, als Desktop im Browser."
   en: "Media manager for Kodi, as a desktop in your browser."

@@ -2,6 +2,7 @@ id: documenso
 name: "Documenso"
 version: "latest-1"
 category: [documents]
+icon: icon.png
 description:
   de: "Dokumente digital unterschreiben lassen – DocuSign-Alternative."
   en: "Get documents signed digitally – a DocuSign alternative."

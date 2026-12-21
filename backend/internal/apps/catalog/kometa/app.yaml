@@ -2,6 +2,7 @@ id: kometa
 name: "Kometa"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Pflegt Sammlungen, Poster und Metadaten in Plex automatisch."
   en: "Automatically maintains collections, posters and metadata in Plex."

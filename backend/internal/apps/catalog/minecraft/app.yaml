@@ -2,6 +2,7 @@ id: minecraft
 name: "Minecraft Server"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Eigener Minecraft-Java-Server, der sich selbst aktuell hält."
   en: "Your own Minecraft Java server that keeps itself up to date."

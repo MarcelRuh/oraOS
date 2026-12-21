@@ -2,6 +2,7 @@ id: scummvm
 name: "ScummVM"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Klassische Point-and-Click-Adventures spielen, als Desktop im Browser."
   en: "Play classic point-and-click adventures, as a desktop in your browser."

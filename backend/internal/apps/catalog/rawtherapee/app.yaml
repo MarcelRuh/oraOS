@@ -2,6 +2,7 @@ id: rawtherapee
 name: "RawTherapee"
 version: "latest-1"
 category: [photos]
+icon: icon.png
 description:
   de: "RAW-Fotos entwickeln, als Desktop im Browser."
   en: "Develop RAW photos, as a desktop in your browser."

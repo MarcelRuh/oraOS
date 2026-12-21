@@ -2,6 +2,7 @@ id: jfa-go
 name: "jfa-go"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Benutzerverwaltung und Einladungen für Jellyfin."
   en: "User management and invitations for Jellyfin."

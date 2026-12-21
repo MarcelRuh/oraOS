@@ -2,6 +2,7 @@ id: wishlist
 name: "Wishlist"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Wunschlisten mit Familie und Freunden teilen."
   en: "Share wish lists with family and friends."

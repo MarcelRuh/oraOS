@@ -2,6 +2,7 @@ id: gzdoom
 name: "GZDoom"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Erweiterter Source-Port für Doom-Spiele, im Browser."
   en: "Enhanced source port for Doom games, in your browser."

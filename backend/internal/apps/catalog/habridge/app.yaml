@@ -2,6 +2,7 @@ id: habridge
 name: "HA Bridge"
 version: "latest-1"
 category: [smarthome]
+icon: icon.png
 description:
   de: "Emuliert eine Hue-Bridge, damit Sprachassistenten beliebige Geräte schalten."
   en: "Emulates a Hue bridge so voice assistants can control any device."

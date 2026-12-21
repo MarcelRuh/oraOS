@@ -2,6 +2,7 @@ id: nova-dso-tracker
 name: "Nova DSO Tracker"
 version: "latest-1"
 category: [other]
+icon: icon.png
 description:
   de: "Plant Beobachtungen von Deep-Sky-Objekten für die Astrofotografie."
   en: "Plans deep-sky object sessions for astrophotography."

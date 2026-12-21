@@ -2,6 +2,7 @@ id: continuwuity
 name: "Continuwuity"
 version: "latest-1"
 category: [network]
+icon: icon.png
 description:
   de: "Schlanker Matrix-Homeserver für eigene Chat-Räume."
   en: "Lightweight Matrix homeserver for your own chat rooms."

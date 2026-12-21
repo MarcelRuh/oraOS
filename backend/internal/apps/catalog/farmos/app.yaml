@@ -2,6 +2,7 @@ id: farmos
 name: "farmOS"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Planung, Dokumentation und Verwaltung für landwirtschaftliche Betriebe."
   en: "Planning, record keeping and management for farms."

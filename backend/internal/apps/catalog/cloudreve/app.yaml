@@ -2,6 +2,7 @@ id: cloudreve
 name: "Cloudreve"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Dateiverwaltung mit Freigaben und Anbindung mehrerer Cloud-Speicher."
   en: "File manager with sharing and support for multiple cloud storage backends."

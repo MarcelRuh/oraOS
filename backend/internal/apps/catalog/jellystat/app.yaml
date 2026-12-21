@@ -2,6 +2,7 @@ id: jellystat
 name: "Jellystat"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Statistiken und Wiedergabeverlauf für deinen Jellyfin-Server."
   en: "Statistics and playback history for your Jellyfin server."

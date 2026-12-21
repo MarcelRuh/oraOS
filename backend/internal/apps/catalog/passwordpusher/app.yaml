@@ -2,6 +2,7 @@ id: passwordpusher
 name: "Password Pusher"
 version: "latest-1"
 category: [security]
+icon: icon.png
 description:
   de: "Passwörter per selbstablaufendem Link sicher weitergeben."
   en: "Share passwords securely via self-expiring links."

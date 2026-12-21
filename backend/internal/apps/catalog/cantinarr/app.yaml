@@ -2,6 +2,7 @@ id: cantinarr
 name: "Cantinarr"
 version: "latest-1"
 category: [media]
+icon: icon.png
 description:
   de: "Bündelt Medienwünsche und Serververwaltung in einer App."
   en: "One app for media wishes and managing your media server."

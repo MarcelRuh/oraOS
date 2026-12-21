@@ -2,6 +2,7 @@ id: sftpgo
 name: "SFTPGo"
 version: "latest-1"
 category: [files]
+icon: icon.png
 description:
   de: "Dateiserver für SFTP, FTP/S, WebDAV und HTTP mit Weboberfläche."
   en: "File server for SFTP, FTP/S, WebDAV and HTTP with a web interface."

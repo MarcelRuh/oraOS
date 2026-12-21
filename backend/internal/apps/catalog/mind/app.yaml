@@ -2,6 +2,7 @@ id: mind
 name: "MIND"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Erinnerungen planen und als Push-Nachricht erhalten."
   en: "Schedule reminders and receive them as push notifications."

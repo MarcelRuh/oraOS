@@ -2,6 +2,7 @@ id: piper
 name: "Piper"
 version: "latest-1"
 category: [smarthome]
+icon: icon.png
 description:
   de: "Schnelle lokale Sprachausgabe (Text-to-Speech) für Sprachassistenten."
   en: "Fast local text-to-speech for voice assistants."

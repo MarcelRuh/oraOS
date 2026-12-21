@@ -2,6 +2,7 @@ id: tandoor
 name: "Tandoor Recipes"
 version: "latest-1"
 category: [productivity]
+icon: icon.png
 description:
   de: "Rezepte sammeln, Mahlzeiten planen und Einkaufslisten erstellen."
   en: "Collect recipes, plan meals and build shopping lists."
