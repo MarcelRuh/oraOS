@@ -194,3 +194,191 @@ func validLinkURL(raw string) bool {
 	}
 	return u.Scheme == "http" || u.Scheme == "https"
 }
+
+// Dock (Taskleiste) – welche Programme und Apps angeheftet sind, pro Benutzer.
+// "Nicht gesetzt" (Standard-Dock) unterscheidet sich von einer leeren Liste:
+// DELETE stellt den Standard wieder her, PUT mit [] heißt „nichts angeheftet“.
+const (
+	homeDockKey = "home.dock."
+	maxHomeDock = 60
+)
+
+type homeDockDTO struct {
+	Custom bool     `json:"custom"`
+	Keys   []string `json:"keys"`
+}
+
+type homeDockReq struct {
+	Keys []string `json:"keys"`
+}
+
+// GET /home/dock
+func (s *Server) handleHomeDock(w http.ResponseWriter, r *http.Request) {
+	out := homeDockDTO{Keys: []string{}}
+	key := homeDockKey + strconv.FormatInt(mustSession(r).UserID, 10)
+	raw, ok, err := s.Store.Setting(r.Context(), key)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	if ok && raw != "" {
+		var saved []string
+		if json.Unmarshal([]byte(raw), &saved) == nil && validHomeDock(saved) == "" {
+			out.Custom = true
+			out.Keys = saved
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// PUT /home/dock – speichert die angehefteten Einträge in dieser Reihenfolge.
+func (s *Server) handleSetHomeDock(w http.ResponseWriter, r *http.Request) {
+	var req homeDockReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Keys == nil {
+		req.Keys = []string{}
+	}
+	if msg := validHomeDock(req.Keys); msg != "" {
+		writeError(w, http.StatusBadRequest, codeBadRequest, msg)
+		return
+	}
+	raw, err := json.Marshal(req.Keys)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	key := homeDockKey + strconv.FormatInt(mustSession(r).UserID, 10)
+	if err := s.Store.SetSetting(r.Context(), key, string(raw)); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, homeDockDTO{Custom: true, Keys: req.Keys})
+}
+
+// DELETE /home/dock – zurück zum Standard-Dock.
+func (s *Server) handleResetHomeDock(w http.ResponseWriter, r *http.Request) {
+	key := homeDockKey + strconv.FormatInt(mustSession(r).UserID, 10)
+	if err := s.Store.SetSetting(r.Context(), key, ""); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, homeDockDTO{Keys: []string{}})
+}
+
+func validHomeDock(keys []string) string {
+	if len(keys) > maxHomeDock {
+		return "Höchstens " + strconv.Itoa(maxHomeDock) + " Einträge im Dock."
+	}
+	return validHomeOrder(keys)
+}
+
+// Ordner auf der Startseite. Ein Ordner erscheint in der Reihenfolge als
+// "folder:<id>" und enthält Kachel-Schlüssel ("app:…", "link:…"). Jeder
+// Schlüssel darf in höchstens einem Ordner stecken; Ordner in Ordnern gibt es nicht.
+const (
+	homeFoldersKey     = "home.folders."
+	maxHomeFolders     = 50
+	maxHomeFolderItems = 200
+	maxHomeFolderName  = 40
+)
+
+type homeFolderDTO struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Items []string `json:"items"`
+}
+
+type homeFoldersDTO struct {
+	Folders []homeFolderDTO `json:"folders"`
+}
+
+// GET /home/folders
+func (s *Server) handleHomeFolders(w http.ResponseWriter, r *http.Request) {
+	out := homeFoldersDTO{Folders: []homeFolderDTO{}}
+	key := homeFoldersKey + strconv.FormatInt(mustSession(r).UserID, 10)
+	raw, ok, err := s.Store.Setting(r.Context(), key)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	if ok && raw != "" {
+		var saved []homeFolderDTO
+		if json.Unmarshal([]byte(raw), &saved) == nil && validHomeFolders(saved) == "" {
+			out.Folders = saved
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// PUT /home/folders – ersetzt alle Ordner.
+func (s *Server) handleSetHomeFolders(w http.ResponseWriter, r *http.Request) {
+	var req homeFoldersDTO
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Folders == nil {
+		req.Folders = []homeFolderDTO{}
+	}
+	for i := range req.Folders {
+		req.Folders[i].Name = strings.TrimSpace(req.Folders[i].Name)
+		if req.Folders[i].Items == nil {
+			req.Folders[i].Items = []string{}
+		}
+	}
+	if msg := validHomeFolders(req.Folders); msg != "" {
+		writeError(w, http.StatusBadRequest, codeBadRequest, msg)
+		return
+	}
+	raw, err := json.Marshal(req.Folders)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	key := homeFoldersKey + strconv.FormatInt(mustSession(r).UserID, 10)
+	if err := s.Store.SetSetting(r.Context(), key, string(raw)); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func validHomeFolders(folders []homeFolderDTO) string {
+	if len(folders) > maxHomeFolders {
+		return "Höchstens " + strconv.Itoa(maxHomeFolders) + " Ordner."
+	}
+	ids := make(map[string]struct{}, len(folders))
+	used := map[string]struct{}{}
+	for _, f := range folders {
+		if f.ID == "" || len(f.ID) > maxHomeLinkIDLen || strings.ContainsFunc(f.ID, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+		}) {
+			return "Ungültige Ordner-ID."
+		}
+		if _, dup := ids[f.ID]; dup {
+			return "Jede Ordner-ID darf nur einmal vorkommen."
+		}
+		ids[f.ID] = struct{}{}
+		if f.Name == "" || utf8.RuneCountInString(f.Name) > maxHomeFolderName || !utf8.ValidString(f.Name) ||
+			strings.ContainsFunc(f.Name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			return "Der Ordnername fehlt oder ist zu lang (höchstens " + strconv.Itoa(maxHomeFolderName) + " Zeichen)."
+		}
+		if len(f.Items) > maxHomeFolderItems {
+			return "Zu viele Einträge in einem Ordner."
+		}
+		if msg := validHomeOrder(f.Items); msg != "" {
+			return msg
+		}
+		for _, k := range f.Items {
+			if strings.HasPrefix(k, "folder:") {
+				return "Ordner können keine Ordner enthalten."
+			}
+			if _, dup := used[k]; dup {
+				return "Eine Kachel kann nur in einem Ordner liegen."
+			}
+			used[k] = struct{}{}
+		}
+	}
+	return ""
+}

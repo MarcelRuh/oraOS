@@ -286,7 +286,12 @@ export function Modal({
   useEffect(() => {
     const d = ref.current
     if (!d) return
-    if (open && !d.open) d.showModal()
+    if (open && !d.open) {
+      d.showModal()
+      // showModal() setzt den Fokus auf das erste Bedienelement (Schließen-Knopf) und
+      // überschreibt damit Reacts autoFocus – gewünschtes Feld per data-autofocus nachziehen.
+      d.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    }
     if (!open && d.open) d.close()
   }, [open])
   return (

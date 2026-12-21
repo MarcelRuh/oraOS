@@ -519,6 +519,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/home/dock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Angeheftete Einträge im Dock (eigener Benutzer)
+         * @description custom=false heißt Standard-Dock (keys ist dann leer). Schlüssel "sys:<pfad>" für Programme, "app:<id>" für Apps.
+         */
+        get: operations["getHomeDock"];
+        /** Dock speichern (Reihenfolge = Reihenfolge im Dock) */
+        put: operations["setHomeDock"];
+        post?: never;
+        /** Dock auf den Standard zurücksetzen */
+        delete: operations["resetHomeDock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ordner auf der Startseite (eigener Benutzer)
+         * @description Ein Ordner steht in der Reihenfolge als "folder:<id>". Jede Kachel liegt in höchstens einem Ordner.
+         */
+        get: operations["getHomeFolders"];
+        /** Ordner speichern (ersetzt alle) */
+        put: operations["setHomeFolders"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/backup": {
         parameters: {
             query?: never;
@@ -1537,6 +1580,34 @@ export interface components {
              * @example http://192.168.1.1
              */
             url: string;
+        };
+        HomeDock: {
+            custom: boolean;
+            /**
+             * @example [
+             *       "sys:/files",
+             *       "app:jellyfin"
+             *     ]
+             */
+            keys: string[];
+        };
+        HomeDockRequest: {
+            keys: string[];
+        };
+        HomeFolders: {
+            folders: components["schemas"]["HomeFolder"][];
+        };
+        HomeFolder: {
+            id: string;
+            /** @example Medien */
+            name: string;
+            /**
+             * @example [
+             *       "app:jellyfin",
+             *       "link:ab12"
+             *     ]
+             */
+            items: string[];
         };
         FilePathRequest: {
             path: string;
@@ -3348,6 +3419,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeLinks"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHomeDock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDock"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setHomeDock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeDockRequest"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDock"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    resetHomeDock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zurückgesetzt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDock"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHomeFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeFolders"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setHomeFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeFolders"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeFolders"];
                 };
             };
             default: components["responses"]["Error"];

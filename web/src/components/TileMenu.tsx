@@ -6,9 +6,37 @@ import { createPortal } from 'react-dom'
 import { cx } from './ui'
 import { Icon, type IconName } from './icons'
 
-export type TileMenuItem = { id: string; label: string; icon: IconName; danger?: boolean; disabled?: boolean; iconClass?: string; sep?: boolean }
+export type TileMenuItem = {
+  id: string
+  label: string
+  icon: IconName
+  danger?: boolean
+  disabled?: boolean
+  iconClass?: string
+  sep?: boolean
+}
 
-export function TileMenu({ x, y, title, subtitle, items, onSelect, onClose }: { x: number; y: number; title: string; subtitle?: string; items: TileMenuItem[]; onSelect: (id: string) => void; onClose: (refocus: boolean) => void }) {
+// container: Ziel des Portals (Standard document.body). In einem modalen <dialog>
+// muss das Menü im Dialog selbst liegen, sonst ist es unsichtbar bzw. inert.
+export function TileMenu({
+  x,
+  y,
+  title,
+  subtitle,
+  items,
+  onSelect,
+  onClose,
+  container,
+}: {
+  x: number
+  y: number
+  title: string
+  subtitle?: string
+  items: TileMenuItem[]
+  onSelect: (id: string) => void
+  onClose: (refocus: boolean) => void
+  container?: Element | null
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   useLayoutEffect(() => {
@@ -30,7 +58,9 @@ export function TileMenu({ x, y, title, subtitle, items, onSelect, onClose }: { 
     el.style.left = `${Math.max(m, left)}px`
     el.style.top = `${Math.max(m, top)}px`
     el.classList.toggle('origin-top-right', left < x)
-    el.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true })
+    el.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({
+      preventScroll: true,
+    })
   }, [x, y])
 
   useEffect(() => {
@@ -79,7 +109,7 @@ export function TileMenu({ x, y, title, subtitle, items, onSelect, onClose }: { 
       aria-label={title}
       onKeyDown={onKey}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed top-0 left-0 z-[100] w-60 max-w-[calc(100vw-1rem)] origin-top-left animate-window-in rounded-xl bg-white/95 p-1.5 text-stone-800 shadow-2xl ring-1 ring-stone-900/10 backdrop-blur-xl dark:bg-[#17172a]/95 dark:text-stone-100 dark:ring-white/10"
+      className="fixed top-0 left-0 z-[100] max-h-[calc(100dvh-1rem)] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto origin-top-left animate-window-in rounded-xl bg-white/95 p-1.5 text-stone-800 shadow-2xl ring-1 ring-stone-900/10 backdrop-blur-xl dark:bg-[#17172a]/95 dark:text-stone-100 dark:ring-white/10"
     >
       <div className="truncate px-3 pt-1.5 pb-2 text-xs font-semibold text-stone-500 dark:text-stone-400" aria-hidden="true">
         {title}
@@ -109,6 +139,6 @@ export function TileMenu({ x, y, title, subtitle, items, onSelect, onClose }: { 
         </div>
       ))}
     </div>,
-    document.body,
+    container ?? document.body,
   )
 }

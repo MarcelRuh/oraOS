@@ -3,13 +3,14 @@
 // geöffnete Fenster bleiben erhalten, bis man sie schließt.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type ToggleEvent } from 'react'
 import type { S } from '../api/client'
-import { appForPath, appsFor, type SystemApp } from '../lib/apps'
-import { appIconUrl } from '../lib/appIcon'
+import { appForPath, type SystemApp } from '../lib/apps'
+import { dockMenu, sysKey, useDock, type Dock as DockModel, type DockEntry } from '../lib/dock'
 import { useEvents } from '../lib/events'
 import { usePrefs, wallpapers, type Theme, type Wallpaper as WallpaperName } from '../lib/prefs'
 import { Link, navigate, useHref } from '../lib/router'
 import { useSession } from '../lib/session'
 import { useApi } from '../lib/useApi'
+import { useLongPress, type LongPressBind } from '../lib/useLongPress'
 import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
 import { clock, longDate, shortDate, useNow } from '../lib/useNow'
 import { dateTime } from '../lib/format'
@@ -19,15 +20,28 @@ import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
 import { PulseDot, healthLabel } from './Pulse'
 import { Logo, Wallpaper } from './Screen'
+import { TileMenu } from './TileMenu'
 import { Button, cx } from './ui'
 
 type Win = { key: string; path: string; href: string }
 type WinApp = Pick<SystemApp, 'path' | 'icon' | 'de' | 'en' | 'tile' | 'bleed'>
 
-const desktopApp: WinApp = { path: '/', icon: 'home', de: 'Schreibtisch', en: 'Desktop', tile: 'brand' }
+const desktopApp: WinApp = {
+  path: '/',
+  icon: 'home',
+  de: 'Schreibtisch',
+  en: 'Desktop',
+  tile: 'brand',
+}
 
 function notFoundApp(path: string): WinApp {
-  return { path, icon: 'info', de: 'Nicht gefunden', en: 'Not found', tile: 'stone' }
+  return {
+    path,
+    icon: 'info',
+    de: 'Nicht gefunden',
+    en: 'Not found',
+    tile: 'stone',
+  }
 }
 
 function normalise(p: string): string {
@@ -82,6 +96,24 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
   }
   const openPaths = new Map(list.map((w) => [w.key, w.href]))
 
+  // Konfigurierbares Dock mit Kontextmenü (Rechtsklick bzw. lange drücken).
+  const dock = useDock()
+  const [menu, setMenu] = useState<DockMenuState | null>(null)
+  const runDock = (e: DockEntry, id: string) => {
+    const p = e.app?.path
+    if (id === 'open') {
+      if (e.href) window.open(e.href, '_blank', 'noopener,noreferrer')
+      else navigate((p && openPaths.get(p)) ?? e.to ?? '/')
+    } else if (id === 'close' && p) close(p)
+    else if (id === 'left') dock.shift(e.key, -1)
+    else if (id === 'right') dock.shift(e.key, 1)
+    else if (id === 'pin') dock.pin(e.key)
+    else if (id === 'unpin') dock.unpin(e.key)
+    else if (id === 'reset') dock.reset()
+  }
+  const sel = menu ? dock.all.get(menu.key) : undefined
+  const selPath = sel?.app?.path
+
   return (
     <Wallpaper fixed className="flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       <a
@@ -118,9 +150,41 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
         })}
       </main>
 
-      <Dock current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} />
-      <MobileDock current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} />
-      <Launcher open={launcher} onClose={() => setLauncher(false)} />
+      {dock.err && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-md animate-fade-in items-start gap-3 rounded-lg bg-white/95 p-3 text-sm shadow-xl ring-1 ring-red-500/40 backdrop-blur-xl md:bottom-24 dark:bg-ink/95"
+        >
+          <Icon name="alert" className="mt-0.5 size-5 shrink-0 text-red-600 dark:text-red-400" />
+          <p className="min-w-0 flex-1 wrap-break-word">
+            {t('Dock konnte nicht gespeichert werden:', 'Could not save the Dock:')} {dock.err}
+          </p>
+          <button type="button" onClick={dock.clearErr} aria-label={t('Schließen', 'Close')} className="ora-press -m-1 grid size-9 shrink-0 place-items-center rounded-md">
+            <Icon name="x" className="size-4" />
+          </button>
+        </div>
+      )}
+      <Dock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} onMenu={setMenu} />
+      <MobileDock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} onMenu={setMenu} />
+      <Launcher open={launcher} onClose={() => setLauncher(false)} dock={dock} running={openPaths} onAction={runDock} />
+      {menu && sel && (
+        <TileMenu
+          x={menu.x}
+          y={menu.y}
+          title={sel.label}
+          subtitle={selPath && openPaths.has(selPath) ? t('Geöffnet', 'Open') : undefined}
+          items={dockMenu(t, dock, sel, {
+            running: !!selPath && openPaths.has(selPath),
+            where: 'dock',
+          })}
+          onSelect={(id) => runDock(sel, id)}
+          onClose={(refocus) => {
+            const el = menu.el
+            setMenu(null)
+            if (refocus && el.isConnected) el.focus()
+          }}
+        />
+      )}
     </Wallpaper>
   )
 }
@@ -222,12 +286,7 @@ function Window({
         </p>
         <div className="flex items-center gap-0.5">
           <WinButton icon="minus" label={t('Minimieren', 'Minimise')} onClick={onMin} desktopOnly />
-          <WinButton
-            icon={maxed ? 'restore' : 'maximize'}
-            label={maxed ? t('Verkleinern', 'Restore') : t('Maximieren', 'Maximise')}
-            onClick={onMax}
-            desktopOnly
-          />
+          <WinButton icon={maxed ? 'restore' : 'maximize'} label={maxed ? t('Verkleinern', 'Restore') : t('Maximieren', 'Maximise')} onClick={onMax} desktopOnly />
           <WinButton icon="x" label={t('Schließen', 'Close')} onClick={onClose} danger />
         </div>
       </header>
@@ -326,7 +385,11 @@ function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }
   )
 }
 
-const sweep: Record<Level, string> = { ok: 'via-brand-500', warn: 'via-[#ffb000]', crit: 'via-ora-orange' }
+const sweep: Record<Level, string> = {
+  ok: 'via-brand-500',
+  warn: 'via-[#ffb000]',
+  crit: 'via-ora-orange',
+}
 
 /* ---------------------------------------------------------------- Mitteilungen */
 
@@ -374,7 +437,10 @@ function NotificationCenter() {
       <button type="button" popoverTarget={id} aria-label={label} title={label} className={cx(barButton, 'relative w-9 justify-center px-0')}>
         <Icon name="bell" className="size-[18px]" />
         {unseen > 0 && (
-          <span aria-hidden="true" className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[10px] leading-none font-bold text-white shadow-[0_0_8px_rgb(255_0_110/0.8)]">
+          <span
+            aria-hidden="true"
+            className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[10px] leading-none font-bold text-white shadow-[0_0_8px_rgb(255_0_110/0.8)]"
+          >
             {unseen > 9 ? '9+' : unseen}
           </span>
         )}
@@ -469,7 +535,13 @@ function ControlCenter() {
 
   return (
     <>
-      <button type="button" popoverTarget={id} aria-label={t(`Kontrollzentrum – angemeldet als ${user.name}`, `Control centre – signed in as ${user.name}`)} title={t('Kontrollzentrum', 'Control centre')} className={cx(barButton, 'px-1')}>
+      <button
+        type="button"
+        popoverTarget={id}
+        aria-label={t(`Kontrollzentrum – angemeldet als ${user.name}`, `Control centre – signed in as ${user.name}`)}
+        title={t('Kontrollzentrum', 'Control centre')}
+        className={cx(barButton, 'px-1')}
+      >
         <span aria-hidden="true" className="ora-fill-3 grid size-7 place-items-center rounded-full font-display text-xs font-bold text-white shadow-[0_0_10px_-2px_rgb(255_0_110/0.7)]">
           {initial}
         </span>
@@ -553,26 +625,35 @@ function ControlCenter() {
 
 /* ---------------------------------------------------------------- Dock */
 
+type DockMenuState = { key: string; x: number; y: number; el: HTMLElement }
+
 function DockItem({
   tile,
+  img,
   label,
   active,
   running,
   to,
+  href,
   onClick,
+  bind,
 }: {
-  tile: Pick<SystemApp, 'icon' | 'tile'>
+  tile?: Pick<SystemApp, 'icon' | 'tile'>
+  img?: string
   label: string
   active?: boolean
   running?: boolean
   to?: string
+  href?: string
   onClick?: () => void
+  bind?: LongPressBind
 }) {
   const { t } = usePrefs()
-  const cls = 'group relative flex flex-col items-center rounded-lg'
+  const cls = 'group relative flex flex-col items-center rounded-lg select-none [-webkit-touch-callout:none]'
+  const lift = 'transition-transform duration-200 ease-out motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:scale-110 motion-safe:group-active:scale-95'
   const inner = (
     <>
-      <AppTile app={tile} className="transition-transform duration-200 ease-out motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:scale-110 motion-safe:group-active:scale-95" />
+      {img ? <img src={img} alt="" draggable={false} className={cx('app-tile size-12 shrink-0', lift)} /> : <AppTile app={tile ?? { icon: 'apps', tile: 'violet' }} className={lift} />}
       <span
         aria-hidden="true"
         className={cx(
@@ -589,9 +670,15 @@ function DockItem({
     </>
   )
   const name = running && !active ? `${label} – ${t('geöffnet', 'open')}` : label
+  if (href)
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${label} (${t('neuer Tab', 'new tab')})`} draggable={false} className={cls} {...bind}>
+        {inner}
+      </a>
+    )
   if (to)
     return (
-      <Link to={to} aria-label={name} aria-current={active ? 'page' : undefined} className={cls}>
+      <Link to={to} aria-label={name} aria-current={active ? 'page' : undefined} draggable={false} className={cls} {...bind}>
         {inner}
       </Link>
     )
@@ -602,24 +689,48 @@ function DockItem({
   )
 }
 
-function Dock({ current, open, onLauncher }: { current?: string; open: Map<string, string>; onLauncher: () => void }) {
+// Offene Fenster, die nicht angeheftet sind, stehen hinten im Dock (wie bei macOS).
+function dockEntries(dock: DockModel, open: Map<string, string>) {
+  const extra = [...open.keys()].filter((p) => !dock.isPinned(sysKey(p))).flatMap((p) => dock.all.get(sysKey(p)) ?? [])
+  return { pinned: dock.pinned, extra }
+}
+
+function Dock({ dock, current, open, onLauncher, onMenu }: { dock: DockModel; current?: string; open: Map<string, string>; onLauncher: () => void; onMenu: (m: DockMenuState) => void }) {
   const { t } = usePrefs()
-  const { isAdmin } = useSession()
+  const press = useLongPress({
+    onLong: (key, x, y, el) => onMenu({ key, x, y, el }),
+  })
+  const { pinned, extra } = dockEntries(dock, open)
+  const item = (e: DockEntry) => {
+    const path = e.app?.path
+    return (
+      <li key={e.key}>
+        <DockItem
+          tile={e.app}
+          img={e.img}
+          label={e.label}
+          href={e.href}
+          to={path ? (open.get(path) ?? path) : e.to}
+          active={!!path && current === path}
+          running={!!path && open.has(path)}
+          bind={press.bind(e.key)}
+        />
+      </li>
+    )
+  }
   return (
     <nav aria-label={t('Dock', 'Dock')} className="relative z-20 hidden shrink-0 justify-center px-3 pt-2 pb-3 md:flex">
-      <ul className="glass flex items-end gap-1.5 rounded-xl p-2">
+      <ul className="glass flex max-w-full items-end gap-1.5 overflow-x-auto rounded-xl p-2 [scrollbar-width:none]">
         <li>
           <DockItem tile={{ icon: 'grid', tile: 'graphite' }} label={t('Alle Programme', 'All programs')} onClick={onLauncher} />
         </li>
         <li>
           <DockItem tile={desktopApp} label={t('Schreibtisch', 'Desktop')} to="/" active={!current} />
         </li>
-        <li aria-hidden="true" className="mx-1 h-10 w-px self-center bg-stone-900/15 dark:bg-white/15" />
-        {appsFor(isAdmin).map((a) => (
-          <li key={a.path}>
-            <DockItem tile={a} label={t(a.de, a.en)} to={open.get(a.path) ?? a.path} active={current === a.path} running={open.has(a.path)} />
-          </li>
-        ))}
+        {pinned.length > 0 && <li aria-hidden="true" className="mx-1 h-10 w-px shrink-0 self-center bg-stone-900/15 dark:bg-white/15" />}
+        {pinned.map(item)}
+        {extra.length > 0 && <li aria-hidden="true" className="mx-1 h-10 w-px shrink-0 self-center bg-stone-900/15 dark:bg-white/15" />}
+        {extra.map(item)}
       </ul>
     </nav>
   )
@@ -627,17 +738,24 @@ function Dock({ current, open, onLauncher }: { current?: string; open: Map<strin
 
 // Auf dem Handy: feste Leiste unten mit den wichtigsten Bereichen und „Mehr“.
 // Daumengerecht (mind. 56 px hoch) und mit Platz für die Home-Leiste von iOS.
-function MobileDock({ current, open, onLauncher }: { current?: string; open: Map<string, string>; onLauncher: () => void }) {
+// Ist das Dock angepasst, erscheinen hier seine ersten drei Einträge.
+function MobileDock({ dock, current, open, onLauncher, onMenu }: { dock: DockModel; current?: string; open: Map<string, string>; onLauncher: () => void; onMenu: (m: DockMenuState) => void }) {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
+  const press = useLongPress({
+    onLong: (key, x, y, el) => onMenu({ key, x, y, el }),
+  })
   const pick = isAdmin ? ['/files', '/apps', '/storage'] : ['/shares', '/me']
-  const apps = pick.flatMap((p) => appsFor(isAdmin).filter((a) => a.path === p))
-  const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium'
+  const entries = dock.custom ? dock.pinned.slice(0, 3) : pick.flatMap((p) => dock.all.get(sysKey(p)) ?? [])
+  const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium select-none [-webkit-touch-callout:none]'
   const on = 'text-brand-600 dark:text-brand-300'
   const off = 'text-stone-600 dark:text-stone-400'
   const mark = <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-current" />
   return (
-    <nav aria-label={t('Hauptnavigation', 'Main navigation')} className="relative z-20 shrink-0 border-t border-white/50 bg-white/70 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 md:hidden dark:border-ora-purple/20 dark:bg-ink/85">
+    <nav
+      aria-label={t('Hauptnavigation', 'Main navigation')}
+      className="relative z-20 shrink-0 border-t border-white/50 bg-white/70 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 md:hidden dark:border-ora-purple/20 dark:bg-ink/85"
+    >
       <ul className="flex">
         <li className="flex min-w-0 flex-1">
           <Link to="/" aria-current={!current ? 'page' : undefined} className={cx(item, !current ? on : off)}>
@@ -646,15 +764,27 @@ function MobileDock({ current, open, onLauncher }: { current?: string; open: Map
             <span className="max-w-full truncate">{t('Start', 'Home')}</span>
           </Link>
         </li>
-        {apps.map((a) => {
-          const active = current === a.path
+        {entries.map((e) => {
+          const path = e.app?.path
+          const active = !!path && current === path
+          const body = (
+            <>
+              {active && mark}
+              {e.app ? <Icon name={e.app.icon} className="size-6" /> : e.img ? <img src={e.img} alt="" draggable={false} className="size-6 rounded-md" /> : <Icon name="apps" className="size-6" />}
+              <span className="max-w-full truncate">{e.label}</span>
+            </>
+          )
           return (
-            <li key={a.path} className="flex min-w-0 flex-1">
-              <Link to={open.get(a.path) ?? a.path} aria-current={active ? 'page' : undefined} className={cx(item, active ? on : off)}>
-                {active && mark}
-                <Icon name={a.icon} className="size-6" />
-                <span className="max-w-full truncate">{t(a.de, a.en)}</span>
-              </Link>
+            <li key={e.key} className="flex min-w-0 flex-1">
+              {e.href ? (
+                <a href={e.href} target="_blank" rel="noopener noreferrer" draggable={false} className={cx(item, off)} {...press.bind(e.key)}>
+                  {body}
+                </a>
+              ) : (
+                <Link to={path ? (open.get(path) ?? path) : (e.to ?? '/')} aria-current={active ? 'page' : undefined} draggable={false} className={cx(item, active ? on : off)} {...press.bind(e.key)}>
+                  {body}
+                </Link>
+              )}
             </li>
           )
         })}
@@ -671,8 +801,10 @@ function MobileDock({ current, open, onLauncher }: { current?: string; open: Map
 
 /* ---------------------------------------------------------------- Startmenü */
 
-function Launcher({ open, onClose }: { open: boolean; onClose: () => void }) {
+function Launcher({ open, onClose, dock, running, onAction }: { open: boolean; onClose: () => void; dock: DockModel; running: Map<string, string>; onAction: (e: DockEntry, id: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
+  // Klick daneben schließt erst das Kontextmenü – nicht gleich das ganze Startmenü.
+  const swallow = useRef(0)
   useEffect(() => {
     const d = ref.current
     if (!d) return
@@ -688,42 +820,57 @@ function Launcher({ open, onClose }: { open: boolean; onClose: () => void }) {
       aria-label={t('Alle Programme', 'All programs')}
       onClose={onClose}
       onClick={(e: MouseEvent<HTMLDialogElement>) => {
+        if (Date.now() - swallow.current < 700) return
         const el = e.target as HTMLElement
         if (el === e.currentTarget || el.dataset.close !== undefined) onClose()
       }}
     >
-      {open && <LauncherBody dialog={ref} onClose={onClose} />}
+      {open && (
+        <LauncherBody
+          dialog={ref}
+          onClose={onClose}
+          dock={dock}
+          running={running}
+          onAction={onAction}
+          onMenuDismiss={() => {
+            swallow.current = Date.now()
+          }}
+        />
+      )}
     </dialog>
   )
 }
 
-type Hit = { key: string; label: string; desc: string; tile?: Pick<SystemApp, 'icon' | 'tile'>; img?: string; to?: string; href?: string }
-
-function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement | null>; onClose: () => void }) {
+function LauncherBody({
+  dialog,
+  onClose,
+  dock,
+  running,
+  onAction,
+  onMenuDismiss,
+}: {
+  dialog: RefObject<HTMLDialogElement | null>
+  onClose: () => void
+  dock: DockModel
+  running: Map<string, string>
+  onAction: (e: DockEntry, id: string) => void
+  onMenuDismiss: () => void
+}) {
   const { t } = usePrefs()
-  const { isAdmin, logout } = useSession()
+  const { logout } = useSession()
   const [q, setQ] = useState('')
+  const [menu, setMenu] = useState<DockMenuState | null>(null)
   const now = useNow()
   const { lang } = usePrefs()
-  const installed = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
-
-  const sys: Hit[] = appsFor(isAdmin).map((a) => ({ key: a.path, label: t(a.de, a.en), desc: t(a.descDe, a.descEn), tile: a, to: a.path }))
-  const ext: Hit[] = (installed.data?.apps ?? []).map((a) => {
-    const web = a.state === 'running' && a.webUrl ? a.webUrl : undefined
-    return {
-      key: `app-${a.id}`,
-      label: a.name,
-      desc: web ? t('Öffnet in neuem Tab', 'Opens in a new tab') : t('Verwalten unter „Apps“', 'Manage in “Apps”'),
-      img: appIconUrl(a),
-      tile: appIconUrl(a) ? undefined : { icon: 'apps', tile: 'violet' },
-      href: web,
-      to: web ? undefined : '/apps?view=installed',
-    }
+  const press = useLongPress({
+    onLong: (key, x, y, el) => setMenu({ key, x, y, el }),
   })
+
+  const entries = [...dock.all.values()]
   const needle = q.trim().toLowerCase()
-  const match = (h: Hit) => !needle || h.label.toLowerCase().includes(needle) || h.desc.toLowerCase().includes(needle)
-  const sysHits = sys.filter(match)
-  const extHits = ext.filter(match)
+  const match = (h: DockEntry) => !needle || h.label.toLowerCase().includes(needle) || h.desc.toLowerCase().includes(needle)
+  const sysHits = entries.filter((e) => e.app && match(e))
+  const extHits = entries.filter((e) => !e.app && match(e))
 
   const done = () => {
     dialog.current?.close()
@@ -737,6 +884,14 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
     if (first.href) window.open(first.href, '_blank', 'noopener')
     else if (first.to) navigate(first.to)
     done()
+  }
+
+  const sel = menu ? dock.all.get(menu.key) : undefined
+  const selPath = sel?.app?.path
+  const onSelect = (id: string) => {
+    if (!sel) return
+    if (id === 'open' || id === 'close') done()
+    onAction(sel, id)
   }
 
   return (
@@ -760,20 +915,31 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
           autoComplete="off"
           enterKeyHint="go"
         />
-        <kbd className="hidden rounded-sm bg-stone-900/5 px-1.5 py-0.5 font-mono text-xs text-stone-500 ring-1 ring-stone-900/10 sm:inline dark:bg-white/[0.04] dark:text-stone-400 dark:ring-ora-purple/30">Esc</kbd>
+        <kbd className="hidden rounded-sm bg-stone-900/5 px-1.5 py-0.5 font-mono text-xs text-stone-500 ring-1 ring-stone-900/10 sm:inline dark:bg-white/[0.04] dark:text-stone-400 dark:ring-ora-purple/30">
+          Esc
+        </kbd>
       </label>
 
       <div data-close className="mt-8 w-full max-w-3xl animate-fade-in space-y-8">
-        {sysHits.length > 0 && <HitGrid title={t('Programme', 'Programs')} hits={sysHits} onPick={done} />}
-        {extHits.length > 0 && <HitGrid title={t('Deine Apps', 'Your apps')} hits={extHits} onPick={done} />}
+        {sysHits.length > 0 && <HitGrid title={t('Programme', 'Programs')} hits={sysHits} onPick={done} dock={dock} bind={press.bind} />}
+        {extHits.length > 0 && <HitGrid title={t('Deine Apps', 'Your apps')} hits={extHits} onPick={done} dock={dock} bind={press.bind} />}
         {sysHits.length === 0 && extHits.length === 0 && (
           <p className="py-10 text-center text-stone-600 dark:text-stone-300">{t('Nichts gefunden. Versuch es mit einem anderen Wort.', 'Nothing found. Try another word.')}</p>
         )}
+        <p data-close className="text-center text-xs text-stone-600 dark:text-stone-400">
+          {t('Tipp: Rechtsklick oder lange drücken – zum Anheften im Dock.', 'Tip: right-click or long-press to keep a program in the Dock.')}
+        </p>
         <div data-close className="flex flex-wrap justify-center gap-2 pt-2">
           <Link to="/" onClick={done} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold hover:ring-ora-purple/60">
             <Icon name="home" className="size-4" />
             {t('Schreibtisch zeigen', 'Show desktop')}
           </Link>
+          {dock.custom && (
+            <button type="button" onClick={() => dock.reset()} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold">
+              <Icon name="undo" className="size-4" />
+              {t('Dock zurücksetzen', 'Reset Dock')}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -787,38 +953,62 @@ function LauncherBody({ dialog, onClose }: { dialog: RefObject<HTMLDialogElement
           </button>
         </div>
       </div>
+      {menu && sel && (
+        <TileMenu
+          x={menu.x}
+          y={menu.y}
+          title={sel.label}
+          subtitle={dock.isPinned(sel.key) ? t('Im Dock', 'In the Dock') : undefined}
+          items={dockMenu(t, dock, sel, {
+            running: !!selPath && running.has(selPath),
+            where: 'launcher',
+          })}
+          onSelect={onSelect}
+          container={menu.el.closest('dialog')}
+          onClose={(refocus) => {
+            const el = menu.el
+            setMenu(null)
+            if (refocus && el.isConnected) el.focus()
+            else if (!refocus) onMenuDismiss()
+          }}
+        />
+      )}
     </div>
   )
 }
 
-function HitGrid({ title, hits, onPick }: { title: string; hits: Hit[]; onPick: () => void }) {
+function HitGrid({ title, hits, onPick, dock, bind }: { title: string; hits: DockEntry[]; onPick: () => void; dock: DockModel; bind: (key: string) => LongPressBind }) {
+  const { t } = usePrefs()
   const tileCls =
-    'ora-press group flex flex-col items-center gap-2 rounded-lg p-3 text-center ring-1 ring-transparent hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
+    'ora-press group relative flex flex-col items-center gap-2 rounded-lg p-3 text-center ring-1 ring-transparent select-none [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
   return (
     <section>
       <h2 className="ora-kicker mb-2 px-3">{title}</h2>
       <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5">
         {hits.map((h) => {
           const icon = h.img ? (
-            <img src={h.img} alt="" className="app-tile size-16 shrink-0 transition-transform motion-safe:group-hover:scale-105" />
+            <img src={h.img} alt="" draggable={false} className="app-tile size-16 shrink-0 transition-transform motion-safe:group-hover:scale-105" />
           ) : (
-            <AppTile app={h.tile ?? { icon: 'apps', tile: 'stone' }} size="lg" className="transition-transform motion-safe:group-hover:scale-105" />
+            <AppTile app={h.app ?? { icon: 'apps', tile: 'violet' }} size="lg" className="transition-transform motion-safe:group-hover:scale-105" />
           )
+          const pinned = dock.isPinned(h.key)
           const body = (
             <>
               {icon}
+              {pinned && <span aria-hidden="true" className="absolute top-2 right-2 size-1.5 rounded-full bg-stone-500 dark:bg-stone-400" />}
               <span className="line-clamp-2 w-full text-sm leading-tight font-semibold wrap-break-word hyphens-auto">{h.label}</span>
+              {pinned && <span className="sr-only"> ({t('im Dock', 'in the Dock')})</span>}
             </>
           )
           return (
             <li key={h.key}>
               {h.href ? (
-                <a href={h.href} target="_blank" rel="noopener noreferrer" onClick={onPick} title={h.desc} className={tileCls}>
+                <a href={h.href} target="_blank" rel="noopener noreferrer" onClick={onPick} title={h.desc} draggable={false} className={tileCls} {...bind(h.key)}>
                   {body}
                   <span className="sr-only"> ({h.desc})</span>
                 </a>
               ) : (
-                <Link to={h.to ?? '/'} onClick={onPick} title={h.desc} className={tileCls}>
+                <Link to={h.to ?? '/'} onClick={onPick} title={h.desc} draggable={false} className={tileCls} {...bind(h.key)}>
                   {body}
                 </Link>
               )}

@@ -271,3 +271,82 @@ func TestHomeLinks(t *testing.T) {
 		t.Fatalf("nach Leeren = %v", got.Links)
 	}
 }
+
+func TestHomeDock(t *testing.T) {
+	e := newEnv(t)
+	e.fail("GET", "/api/v1/home/dock", nil, http.StatusUnauthorized, "unauthorized")
+	e.setup()
+
+	var got struct {
+		Custom bool     `json:"custom"`
+		Keys   []string `json:"keys"`
+	}
+	e.call("GET", "/api/v1/home/dock", nil, http.StatusOK, &got)
+	if got.Custom || got.Keys == nil || len(got.Keys) != 0 {
+		t.Fatalf("Standard = %#v", got)
+	}
+	// Leere Liste ist etwas anderes als der Standard.
+	e.call("PUT", "/api/v1/home/dock", map[string]any{"keys": []string{}}, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/dock", nil, http.StatusOK, &got)
+	if !got.Custom || len(got.Keys) != 0 {
+		t.Fatalf("leeres Dock = %#v", got)
+	}
+	want := []string{"sys:/files", "app:jellyfin"}
+	e.call("PUT", "/api/v1/home/dock", map[string]any{"keys": want}, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/dock", nil, http.StatusOK, &got)
+	if !got.Custom || strings.Join(got.Keys, ",") != strings.Join(want, ",") {
+		t.Fatalf("gespeichert = %#v", got)
+	}
+	e.fail("PUT", "/api/v1/home/dock", map[string]any{"keys": []string{"a", "a"}}, http.StatusBadRequest, codeBadRequest)
+	big := make([]string, 61)
+	for i := range big {
+		big[i] = "app:" + string(rune(0x41+i%26)) + strings.Repeat("z", i/26)
+	}
+	e.fail("PUT", "/api/v1/home/dock", map[string]any{"keys": big}, http.StatusBadRequest, codeBadRequest)
+	e.fail("PUT", "/api/v1/home/dock", map[string]any{"keys": want}, http.StatusForbidden, codeCSRF, noCSRF)
+	e.fail("DELETE", "/api/v1/home/dock", nil, http.StatusForbidden, codeCSRF, noCSRF)
+
+	e.call("DELETE", "/api/v1/home/dock", nil, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/dock", nil, http.StatusOK, &got)
+	if got.Custom || len(got.Keys) != 0 {
+		t.Fatalf("nach Zurücksetzen = %#v", got)
+	}
+}
+
+func TestHomeFolders(t *testing.T) {
+	e := newEnv(t)
+	e.fail("GET", "/api/v1/home/folders", nil, http.StatusUnauthorized, "unauthorized")
+	e.setup()
+
+	type folder struct {
+		ID    string   `json:"id"`
+		Name  string   `json:"name"`
+		Items []string `json:"items"`
+	}
+	var got struct {
+		Folders []folder `json:"folders"`
+	}
+	e.call("GET", "/api/v1/home/folders", nil, http.StatusOK, &got)
+	if got.Folders == nil || len(got.Folders) != 0 {
+		t.Fatalf("Standard = %#v", got.Folders)
+	}
+	want := []folder{{ID: "f1", Name: "  Medien ", Items: []string{"app:jellyfin", "link:x"}}, {ID: "f2", Name: "Leer", Items: nil}}
+	e.call("PUT", "/api/v1/home/folders", map[string]any{"folders": want}, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/folders", nil, http.StatusOK, &got)
+	if len(got.Folders) != 2 || got.Folders[0].Name != "Medien" || len(got.Folders[0].Items) != 2 || got.Folders[1].Items == nil {
+		t.Fatalf("gespeichert = %#v", got.Folders)
+	}
+	bad := [][]folder{
+		{{ID: "f1", Name: "A", Items: []string{"app:a"}}, {ID: "f2", Name: "B", Items: []string{"app:a"}}}, // doppelt
+		{{ID: "f1", Name: "A"}, {ID: "f1", Name: "B"}},                                                     // ID doppelt
+		{{ID: "f/1", Name: "A"}},                                   // ID ungültig
+		{{ID: "f1", Name: ""}},                                     // Name fehlt
+		{{ID: "f1", Name: strings.Repeat("n", 41)}},                // Name zu lang
+		{{ID: "f1", Name: "A", Items: []string{"folder:f2"}}},      // verschachtelt
+		{{ID: "f1", Name: "A", Items: []string{"app:a", "app:a"}}}, // doppelt im Ordner
+	}
+	for _, b := range bad {
+		e.fail("PUT", "/api/v1/home/folders", map[string]any{"folders": b}, http.StatusBadRequest, codeBadRequest)
+	}
+	e.fail("PUT", "/api/v1/home/folders", map[string]any{"folders": want}, http.StatusForbidden, codeCSRF, noCSRF)
+}

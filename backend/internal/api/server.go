@@ -143,6 +143,11 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/home/order", s.authed(s.handleSetHomeOrder))
 	s.handle("GET /api/v1/home/links", s.authed(s.handleHomeLinks))
 	s.handle("PUT /api/v1/home/links", s.authed(s.handleSetHomeLinks))
+	s.handle("GET /api/v1/home/dock", s.authed(s.handleHomeDock))
+	s.handle("PUT /api/v1/home/dock", s.authed(s.handleSetHomeDock))
+	s.handle("DELETE /api/v1/home/dock", s.authed(s.handleResetHomeDock))
+	s.handle("GET /api/v1/home/folders", s.authed(s.handleHomeFolders))
+	s.handle("PUT /api/v1/home/folders", s.authed(s.handleSetHomeFolders))
 
 	// Nur Administratoren.
 	s.handle("GET /api/v1/disks", s.admin(s.handleDisks))

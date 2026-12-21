@@ -614,6 +614,54 @@ paths:
       responses:
         "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /home/dock:
+    get:
+      tags: [system]
+      operationId: getHomeDock
+      summary: Angeheftete Einträge im Dock (eigener Benutzer)
+      description: custom=false heißt Standard-Dock (keys ist dann leer). Schlüssel "sys:<pfad>" für Programme, "app:<id>" für Apps.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HomeDock" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setHomeDock
+      summary: Dock speichern (Reihenfolge = Reihenfolge im Dock)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeDockRequest" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeDock" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [system]
+      operationId: resetHomeDock
+      summary: Dock auf den Standard zurücksetzen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Zurückgesetzt, content: { application/json: { schema: { $ref: "#/components/schemas/HomeDock" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /home/folders:
+    get:
+      tags: [system]
+      operationId: getHomeFolders
+      summary: Ordner auf der Startseite (eigener Benutzer)
+      description: Ein Ordner steht in der Reihenfolge als "folder:<id>". Jede Kachel liegt in höchstens einem Ordner.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HomeFolders" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setHomeFolders
+      summary: Ordner speichern (ersetzt alle)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeFolders" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeFolders" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /system/backup:
     post:
       tags: [system]
@@ -1590,6 +1638,48 @@ components:
         id: { type: string, minLength: 1, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$" }
         name: { type: string, minLength: 1, maxLength: 60, example: Router }
         url: { type: string, maxLength: 2000, description: Nur http:// oder https://, example: "http://192.168.1.1" }
+    HomeDock:
+      type: object
+      required: [custom, keys]
+      properties:
+        custom: { type: boolean }
+        keys:
+          type: array
+          maxItems: 60
+          items: { type: string, minLength: 1, maxLength: 200 }
+          example: ["sys:/files", "app:jellyfin"]
+    HomeDockRequest:
+      type: object
+      required: [keys]
+      additionalProperties: false
+      properties:
+        keys:
+          type: array
+          maxItems: 60
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 200 }
+    HomeFolders:
+      type: object
+      required: [folders]
+      additionalProperties: false
+      properties:
+        folders:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/HomeFolder" }
+    HomeFolder:
+      type: object
+      required: [id, name, items]
+      additionalProperties: false
+      properties:
+        id: { type: string, minLength: 1, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$" }
+        name: { type: string, minLength: 1, maxLength: 40, example: Medien }
+        items:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 200 }
+          example: ["app:jellyfin", "link:ab12"]
     FilePathRequest:
       type: object
       required: [path]

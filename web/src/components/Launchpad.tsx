@@ -1,8 +1,12 @@
-// Apps auf der Startseite: Launchpad mit Suche und frei anordnenbaren Kacheln der
-// installierten Apps (die Systemprogramme liegen im Dock). Kacheln (Ziehen, langes Drücken, Pfeiltasten, A–Z). Die Reihenfolge speichert der Server
-// pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
-// Dazu kommen eigene Links (/home/links, Kachel-Schlüssel "link:<id>"), die jeder
-// Benutzer über „App hinzufügen“ → „Link hinzufügen“ anlegt.
+// Apps auf der Startseite: frei anordnenbare Kacheln der installierten Apps (die
+// Systemprogramme liegen im Dock), eigener Links (/home/links, Schlüssel "link:<id>")
+// und Ordner (/home/folders, Schlüssel "folder:<id>"). Die Reihenfolge speichert der
+// Server pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
+//
+//  • Rechtsklick bzw. langes Drücken (Touch) öffnet das Kachelmenü.
+//  • Gedrückt halten und ziehen verschiebt eine Kachel (Maus: einfach ziehen).
+//  • Eine Kachel mittig auf eine andere ziehen legt einen Ordner an bzw. legt sie hinein.
+//  • „Anordnen“ (Menü oder Tastatur) erlaubt Pfeiltasten, A–Z und Zurücksetzen.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
@@ -15,11 +19,12 @@ import { AppRemoveModal } from './AppRemove'
 import { JobProgress } from './JobProgress'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Button, ErrorText, Modal, TextField, cx } from './ui'
+import { Alert, Button, ErrorText, IconButton, Modal, TextField, cx } from './ui'
 import { type TileColor } from './AppIcon'
 import { Icon } from './icons'
+import { useLongPress, type LongPressStart } from '../lib/useLongPress'
 
-type Item = { key: string; name: string; tile: TileColor; app?: S['App']; link?: S['HomeLink'] }
+type Item = { key: string; name: string; tile: TileColor; app?: S['App']; link?: S['HomeLink']; folder?: S['HomeFolder']; kids?: Item[] }
 type Pos = { x: number; y: number }
 
 // Leuchten hinter der Kachel beim Überfahren – passend zur Kachelfarbe.
@@ -109,6 +114,8 @@ const tileCls =
   'group relative flex h-full w-full flex-col items-center gap-2 rounded-2xl px-0.5 pt-3 pb-2 text-center outline-none select-none [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-white/[0.04]'
 const labelCls = 'line-clamp-2 w-full text-[11px] leading-tight font-semibold hyphens-auto @md:text-xs @xl:text-sm'
 const iconBox = 'size-16 @3xl:size-18'
+// Zeitstempel für das Verweilen am Kachelrand (nur in Ereignissen genutzt, nie beim Rendern).
+const nowMs = () => performance.now()
 
 export function Launchpad() {
   const { t, lang } = usePrefs()
@@ -117,10 +124,14 @@ export function Launchpad() {
   useEvents(['apps.changed'], () => void apps.reload())
   const saved = useApi<S['HomeOrder']>('/home/order')
   const links = useApi<S['HomeLinks']>('/home/links')
+  const folders = useApi<S['HomeFolders']>('/home/folders')
 
   const [local, setLocal] = useState<string[] | null>(null)
+  // Optimistische Kopie der Ordner: Änderungen sind sofort sichtbar, der Server folgt.
+  const [localFolders, setLocalFolders] = useState<S['HomeFolder'][] | null>(null)
   const [arranging, setArranging] = useState(false)
   const [dragKey, setDragKey] = useState<string | null>(null)
+  const [dropKey, setDropKey] = useState<string | null>(null)
   const [err, setErr] = useState('')
   const [live, setLive] = useState('')
   const arrangeId = useId()
@@ -129,25 +140,42 @@ export function Launchpad() {
   const [adder, setAdder] = useState<null | { step: 'choose' } | { step: 'link'; id?: string; name: string; url: string }>(null)
   const [linkErr, setLinkErr] = useState('')
   const [linkBusy, setLinkBusy] = useState(false)
-  // Kontextmenü (Rechtsklick / „⋯“) und was daraus folgt.
+  // Kontextmenü (Rechtsklick / langes Drücken / „⋯“) und was daraus folgt.
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null)
   const menuFrom = useRef<HTMLElement | null>(null)
   const [confirmLink, setConfirmLink] = useState<S['HomeLink'] | null>(null)
   const [removeApp, setRemoveApp] = useState<S['App'] | null>(null)
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
+  // Geöffneter Ordner; fresh = gerade angelegt bzw. „Umbenennen“ → Name markiert.
+  const [folderOpen, setFolderOpen] = useState<{ id: string; name: string; fresh: boolean } | null>(null)
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, tile: hashColor(a.name), app: a }))
     for (const l of links.data?.links ?? []) out.push({ key: 'link:' + l.id, name: l.name, tile: hashColor(l.url), link: l })
     return out
   }, [apps.data, links.data])
+  const byKey = useMemo(() => new Map(items.map((i) => [i.key, i])), [items])
+  const folderList = useMemo(() => localFolders ?? folders.data?.folders ?? [], [localFolders, folders.data])
 
-  const ordered = merge(items, local ?? saved.data?.order)
-  const waiting = saved.loading || links.loading || (isAdmin && apps.loading)
+  // Raster: alles, was in keinem Ordner liegt, plus die Ordner selbst (leere bleiben unsichtbar).
+  const grid = useMemo<Item[]>(() => {
+    const inFolder = new Set(folderList.flatMap((f) => f.items))
+    const out = items.filter((i) => !inFolder.has(i.key))
+    for (const f of folderList) {
+      const kids = f.items.map((k) => byKey.get(k)).filter((x): x is Item => !!x)
+      if (kids.length) out.push({ key: 'folder:' + f.id, name: f.name, tile: hashColor(f.id), folder: f, kids })
+    }
+    return out
+  }, [items, byKey, folderList])
+
+  const ordered = merge(grid, local ?? saved.data?.order)
+  const waiting = saved.loading || links.loading || folders.loading || (isAdmin && apps.loading)
   // Erst anordnen, wenn alles geladen ist – sonst würde eine halbe Liste gespeichert.
-  const locked = waiting || (isAdmin && !apps.data) || !links.data
+  const locked = waiting || (isAdmin && !apps.data) || !links.data || !folders.data
   const visible = ordered
   const showAdd = !arranging
+  const findItem = (key: string) => visible.find((i) => i.key === key) ?? byKey.get(key)
+  const countText = (n: number) => (n === 1 ? t('1 Element', '1 item') : t(`${n} Elemente`, `${n} items`))
 
   /* ------------------------------------------------------------ Links */
   const openAdder = () => {
@@ -178,7 +206,8 @@ export function Launchpad() {
     const name = adder.name.trim()
     const url = normalizeUrl(adder.url)
     if (!name) return setLinkErr(t('Bitte einen Namen eingeben.', 'Please enter a name.'))
-    if (!linkUrlOk(url)) return setLinkErr(t('Bitte eine gültige Adresse eingeben, z. B. https://beispiel.de oder 192.168.1.1.', 'Please enter a valid address, e.g. https://example.com or 192.168.1.1.'))
+    if (!linkUrlOk(url))
+      return setLinkErr(t('Bitte eine gültige Adresse eingeben, z. B. https://beispiel.de oder 192.168.1.1.', 'Please enter a valid address, e.g. https://example.com or 192.168.1.1.'))
     const cur = links.data?.links ?? []
     const next = adder.id ? cur.map((l) => (l.id === adder.id ? { ...l, name, url } : l)) : [...cur, { id: newLinkId(), name, url }]
     void saveLinks(next)
@@ -195,22 +224,28 @@ export function Launchpad() {
 
   /* ------------------------------------------------------------ Refs */
   const ulRef = useRef<HTMLUListElement>(null)
-  const drag = useRef({ key: '', id: -1, x0: 0, y0: 0, gx: 0, gy: 0, on: false, lx: 0, ly: 0, k0: [] as string[] })
+  // zones: beim Ziehen außerhalb von „Anordnen“ kann eine Kachel auf eine andere fallen (Ordner).
+  const drag = useRef({ key: '', id: -1, x0: 0, y0: 0, gx: 0, gy: 0, on: false, lx: 0, ly: 0, k0: [] as string[], zones: false })
   const flip = useRef<Map<string, Pos> | null>(null)
   const pending = useRef(false)
   const keysRef = useRef<string[]>([])
   const focusKey = useRef<string | null>(null)
   const focusArrange = useRef(false)
-  const press = useRef({ timer: 0, x: 0, y: 0, touch: false })
-  const suppressClick = useRef(false)
+  const touchRef = useRef(false)
   const known = useRef<WeakSet<Element>>(new WeakSet())
   const auto = useRef<{ raf: number; el: HTMLElement | null }>({ raf: 0, el: null })
   const saver = useRef<{ timer: number; keys: string[] | null }>({ timer: 0, keys: null })
+  const dropRef = useRef<string | null>(null)
+  const dwell = useRef<{ key: string; t: number; x: number; y: number } | null>(null)
+  const unlisten = useRef<(() => void) | null>(null)
+  const folderSave = useRef<{ chain: Promise<void>; seq: number }>({ chain: Promise.resolve(), seq: 0 })
+  // Aktuelle Fassungen für die window-Listener eines laufenden Ziehens.
+  const h = useRef<{ dragTo: (x: number, y: number) => void; endDrag: (drop: boolean) => void } | null>(null)
 
   /* ------------------------------------------------------------ Hilfen */
   const lis = () => Array.from(ulRef.current?.querySelectorAll<HTMLLIElement>(':scope > li[data-key]') ?? [])
   const liOf = (key: string) => lis().find((li) => li.dataset.key === key) ?? null
-  const nameOf = (key: string) => items.find((i) => i.key === key)?.name ?? ''
+  const nameOf = (key: string) => findItem(key)?.name ?? ''
 
   // snapshot merkt sich die Positionen vor einer Änderung (das „First“ von FLIP).
   const snapshot = () => {
@@ -228,13 +263,51 @@ export function Launchpad() {
     s.timer = 0
     const order = s.keys
     s.keys = null
-    if (order) api.put<S['HomeOrder']>('/home/order', { order }).then(() => setErr(''), (e: unknown) => setErr(errorText(e)))
+    if (order)
+      api.put<S['HomeOrder']>('/home/order', { order }).then(
+        () => setErr(''),
+        (e: unknown) => setErr(errorText(e)),
+      )
   }
   const persist = (keys: string[]) => {
     const s = saver.current
     s.keys = keys
     window.clearTimeout(s.timer)
     s.timer = window.setTimeout(flush, 400)
+  }
+
+  // saveFolders zeigt den neuen Stand sofort und schickt ihn der Reihe nach an den Server –
+  // ist schon ein neuerer Stand unterwegs, entfällt der ältere.
+  const saveFolders = (next: S['HomeFolder'][]) => {
+    let clean = next
+    if (!locked) {
+      // Aufräumen: entfernte Apps/Links und leere Ordner fallen weg.
+      clean = next.map((f) => ({ ...f, items: f.items.filter((k) => byKey.has(k)) })).filter((f) => f.items.length > 0)
+    }
+    setLocalFolders(clean)
+    const fs = folderSave.current
+    const n = ++fs.seq
+    fs.chain = fs.chain.then(async () => {
+      if (n !== fs.seq) return
+      try {
+        await api.put<S['HomeFolders']>('/home/folders', { folders: clean })
+        setErr('')
+      } catch (e) {
+        if (n !== fs.seq) return
+        setErr(errorText(e))
+        setLocalFolders(null)
+        await folders.reload()
+      }
+    })
+  }
+
+  // commit übernimmt Reihenfolge und Ordner gemeinsam (mit FLIP-Animation).
+  const commit = (keys: string[], next: S['HomeFolder'][]) => {
+    snapshot()
+    keysRef.current = keys
+    setLocal(keys)
+    persist(keys)
+    saveFolders(next)
   }
 
   const announce = (key: string, keys: string[]) => {
@@ -272,7 +345,14 @@ export function Launchpad() {
     setLocal(keys)
   }
 
+  const setDrop = (k: string | null) => {
+    if (dropRef.current === k) return
+    dropRef.current = k
+    setDropKey(k)
+  }
+
   // hitTest: Liegt der Zeiger über einer anderen Kachel, nimmt die gezogene deren Platz ein.
+  // Mit Ablagezonen: mittig darüber = Ordner (Ziel leuchtet), am Rand kurz verweilen = verschieben.
   const hitTest = () => {
     if (pending.current) return
     const d = drag.current
@@ -282,13 +362,36 @@ export function Launchpad() {
     const x = d.lx - u.left
     const y = d.ly - u.top
     const all = lis()
+    const zones = d.zones && !d.key.startsWith('folder:')
     for (const li of all) {
-      if (li.dataset.key === d.key) continue
+      const k = li.dataset.key ?? ''
+      if (k === d.key) continue
       if (x >= li.offsetLeft && x < li.offsetLeft + li.offsetWidth && y >= li.offsetTop && y < li.offsetTop + li.offsetHeight) {
-        move(d.key, li.dataset.key ?? null)
+        if (zones) {
+          const rx = (x - li.offsetLeft) / li.offsetWidth
+          const ry = (y - li.offsetTop) / li.offsetHeight
+          if (rx > 0.2 && rx < 0.8 && ry > 0.08 && ry < 0.72) {
+            dwell.current = null
+            setDrop(k)
+            return
+          }
+          setDrop(null)
+          // Verschieben erst, wenn der Zeiger am Rand kurz ruht – wer nur darüber hinweg
+          // zur Mitte zieht (z. B. langsamer Finger), soll nicht umsortieren.
+          const w = dwell.current
+          if (!w || w.key !== k || Math.hypot(d.lx - w.x, d.ly - w.y) > 10) {
+            dwell.current = { key: k, t: nowMs(), x: d.lx, y: d.ly }
+            return
+          }
+          if (nowMs() - w.t < 180) return
+          dwell.current = null
+        }
+        move(d.key, k)
         return
       }
     }
+    dwell.current = null
+    setDrop(null)
     const last = all[all.length - 1]
     if (!last || last.dataset.key === d.key) return
     const bottom = last.offsetTop + last.offsetHeight
@@ -307,7 +410,8 @@ export function Launchpad() {
     return Math.max(1, c)
   }
 
-  // Auto-Scroll, wenn die Kachel an den oberen oder unteren Rand gezogen wird.
+  // Auto-Scroll, wenn die Kachel an den oberen oder unteren Rand gezogen wird; prüft außerdem
+  // ein offenes „Verweilen“ am Kachelrand, auch wenn der Zeiger stillsteht.
   const startAuto = () => {
     const a = auto.current
     let el = ulRef.current?.parentElement ?? null
@@ -329,28 +433,75 @@ export function Launchpad() {
         else window.scrollBy(0, v)
         place()
         hitTest()
-      }
+      } else if (dwell.current) hitTest()
       a.raf = requestAnimationFrame(tick)
     }
     cancelAnimationFrame(a.raf)
     a.raf = requestAnimationFrame(tick)
   }
 
+  const dragTo = (x: number, y: number) => {
+    const d = drag.current
+    d.lx = x
+    d.ly = y
+    place()
+    hitTest()
+  }
+
+  // dropOnto legt key in den Ordner target bzw. macht aus zwei Kacheln einen neuen Ordner.
+  const dropOnto = (key: string, target: string) => {
+    const keys = keysRef.current.filter((k) => k !== key)
+    if (target.startsWith('folder:')) {
+      const fid = target.slice(7)
+      const f = folderList.find((x) => x.id === fid)
+      if (!f) return
+      commit(
+        keys,
+        folderList.map((x) => (x.id === fid ? { ...x, items: [...x.items.filter((k) => k !== key), key] } : x)),
+      )
+      focusKey.current = target
+      setLive(t(`„${nameOf(key)}“ in Ordner „${f.name}“ gelegt.`, `“${nameOf(key)}” moved to folder “${f.name}”.`))
+      return
+    }
+    if (folderList.length >= 50) {
+      setErr(t('Es sind höchstens 50 Ordner möglich.', 'At most 50 folders are possible.'))
+      return
+    }
+    const f: S['HomeFolder'] = { id: newLinkId(), name: t('Neuer Ordner', 'New folder'), items: [target, key] }
+    commit(
+      keys.map((k) => (k === target ? 'folder:' + f.id : k)),
+      [...folderList, f],
+    )
+    setLive(t(`Ordner aus „${nameOf(target)}“ und „${nameOf(key)}“ angelegt.`, `Folder created from “${nameOf(target)}” and “${nameOf(key)}”.`))
+    setFolderOpen({ id: f.id, name: f.name, fresh: true })
+  }
+
   // endDrag legt die Kachel weich ab und speichert, falls sich etwas geändert hat.
-  const endDrag = () => {
+  // drop=false (Abbruch): kein Ablegen in einen Ordner.
+  const endDrag = (drop = true) => {
     const d = drag.current
     d.id = -1
     cancelAnimationFrame(auto.current.raf)
     auto.current.raf = 0
+    unlisten.current?.()
+    unlisten.current = null
+    dwell.current = null
+    const target = dropRef.current
+    setDrop(null)
     if (!d.on) return
     d.on = false
     const li = liOf(d.key)
+    const into = drop && target !== null && target !== d.key
     if (li) {
       const from = li.style.transform
       li.style.transform = ''
-      if (from && !still()) li.animate([{ transform: from }, { transform: 'none' }], { duration: 260, easing: EASE })
+      if (from && !into && !still()) li.animate([{ transform: from }, { transform: 'none' }], { duration: 260, easing: EASE })
     }
     setDragKey(null)
+    if (into) {
+      dropOnto(d.key, target)
+      return
+    }
     const keys = keysRef.current
     if (!same(keys, d.k0)) {
       persist(keys)
@@ -358,13 +509,74 @@ export function Launchpad() {
     }
   }
 
+  // beginDrag: Ziehen außerhalb von „Anordnen“ (gedrückt halten + bewegen, Maus: ziehen).
+  // useLongPress übergibt nur den Start; den Zeiger verfolgen wir hier über window.
+  const beginDrag = (key: string, s: LongPressStart, el: HTMLElement) => {
+    if (drag.current.on || arranging) return
+    const li = el.closest('li')
+    if (!li) return
+    const r = li.getBoundingClientRect()
+    drag.current = { key, id: s.pointerId, x0: s.x0, y0: s.y0, gx: s.x0 - r.left, gy: s.y0 - r.top, on: true, lx: s.x, ly: s.y, k0: keysRef.current, zones: true }
+    try {
+      el.setPointerCapture(s.pointerId)
+    } catch {
+      // Zeiger schon weg – die window-Listener reichen.
+    }
+    for (const an of li.getAnimations()) an.cancel()
+    setMenu(null)
+    setDragKey(key)
+    startAuto()
+    const onMove = (e: globalThis.PointerEvent) => {
+      if (e.pointerId === drag.current.id) h.current?.dragTo(e.clientX, e.clientY)
+    }
+    const onUp = (e: globalThis.PointerEvent) => {
+      if (e.pointerId === drag.current.id) h.current?.endDrag(true)
+    }
+    const onCancel = (e: globalThis.PointerEvent) => {
+      if (e.pointerId === drag.current.id) h.current?.endDrag(false)
+    }
+    const onBlur = () => h.current?.endDrag(false)
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      h.current?.endDrag(false)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('keydown', onKey)
+    unlisten.current = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('keydown', onKey)
+    }
+    dragTo(s.x, s.y)
+  }
+
+  const lp = useLongPress({
+    onLong: (key, x, y, el) => {
+      if (drag.current.on) return
+      menuFrom.current = el
+      setMenu({ key, x, y })
+    },
+    onDrag: locked ? undefined : beginDrag,
+    disabled: arranging,
+  })
+
   /* ------------------------------------------------------------ Layout-Effekte */
+  useLayoutEffect(() => {
+    h.current = { dragTo, endDrag }
+  })
+
   useEffect(() => {
     const s = saver.current
     const a = auto.current
-    const p = press.current
+    const u = unlisten
     return () => {
-      window.clearTimeout(p.timer)
+      u.current?.()
       cancelAnimationFrame(a.raf)
       window.clearTimeout(s.timer)
       if (s.keys) api.put('/home/order', { order: s.keys }).catch(() => {})
@@ -387,7 +599,14 @@ export function Launchpad() {
       if (!known.current.has(li)) {
         // Auftritt neuer Kacheln, leicht versetzt
         known.current.add(li)
-        if (!calm) li.animate([{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: Math.min(fresh, 24) * 22, easing: EASE, fill: 'backwards' })
+        if (!calm)
+          li.animate(
+            [
+              { opacity: 0, transform: 'translateY(10px) scale(.96)' },
+              { opacity: 1, transform: 'none' },
+            ],
+            { duration: 420, delay: Math.min(fresh, 24) * 22, easing: EASE, fill: 'backwards' },
+          )
         fresh++
         continue
       }
@@ -413,7 +632,7 @@ export function Launchpad() {
   })
 
   /* ------------------------------------------------------------ Aktionen */
-  // focus: welche Kachel danach den Fokus bekommt (null = keine, z. B. beim langen Drücken).
+  // focus: welche Kachel danach den Fokus bekommt (null = keine).
   const startArrange = (focus: string | null) => {
     if (locked) return
     snapshot()
@@ -423,7 +642,7 @@ export function Launchpad() {
   }
 
   const finish = () => {
-    endDrag()
+    endDrag(false)
     flush()
     snapshot()
     setArranging(false)
@@ -433,7 +652,12 @@ export function Launchpad() {
 
   const sortAZ = () => {
     const keys = [...ordered].sort((a, b) => a.name.localeCompare(b.name, lang, { sensitivity: 'base' })).map((i) => i.key)
-    if (same(keys, ordered.map((i) => i.key))) {
+    if (
+      same(
+        keys,
+        ordered.map((i) => i.key),
+      )
+    ) {
       setLive(t('Schon alphabetisch sortiert.', 'Already sorted alphabetically.'))
       return
     }
@@ -449,71 +673,93 @@ export function Launchpad() {
     window.clearTimeout(s.timer)
     s.keys = null
     setLocal([])
-    api.put<S['HomeOrder']>('/home/order', { order: [] }).then(() => setErr(''), (e: unknown) => setErr(errorText(e)))
+    api.put<S['HomeOrder']>('/home/order', { order: [] }).then(
+      () => setErr(''),
+      (e: unknown) => setErr(errorText(e)),
+    )
     setLive(t('Standard-Reihenfolge wiederhergestellt.', 'Default order restored.'))
   }
 
-  /* ------------------------------------------------------------ Zeiger: Ziehen (Anordnen) */
-  const onDragDown = (e: PointerEvent<HTMLButtonElement>, key: string) => {
-    if (e.button !== 0 || drag.current.id !== -1) return
-    const li = e.currentTarget.parentElement
-    if (!li) return
-    const r = li.getBoundingClientRect()
-    drag.current = { key, id: e.pointerId, x0: e.clientX, y0: e.clientY, gx: e.clientX - r.left, gy: e.clientY - r.top, on: false, lx: e.clientX, ly: e.clientY, k0: keysRef.current }
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
-  const onDragMove = (e: PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current
-    if (d.id !== e.pointerId) return
-    d.lx = e.clientX
-    d.ly = e.clientY
-    if (!d.on) {
-      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return
-      d.on = true
-      for (const an of liOf(d.key)?.getAnimations() ?? []) an.cancel()
-      setDragKey(d.key)
-      startAuto()
-    }
-    place()
-    hitTest()
-  }
-  const onDragUp = (e: PointerEvent<HTMLButtonElement>) => {
-    if (drag.current.id === e.pointerId) endDrag()
+  /* ------------------------------------------------------------ Ordner */
+  const moveInto = (key: string, fid: string) => {
+    const f = folderList.find((x) => x.id === fid)
+    if (!f) return
+    commit(
+      keysRef.current.filter((k) => k !== key),
+      folderList.map((x) => (x.id === fid ? { ...x, items: [...x.items.filter((k) => k !== key), key] } : { ...x, items: x.items.filter((k) => k !== key) })),
+    )
+    focusKey.current = 'folder:' + fid
+    setLive(t(`„${nameOf(key)}“ in Ordner „${f.name}“ gelegt.`, `“${nameOf(key)}” moved to folder “${f.name}”.`))
   }
 
-  /* ------------------------------------------------------------ Zeiger: langes Drücken (normal) */
-  const onPressDown = (e: PointerEvent<HTMLElement>) => {
-    const p = press.current
-    window.clearTimeout(p.timer)
-    p.timer = 0
-    p.touch = e.pointerType !== 'mouse'
-    if (locked || e.button !== 0) return
-    p.x = e.clientX
-    p.y = e.clientY
-    p.timer = window.setTimeout(() => {
-      p.timer = 0
-      suppressClick.current = true
-      navigator.vibrate?.(10)
-      startArrange(null)
-    }, 550)
+  const newFolderWith = (key: string) => {
+    if (folderList.length >= 50) return setErr(t('Es sind höchstens 50 Ordner möglich.', 'At most 50 folders are possible.'))
+    const f: S['HomeFolder'] = { id: newLinkId(), name: t('Neuer Ordner', 'New folder'), items: [key] }
+    commit(
+      keysRef.current.map((k) => (k === key ? 'folder:' + f.id : k)),
+      [...folderList, f],
+    )
+    setFolderOpen({ id: f.id, name: f.name, fresh: true })
   }
-  const onPressMove = (e: PointerEvent<HTMLElement>) => {
-    const p = press.current
-    if (p.timer && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) {
-      window.clearTimeout(p.timer)
-      p.timer = 0
+
+  // takeOut legt ein Element zurück neben den Ordner; ein leerer Ordner verschwindet.
+  const takeOut = (fid: string, key: string) => {
+    const f = folderList.find((x) => x.id === fid)
+    if (!f) return
+    const rest = f.items.filter((k) => k !== key)
+    const fk = 'folder:' + fid
+    const keys = [...keysRef.current]
+    const i = keys.indexOf(fk)
+    const alive = rest.some((k) => byKey.has(k))
+    if (alive) keys.splice(i < 0 ? keys.length : i + 1, 0, key)
+    else if (i >= 0) keys.splice(i, 1, key)
+    else keys.push(key)
+    commit(keys, alive ? folderList.map((x) => (x.id === fid ? { ...x, items: rest } : x)) : folderList.filter((x) => x.id !== fid))
+    setLive(t(`„${nameOf(key)}“ aus dem Ordner genommen.`, `“${nameOf(key)}” taken out of the folder.`))
+    if (!alive) {
+      setFolderOpen(null)
+      focusKey.current = key
     }
   }
-  const onPressEnd = () => {
-    window.clearTimeout(press.current.timer)
-    press.current.timer = 0
+
+  // dissolve setzt den Inhalt an die Stelle des Ordners.
+  const dissolve = (fid: string) => {
+    const f = folderList.find((x) => x.id === fid)
+    if (!f) return
+    const fk = 'folder:' + fid
+    const kids = f.items.filter((k) => byKey.has(k))
+    const keys = [...keysRef.current]
+    const i = keys.indexOf(fk)
+    if (i >= 0) keys.splice(i, 1, ...kids)
+    else keys.push(...kids)
+    commit(
+      keys,
+      folderList.filter((x) => x.id !== fid),
+    )
+    setFolderOpen(null)
+    focusKey.current = kids[0] ?? null
+    setLive(t(`Ordner „${f.name}“ aufgelöst.`, `Folder “${f.name}” dissolved.`))
   }
+
+  // closeFolder übernimmt einen geänderten Namen (1–40 Zeichen, sonst bleibt der alte).
+  const closeFolder = () => {
+    const fo = folderOpen
+    setFolderOpen(null)
+    if (!fo) return
+    focusKey.current = 'folder:' + fo.id
+    const f = folderList.find((x) => x.id === fo.id)
+    const name = fo.name.trim().slice(0, 40)
+    if (!f || !name || name === f.name) return
+    saveFolders(folderList.map((x) => (x.id === f.id ? { ...x, name } : x)))
+    setLive(t(`Ordner heißt jetzt „${name}“.`, `Folder renamed to “${name}”.`))
+  }
+
   /* ------------------------------------------------------------ Kontextmenü */
-  // Rechtsklick (Maus) bzw. Kontextmenü-Taste/Umschalt+F10 öffnet das Menü. Auf
-  // Touch bleibt langes Drücken beim Anordnen; dort gibt es den „⋯“-Knopf.
-  const openMenu = (e: MouseEvent<HTMLElement>, key: string) => {
+  // Nur für den „Anordnen“-Knopf: Rechtsklick öffnet das Menü, auf Touch gibt es „⋯“.
+  const onTileContext = (e: MouseEvent<HTMLElement>, key: string) => {
     e.preventDefault()
-    onPressEnd()
+    const pt = (e.nativeEvent as { pointerType?: string }).pointerType
+    if (pt === 'touch' || pt === 'pen' || (pt === undefined && touchRef.current && e.clientX !== 0)) return
     if (drag.current.on) return
     const el = e.currentTarget
     let x = e.clientX
@@ -526,14 +772,6 @@ export function Launchpad() {
     menuFrom.current = el
     setMenu({ key, x, y })
   }
-  const onTileContext = (e: MouseEvent<HTMLElement>, key: string) => {
-    const pt = (e.nativeEvent as { pointerType?: string }).pointerType
-    if (pt === 'touch' || pt === 'pen' || (pt === undefined && press.current.touch && e.clientX !== 0)) {
-      e.preventDefault()
-      return
-    }
-    openMenu(e, key)
-  }
   const closeMenu = (refocus: boolean) => {
     setMenu(null)
     if (refocus) menuFrom.current?.focus()
@@ -541,35 +779,62 @@ export function Launchpad() {
 
   const menuItems = (it: Item): TileMenuItem[] => {
     const out: TileMenuItem[] = []
+    const i = visible.findIndex((x) => x.key === it.key)
+    const order = () => {
+      if (!arranging) out.push({ id: 'move', label: t('Verschieben', 'Move'), icon: 'grid', sep: true, disabled: locked })
+      out.push(
+        { id: 'first', label: t('An den Anfang', 'Move to start'), icon: 'up', sep: arranging, disabled: locked || i <= 0 },
+        { id: 'last', label: t('Ans Ende', 'Move to end'), icon: 'up', iconClass: 'rotate-180', disabled: locked || i < 0 || i === visible.length - 1 },
+      )
+    }
+    if (it.folder) {
+      out.push({ id: 'openfolder', label: t('Öffnen', 'Open'), icon: 'folder' }, { id: 'rename', label: t('Umbenennen', 'Rename'), icon: 'edit' })
+      order()
+      out.push({ id: 'dissolve', label: t('Ordner auflösen', 'Dissolve folder'), icon: 'x', sep: true, disabled: locked })
+      return out
+    }
     const l = it.link
     const a = it.app
     const url = l?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
     if (url) out.push({ id: 'open', label: t('Öffnen', 'Open'), icon: 'external' })
     if (l) out.push({ id: 'edit', label: t('Bearbeiten', 'Edit'), icon: 'edit' })
     if (a) out.push({ id: 'manage', label: t('Im App-Store verwalten', 'Manage in App Store'), icon: 'apps' })
-    const i = visible.findIndex((x) => x.key === it.key)
-    if (!arranging) out.push({ id: 'move', label: t('Verschieben', 'Move'), icon: 'grid', sep: true, disabled: locked })
-    out.push(
-      { id: 'first', label: t('An den Anfang', 'Move to start'), icon: 'up', sep: arranging, disabled: locked || i <= 0 },
-      { id: 'last', label: t('Ans Ende', 'Move to end'), icon: 'up', iconClass: 'rotate-180', disabled: locked || i < 0 || i === visible.length - 1 },
-    )
+    folderList
+      .slice(0, 5)
+      .forEach((f, n) => out.push({ id: 'into:' + f.id, label: t(`In „${f.name}“ legen`, `Move to “${f.name}”`), icon: 'folder', sep: n === 0, disabled: locked || f.items.length >= 200 }))
+    out.push({ id: 'newfolder', label: t('Neuer Ordner …', 'New folder …'), icon: 'folderPlus', sep: folderList.length === 0, disabled: locked || folderList.length >= 50 })
+    order()
     if (l) out.push({ id: 'remove', label: t('Entfernen …', 'Remove …'), icon: 'trash', danger: true, sep: true })
     if (a) out.push({ id: 'uninstall', label: t('Deinstallieren …', 'Uninstall …'), icon: 'trash', danger: true, sep: true, disabled: a.busy })
     return out
   }
 
   const onMenuSelect = (id: string) => {
-    const it = menu ? items.find((x) => x.key === menu.key) : undefined
+    const it = menu ? findItem(menu.key) : undefined
     if (!it) return
     const l = it.link
     const a = it.app
+    const f = it.folder
     const key = it.key
+    if (id.startsWith('into:')) return moveInto(key, id.slice(5))
     switch (id) {
       case 'open': {
         const url = l?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
         if (url) window.open(url, '_blank', 'noopener,noreferrer')
         break
       }
+      case 'openfolder':
+        if (f) setFolderOpen({ id: f.id, name: f.name, fresh: false })
+        break
+      case 'rename':
+        if (f) setFolderOpen({ id: f.id, name: f.name, fresh: true })
+        break
+      case 'dissolve':
+        if (f) dissolve(f.id)
+        break
+      case 'newfolder':
+        newFolderWith(key)
+        break
       case 'edit':
         if (l) editLink(l)
         break
@@ -597,17 +862,7 @@ export function Launchpad() {
     }
   }
 
-  const menuItem = menu ? items.find((i) => i.key === menu.key) : undefined
-
-  const pressProps = (key: string) => ({
-    draggable: false,
-    onPointerDown: onPressDown,
-    onPointerMove: onPressMove,
-    onPointerUp: onPressEnd,
-    onPointerCancel: onPressEnd,
-    onPointerLeave: onPressEnd,
-    onContextMenu: (e: MouseEvent<HTMLElement>) => onTileContext(e, key),
-  })
+  const menuItem = menu ? findItem(menu.key) : undefined
 
   /* ------------------------------------------------------------ Tastatur (Anordnen) */
   const onTileKey = (e: KeyboardEvent<HTMLButtonElement>, key: string) => {
@@ -642,19 +897,61 @@ export function Launchpad() {
   }
 
   /* ------------------------------------------------------------ Darstellung */
+  // mini: kleines Symbol für Ordner-Vorschau und Ordner-Liste.
+  const mini = (it: Item, letter: string) => {
+    const img = it.app ? appIconUrl(it.app) : undefined
+    if (img) return <img src={img} alt="" loading="lazy" draggable={false} className="size-full object-contain" />
+    return <span className={cx('font-display font-bold text-brand-500', letter)}>{it.name.slice(0, 1).toUpperCase()}</span>
+  }
+
+  const glowSpan = (it: Item) => (
+    <span
+      aria-hidden="true"
+      className={cx(
+        'pointer-events-none absolute top-3 left-1/2 -z-10 -translate-x-1/2 rounded-[30%] opacity-0 blur-xl transition-opacity duration-300 group-hover:opacity-60 group-focus-visible:opacity-60',
+        iconBox,
+        glow[it.tile],
+        (dragKey === it.key || dropKey === it.key) && 'opacity-70',
+      )}
+    />
+  )
+  const lift = cx('relative', !arranging && 'transition-transform duration-300 ease-ora group-hover:-translate-y-1 group-hover:scale-[1.06]')
+
+  const folderFace = (it: Item) => {
+    const kids = it.kids ?? []
+    return (
+      <>
+        {glowSpan(it)}
+        <span className={lift}>
+          <span
+            className={cx(
+              'grid shrink-0 grid-cols-2 grid-rows-2 gap-1 rounded-[22%] bg-white/60 p-2 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 backdrop-blur-md dark:bg-white/10 dark:ring-ora-purple/30',
+              iconBox,
+            )}
+          >
+            {kids.slice(0, 4).map((k) => (
+              <span key={k.key} className="grid min-h-0 min-w-0 place-items-center overflow-hidden rounded-[28%] bg-white p-0.5 shadow-sm dark:bg-[#14141f]">
+                {mini(k, 'text-[11px]')}
+              </span>
+            ))}
+          </span>
+        </span>
+        <span className={labelCls}>{it.name}</span>
+        <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{countText(kids.length)}</span>
+      </>
+    )
+  }
+
   const linkFace = (it: Item, l: S['HomeLink']) => (
     <>
-      <span
-        aria-hidden="true"
-        className={cx(
-          'pointer-events-none absolute top-3 left-1/2 -z-10 -translate-x-1/2 rounded-[30%] opacity-0 blur-xl transition-opacity duration-300 group-hover:opacity-60 group-focus-visible:opacity-60',
-          iconBox,
-          glow[it.tile],
-          dragKey === it.key && 'opacity-70',
-        )}
-      />
-      <span className={cx('relative', !arranging && 'transition-transform duration-300 ease-ora group-hover:-translate-y-1 group-hover:scale-[1.06]')}>
-        <span className={cx('relative grid shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30', iconBox)}>
+      {glowSpan(it)}
+      <span className={lift}>
+        <span
+          className={cx(
+            'relative grid shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30',
+            iconBox,
+          )}
+        >
           <span className="font-display text-2xl font-bold text-brand-500">{l.name.slice(0, 1).toUpperCase()}</span>
           <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-ink text-white ring-2 ring-white dark:bg-white dark:text-ink dark:ring-ink">
             <Icon name="link" className="size-3" />
@@ -672,6 +969,7 @@ export function Launchpad() {
   )
 
   const face = (it: Item) => {
+    if (it.folder) return folderFace(it)
     if (it.link) return linkFace(it, it.link)
     const a = it.app
     if (!a) return null
@@ -680,24 +978,21 @@ export function Launchpad() {
     const open = a.state === 'running' && !!a.webUrl
     return (
       <>
-        <span
-          aria-hidden="true"
-          className={cx(
-            'pointer-events-none absolute top-3 left-1/2 -z-10 -translate-x-1/2 rounded-[30%] opacity-0 blur-xl transition-opacity duration-300 group-hover:opacity-60 group-focus-visible:opacity-60',
-            iconBox,
-            glow[it.tile],
-            dragKey === it.key && 'opacity-70',
-          )}
-        />
-        <span className={cx('relative', !arranging && 'transition-transform duration-300 ease-ora group-hover:-translate-y-1 group-hover:scale-[1.06]')}>
-          <span className={cx('relative grid shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30', iconBox)}>
-              {img ? (
-                <img src={img} alt="" loading="lazy" draggable={false} className="size-full object-contain" />
-              ) : (
-                <span className="font-display text-2xl font-bold text-brand-500">{a.name.slice(0, 1).toUpperCase()}</span>
-              )}
-              <span className={cx('absolute -right-1 -bottom-1 size-3.5 rounded-full ring-2 ring-white dark:ring-ink', stateDot[a.state])} />
-              {a.updateAvailable && <span className="absolute -top-1 -left-1 size-3 rounded-full bg-ora-yellow ring-2 ring-white dark:ring-ink" />}
+        {glowSpan(it)}
+        <span className={lift}>
+          <span
+            className={cx(
+              'relative grid shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30',
+              iconBox,
+            )}
+          >
+            {img ? (
+              <img src={img} alt="" loading="lazy" draggable={false} className="size-full object-contain" />
+            ) : (
+              <span className="font-display text-2xl font-bold text-brand-500">{a.name.slice(0, 1).toUpperCase()}</span>
+            )}
+            <span className={cx('absolute -right-1 -bottom-1 size-3.5 rounded-full ring-2 ring-white dark:ring-ink', stateDot[a.state])} />
+            {a.updateAvailable && <span className="absolute -top-1 -left-1 size-3 rounded-full bg-ora-yellow ring-2 ring-white dark:ring-ink" />}
           </span>
           {open && !arranging && (
             <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink/85 text-white opacity-0 ring-1 ring-white/25 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
@@ -735,10 +1030,35 @@ export function Launchpad() {
         </button>
       )
     }
-    const cls = cx(tileCls, 'ora-press')
+    const cls = cx(tileCls, 'ora-press', dragKey === it.key && 'scale-[1.08] cursor-grabbing bg-white/85 shadow-2xl shadow-ora-purple/30 dark:bg-white/10')
+    const bind = lp.bind(it.key)
+    const f = it.folder
+    if (f) {
+      return (
+        <button
+          type="button"
+          draggable={false}
+          aria-haspopup="dialog"
+          title={t(`Ordner „${it.name}“ – ${countText(it.kids?.length ?? 0)}`, `Folder “${it.name}” – ${countText(it.kids?.length ?? 0)}`)}
+          className={cx(cls, 'cursor-pointer')}
+          onClick={() => setFolderOpen({ id: f.id, name: f.name, fresh: false })}
+          {...bind}
+        >
+          {face(it)}
+        </button>
+      )
+    }
     if (it.link) {
       return (
-        <a href={it.link.url} target="_blank" rel="noreferrer noopener" title={t(`${it.name} öffnen (neuer Tab) – ${it.link.url}`, `Open ${it.name} (new tab) – ${it.link.url}`)} className={cls} {...pressProps(it.key)}>
+        <a
+          href={it.link.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          draggable={false}
+          title={t(`${it.name} öffnen (neuer Tab) – ${it.link.url}`, `Open ${it.name} (new tab) – ${it.link.url}`)}
+          className={cls}
+          {...bind}
+        >
           {face(it)}
         </a>
       )
@@ -749,15 +1069,86 @@ export function Launchpad() {
     const upd = a.updateAvailable ? t(' – Update verfügbar', ' – update available') : ''
     if (a.state === 'running' && a.webUrl) {
       return (
-        <a href={a.webUrl} target="_blank" rel="noreferrer" title={t(`${a.name} öffnen (neuer Tab)`, `Open ${a.name} (new tab)`) + upd} className={cls} {...pressProps(it.key)}>
+        <a href={a.webUrl} target="_blank" rel="noreferrer" draggable={false} title={t(`${a.name} öffnen (neuer Tab)`, `Open ${a.name} (new tab)`) + upd} className={cls} {...bind}>
           {face(it)}
         </a>
       )
     }
     return (
-      <Link to="/apps?view=installed" title={`${a.name} – ${st.text}${upd}`} className={cls} {...pressProps(it.key)}>
+      <Link to="/apps?view=installed" draggable={false} title={`${a.name} – ${st.text}${upd}`} className={cls} {...bind}>
         {face(it)}
       </Link>
+    )
+  }
+
+  /* ------------------------------------------------------------ Zeiger: Ziehen (Anordnen) */
+  function onDragDown(e: PointerEvent<HTMLButtonElement>, key: string) {
+    if (e.button !== 0 || drag.current.id !== -1) return
+    const li = e.currentTarget.parentElement
+    if (!li) return
+    const r = li.getBoundingClientRect()
+    drag.current = { key, id: e.pointerId, x0: e.clientX, y0: e.clientY, gx: e.clientX - r.left, gy: e.clientY - r.top, on: false, lx: e.clientX, ly: e.clientY, k0: keysRef.current, zones: false }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  function onDragMove(e: PointerEvent<HTMLButtonElement>) {
+    const d = drag.current
+    if (d.id !== e.pointerId) return
+    d.lx = e.clientX
+    d.ly = e.clientY
+    if (!d.on) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return
+      d.on = true
+      for (const an of liOf(d.key)?.getAnimations() ?? []) an.cancel()
+      setDragKey(d.key)
+      startAuto()
+    }
+    place()
+    hitTest()
+  }
+  function onDragUp(e: PointerEvent<HTMLButtonElement>) {
+    if (drag.current.id === e.pointerId) endDrag(false)
+  }
+
+  // Ordner-Dialog: Inhalt des geöffneten Ordners
+  const openF = folderOpen ? folderList.find((f) => f.id === folderOpen.id) : undefined
+  const openKids = openF ? openF.items.map((k) => byKey.get(k)).filter((x): x is Item => !!x) : []
+  const rowCls =
+    'ora-press flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1.5 text-left outline-none hover:bg-stone-900/5 focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-white/5'
+  const row = (k: Item) => {
+    const a = k.app
+    const url = k.link?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
+    const sub = k.link ? hostOf(k.link.url) : a ? appState(a.state, t).text : ''
+    const inner = (
+      <>
+        <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-[24%] bg-white p-1 ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30">
+          {mini(k, 'text-base')}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{k.name}</span>
+          <span className="block truncate text-xs text-stone-500 dark:text-stone-400">{sub}</span>
+        </span>
+        {a && <span aria-hidden="true" className={cx('size-2.5 shrink-0 rounded-full', stateDot[a.state])} />}
+        {url && <Icon name="external" className="size-4 shrink-0 text-stone-400" />}
+      </>
+    )
+    if (url) {
+      return (
+        <a href={url} target="_blank" rel="noreferrer noopener" className={rowCls} title={t(`${k.name} öffnen (neuer Tab)`, `Open ${k.name} (new tab)`)}>
+          {inner}
+        </a>
+      )
+    }
+    return (
+      <button
+        type="button"
+        className={rowCls}
+        onClick={() => {
+          setFolderOpen(null)
+          navigate('/apps?view=installed')
+        }}
+      >
+        {inner}
+      </button>
     )
   }
 
@@ -796,15 +1187,15 @@ export function Launchpad() {
           </div>
         </div>
       ) : (
-        // Für Tastatur: erscheint erst beim Fokussieren (Maus/Touch: gedrückt halten).
+        // Für Tastatur: erscheint erst beim Fokussieren (Maus/Touch: Menü → Verschieben).
         <Button id={arrangeId} variant="ghost" size="sm" icon="grid" disabled={locked} onClick={() => startArrange(ordered[0]?.key ?? null)} className="sr-only focus:not-sr-only focus:mb-2">
           {t('Apps anordnen', 'Arrange apps')}
         </Button>
       )}
 
-      {(err || apps.error) && (
+      {(err || apps.error || folders.error) && (
         <Alert tone="crit" className="mb-3">
-          {err || apps.error}
+          {err || apps.error || folders.error}
         </Alert>
       )}
       <p aria-live="polite" className="sr-only">
@@ -813,7 +1204,10 @@ export function Launchpad() {
 
       {/* Kacheln */}
       {waiting ? (
-        <ul aria-hidden="true" className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]">
+        <ul
+          aria-hidden="true"
+          className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
+        >
           {Array.from({ length: 8 }, (_, i) => (
             <li key={i} className="flex flex-col items-center gap-2 pt-3 pb-2">
               <span className={cx('animate-pulse rounded-[22%] bg-stone-900/10 dark:bg-white/10', iconBox)} />
@@ -833,18 +1227,21 @@ export function Launchpad() {
         <ul
           ref={ulRef}
           className="lp-grid relative grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
-          onPointerDownCapture={() => {
-            suppressClick.current = false
-          }}
-          onClickCapture={(e) => {
-            if (!suppressClick.current) return
-            suppressClick.current = false
-            e.preventDefault()
-            e.stopPropagation()
+          onPointerDownCapture={(e) => {
+            touchRef.current = e.pointerType !== 'mouse'
           }}
         >
           {visible.map((it, idx) => (
-            <li key={it.key} data-key={it.key} data-name={it.name} className={cx('relative isolate', dragKey === it.key && 'z-20')}>
+            <li
+              key={it.key}
+              data-key={it.key}
+              data-name={it.name}
+              className={cx(
+                'relative isolate rounded-2xl transition-[scale,background-color,box-shadow] duration-150',
+                dragKey === it.key && 'z-20',
+                dropKey === it.key && 'scale-[1.06] bg-brand-500/15 ring-2 ring-brand-500/70',
+              )}
+            >
               {tile(it, idx)}
               {arranging && dragKey !== it.key && (
                 // Beim Anordnen (auch auf Touch): Aktionen über „⋯“ statt Rechtsklick.
@@ -875,7 +1272,12 @@ export function Launchpad() {
                 title={isAdmin ? t('App aus dem App-Store oder eigenen Link hinzufügen', 'Add an app from the App Store or your own link') : t('Eigenen Link hinzufügen', 'Add your own link')}
                 className={cx(tileCls, 'ora-press cursor-pointer')}
               >
-                <span className={cx('grid place-items-center rounded-[22%] border-2 border-dashed border-ora-purple/40 text-ora-purple transition-colors duration-300 group-hover:border-ora-pink group-hover:text-ora-pink dark:text-brand-400', iconBox)}>
+                <span
+                  className={cx(
+                    'grid place-items-center rounded-[22%] border-2 border-dashed border-ora-purple/40 text-ora-purple transition-colors duration-300 group-hover:border-ora-pink group-hover:text-ora-pink dark:text-brand-400',
+                    iconBox,
+                  )}
+                >
                   <Icon name="plus" className="size-7 transition-transform duration-300 ease-ora group-hover:rotate-90" />
                 </span>
                 <span className={labelCls}>{isAdmin ? t('App hinzufügen', 'Add app') : t('Link hinzufügen', 'Add link')}</span>
@@ -928,7 +1330,9 @@ export function Launchpad() {
               <Icon name="link" className="mt-0.5 size-6 shrink-0 text-brand-600 dark:text-brand-400" />
               <span className="min-w-0">
                 <span className="block font-semibold">{t('Link hinzufügen', 'Add link')}</span>
-                <span className="mt-0.5 block text-sm text-stone-500 dark:text-stone-400">{t('Eine Webseite oder ein Gerät im Netz als Kachel, z. B. Router oder Drucker.', 'A website or network device as a tile, e.g. router or printer.')}</span>
+                <span className="mt-0.5 block text-sm text-stone-500 dark:text-stone-400">
+                  {t('Eine Webseite oder ein Gerät im Netz als Kachel, z. B. Router oder Drucker.', 'A website or network device as a tile, e.g. router or printer.')}
+                </span>
               </span>
             </button>
           </div>
@@ -947,7 +1351,7 @@ export function Launchpad() {
               label={t('Name', 'Name')}
               value={adder.name}
               maxLength={60}
-              autoFocus
+              data-autofocus
               required
               placeholder={t('z. B. Router', 'e.g. Router')}
               onChange={(e) => setAdder({ ...adder, name: e.target.value })}
@@ -967,7 +1371,12 @@ export function Launchpad() {
               onChange={(e) => setAdder({ ...adder, url: e.target.value })}
             />
             {adder.id && (
-              <p className="text-xs text-stone-500 dark:text-stone-400">{t('Verschieben: Kachel gedrückt halten und ziehen – oder Rechtsklick → Verschieben.', 'To move: press and hold the tile, then drag – or right-click → Move.')}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                {t(
+                  'Verschieben: Kachel gedrückt halten und ziehen – oder Rechtsklick → Verschieben. Mittig auf eine andere Kachel ziehen legt einen Ordner an.',
+                  'To move: press and hold the tile, then drag – or right-click → Move. Drop it onto the middle of another tile to create a folder.',
+                )}
+              </p>
             )}
             <ErrorText error={linkErr} />
           </form>
@@ -979,12 +1388,61 @@ export function Launchpad() {
           x={menu.x}
           y={menu.y}
           title={menuItem.name}
-          subtitle={menuItem.link ? hostOf(menuItem.link.url) : menuItem.app ? appState(menuItem.app.state, t).text : undefined}
+          subtitle={menuItem.folder ? countText(menuItem.kids?.length ?? 0) : menuItem.link ? hostOf(menuItem.link.url) : menuItem.app ? appState(menuItem.app.state, t).text : undefined}
           items={menuItems(menuItem)}
           onSelect={onMenuSelect}
           onClose={closeMenu}
         />
       )}
+
+      <Modal
+        open={!!folderOpen && !!openF}
+        onClose={closeFolder}
+        title={folderOpen?.name.trim() || t('Ordner', 'Folder')}
+        footer={
+          <>
+            <Button variant="ghost" icon="x" className="mr-auto" disabled={locked} onClick={() => openF && dissolve(openF.id)}>
+              {t('Auflösen', 'Dissolve')}
+            </Button>
+            <Button variant="primary" icon="check" onClick={closeFolder}>
+              {t('Fertig', 'Done')}
+            </Button>
+          </>
+        }
+      >
+        {folderOpen && openF && (
+          <div className="space-y-4">
+            <form
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault()
+                closeFolder()
+              }}
+            >
+              <TextField
+                label={t('Name', 'Name')}
+                value={folderOpen.name}
+                maxLength={40}
+                data-autofocus={folderOpen.fresh || undefined}
+                onFocus={(e) => folderOpen.fresh && e.currentTarget.select()}
+                error={folderOpen.name.trim() ? undefined : t('Ohne Namen bleibt der bisherige.', 'Without a name, the previous one is kept.')}
+                onChange={(e) => setFolderOpen({ ...folderOpen, name: e.target.value })}
+              />
+            </form>
+            <ul className="-mx-2 max-h-[50dvh] space-y-0.5 overflow-y-auto px-0.5">
+              {openKids.map((k) => (
+                <li key={k.key} className="flex items-center gap-1">
+                  {row(k)}
+                  <IconButton icon="minus" label={t(`„${k.name}“ herausnehmen`, `Take “${k.name}” out`)} title={t('Herausnehmen', 'Take out')} onClick={() => takeOut(openF.id, k.key)} />
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              {t('Weitere Kacheln: auf den Ordner ziehen oder per Rechtsklick bzw. langem Drücken → In Ordner legen.', 'More tiles: drag them onto the folder, or right-click / long-press → Move to folder.')}
+            </p>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={confirmLink !== null}
