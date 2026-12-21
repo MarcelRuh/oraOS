@@ -22,7 +22,7 @@ const minCatalogApps = 332
 const maxCatalogPNG = 48 << 10
 
 // noWebApps sind Dienste ohne Browser-Oberfläche (Spielserver, Tunnel, Sprach-Dienste).
-var noWebApps = []string{"faster-whisper", "luanti", "playitgg"}
+var noWebApps = []string{"faster-whisper", "luanti", "playitgg", "wireguard"}
 
 func TestBuiltinCatalog(t *testing.T) {
 	cat, err := LoadCatalog()
@@ -169,6 +169,7 @@ func TestReadCatalogValidation(t *testing.T) {
 		"web port":         {strings.Replace(goodApp, "{port: web}", "{port: admin}", 1), goodCompose},
 		"gerät":            {goodApp + "requirements: {devices: [/dev/sda]}\n", goodCompose},
 		"hostNetwork":      {goodApp + "requirements: {hostNetwork: true}\n", goodCompose},
+		"netAdmin":         {goodApp + "requirements: {netAdmin: true}\n", goodCompose},
 		"env ORAOS":        {goodApp + "env: [{name: ORAOS_X, value: a}]\n", goodCompose},
 		"platzhalter":      {goodApp + "env: [{name: X, value: \"{{setting:nope}}\"}]\n", goodCompose},
 		"generate text":    {goodApp + "settings: [{key: a, title: {de: A, en: A}, type: text, generate: true}]\n", goodCompose},

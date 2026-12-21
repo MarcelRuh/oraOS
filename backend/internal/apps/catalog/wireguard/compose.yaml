@@ -1,0 +1,23 @@
+services:
+  app:
+    image: linuxserver/wireguard:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WG}:51820/udp
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      SERVERURL: ${WG_SERVERURL}
+      SERVERPORT: ${ORAOS_PORT_WG}
+      PEERS: ${WG_PEERS}
+      PEERDNS: ${WG_PEERDNS}
+      INTERNAL_SUBNET: 10.13.13.0
+      ALLOWEDIPS: 0.0.0.0/0
+      LOG_CONFS: 'true'
+    cap_add:
+    - NET_ADMIN
+    sysctls:
+    - net.ipv4.conf.all.src_valid_mark=1

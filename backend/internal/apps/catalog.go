@@ -65,6 +65,8 @@ type Requirements struct {
 	Arch        []string `yaml:"arch"`
 	Devices     []string `yaml:"devices"`
 	HostNetwork bool     `yaml:"hostNetwork"`
+	// NetAdmin erlaubt cap_add: NET_ADMIN (nur Apps aus NetAdminAllowed).
+	NetAdmin bool `yaml:"netAdmin"`
 }
 
 // SettingSpec ist eine Einstellung, die bei der Installation abgefragt wird.
@@ -106,6 +108,10 @@ type Catalog struct {
 
 // HostNetworkAllowed sind die Apps, die network_mode: host nutzen dürfen.
 var HostNetworkAllowed = []string{"homeassistant", "frps", "frpc"}
+
+// NetAdminAllowed sind die Apps, die NET_ADMIN bekommen dürfen (VPN-Server,
+// die eine WireGuard-Schnittstelle im eigenen Netz-Namensraum anlegen).
+var NetAdminAllowed = []string{"wireguard", "wgdashboard"}
 
 var (
 	idRe       = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)
@@ -225,6 +231,8 @@ func (m *Manifest) validate() error {
 		return fmt.Errorf("Beschreibung fehlt")
 	case m.Requirements.HostNetwork && !slices.Contains(HostNetworkAllowed, m.ID):
 		return fmt.Errorf("network_mode host ist für diese App nicht erlaubt")
+	case m.Requirements.NetAdmin && !slices.Contains(NetAdminAllowed, m.ID):
+		return fmt.Errorf("NET_ADMIN ist für diese App nicht erlaubt")
 	}
 	for _, c := range m.Category {
 		if !slices.Contains(categories, c) {

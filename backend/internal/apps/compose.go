@@ -81,6 +81,7 @@ type Policy struct {
 	Roots       []string // erlaubte Host-Ordner für Bind-Mounts
 	Devices     []string // von orad eingetragene Geräte (Host-Seite)
 	HostNetwork bool     // network_mode: host erlaubt
+	NetAdmin    bool     // cap_add: NET_ADMIN erlaubt (Katalog-Freigabe)
 	// Custom: eigene App aus dem Netz. Erlaubt zusätzlich network_mode: host,
 	// NET_ADMIN, freie Container-/Netzwerknamen (außer oraos-…), externe
 	// Netzwerke und übliche Geräte (Grafik, USB-Seriell, Ton, Kamera, tun).
@@ -257,7 +258,7 @@ func checkService(name string, svc map[string]any, pol Policy, res *Checked) err
 		case "cap_add":
 			for _, c := range strList(v) {
 				c = strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(c)), "CAP_")
-				if !slices.Contains(allowedCaps, c) && !(pol.Custom && slices.Contains(customCaps, c)) {
+				if !slices.Contains(allowedCaps, c) && !((pol.Custom || pol.NetAdmin) && slices.Contains(customCaps, c)) {
 					return fail("Das Recht „%s“ (cap_add) ist nicht erlaubt.", safeName(c))
 				}
 			}

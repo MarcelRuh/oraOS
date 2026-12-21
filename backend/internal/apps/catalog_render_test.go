@@ -148,7 +148,7 @@ func renderCatalogApp(cat fs.FS, work, id string, base int) error {
 	if err != nil {
 		return err
 	}
-	pol := Policy{Project: "oraos-" + id, Dir: dir, Roots: roots, Devices: m.Requirements.Devices, HostNetwork: m.Requirements.HostNetwork}
+	pol := Policy{Project: "oraos-" + id, Dir: dir, Roots: roots, Devices: m.Requirements.Devices, HostNetwork: m.Requirements.HostNetwork, NetAdmin: m.Requirements.NetAdmin}
 	chk, err := CheckConfig(cfg, pol)
 	if err != nil {
 		return fmt.Errorf("check: %w", err)

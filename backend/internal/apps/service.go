@@ -1484,7 +1484,7 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 		return Policy{}, err
 	}
 	return Policy{Project: "oraos-" + app.ID, Dir: filepath.Join(s.Dir, app.ID), Roots: roots,
-		Devices: devices, HostNetwork: m.Requirements.HostNetwork}, nil
+		Devices: devices, HostNetwork: m.Requirements.HostNetwork, NetAdmin: m.Requirements.NetAdmin}, nil
 }
 
 func (s *Service) writeProject(id string, compose []byte, vars map[string]string) error {

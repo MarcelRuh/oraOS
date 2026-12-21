@@ -1,0 +1,43 @@
+id: wgdashboard
+name: "WGDashboard"
+version: "latest-1"
+category: [network, security]
+icon: icon.png
+description:
+  de: "WireGuard-VPN-Server mit Weboberfläche: Tunnel, Geräte und QR-Codes bequem im Browser verwalten."
+  en: "WireGuard VPN server with a web interface: manage tunnels, devices and QR codes in your browser."
+website: "https://wgdashboard.dev"
+web: {port: web}
+ports:
+  - name: web
+    container: 10086
+    default: 10086
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: wg
+    container: 51820
+    default: 51820
+    protocol: udp
+    fixed: true
+    description: {de: "WireGuard-Tunnel (im Router weiterleiten)", en: "WireGuard tunnel (forward in your router)"}
+volumes:
+  - name: conf
+    description: {de: "WireGuard-Konfiguration", en: "WireGuard configuration"}
+  - name: data
+    description: {de: "Datenbank und Einstellungen", en: "Database and settings"}
+  - name: aconf
+    description: {de: "AmneziaWG-Konfiguration", en: "AmneziaWG configuration"}
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: WGD_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+  netAdmin: true
+notes:
+  de: "Anmelden mit dem Benutzer „admin“ und dem Admin-Passwort. Der Tunnel „wg0“ wird automatisch angelegt und gestartet. Damit du von unterwegs ins Heimnetz kommst, leite im Router den UDP-Port 51820 auf diesen Server weiter. Die öffentliche Adresse für die Geräte stellst du in WGDashboard unter Einstellungen ein (z. B. deine DynDNS-Adresse)."
+  en: "Sign in as “admin” with the admin password. The tunnel “wg0” is created and started automatically. To reach your home network from outside, forward UDP port 51820 in your router to this server. Set the public address for your devices in the WGDashboard settings (e.g. your DynDNS name)."

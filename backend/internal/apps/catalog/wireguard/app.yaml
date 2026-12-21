@@ -1,0 +1,47 @@
+id: wireguard
+name: "WireGuard"
+version: "latest-1"
+category: [network, security]
+icon: icon.png
+description:
+  de: "Schneller, schlanker VPN-Server: sicher von unterwegs ins Heimnetz – Gerätezugänge und QR-Codes werden automatisch erzeugt."
+  en: "Fast, lean VPN server: securely reach your home network on the go – device configs and QR codes are generated automatically."
+website: "https://www.wireguard.com"
+ports:
+  - name: wg
+    container: 51820
+    default: 51820
+    protocol: udp
+    description: {de: "WireGuard-Tunnel (im Router weiterleiten)", en: "WireGuard tunnel (forward in your router)"}
+volumes:
+  - name: config
+    description: {de: "Server- und Gerätekonfiguration samt QR-Codes", en: "Server and device configs including QR codes"}
+settings:
+  - key: peers
+    title: {de: "Geräte (Anzahl oder Namen, mit Komma getrennt)", en: "Devices (count or names, comma-separated)"}
+    type: text
+    default: "handy,laptop"
+    required: true
+  - key: server_url
+    title: {de: "Öffentliche Adresse (DynDNS-Name oder „auto“)", en: "Public address (DynDNS name or “auto”)"}
+    type: text
+    default: "auto"
+    required: true
+  - key: peer_dns
+    title: {de: "DNS-Server für die Geräte („auto“ = über den Tunnel)", en: "DNS server for devices (“auto” = through the tunnel)"}
+    type: text
+    default: "auto"
+    required: true
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+  - {name: WG_PEERS, value: "{{setting:peers}}"}
+  - {name: WG_SERVERURL, value: "{{setting:server_url}}"}
+  - {name: WG_PEERDNS, value: "{{setting:peer_dns}}"}
+requirements:
+  memoryMB: 128
+  arch: [amd64, arm64]
+  netAdmin: true
+notes:
+  de: "Leite im Router den UDP-Port der App auf diesen Server weiter. Die Zugänge für deine Geräte (Dateien „peer_….conf“ und QR-Codes als PNG) liegen im Ordner „config“ der App; die QR-Codes stehen auch im App-Protokoll. Weitere Geräte: Einstellung „Geräte“ ändern und die App neu starten."
+  en: "Forward the app's UDP port in your router to this server. Device configs (“peer_….conf” files and QR codes as PNG) are in the app's “config” folder; the QR codes are also shown in the app log. To add devices, change the “Devices” setting and restart the app."

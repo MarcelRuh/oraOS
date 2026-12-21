@@ -1,0 +1,21 @@
+services:
+  app:
+    image: donaldzou/wgdashboard:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:10086
+    - ${ORAOS_PORT_WG}:51820/udp
+    volumes:
+    - ${ORAOS_VOL_CONF}:/etc/wireguard
+    - ${ORAOS_VOL_DATA}:/data
+    - ${ORAOS_VOL_ACONF}:/etc/amnezia/amneziawg
+    environment:
+      tz: ${TZ}
+      username: admin
+      password: ${WGD_PASSWORD}
+      wg_autostart: wg0
+    cap_add:
+    - NET_ADMIN
+    sysctls:
+    - net.ipv4.ip_forward=1
+    - net.ipv4.conf.all.src_valid_mark=1

@@ -161,6 +161,20 @@ func TestCheckConfigHostNetwork(t *testing.T) {
 	}
 }
 
+func TestCheckConfigNetAdmin(t *testing.T) {
+	svc := map[string]any{"image": "x", "cap_add": []any{"NET_ADMIN"}}
+	if _, err := CheckConfig(cfg(t, svc, nil), Policy{Project: "oraos-wireguard", NetAdmin: true}); err != nil {
+		t.Fatalf("NET_ADMIN sollte mit Freigabe erlaubt sein: %v", err)
+	}
+	if _, err := CheckConfig(cfg(t, svc, nil), Policy{Project: "oraos-test"}); err == nil {
+		t.Fatal("NET_ADMIN ohne Freigabe sollte abgelehnt werden")
+	}
+	svc["cap_add"] = []any{"SYS_ADMIN"}
+	if _, err := CheckConfig(cfg(t, svc, nil), Policy{Project: "oraos-wireguard", NetAdmin: true}); err == nil {
+		t.Fatal("SYS_ADMIN sollte auch mit NET_ADMIN-Freigabe abgelehnt werden")
+	}
+}
+
 func TestCheckConfigSymlinkEscape(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()

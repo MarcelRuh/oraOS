@@ -214,7 +214,12 @@
           }
         },
         "hostNetwork": {
-          "description": "App braucht network_mode: host (z. B. Geräteerkennung per mDNS/SSDP). Wirkt nur für Apps auf der festen Erlaubnisliste in orad (derzeit homeassistant); bei allen anderen lehnt orad die App ab.",
+          "description": "App braucht network_mode: host (z. B. Geräteerkennung per mDNS/SSDP). Wirkt nur für Apps auf der festen Erlaubnisliste in orad (derzeit homeassistant, frps, frpc); bei allen anderen lehnt orad die App ab.",
+          "type": "boolean",
+          "default": false
+        },
+        "netAdmin": {
+          "description": "App darf cap_add: NET_ADMIN nutzen (VPN-Server mit eigener WireGuard-Schnittstelle). Wirkt nur für Apps auf der festen Erlaubnisliste in orad (derzeit wireguard, wgdashboard); bei allen anderen lehnt orad die App ab.",
           "type": "boolean",
           "default": false
         }
