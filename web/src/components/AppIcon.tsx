@@ -1,73 +1,192 @@
-// App-Kacheln im ruhigen, flachen oraOS-Stil: abgerundete Kachel (Squircle) in gedeckter
-// Farbe, darauf ein schlichtes weißes Symbol. Kein Neon, kein Glühen, keine Verläufe.
-// Alles ist reines SVG mit Präsentationsattributen – keine Inline-Styles (strenge CSP).
+// App-Kacheln im oraOS-Stil: abgerundete Kachel (Squircle) mit sanftem Farbverlauf,
+// Lichtkante oben und weichem Licht von links oben. Darauf ein zweifarbiges Symbol
+// (Weiß + gedämpftes Weiß, Details in der Kachelfarbe) mit leichtem Schatten.
+// Kein Neon, kein Leuchten. Reines SVG mit Präsentationsattributen – keine Inline-Styles (strenge CSP).
+import { useId } from 'react'
 import type { SystemApp } from '../lib/apps'
 import { type IconName, IconShapes } from './icons'
 import { cx } from './ui'
 
-// gedeckte Kachelfarben (helles und dunkles Design)
+// Kachelfarben: [oben, unten] – kräftig, aber gedeckt
 const palette = {
-  brand: '#496FA0',
-  teal: '#347C77',
-  slate: '#576D80',
-  amber: '#9D762E',
-  violet: '#76629B',
-  blue: '#42769A',
-  rose: '#AF5665',
-  stone: '#686763',
-  graphite: '#526179',
-  fuchsia: '#925C82',
-  orange: '#B66A3D',
-  green: '#4E8460',
+  brand: ['#5F8BC4', '#2E5186'],
+  teal: ['#43A096', '#1E5C57'],
+  slate: ['#7189A0', '#3C4F62'],
+  amber: ['#CF9C3E', '#8C5E17'],
+  violet: ['#9480C4', '#574287'],
+  blue: ['#5397C9', '#285986'],
+  rose: ['#D3707F', '#8D3445'],
+  stone: ['#8C8A84', '#4D4C48'],
+  graphite: ['#6D80A0', '#36435D'],
+  fuchsia: ['#B874A6', '#713D64'],
+  orange: ['#DE8853', '#9A4820'],
+  green: ['#62A877', '#2D6440'],
 } as const
 
 export type TileColor = keyof typeof palette
 
-// Squircle über die ganze Kachel (64 × 64)
+// Squircle über die ganze Kachel (64 × 64) und leicht eingerückt für die Lichtkante
 const SQ = 'M32 0C59 0 64 5 64 32S59 64 32 64 0 59 0 32 5 0 32 0Z'
+const SQ_IN = 'M32 .75C58.3 .75 63.25 5.7 63.25 32S58.3 63.25 32 63.25 .75 58.3 .75 32 5.7 .75 32 .75Z'
 
-// flache Symbole, eine Fläche je Symbol (evenodd spart Aussparungen aus)
-const glyphs: Partial<Record<IconName, string>> = {
-  // Sicherung: Archivbox mit Griffmulde
-  backup: 'M15 15H49Q52 15 52 18V23Q52 26 49 26H15Q12 26 12 23V18Q12 15 15 15ZM16 29H48V45Q48 50 43 50H21Q16 50 16 45ZM26 34H38V38H26Z',
+// Bausteine für die Symbole
+const rr = (x: number, y: number, w: number, h: number, r: number) =>
+  `M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`
+const circ = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
+
+// Töne: w = Weiß, s = gedämpftes Weiß, t = zartes Weiß, d = dunkle Kachelfarbe (Details), a = warmer Akzent
+type Tone = 'w' | 's' | 't' | 'd' | 'a'
+type Layer = [Tone, string]
+
+const glyphs: Partial<Record<IconName, Layer[]>> = {
   // Alle Programme: vier Felder
-  grid: 'M15 19q0-4 4-4h10v14H15ZM35 15h10q4 0 4 4v10H35ZM15 35h14v14H19q-4 0-4-4ZM35 35h14v10q0 4-4 4H35Z',
-  // Schreibtisch: Haus
-  home: 'M13 30 28 16Q32 12 36 16L51 30Q53 33 49 33H47V46Q47 50 43 50H37V37H27V50H21Q17 50 17 46V33H15Q11 33 13 30Z',
-  // Speicher: Datenbank-Stapel
-  storage: 'M15 22a17 7 0 1 0 34 0a17 7 0 1 0-34 0M15 28Q32 39 49 28V36Q32 47 15 36ZM15 41Q32 52 49 41V44C49 54 15 54 15 44Z',
-  // Festplatten: Laufwerk mit Scheibe
-  disk: 'M21 13H43Q48 13 48 18V46Q48 51 43 51H21Q16 51 16 46V18Q16 13 21 13ZM32 18a11 11 0 1 0 0 22a11 11 0 1 0 0-22M32 25a4 4 0 1 0 0 8a4 4 0 1 0 0-8M22 43H35V47H22Z',
-  // Dateien: Ordner
-  folder: 'M12 25V21Q12 17 16 17H26L32 22H48Q52 22 52 26V27H12ZM12 31H52V43Q52 48 47 48H17Q12 48 12 43Z',
+  grid: [
+    ['w', rr(14, 14, 15, 15, 4.5)],
+    ['s', rr(35, 14, 15, 15, 4.5)],
+    ['s', rr(14, 35, 15, 15, 4.5)],
+    ['w', rr(35, 35, 15, 15, 4.5)],
+  ],
+  // Schreibtisch: Haus mit Dach, Schornstein und Tür
+  home: [
+    ['s', 'M41 17H46V26L41 22Z'],
+    ['s', 'M17 31 32 18.5 47 31V47Q47 51 43 51H21Q17 51 17 47Z'],
+    ['w', 'M9.6 30.4 29.4 13.9Q32 11.8 34.6 13.9L54.4 30.4Q56 32 54.3 33.5Q52.7 34.8 51.1 33.5L32 17.6 12.9 33.5Q11.3 34.8 9.7 33.5Q8 32 9.6 30.4Z'],
+    ['w', 'M28 37H36Q38 37 38 39V51H26V39Q26 37 28 37Z'],
+    ['d', circ(35, 44.5, 1.1)],
+  ],
+  // Speicher: Datenbank-Stapel mit Statuspunkten
+  storage: [
+    ['s', 'M16 24C16 32 48 32 48 24V32C48 40 16 40 16 32Z'],
+    ['s', 'M16 36C16 44 48 44 48 36V44C48 52 16 52 16 44Z'],
+    ['w', 'M16 20a16 6.5 0 1 0 32 0a16 6.5 0 1 0-32 0Z'],
+    ['w', circ(41, 34, 1.8)],
+    ['w', circ(41, 46, 1.8)],
+  ],
+  // Festplatten: Laufwerk mit Scheibe und Lesearm
+  disk: [
+    ['w', rr(16, 11, 32, 42, 5)],
+    ['d', circ(32, 27, 11)],
+    ['t', circ(32, 27, 7.5)],
+    ['w', circ(32, 27, 2.8)],
+    ['w', 'M44.3 40.2 42.2 42.3 34.3 34.4 36.4 32.3Z'],
+    ['d', circ(43.5, 41.5, 3)],
+    ['w', circ(43.5, 41.5, 1.2)],
+    ['d', rr(21, 45.5, 13, 2.4, 1.2)],
+  ],
+  // Dateien: Ordner mit Rückwand und Vorderklappe
+  folder: [
+    ['s', 'M12 20Q12 16 16 16H25.5Q27.5 16 29 17.5L32.5 21H48Q52 21 52 25V44H12Z'],
+    ['t', rr(16, 23, 32, 10, 2)],
+    ['w', 'M12 29Q12 27 14 27H50Q52 27 52 29V45Q52 49 48 49H16Q12 49 12 45Z'],
+    ['d', rr(26, 34, 12, 2.6, 1.3)],
+  ],
   // Freigaben: Netzwerk-Baum
-  share: 'M25 13H39V26H35V30H47V38H52V51H38V38H42V35H22V38H26V51H12V38H17V30H29V26H25Z',
-  // Apps: Paket
-  apps: 'M15 22 32 13 49 22 32 31ZM13 27 29.5 35.5V53L15 45Q13 44 13 42ZM51 27 34.5 35.5V53L49 45Q51 44 51 42Z',
-  // Benutzer: zwei Personen
-  users: 'M26 16a8 8 0 1 0 0 16a8 8 0 1 0 0-16M11 48Q11 36 26 36T41 48ZM37 18C51 13 54 34 38 32Q43 25 37 18M40 36Q53 36 54 48H46Q46 41 40 36Z',
-  // Benachrichtigungen: Glocke
-  bell: 'M28 17C28 11 36 11 36 17Q45 20 45 31Q45 37 50 42Q52 45 48 45H16Q12 45 14 42Q19 37 19 31Q19 20 28 17M26 49H38C37 56 27 56 26 49Z',
-  // System: Regler
-  settings: 'M14 19H22V15H30V19H50V24H30V28H22V24H14ZM14 40H34V36H42V40H50V45H42V49H34V45H14Z',
+  share: [
+    ['s', 'M30.5 25H33.5V30H46V39H43V33H33.5V39H30.5V33H21V39H18V30H30.5Z'],
+    ['w', rr(23, 12, 18, 14, 3)],
+    ['d', rr(27, 17.5, 7, 2.4, 1.2)],
+    ['d', circ(37, 18.7, 1.3)],
+    ['w', rr(13.5, 39, 12, 11, 2.5)],
+    ['w', rr(26, 39, 12, 11, 2.5)],
+    ['w', rr(38.5, 39, 12, 11, 2.5)],
+  ],
+  // Apps: Paket in drei Lichtstufen mit Klebeband
+  apps: [
+    ['t', 'M51 25 33.5 33.8V52.5L49.4 44.4Q51 43.6 51 41.8Z'],
+    ['s', 'M13 25 30.5 33.8V52.5L14.6 44.4Q13 43.6 13 41.8Z'],
+    ['w', 'M32 12 50 21 32 30 14 21Z'],
+    ['d', 'M21.6 17.2 24.6 15.7 42.4 24.8 39.4 26.3Z'],
+  ],
+  // Benutzer: zwei Personen, die vordere hell
+  users: [
+    ['s', circ(41, 21, 6.5)],
+    ['s', 'M33 47Q33.5 33.5 41 33.5Q52 33.5 52.5 45Q52.5 47 50.5 47Z'],
+    ['w', circ(25.5, 24, 8)],
+    ['w', 'M11 49.5Q11.5 37 25.5 37Q39.5 37 40 49.5Q40 52 37.5 52H13.5Q11 52 11 49.5Z'],
+  ],
+  // Benachrichtigungen: Glocke mit Klöppel und Hinweis-Punkt
+  bell: [
+    ['s', 'M26.5 46.5H37.5Q37 53 32 53Q27 53 26.5 46.5Z'],
+    ['w', 'M32 11.5Q34 11.5 34 13.5V15.2Q44.5 17.5 44.5 30V36.5L48.8 41.6Q50.2 44 47.5 44H16.5Q13.8 44 15.2 41.6L19.5 36.5V30Q19.5 17.5 30 15.2V13.5Q30 11.5 32 11.5Z'],
+    ['t', rr(22.5, 38.5, 19, 2.4, 1.2)],
+    ['a', circ(46.5, 16, 4.6)],
+  ],
+  // System: drei Regler
+  settings: [
+    ['s', rr(13, 18.5, 38, 3, 1.5)],
+    ['s', rr(13, 30.5, 38, 3, 1.5)],
+    ['s', rr(13, 42.5, 38, 3, 1.5)],
+    ['w', circ(23, 20, 5.2)],
+    ['w', circ(41, 32, 5.2)],
+    ['w', circ(29, 44, 5.2)],
+    ['d', circ(23, 20, 1.8)],
+    ['d', circ(41, 32, 1.8)],
+    ['d', circ(29, 44, 1.8)],
+  ],
   // Mein Konto: Person im Kreis
-  key: 'M32 12a20 20 0 1 0 0 40a20 20 0 1 0 0-40M32 19a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 41C23 34 41 34 44 41Q32 54 20 41Z',
+  key: [
+    ['t', circ(32, 32, 20)],
+    ['w', circ(32, 26.5, 7.5)],
+    ['w', 'M18.5 45Q21.5 37 32 37Q42.5 37 45.5 45Q40 51 32 51Q24 51 18.5 45Z'],
+  ],
+  // Sicherung: Archivbox mit Deckel und Griffmulde
+  backup: [
+    ['s', 'M15 27H49V45Q49 50 44 50H20Q15 50 15 45Z'],
+    ['w', rr(11.5, 14, 41, 10.5, 3)],
+    ['t', rr(15, 24.5, 34, 2.5, 0)],
+    ['w', rr(25, 32, 14, 4.6, 2.3)],
+  ],
+  // Anmelden: Schloss
+  lock: [
+    ['s', 'M21.5 29V22Q21.5 11.5 32 11.5Q42.5 11.5 42.5 22V29H37V22Q37 17 32 17Q27 17 27 22V29Z'],
+    ['w', rr(15.5, 27, 33, 25, 5.5)],
+    ['d', circ(32, 37, 3.6)],
+    ['d', 'M30.4 38.5H33.6V45Q33.6 46.2 32.4 46.2H31.6Q30.4 46.2 30.4 45Z'],
+  ],
 }
 
 const sizes = { sm: 'size-7', md: 'size-12', lg: 'size-16' } as const
 
 export function AppTile({ app, size = 'md', className }: { app: Pick<SystemApp, 'icon' | 'tile'>; size?: keyof typeof sizes; className?: string }) {
-  const glyph = glyphs[app.icon]
+  // eindeutige Kennungen für Verläufe/Filter (React liefert Sonderzeichen – für url(#…) entfernen)
+  const uid = 't' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const [top, bottom] = palette[app.tile]
+  const layers = glyphs[app.icon]
+  const fillOf: Record<Tone, string> = { w: '#fff', s: '#fff', t: '#fff', d: bottom, a: '#FFD27A' }
+  const opacityOf: Record<Tone, number> = { w: 1, s: 0.68, t: 0.36, d: 1, a: 1 }
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={cx('app-tile shrink-0', sizes[size], className)}>
-      <path d={SQ} fill={palette[app.tile]} />
-      {glyph ? (
-        <path fill="#fff" fillRule="evenodd" d={glyph} />
-      ) : (
-        <svg x="16" y="16" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-          <IconShapes name={app.icon} tint="#fff" />
-        </svg>
-      )}
+      <defs>
+        <linearGradient id={`${uid}g`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={top} />
+          <stop offset="1" stopColor={bottom} />
+        </linearGradient>
+        <radialGradient id={`${uid}l`} cx="0.28" cy="0.08" r="0.85">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.32" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${uid}r`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.8" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.28" />
+        </linearGradient>
+        <filter id={`${uid}s`} x="-20%" y="-20%" width="140%" height="150%" colorInterpolationFilters="sRGB">
+          <feDropShadow dx="0" dy="1.4" stdDeviation="1.3" floodColor="#000" floodOpacity="0.28" />
+        </filter>
+      </defs>
+      <path d={SQ} fill={`url(#${uid}g)`} />
+      <path d={SQ} fill={`url(#${uid}l)`} />
+      <path d={SQ_IN} fill="none" stroke={`url(#${uid}r)`} strokeWidth={1.5} />
+      <g filter={`url(#${uid}s)`}>
+        {layers ? (
+          layers.map(([tone, d], i) => <path key={i} d={d} fill={fillOf[tone]} fillOpacity={opacityOf[tone]} />)
+        ) : (
+          <svg x="16" y="16" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+            <IconShapes name={app.icon} tint="#fff" />
+          </svg>
+        )}
+      </g>
     </svg>
   )
 }
