@@ -525,35 +525,93 @@ func (s *Service) afterUpdate(ctx context.Context, id string) {
 	if _, err := svc.Do(ctx, s.Run, "app.prune", sysexec.ImagePrune()); err != nil {
 		s.log().Warn("Alte Images konnten nicht entfernt werden", "err", err)
 	}
+	s.refreshVersion(ctx, id)
+}
+
+// refreshVersion prüft eine einzelne App neu (ohne Meldung): Versionsnummer
+// des laufenden Images und ob es schon etwas Neueres gibt. So steht die
+// echte Version auch bei „latest“ gleich nach der Installation in der
+// Oberfläche – nicht erst nach der nächsten täglichen Prüfung.
+func (s *Service) refreshVersion(ctx context.Context, id string) {
 	s.upd.mu.Lock()
 	st := s.loadStateLocked(ctx)
-	prev, ok := st.Apps[id]
+	prev := st.Apps[id]
 	s.upd.mu.Unlock()
-	if !ok {
-		return
-	}
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	r, checked, _ := s.checkApp(cctx, id, prev, st.Versions)
 	if checked == 0 {
-		// Offline: wenigstens die alte Meldung entfernen.
+		// Offline: wenigstens die alte Meldung entfernen. Die Nummer aus
+		// dem Image-Label gilt auch ohne Registry.
+		cur := r.Current
 		r = AppUpdate{Current: prev.Current}
 		if prev.New != "" {
 			r.Current = prev.New
 		}
+		if cur != "" {
+			r.Current = cur
+		}
+	}
+	if _, err := s.Store.AppByID(ctx, id); err != nil {
+		return // inzwischen gelöscht
 	}
 	s.upd.mu.Lock()
 	defer s.upd.mu.Unlock()
 	cur := s.loadStateLocked(ctx)
 	r.Notified = prev.Notified
 	if r.Available && r.Key != "" {
-		r.Notified = r.Key // gerade erst aktualisiert – nicht gleich wieder melden
+		r.Notified = r.Key // gerade erst installiert – nicht gleich melden
 	}
 	cur.Apps[id] = r
 	for k, v := range st.Versions {
 		cur.Versions[k] = v
 	}
 	s.saveStateLocked(ctx, cur)
+}
+
+// refreshLater ermittelt die Version einer App im Hintergrund (nach
+// Installation, Änderung oder Wiederherstellung) und meldet sie der
+// Oberfläche.
+func (s *Service) refreshLater(id string) {
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		s.refreshVersion(ctx, id)
+		s.publish(id)
+	}()
+}
+
+// refreshMissing ermittelt die Version aller Apps, die noch nie geprüft
+// wurden (z. B. installiert vor dieser oraOS-Version).
+func (s *Service) refreshMissing(ctx context.Context) {
+	all, err := s.Store.ListApps(ctx)
+	if err != nil {
+		return
+	}
+	s.upd.mu.Lock()
+	st := s.loadStateLocked(ctx)
+	s.upd.mu.Unlock()
+	for _, app := range all {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, ok := st.Apps[app.ID]; ok || s.isBusy(app.ID) {
+			continue
+		}
+		if app.State == StateInstalling || app.State == StateRemoving || app.State == StateUpdating {
+			continue
+		}
+		s.refreshVersion(ctx, app.ID)
+		s.publish(app.ID)
+	}
 }
 
 // AutoUpdateIDs liefert die Apps mit eingeschalteter automatischer
@@ -650,19 +708,33 @@ func (u *UpdateChecker) Attach() {
 }
 
 // Run prüft nach first und danach jede Minute, ob eine Prüfung fällig ist.
+// Apps ohne bekannte Version werden nach first einmal nachgeschlagen (auch
+// im Entwicklungsmodus, nicht bei „off“).
 func (u *UpdateChecker) Run(ctx context.Context, first time.Duration) {
-	if u.Disabled != "" {
+	if u.Disabled == "off" {
 		return
 	}
 	t := time.NewTimer(first)
 	defer t.Stop()
+	filled := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		u.Tick(ctx)
+		if u.Disabled == "" {
+			u.Tick(ctx)
+		}
+		if !filled && u.S.ready() == nil {
+			filled = true
+			u.runMu.Lock()
+			u.S.refreshMissing(ctx)
+			u.runMu.Unlock()
+		}
+		if u.Disabled != "" {
+			return
+		}
 		t.Reset(time.Minute)
 	}
 }

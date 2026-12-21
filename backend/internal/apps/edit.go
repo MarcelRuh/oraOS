@@ -410,7 +410,11 @@ func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.A
 		return err
 	}
 	s.saveOriginal(app.ID, compose, envText)
-	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
+		return err
+	}
+	s.refreshLater(app.ID)
+	return nil
 }
 
 // keepCatalogIcon legt das Bild aus dem Katalog in den Projektordner, damit
@@ -583,5 +587,9 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 	if err := s.Store.SetAppVersion(ctx, app.ID, m.Version); err != nil {
 		return err
 	}
-	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
+		return err
+	}
+	s.refreshLater(app.ID)
+	return nil
 }

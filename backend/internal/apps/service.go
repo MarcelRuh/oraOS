@@ -1302,7 +1302,11 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 	if err := s.Store.SetAppVersion(ctx, app.ID, m.Version); err != nil {
 		return err
 	}
-	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
+		return err
+	}
+	s.refreshLater(app.ID)
+	return nil
 }
 
 // deploy lädt die Images und startet die App.
@@ -1688,7 +1692,11 @@ func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, c
 		s.failApp(app.ID, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
 		return err
 	}
-	return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
+		return err
+	}
+	s.refreshLater(app.ID)
+	return nil
 }
 
 // customVars sind die Variablen einer eigenen App: die Angaben aus „.env“

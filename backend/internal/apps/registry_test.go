@@ -190,6 +190,7 @@ type digestRunner struct {
 	reg    *fakeRegistry
 	mu     sync.Mutex
 	local  string
+	labels map[string]string
 	prunes int
 }
 
@@ -205,7 +206,11 @@ func (d *digestRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, 
 		if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
 			name = name[:i]
 		}
-		b, _ := json.Marshal(map[string]any{"RepoDigests": []string{name + "@" + d.local}, "Config": map[string]any{"Labels": map[string]string{}}})
+		labels := d.labels
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		b, _ := json.Marshal(map[string]any{"RepoDigests": []string{name + "@" + d.local}, "Config": map[string]any{"Labels": labels}})
 		return sysexec.Result{Stdout: b}, nil
 	}
 	if c.Program() == sysexec.Docker && len(args) > 1 && args[0] == "image" && args[1] == "prune" {
@@ -321,4 +326,62 @@ func (r *recNotifier) Notify(_ context.Context, _, title, msg, _ string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.msgs = append(r.msgs, title+": "+msg)
+}
+
+// Die echte Version steht gleich nach der Installation fest – auch bei
+// „latest“ und ohne tägliche Prüfung.
+func TestVersionRightAfterInstall(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	f := newFakeRegistry(t)
+	f.hubTag = "10.10.7"
+	dr := &digestRunner{inner: e.run, reg: f, local: dgA}
+	e.s.Run = dr
+	e.s.Registry = f.registry()
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: "jellyfin", Pool: "tank"}))
+	e.s.wg.Wait()
+	if a := e.app(t, "jellyfin"); a.ImageVersion != "10.10.7" || a.UpdateAvailable {
+		t.Fatalf("nach der Installation: %+v", a)
+	}
+	if st := e.s.UpdatesStatus(ctx); st.CheckedAt != 0 {
+		t.Fatalf("keine volle Prüfung erwartet: %+v", st)
+	}
+
+	// Ohne Registry: die Nummer aus dem Image-Label genügt.
+	f.mu.Lock()
+	f.down = true
+	f.mu.Unlock()
+	dr.mu.Lock()
+	dr.labels = map[string]string{"org.opencontainers.image.version": "10.10.8"}
+	dr.mu.Unlock()
+	e.s.refreshVersion(ctx, "jellyfin")
+	if a := e.app(t, "jellyfin"); a.ImageVersion != "10.10.8" {
+		t.Fatalf("offline: %+v", a)
+	}
+
+	// Apps ohne Eintrag (installiert vor dieser Version) werden beim Start
+	// nachgeschlagen.
+	e.s.upd.mu.Lock()
+	st := e.s.loadStateLocked(ctx)
+	delete(st.Apps, "jellyfin")
+	e.s.saveStateLocked(ctx, st)
+	e.s.upd.mu.Unlock()
+	if a := e.app(t, "jellyfin"); a.ImageVersion != "" {
+		t.Fatalf("Eintrag nicht gelöscht: %+v", a)
+	}
+	u := &UpdateChecker{S: e.s, Disabled: "dev"}
+	u.Run(ctx, time.Millisecond)
+	if a := e.app(t, "jellyfin"); a.ImageVersion != "10.10.8" {
+		t.Fatalf("nach dem Start: %+v", a)
+	}
+
+	// Gelöschte Apps kommen nicht zurück.
+	e.mustDone(t)(e.s.Remove(ctx, admin, "jellyfin"))
+	e.s.refreshVersion(ctx, "jellyfin")
+	e.s.upd.mu.Lock()
+	_, left := e.s.loadStateLocked(ctx).Apps["jellyfin"]
+	e.s.upd.mu.Unlock()
+	if left {
+		t.Fatal("gelöschte App wieder im Update-Status")
+	}
 }

@@ -242,6 +242,7 @@ func (s *Service) runRestore(ctx context.Context, a plans.Actor, app store.App, 
 	if err := s.Store.SetAppVersion(ctx, id, version); err != nil {
 		return fail(err)
 	}
+	s.refreshLater(id)
 	_ = writeJournal(dataDir, restoreState{Phase: "done", Backup: file, At: s.now().UTC()})
 	finishData(dataDir)
 	next.State = StateRunning

@@ -813,7 +813,8 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
             <div className="min-w-0">
               <p className="truncate font-semibold">{app.name}</p>
               <p className="text-xs text-stone-500 dark:text-stone-400">
-                {custom ? t('Eigene App', 'Custom app') : t('Aus dem App-Store', 'From the app store')} · {t('Version', 'Version')} {versionText(app).now} · {storageName(app.pool, t)}
+                {custom ? t('Eigene App', 'Custom app') : t('Aus dem App-Store', 'From the app store')} · {t('Version', 'Version')} {versionText(app).now}
+                {!custom && app.imageVersion && tagOf(app.version) && tagOf(app.version) !== app.imageVersion ? ` (${tagOf(app.version)})` : ''} · {storageName(app.pool, t)}
               </p>
             </div>
           </div>
