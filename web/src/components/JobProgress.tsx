@@ -4,7 +4,8 @@ import { api, enc, type S } from '../api/client'
 import { useEvents } from '../lib/events'
 import { useInterval } from '../lib/useApi'
 import { useT } from '../lib/prefs'
-import { Alert, Spinner } from './ui'
+import { Alert, cx, Spinner } from './ui'
+import { Icon } from './icons'
 
 type JobLite = Pick<S['Job'], 'id' | 'state' | 'progress' | 'message' | 'error'>
 
@@ -39,7 +40,31 @@ export function useJob(jobId: string | undefined, initial?: JobLite) {
   return job
 }
 
-export function JobProgress({ jobId, onDone }: { jobId: string; onDone?: (ok: boolean) => void }) {
+// Verständlicher Name für einen Befehl aus der Vorschau (wie progressText im Backend).
+export function stepLabel(cmd: string[], t: (de: string, en: string) => string): string {
+  const prog = (cmd[0] ?? '').split('/').pop() ?? ''
+  const sub = cmd[1] ?? ''
+  const dev = cmd.find((a) => a.startsWith('/dev/'))?.split('/').pop()
+  if (prog === 'wipefs') return t(`Alte Daten löschen${dev ? ': ' + dev : ''}`, `Erase old data${dev ? ': ' + dev : ''}`)
+  if (prog === 'udevadm') return t('Auf das System warten', 'Wait for the system')
+  if (prog === 'zpool') {
+    if (sub === 'create') return t('Speicher (RAID) anlegen', 'Create storage (RAID)')
+    if (sub === 'destroy') return t('Speicher löschen', 'Delete storage')
+    if (sub === 'replace') return t('Platte tauschen', 'Replace disk')
+    if (sub === 'attach' || sub === 'add') return t('Speicher erweitern', 'Expand storage')
+    if (sub === 'set') return t('Einstellungen setzen', 'Apply settings')
+  }
+  if (prog === 'zfs') {
+    if (sub === 'create') return t('Ordner anlegen', 'Create folder')
+    if (sub === 'destroy') return t('Löschen', 'Delete')
+    if (sub === 'rollback') return t('Zurücksetzen', 'Roll back')
+    if (sub === 'set') return t('Einstellungen setzen', 'Apply settings')
+  }
+  if (prog === 'docker') return t('App stoppen', 'Stop app')
+  return prog
+}
+
+export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: string[][]; onDone?: (ok: boolean) => void }) {
   const t = useT()
   const job = useJob(jobId)
   const state = job?.state
@@ -49,28 +74,115 @@ export function JobProgress({ jobId, onDone }: { jobId: string; onDone?: (ok: bo
     // onDone absichtlich nicht als Abhängigkeit – nur auf Zustandswechsel reagieren
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
+  const n = steps?.length ?? 0
+  // Das Backend meldet vor Schritt i den Fortschritt i/n.
+  const current = !job ? 0 : job.state === 'done' ? n : Math.min(n - 1, Math.round(job.progress * n))
+  const list =
+    n > 1 ? (
+      <ol className="space-y-1.5 text-sm">
+        {steps!.map((c, i) => {
+          const done = job?.state === 'done' || i < current
+          const active = !done && i === current && job?.state !== 'failed'
+          const failed = job?.state === 'failed' && i === current
+          return (
+            <li key={i} className={cx('flex min-w-0 items-start gap-2', !done && !active && !failed && 'text-stone-500')}>
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
+                {done ? <Icon name="check" className="size-4 text-emerald-600 dark:text-emerald-400" /> : active ? <Spinner className="size-4" /> : failed ? <Icon name="x" className="size-4 text-red-600 dark:text-red-400" /> : <span className="size-2 rounded-full bg-stone-400/60" />}
+              </span>
+              <span className="min-w-0">
+                <span className={cx(active && 'font-medium')}>{stepLabel(c, t)}</span>
+                <span className="block truncate font-mono text-[11px] text-stone-500">{c.join(' ')}</span>
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    ) : null
   if (!job || job.state === 'running') {
     const p = job ? Math.round(job.progress * 100) : 0
     return (
       <div className="space-y-3" role="status">
         <div className="flex items-center gap-3">
           <Spinner />
-          <span className="font-medium">{job?.message || t('Wird ausgeführt …', 'Working …')}</span>
+          <span className="min-w-0 font-medium">{job?.message || t('Wird ausgeführt …', 'Working …')}</span>
         </div>
-        <progress className="bar" value={p} max={100} aria-label={t('Fortschritt', 'Progress')} />
+        <div className="flex items-center gap-3">
+          <progress className="bar" value={p} max={100} aria-label={t('Fortschritt', 'Progress')} />
+          <span className="shrink-0 text-sm tabular-nums text-stone-600 dark:text-stone-400">
+            {n > 1 ? t(`Schritt ${current + 1} von ${n}`, `Step ${current + 1} of ${n}`) + ' · ' : ''}
+            {p} %
+          </span>
+        </div>
+        {list}
         <p className="text-xs text-stone-500">{t('Du kannst dieses Fenster schließen – die Aktion läuft weiter.', 'You can close this window – the task keeps running.')}</p>
       </div>
     )
   }
   if (job.state === 'done')
     return (
-      <Alert tone="ok" title={t('Fertig', 'Done')}>
-        {job.message}
-      </Alert>
+      <div className="space-y-3">
+        <Alert tone="ok" title={t('Fertig', 'Done')}>
+          {job.message}
+        </Alert>
+        {list}
+      </div>
     )
   return (
-    <Alert tone="crit" title={t('Das hat nicht geklappt', 'That did not work')}>
-      {job.error || job.message || t('Details stehen im Protokoll.', 'Details are in the log.')}
-    </Alert>
+    <div className="space-y-3">
+      <Alert tone="crit" title={t('Das hat nicht geklappt', 'That did not work')}>
+        {job.error || job.message || t('Details stehen im Protokoll.', 'Details are in the log.')}
+      </Alert>
+      {list}
+    </div>
+  )
+}
+
+// Laufende Aufträge (z. B. Speicher wird angelegt) als Hinweis auf einer Seite.
+export function RunningJobs({ prefix }: { prefix: string }) {
+  const t = useT()
+  const [jobs, setJobs] = useState<JobLite[]>([])
+  const fetchRunning = () =>
+    api.get<{ jobs: S['Job'][] }>('/jobs?limit=20').then((r) => r.jobs.filter((j) => j.state === 'running' && j.kind.startsWith(prefix)))
+  const load = () => {
+    fetchRunning()
+      .then(setJobs)
+      .catch(() => {}) // nicht wichtig genug für eine Fehlermeldung
+  }
+  useEffect(() => {
+    let live = true
+    fetchRunning()
+      .then((l) => live && setJobs(l))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefix])
+  useEvents(['job'], (m) => {
+    const j = m.data as (JobLite & { kind?: string }) | undefined
+    if (!j) return
+    setJobs((list) => {
+      const rest = list.filter((x) => x.id !== j.id)
+      if (j.state !== 'running') return rest
+      if (j.kind && !j.kind.startsWith(prefix)) return rest
+      return [...rest, j]
+    })
+  })
+  useInterval(() => {
+    if (jobs.length > 0) load()
+  }, 3000)
+  if (jobs.length === 0) return null
+  return (
+    <div className="space-y-2">
+      {jobs.map((j) => (
+        <Alert key={j.id} tone="info" title={j.message || t('Wird ausgeführt …', 'Working …')}>
+          <div className="mt-1 flex items-center gap-3">
+            <Spinner className="size-4" />
+            <progress className="bar" value={Math.round(j.progress * 100)} max={100} aria-label={t('Fortschritt', 'Progress')} />
+            <span className="shrink-0 text-sm tabular-nums">{Math.round(j.progress * 100)} %</span>
+          </div>
+        </Alert>
+      ))}
+    </div>
   )
 }

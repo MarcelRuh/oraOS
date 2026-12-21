@@ -594,6 +594,26 @@ paths:
       responses:
         "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeOrder" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /home/links:
+    get:
+      tags: [system]
+      operationId: getHomeLinks
+      summary: Eigene Links auf der Startseite (eigener Benutzer)
+      description: Jeder Link erscheint als Kachel mit dem Schlüssel "link:<id>" und lässt sich wie Apps verschieben.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setHomeLinks
+      summary: Eigene Links speichern (ersetzt die ganze Liste)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /system/backup:
     post:
       tags: [system]
@@ -1553,6 +1573,23 @@ components:
           uniqueItems: true
           items: { type: string, minLength: 1, maxLength: 200 }
           example: ["sys:/files", "app:jellyfin", "sys:/storage"]
+    HomeLinks:
+      type: object
+      required: [links]
+      additionalProperties: false
+      properties:
+        links:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/HomeLink" }
+    HomeLink:
+      type: object
+      required: [id, name, url]
+      additionalProperties: false
+      properties:
+        id: { type: string, minLength: 1, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$" }
+        name: { type: string, minLength: 1, maxLength: 60, example: Router }
+        url: { type: string, maxLength: 2000, description: Nur http:// oder https://, example: "http://192.168.1.1" }
     FilePathRequest:
       type: object
       required: [path]
@@ -1802,6 +1839,8 @@ components:
         sizeBytes: { type: integer }
         allocatedBytes: { type: integer }
         freeBytes: { type: integer }
+        usableBytes: { type: integer, description: "Nutzbarer Platz ohne Parität (Wurzel-Dataset used+available), 0 wenn unbekannt" }
+        usableFreeBytes: { type: integer, description: "Nutzbarer freier Platz ohne Parität, 0 wenn unbekannt" }
         fragmentationPercent: { type: integer }
         capacityPercent: { type: integer }
         health: { type: string, examples: [ONLINE] }

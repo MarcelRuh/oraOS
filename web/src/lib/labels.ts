@@ -1,4 +1,5 @@
 // Verständliche Bezeichnungen für Zustände aus der API.
+import type { S } from '../api/client'
 type T = (de: string, en: string) => string
 export type Tone = 'ok' | 'warn' | 'crit' | 'info' | 'neutral'
 
@@ -72,4 +73,11 @@ export function diskRole(r: string, t: T): { tone: Tone; text: string } {
     default:
       return { tone: 'warn', text: t('Gesperrt', 'Blocked') }
   }
+}
+
+/** Nutzbare Größe eines Pools (ohne Parität/Spiegelkopien), sonst die Rohgröße. */
+export function poolSpace(p: S['Pool']): { size: number; free: number; used: number } {
+  const size = p.usableBytes || p.sizeBytes
+  const free = p.usableBytes ? (p.usableFreeBytes ?? 0) : p.freeBytes
+  return { size, free, used: Math.max(0, size - free) }
 }

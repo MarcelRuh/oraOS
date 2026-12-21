@@ -71,17 +71,21 @@ func (s *Server) handleDiskSMART(w http.ResponseWriter, r *http.Request) {
 // poolDTO vereint Belegung (zpool list) und Aufbau/Zustand (zpool status).
 type poolDTO struct {
 	zfs.PoolUsage
-	State      string      `json:"state,omitempty"`
-	Status     string      `json:"status,omitempty"`
-	Action     string      `json:"action,omitempty"`
-	ErrorCount uint64      `json:"errorCount"`
-	Vdevs      []*zfs.Vdev `json:"vdevs"`
-	Logs       []*zfs.Vdev `json:"logs,omitempty"`
-	Cache      []*zfs.Vdev `json:"cache,omitempty"`
-	Spares     []*zfs.Vdev `json:"spares,omitempty"`
-	Special    []*zfs.Vdev `json:"special,omitempty"`
-	Dedup      []*zfs.Vdev `json:"dedup,omitempty"`
-	Scan       *scanDTO    `json:"scan,omitempty"`
+	// UsableBytes/UsableFreeBytes: nutzbarer Platz laut Wurzel-Dataset (bei
+	// RAID 5/6 ohne Parität); 0, wenn unbekannt.
+	UsableBytes     uint64      `json:"usableBytes"`
+	UsableFreeBytes uint64      `json:"usableFreeBytes"`
+	State           string      `json:"state,omitempty"`
+	Status          string      `json:"status,omitempty"`
+	Action          string      `json:"action,omitempty"`
+	ErrorCount      uint64      `json:"errorCount"`
+	Vdevs           []*zfs.Vdev `json:"vdevs"`
+	Logs            []*zfs.Vdev `json:"logs,omitempty"`
+	Cache           []*zfs.Vdev `json:"cache,omitempty"`
+	Spares          []*zfs.Vdev `json:"spares,omitempty"`
+	Special         []*zfs.Vdev `json:"special,omitempty"`
+	Dedup           []*zfs.Vdev `json:"dedup,omitempty"`
+	Scan            *scanDTO    `json:"scan,omitempty"`
 }
 
 // scanDTO ist die letzte oder laufende Datenprüfung (scrub) bzw. Wiederherstellung.
@@ -145,9 +149,24 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 		s.zfsFailed(w, r, err)
 		return
 	}
+	// Nutzbarer Platz: Wurzel-Dataset je Pool (used+available). Fehler hier
+	// sind nicht schlimm – dann bleibt es bei der Rohgröße aus zpool list.
+	roots := map[string]zfs.Dataset{}
+	if ds, err := s.Run.Run(ctx, sysexec.ZfsListAll()); err == nil {
+		if list, err := zfs.ParseDatasets(ds.Stdout); err == nil {
+			for _, d := range list {
+				if d.Name == d.Pool {
+					roots[d.Name] = d
+				}
+			}
+		}
+	}
 	out := poolsResponse{Pools: []poolDTO{}, ZFSAvailable: true}
 	for name, u := range usage {
 		p := poolDTO{PoolUsage: *u, Vdevs: []*zfs.Vdev{}}
+		if d, ok := roots[name]; ok && d.UsedBytes+d.AvailBytes > 0 {
+			p.UsableBytes, p.UsableFreeBytes = d.UsedBytes+d.AvailBytes, d.AvailBytes
+		}
 		if t, ok := status[name]; ok {
 			p.State, p.Status, p.Action, p.ErrorCount = t.State, t.Status, t.Action, t.ErrorCount
 			if t.Vdevs != nil {

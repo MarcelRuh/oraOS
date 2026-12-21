@@ -226,3 +226,48 @@ func TestHomeOrder(t *testing.T) {
 		t.Fatalf("nach Zurücksetzen = %v", got.Order)
 	}
 }
+
+func TestHomeLinks(t *testing.T) {
+	e := newEnv(t)
+	e.fail("GET", "/api/v1/home/links", nil, http.StatusUnauthorized, "unauthorized")
+	e.setup()
+
+	var got struct {
+		Links []map[string]string `json:"links"`
+	}
+	e.call("GET", "/api/v1/home/links", nil, http.StatusOK, &got)
+	if got.Links == nil || len(got.Links) != 0 {
+		t.Fatalf("Standard = %#v, erwartet leere Liste", got.Links)
+	}
+	want := []map[string]string{
+		{"id": "a1", "name": " Router ", "url": "http://192.168.1.1"},
+		{"id": "b-2", "name": "Wiki", "url": "https://example.org/wiki?x=1"},
+	}
+	e.call("PUT", "/api/v1/home/links", map[string]any{"links": want}, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/links", nil, http.StatusOK, &got)
+	if len(got.Links) != 2 || got.Links[0]["name"] != "Router" || got.Links[1]["url"] != "https://example.org/wiki?x=1" {
+		t.Fatalf("gespeichert = %v", got.Links)
+	}
+
+	bad := []map[string]string{
+		{"id": "a", "name": "X", "url": "javascript:alert(1)"},
+		{"id": "a", "name": "X", "url": "file:///etc/passwd"},
+		{"id": "a", "name": "X", "url": "example.org"},
+		{"id": "a", "name": "X", "url": "https://user:pw@example.org"},
+		{"id": "a", "name": "", "url": "https://example.org"},
+		{"id": "a b", "name": "X", "url": "https://example.org"},
+		{"id": "a", "name": strings.Repeat("n", 61), "url": "https://example.org"},
+	}
+	for _, b := range bad {
+		e.fail("PUT", "/api/v1/home/links", map[string]any{"links": []map[string]string{b}}, http.StatusBadRequest, codeBadRequest)
+	}
+	dup := []map[string]string{want[0], want[0]}
+	e.fail("PUT", "/api/v1/home/links", map[string]any{"links": dup}, http.StatusBadRequest, codeBadRequest)
+	e.fail("PUT", "/api/v1/home/links", map[string]any{"links": want}, http.StatusForbidden, codeCSRF, noCSRF)
+
+	e.call("PUT", "/api/v1/home/links", map[string]any{"links": []any{}}, http.StatusOK, nil)
+	e.call("GET", "/api/v1/home/links", nil, http.StatusOK, &got)
+	if len(got.Links) != 0 {
+		t.Fatalf("nach Leeren = %v", got.Links)
+	}
+}

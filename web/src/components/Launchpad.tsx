@@ -1,6 +1,8 @@
 // Apps auf der Startseite: Launchpad mit Suche und frei anordnenbaren Kacheln der
 // installierten Apps (die Systemprogramme liegen im Dock). Kacheln (Ziehen, langes Drücken, Pfeiltasten, A–Z). Die Reihenfolge speichert der Server
 // pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
+// Dazu kommen eigene Links (/home/links, Kachel-Schlüssel "link:<id>"), die jeder
+// Benutzer über „App hinzufügen“ → „Link hinzufügen“ anlegt.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
@@ -10,11 +12,11 @@ import { useSession } from '../lib/session'
 import { Link } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Button, cx } from './ui'
+import { Alert, Button, ErrorText, Modal, TextField, cx } from './ui'
 import { type TileColor } from './AppIcon'
 import { Icon } from './icons'
 
-type Item = { key: string; name: string; tile: TileColor; app: S['App'] }
+type Item = { key: string; name: string; tile: TileColor; app?: S['App']; link?: S['HomeLink'] }
 type Pos = { x: number; y: number }
 
 // Leuchten hinter der Kachel beim Überfahren – passend zur Kachelfarbe.
@@ -56,6 +58,35 @@ function merge(items: Item[], order?: string[]): Item[] {
   return out
 }
 
+// Adresse ergänzen: ohne Schema bekommen IP-Adressen und Namen ohne Punkt
+// (z. B. „router:8080“) http://, alles andere https://.
+function normalizeUrl(raw: string): string {
+  const v = raw.trim()
+  if (!v || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v
+  const host = v.split(/[/?#]/)[0]
+  const local = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(host) || /^\[[0-9a-f:]+\](:\d+)?$/i.test(host) || !host.includes('.')
+  return (local ? 'http://' : 'https://') + v
+}
+
+function linkUrlOk(v: string): boolean {
+  try {
+    const u = new URL(v)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname && !u.username && !u.password
+  } catch {
+    return false
+  }
+}
+
+function hostOf(v: string): string {
+  try {
+    return new URL(v).host
+  } catch {
+    return v
+  }
+}
+
+const newLinkId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
 const stateDot: Record<S['App']['state'], string> = {
   running: 'bg-ora-green lp-breathe',
   stopped: 'bg-stone-400',
@@ -81,6 +112,7 @@ export function Launchpad() {
   const apps = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
   useEvents(['apps.changed'], () => void apps.reload())
   const saved = useApi<S['HomeOrder']>('/home/order')
+  const links = useApi<S['HomeLinks']>('/home/links')
 
   const [local, setLocal] = useState<string[] | null>(null)
   const [arranging, setArranging] = useState(false)
@@ -89,17 +121,57 @@ export function Launchpad() {
   const [live, setLive] = useState('')
   const arrangeId = useId()
   const hintId = useId()
+  // Dialog „Hinzufügen“: Auswahl (App-Store oder Link) bzw. Link-Formular.
+  const [adder, setAdder] = useState<null | { step: 'choose' } | { step: 'link'; id?: string; name: string; url: string }>(null)
+  const [linkErr, setLinkErr] = useState('')
+  const [linkBusy, setLinkBusy] = useState(false)
 
   const items = useMemo<Item[]>(() => {
-    return (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, tile: hashColor(a.name), app: a }))
-  }, [apps.data])
+    const out: Item[] = (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, tile: hashColor(a.name), app: a }))
+    for (const l of links.data?.links ?? []) out.push({ key: 'link:' + l.id, name: l.name, tile: hashColor(l.url), link: l })
+    return out
+  }, [apps.data, links.data])
 
   const ordered = merge(items, local ?? saved.data?.order)
-  const waiting = saved.loading || (isAdmin && apps.loading)
+  const waiting = saved.loading || links.loading || (isAdmin && apps.loading)
   // Erst anordnen, wenn alles geladen ist – sonst würde eine halbe Liste gespeichert.
-  const locked = waiting || (isAdmin && !apps.data)
+  const locked = waiting || (isAdmin && !apps.data) || !links.data
   const visible = ordered
-  const showAdd = isAdmin && !arranging
+  const showAdd = !arranging
+
+  /* ------------------------------------------------------------ Links */
+  const openAdder = () => {
+    setLinkErr('')
+    setAdder(isAdmin ? { step: 'choose' } : { step: 'link', name: '', url: '' })
+  }
+  const editLink = (l: S['HomeLink']) => {
+    setLinkErr('')
+    setAdder({ step: 'link', id: l.id, name: l.name, url: l.url })
+  }
+  const saveLinks = async (next: S['HomeLink'][]) => {
+    setLinkBusy(true)
+    setLinkErr('')
+    try {
+      await api.put<S['HomeLinks']>('/home/links', { links: next })
+      await links.reload()
+      setAdder(null)
+    } catch (e) {
+      setLinkErr(errorText(e))
+    } finally {
+      setLinkBusy(false)
+    }
+  }
+  const submitLink = () => {
+    if (!adder || adder.step !== 'link') return
+    const name = adder.name.trim()
+    const url = normalizeUrl(adder.url)
+    if (!name) return setLinkErr(t('Bitte einen Namen eingeben.', 'Please enter a name.'))
+    if (!linkUrlOk(url)) return setLinkErr(t('Bitte eine gültige Adresse eingeben, z. B. https://beispiel.de oder 192.168.1.1.', 'Please enter a valid address, e.g. https://example.com or 192.168.1.1.'))
+    const cur = links.data?.links ?? []
+    const next = adder.id ? cur.map((l) => (l.id === adder.id ? { ...l, name, url } : l)) : [...cur, { id: newLinkId(), name, url }]
+    void saveLinks(next)
+  }
+  const removeLink = (id: string) => void saveLinks((links.data?.links ?? []).filter((l) => l.id !== id))
 
   /* ------------------------------------------------------------ Refs */
   const ulRef = useRef<HTMLUListElement>(null)
@@ -454,8 +526,39 @@ export function Launchpad() {
   }
 
   /* ------------------------------------------------------------ Darstellung */
+  const linkFace = (it: Item, l: S['HomeLink']) => (
+    <>
+      <span
+        aria-hidden="true"
+        className={cx(
+          'pointer-events-none absolute top-3 left-1/2 -z-10 -translate-x-1/2 rounded-[30%] opacity-0 blur-xl transition-opacity duration-300 group-hover:opacity-60 group-focus-visible:opacity-60',
+          iconBox,
+          glow[it.tile],
+          dragKey === it.key && 'opacity-70',
+        )}
+      />
+      <span className={cx('relative', !arranging && 'transition-transform duration-300 ease-ora group-hover:-translate-y-1 group-hover:scale-[1.06]')}>
+        <span className={cx('relative grid shrink-0 place-items-center rounded-[22%] bg-white p-2.5 shadow-[0_8px_20px_-10px_rgb(40_20_80/0.5)] ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30', iconBox)}>
+          <span className="font-display text-2xl font-bold text-brand-500">{l.name.slice(0, 1).toUpperCase()}</span>
+          <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-ink text-white ring-2 ring-white dark:bg-white dark:text-ink dark:ring-ink">
+            <Icon name="link" className="size-3" />
+          </span>
+        </span>
+        {!arranging && (
+          <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink/85 text-white opacity-0 ring-1 ring-white/25 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+            <Icon name="external" className="size-3" />
+          </span>
+        )}
+      </span>
+      <span className={labelCls}>{it.name}</span>
+      <span className="-mt-1.5 w-full truncate text-[11px] text-stone-500 dark:text-stone-400">{hostOf(l.url)}</span>
+    </>
+  )
+
   const face = (it: Item) => {
+    if (it.link) return linkFace(it, it.link)
     const a = it.app
+    if (!a) return null
     const img = appIconUrl(a)
     const st = appState(a.state, t)
     const open = a.state === 'running' && !!a.webUrl
@@ -517,7 +620,15 @@ export function Launchpad() {
       )
     }
     const cls = cx(tileCls, 'ora-press')
+    if (it.link) {
+      return (
+        <a href={it.link.url} target="_blank" rel="noreferrer noopener" title={t(`${it.name} öffnen (neuer Tab) – ${it.link.url}`, `Open ${it.name} (new tab) – ${it.link.url}`)} className={cls} {...pressProps}>
+          {face(it)}
+        </a>
+      )
+    }
     const a = it.app
+    if (!a) return null
     const st = appState(a.state, t)
     const upd = a.updateAvailable ? t(' – Update verfügbar', ' – update available') : ''
     if (a.state === 'running' && a.webUrl) {
@@ -619,20 +730,126 @@ export function Launchpad() {
           {visible.map((it, idx) => (
             <li key={it.key} data-key={it.key} data-name={it.name} className={cx('relative isolate', dragKey === it.key && 'z-20')}>
               {tile(it, idx)}
+              {arranging && it.link && dragKey !== it.key && (
+                <button
+                  type="button"
+                  onClick={() => it.link && editLink(it.link)}
+                  aria-label={t(`Link „${it.name}“ bearbeiten oder entfernen`, `Edit or remove link “${it.name}”`)}
+                  title={t('Bearbeiten oder entfernen', 'Edit or remove')}
+                  className="absolute top-0.5 left-0.5 z-10 grid size-8 place-items-center rounded-full bg-ink text-white shadow-lg ring-2 ring-white outline-none hover:bg-brand-600 focus-visible:ring-brand-500 dark:bg-white dark:text-ink dark:ring-ink"
+                >
+                  <Icon name="edit" className="size-4" />
+                </button>
+              )}
             </li>
           ))}
           {showAdd && (
             <li className="relative isolate">
-              <Link to="/apps" title={t('Neue Apps im App-Store finden', 'Find new apps in the App Store')} className={cx(tileCls, 'ora-press')}>
+              <button
+                type="button"
+                onClick={openAdder}
+                aria-haspopup="dialog"
+                title={isAdmin ? t('App aus dem App-Store oder eigenen Link hinzufügen', 'Add an app from the App Store or your own link') : t('Eigenen Link hinzufügen', 'Add your own link')}
+                className={cx(tileCls, 'ora-press cursor-pointer')}
+              >
                 <span className={cx('grid place-items-center rounded-[22%] border-2 border-dashed border-ora-purple/40 text-ora-purple transition-colors duration-300 group-hover:border-ora-pink group-hover:text-ora-pink dark:text-brand-400', iconBox)}>
                   <Icon name="plus" className="size-7 transition-transform duration-300 ease-ora group-hover:rotate-90" />
                 </span>
-                <span className={labelCls}>{t('App hinzufügen', 'Add app')}</span>
-              </Link>
+                <span className={labelCls}>{isAdmin ? t('App hinzufügen', 'Add app') : t('Link hinzufügen', 'Add link')}</span>
+              </button>
             </li>
           )}
         </ul>
       )}
+
+      <Modal
+        open={adder !== null}
+        onClose={() => !linkBusy && setAdder(null)}
+        title={adder?.step === 'link' ? (adder.id ? t('Link bearbeiten', 'Edit link') : t('Link hinzufügen', 'Add link')) : t('Hinzufügen', 'Add')}
+        footer={
+          adder?.step === 'link' ? (
+            <>
+              {adder.id && (
+                <Button variant="danger" icon="trash" disabled={linkBusy} onClick={() => adder.id && removeLink(adder.id)} className="mr-auto">
+                  {t('Entfernen', 'Remove')}
+                </Button>
+              )}
+              <Button variant="ghost" disabled={linkBusy} onClick={() => (isAdmin && !adder.id ? setAdder({ step: 'choose' }) : setAdder(null))}>
+                {isAdmin && !adder.id ? t('Zurück', 'Back') : t('Abbrechen', 'Cancel')}
+              </Button>
+              <Button variant="primary" icon="check" type="submit" form="home-link-form" busy={linkBusy}>
+                {t('Speichern', 'Save')}
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        {adder?.step === 'choose' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Link
+              to="/apps"
+              onClick={() => setAdder(null)}
+              className="ora-press flex items-start gap-3 rounded-xl border border-stone-200 p-4 outline-none hover:border-brand-400 hover:bg-brand-50/60 focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-white/10 dark:hover:bg-white/5"
+            >
+              <Icon name="apps" className="mt-0.5 size-6 shrink-0 text-brand-600 dark:text-brand-400" />
+              <span className="min-w-0">
+                <span className="block font-semibold">{t('Aus dem App-Store', 'From the App Store')}</span>
+                <span className="mt-0.5 block text-sm text-stone-500 dark:text-stone-400">{t('Eine App auf diesem Gerät installieren.', 'Install an app on this device.')}</span>
+              </span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setAdder({ step: 'link', name: '', url: '' })}
+              className="ora-press flex items-start gap-3 rounded-xl border border-stone-200 p-4 text-left outline-none hover:border-brand-400 hover:bg-brand-50/60 focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-white/10 dark:hover:bg-white/5"
+            >
+              <Icon name="link" className="mt-0.5 size-6 shrink-0 text-brand-600 dark:text-brand-400" />
+              <span className="min-w-0">
+                <span className="block font-semibold">{t('Link hinzufügen', 'Add link')}</span>
+                <span className="mt-0.5 block text-sm text-stone-500 dark:text-stone-400">{t('Eine Webseite oder ein Gerät im Netz als Kachel, z. B. Router oder Drucker.', 'A website or network device as a tile, e.g. router or printer.')}</span>
+              </span>
+            </button>
+          </div>
+        )}
+        {adder?.step === 'link' && (
+          <form
+            id="home-link-form"
+            className="space-y-4"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              submitLink()
+            }}
+          >
+            <TextField
+              label={t('Name', 'Name')}
+              value={adder.name}
+              maxLength={60}
+              autoFocus
+              required
+              placeholder={t('z. B. Router', 'e.g. Router')}
+              onChange={(e) => setAdder({ ...adder, name: e.target.value })}
+            />
+            <TextField
+              label={t('Adresse', 'Address')}
+              type="url"
+              inputMode="url"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={adder.url}
+              maxLength={2000}
+              required
+              placeholder="https://… oder 192.168.1.1"
+              hint={t('Öffnet sich in einem neuen Tab. Nur für dich sichtbar.', 'Opens in a new tab. Only visible to you.')}
+              onChange={(e) => setAdder({ ...adder, url: e.target.value })}
+            />
+            {adder.id && (
+              <p className="text-xs text-stone-500 dark:text-stone-400">{t('Verschieben: Kachel gedrückt halten und ziehen.', 'To move: press and hold the tile, then drag.')}</p>
+            )}
+            <ErrorText error={linkErr} />
+          </form>
+        )}
+      </Modal>
     </section>
   )
 }

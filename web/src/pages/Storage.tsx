@@ -5,9 +5,10 @@ import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, bytesToGb, dateTime, gbToBytes, percent } from '../lib/format'
-import { poolHealth } from '../lib/labels'
+import { poolHealth, poolSpace } from '../lib/labels'
 import { Alert, Badge, Bar, Button, Card, cx, Details, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextField, Toggle } from '../components/ui'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
+import { RunningJobs } from '../components/JobProgress'
 import { Icon } from '../components/icons'
 import { diskLabel } from './Disks'
 
@@ -103,6 +104,7 @@ function PoolsTab() {
         </Button>
       </div>
       <ErrorText error={plan.error} />
+      <RunningJobs prefix="pool." />
       {list.length === 0 && (
         <Empty icon="storage" title={t('Noch kein Speicher angelegt', 'No storage yet')}>
           {free.length > 0
@@ -188,6 +190,7 @@ function PoolCard({
 }) {
   const { t, lang } = usePrefs()
   const h = poolHealth(pool.health, t)
+  const space = poolSpace(pool)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const scanning = pool.scan?.state === 'scanning'
@@ -242,10 +245,10 @@ function PoolCard({
         <div>
           <div className="mb-1 flex justify-between text-sm">
             <span>
-              {bytes(pool.allocatedBytes, lang)} {t('belegt', 'used')}
+              {bytes(space.used, lang)} {t('belegt', 'used')}
             </span>
             <span className="text-stone-500">
-              {bytes(pool.freeBytes, lang)} {t('frei von', 'free of')} {bytes(pool.sizeBytes, lang)}
+              {bytes(space.free, lang)} {t('frei von', 'free of')} {bytes(space.size, lang)}
             </span>
           </div>
           <Bar value={pool.capacityPercent} label={t('Belegung', 'Usage')} />
@@ -289,8 +292,14 @@ function PoolCard({
 }
 
 function vdevTitle(v: S['Vdev'], t: T): string {
-  if (v.type === 'mirror') return t('Spiegel (Kopie auf 2+ Platten)', 'Mirror')
-  if (v.type === 'raidz') return v.name.replace(/-\d+$/, '').toUpperCase()
+  if (v.type === 'mirror') return t('Spiegel · RAID 1 (Kopie auf 2+ Platten)', 'Mirror · RAID 1')
+  if (v.type === 'raidz') {
+    const level = v.name.replace(/-\d+$/, '').toLowerCase()
+    if (level === 'raidz1' || level === 'raidz') return t('RAID 5 (raidz1) · 1 Platte darf ausfallen', 'RAID 5 (raidz1) · 1 disk may fail')
+    if (level === 'raidz2') return t('RAID 6 (raidz2) · 2 Platten dürfen ausfallen', 'RAID 6 (raidz2) · 2 disks may fail')
+    if (level === 'raidz3') return t('RAIDZ3 · 3 Platten dürfen ausfallen', 'RAIDZ3 · 3 disks may fail')
+    return level.toUpperCase()
+  }
   return v.path ? v.path.split('/').pop() ?? v.name : v.name
 }
 

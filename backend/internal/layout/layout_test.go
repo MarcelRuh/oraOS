@@ -122,7 +122,7 @@ func TestBuildHints(t *testing.T) {
 		t.Errorf("raidz1 groß: %v", l.Hints)
 	}
 	l, _ = Build(RaidZ1, append(big, disk("d", 10000)))
-	if len(l.Hints) != 2 || !strings.Contains(l.Hints[1], "RAIDZ2") {
+	if len(l.Hints) != 2 || !strings.Contains(l.Hints[1], "RAID 6") {
 		t.Errorf("raidz1 groß 4: %v", l.Hints)
 	}
 	l, _ = Build(RaidZ2, []Disk{disk("a", 4000), disk("b", 4000), disk("c", 4000), disk("d", 2000)})
@@ -310,7 +310,7 @@ func TestSize(t *testing.T) {
 
 func TestKindTitle(t *testing.T) {
 	for _, k := range Kinds {
-		if k.Title() == string(k) && k != RaidZ1 && k != RaidZ2 {
+		if k.Title() == string(k) {
 			t.Errorf("%s ohne Titel", k)
 		}
 	}

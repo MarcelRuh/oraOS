@@ -128,6 +128,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
       {jobId && (
         <JobProgress
           jobId={jobId}
+          steps={preview?.commands}
           onDone={(success) => {
             setFinished(true)
             if (success) onDone?.()

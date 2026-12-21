@@ -141,6 +141,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
 	s.handle("GET /api/v1/home/order", s.authed(s.handleHomeOrder))
 	s.handle("PUT /api/v1/home/order", s.authed(s.handleSetHomeOrder))
+	s.handle("GET /api/v1/home/links", s.authed(s.handleHomeLinks))
+	s.handle("PUT /api/v1/home/links", s.authed(s.handleSetHomeLinks))
 
 	// Nur Administratoren.
 	s.handle("GET /api/v1/disks", s.admin(s.handleDisks))

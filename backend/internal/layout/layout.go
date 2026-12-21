@@ -32,13 +32,13 @@ func (k Kind) Title() string {
 	case Single:
 		return "Einzelne Platte"
 	case Mirror:
-		return "Spiegel"
+		return "Spiegel (RAID 1)"
 	case RaidZ1:
-		return "RAIDZ1"
+		return "RAID 5 (raidz1)"
 	case RaidZ2:
-		return "RAIDZ2"
+		return "RAID 6 (raidz2)"
 	case Pairs:
-		return "Spiegel-Paare"
+		return "Spiegel-Paare (RAID 10)"
 	}
 	return string(k)
 }
@@ -257,12 +257,12 @@ func Build(kind Kind, in []Disk) (*Layout, error) {
 		}
 	case RaidZ1, RaidZ2:
 		if !SameSize(ds) {
-			l.Hints = append(l.Hints, "Die Platten sind verschieden groß. RAIDZ zählt jede Platte nur so groß wie die kleinste.")
+			l.Hints = append(l.Hints, "Die Platten sind verschieden groß. RAID 5/6 zählt jede Platte nur so groß wie die kleinste.")
 		}
 		if kind == RaidZ1 && lo > BigDisk {
 			l.Hints = append(l.Hints, "Bei so großen Platten dauert die Wiederherstellung nach einem Ausfall lange. Fällt in dieser Zeit eine zweite Platte aus, sind die Daten verloren.")
 			if n >= 4 {
-				l.Hints = append(l.Hints, "RAIDZ2 ist hier sicherer.")
+				l.Hints = append(l.Hints, "RAID 6 (zwei Platten dürfen ausfallen) ist hier sicherer.")
 			}
 		}
 	case Pairs:
@@ -354,7 +354,7 @@ func Recommend(in []Disk) (*Layout, error) {
 		why = "Zwei Platten: Ein Spiegel schützt vor dem Ausfall einer Platte."
 	case n == 3 && same:
 		l, err = Build(RaidZ1, ds)
-		why = "Drei gleich große Platten: RAIDZ1 bietet viel Platz, eine Platte darf ausfallen."
+		why = "Drei gleich große Platten: RAID 5 bietet viel Platz, eine Platte darf ausfallen."
 	case n == 3:
 		var used, left []Disk
 		used, left = choosePairs(ds)
@@ -365,13 +365,13 @@ func Recommend(in []Disk) (*Layout, error) {
 		}
 	case same && n <= 5 && !big:
 		l, err = Build(RaidZ1, ds)
-		why = "Gleich große Platten: RAIDZ1 bietet viel Platz, eine Platte darf ausfallen."
+		why = "Gleich große Platten: RAID 5 bietet viel Platz, eine Platte darf ausfallen."
 	case same && n <= sysexec.MaxDisksPerVdev:
 		l, err = Build(RaidZ2, ds)
 		if n <= 5 {
-			why = "Große Platten: RAIDZ2 übersteht auch einen zweiten Ausfall während der langen Wiederherstellung."
+			why = "Große Platten: RAID 6 übersteht auch einen zweiten Ausfall während der langen Wiederherstellung."
 		} else {
-			why = "Viele gleich große Platten: RAIDZ2 erlaubt den Ausfall von zwei Platten."
+			why = "Viele gleich große Platten: RAID 6 erlaubt den Ausfall von zwei Platten."
 		}
 	default:
 		used, left := choosePairs(ds)

@@ -498,6 +498,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/home/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eigene Links auf der Startseite (eigener Benutzer)
+         * @description Jeder Link erscheint als Kachel mit dem Schlüssel "link:<id>" und lässt sich wie Apps verschieben.
+         */
+        get: operations["getHomeLinks"];
+        /** Eigene Links speichern (ersetzt die ganze Liste) */
+        put: operations["setHomeLinks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/backup": {
         parameters: {
             query?: never;
@@ -1504,6 +1525,19 @@ export interface components {
              */
             order: string[];
         };
+        HomeLinks: {
+            links: components["schemas"]["HomeLink"][];
+        };
+        HomeLink: {
+            id: string;
+            /** @example Router */
+            name: string;
+            /**
+             * @description Nur http:// oder https://
+             * @example http://192.168.1.1
+             */
+            url: string;
+        };
         FilePathRequest: {
             path: string;
         };
@@ -1711,6 +1745,10 @@ export interface components {
             sizeBytes: number;
             allocatedBytes: number;
             freeBytes: number;
+            /** @description Nutzbarer Platz ohne Parität (Wurzel-Dataset used+available), 0 wenn unbekannt */
+            usableBytes?: number;
+            /** @description Nutzbarer freier Platz ohne Parität, 0 wenn unbekannt */
+            usableFreeBytes?: number;
             fragmentationPercent: number;
             capacityPercent: number;
             /** @example ONLINE */
@@ -3264,6 +3302,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeOrder"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHomeLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeLinks"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setHomeLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeLinks"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeLinks"];
                 };
             };
             default: components["responses"]["Error"];

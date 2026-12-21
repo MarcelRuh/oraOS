@@ -8,7 +8,7 @@ import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
 import { Link } from '../lib/router'
 import { bytes, duration, percent, rate } from '../lib/format'
-import { poolHealth } from '../lib/labels'
+import { poolHealth, poolSpace } from '../lib/labels'
 import { clock, longDate, useNow } from '../lib/useNow'
 import { Alert, Badge, Bar, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
@@ -195,8 +195,8 @@ function StorageWidget() {
   })
   const list = pools.data?.pools ?? []
   const sys = roots.data?.roots.find((r) => r.kind === 'system' && r.totalBytes > 0)
-  const size = list.reduce((a, p) => a + p.sizeBytes, 0) + (sys?.totalBytes ?? 0)
-  const free = list.reduce((a, p) => a + p.freeBytes, 0) + (sys?.availableBytes ?? 0)
+  const size = list.reduce((a, p) => a + poolSpace(p).size, 0) + (sys?.totalBytes ?? 0)
+  const free = list.reduce((a, p) => a + poolSpace(p).free, 0) + (sys?.availableBytes ?? 0)
   return (
     <Widget title={t('Speicher', 'Storage')} icon="storage" action={<WidgetLink to="/storage">{t('Verwalten', 'Manage')}</WidgetLink>}>
       {(pools.error || roots.error) && <Alert tone="crit">{pools.error || roots.error}</Alert>}
@@ -221,9 +221,9 @@ function StorageWidget() {
               key={p.name}
               icon="storage"
               name={p.name}
-              used={p.capacityPercent}
-              size={100}
-              free={p.freeBytes}
+              used={poolSpace(p).used}
+              size={poolSpace(p).size}
+              free={poolSpace(p).free}
               note={scan}
               badge={h.tone === 'ok' ? undefined : <Badge tone={h.tone}>{h.text}</Badge>}
             />
