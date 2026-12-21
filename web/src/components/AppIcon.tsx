@@ -18,6 +18,7 @@ const palette = {
   graphite: '#526179',
   fuchsia: '#925C82',
   orange: '#B66A3D',
+  green: '#4E8460',
 } as const
 
 export type TileColor = keyof typeof palette
@@ -27,6 +28,8 @@ const SQ = 'M32 0C59 0 64 5 64 32S59 64 32 64 0 59 0 32 5 0 32 0Z'
 
 // flache Symbole, eine Fläche je Symbol (evenodd spart Aussparungen aus)
 const glyphs: Partial<Record<IconName, string>> = {
+  // Sicherung: Archivbox mit Griffmulde
+  backup: 'M15 15H49Q52 15 52 18V23Q52 26 49 26H15Q12 26 12 23V18Q12 15 15 15ZM16 29H48V45Q48 50 43 50H21Q16 50 16 45ZM26 34H38V38H26Z',
   // Alle Programme: vier Felder
   grid: 'M15 19q0-4 4-4h10v14H15ZM35 15h10q4 0 4 4v10H35ZM15 35h14v14H19q-4 0-4-4ZM35 35h14v10q0 4-4 4H35Z',
   // Schreibtisch: Haus

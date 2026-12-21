@@ -32,6 +32,7 @@ const glow: Record<TileColor, string> = {
   graphite: 'bg-[#6a6a85]',
   fuchsia: 'bg-[#d000ff]',
   orange: 'bg-[#ff5400]',
+  green: 'bg-[#3fbf6f]',
 }
 
 const hashTiles: TileColor[] = ['brand', 'violet', 'blue', 'teal', 'orange']

@@ -1,0 +1,149 @@
+// Programm „Sicherung“: App-Daten (Zeitplan, vorhandene Stände, Wiederherstellen)
+// und Einstellungen (verschlüsselte .oraosbak-Datei herunterladen/einspielen).
+// Früher lag das eine im App-Store, das andere unter System.
+import { useState } from 'react'
+import { api, errorText, type S } from '../api/client'
+import { useApi } from '../lib/useApi'
+import { useEvents } from '../lib/events'
+import { usePrefs } from '../lib/prefs'
+import { dateTime } from '../lib/format'
+import { Alert, Button, Card, ErrorText, Field, Input, Loading, PageHeader, Tabs, TextField } from '../components/ui'
+import { Backups } from './apps/Backups'
+
+type Tab = 'apps' | 'settings'
+
+export function BackupPage() {
+  const { t } = usePrefs()
+  const [tab, setTab] = useState<Tab>('apps')
+  return (
+    <>
+      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Daten deiner Apps automatisch sichern und die Einstellungen von oraOS als Datei aufheben.', 'Back up your apps’ data automatically and keep oraOS settings as a file.')} />
+      <Tabs<Tab>
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'apps', label: t('App-Daten', 'App data') },
+          { id: 'settings', label: t('Einstellungen', 'Settings') },
+        ]}
+      />
+      <div className="@container">{tab === 'apps' ? <AppData /> : <SettingsBackup />}</div>
+    </>
+  )
+}
+
+// ---------- App-Daten ----------
+
+function AppData() {
+  const apps = useApi<{ apps: S['App'][] }>('/apps')
+  useEvents(['apps.changed', 'job'], (m) => {
+    if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
+    void apps.reload()
+  })
+  if (apps.loading && !apps.data) return <Loading />
+  if (apps.error && !apps.data) return <Alert tone="crit">{apps.error}</Alert>
+  return <Backups apps={apps.data?.apps ?? []} onChanged={() => void apps.reload()} />
+}
+
+// ---------- Einstellungen (.oraosbak) ----------
+
+function SettingsBackup() {
+  const { t, lang } = usePrefs()
+  const [pass, setPass] = useState('')
+  const [pass2, setPass2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [ok, setOk] = useState(false)
+
+  const [file, setFile] = useState<File | null>(null)
+  const [rpass, setRpass] = useState('')
+  const [rbusy, setRbusy] = useState(false)
+  const [rerr, setRerr] = useState('')
+  const [restored, setRestored] = useState<{ createdAt: string; hostname: string; version: string; apps: string[] } | null>(null)
+
+  const download = async () => {
+    setBusy(true)
+    setErr('')
+    setOk(false)
+    try {
+      const r = await api.raw('POST', '/system/backup', { passphrase: pass })
+      const blob = await r.blob()
+      const m = /filename="?([^";]+)"?/.exec(r.headers.get('Content-Disposition') ?? '')
+      const name = m?.[1] ?? `oraos-backup-${new Date().toISOString().slice(0, 10)}.oraosbak`
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10000)
+      setOk(true)
+      setPass('')
+      setPass2('')
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const restore = async () => {
+    if (!file) return
+    setRbusy(true)
+    setRerr('')
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('passphrase', rpass)
+      const r = await api.raw('POST', '/system/restore', fd)
+      setRestored((await r.json()) as { createdAt: string; hostname: string; version: string; apps: string[] })
+      setRpass('')
+    } catch (e) {
+      setRerr(errorText(e))
+    } finally {
+      setRbusy(false)
+    }
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card title={t('Einstellungen sichern', 'Back up settings')} icon="download">
+        <div className="space-y-4">
+          <p className="text-sm text-stone-600 dark:text-stone-400">
+            {t('Lädt eine verschlüsselte Datei mit allen Einstellungen herunter: Benutzer, Freigaben, Apps, Benachrichtigungen. Deine Dateien selbst sind nicht enthalten – die bleiben auf den Festplatten.', 'Downloads an encrypted file with all settings: users, shares, apps, notifications. Your files themselves are not included – they stay on the disks.')}
+          </p>
+          <TextField label={t('Passwort für die Sicherung', 'Backup password')} type="password" autoComplete="new-password" hint={t('Mindestens 8 Zeichen. Ohne dieses Passwort lässt sich die Sicherung nicht öffnen – gut aufheben!', 'At least 8 characters. The backup cannot be opened without it – keep it safe!')} value={pass} onChange={(e) => setPass(e.target.value)} />
+          <TextField label={t('Passwort wiederholen', 'Repeat password')} type="password" autoComplete="new-password" value={pass2} error={pass2 && pass2 !== pass ? t('Die Passwörter stimmen nicht überein.', 'Passwords do not match.') : undefined} onChange={(e) => setPass2(e.target.value)} />
+          {ok && <Alert tone="ok">{t('Sicherung heruntergeladen. Lege sie an einem sicheren Ort ab, z. B. auf einem USB-Stick.', 'Backup downloaded. Store it somewhere safe, e.g. on a USB stick.')}</Alert>}
+          <ErrorText error={err} />
+          <Button variant="primary" icon="download" busy={busy} disabled={pass.length < 8 || pass !== pass2} onClick={() => void download()}>
+            {t('Sicherung herunterladen', 'Download backup')}
+          </Button>
+        </div>
+      </Card>
+      <Card title={t('Sicherung wiederherstellen', 'Restore backup')} icon="upload">
+        {restored ? (
+          <Alert tone="ok" title={t('Sicherung geprüft', 'Backup verified')}>
+            <p>
+              {t(`Gerät „${restored.hostname}“, Version ${restored.version}, erstellt ${dateTime(restored.createdAt, lang)}.`, `Device “${restored.hostname}”, version ${restored.version}, created ${dateTime(restored.createdAt, lang)}.`)}
+            </p>
+            {restored.apps.length > 0 && <p>{t('Apps:', 'Apps:')} {restored.apps.join(', ')}</p>}
+            <p className="mt-2">{t('oraOS startet jetzt neu und übernimmt die Einstellungen. Melde dich danach mit den Zugangsdaten aus der Sicherung an.', 'oraOS now restarts and applies the settings. Afterwards sign in with the credentials from the backup.')}</p>
+          </Alert>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-sm text-stone-600 dark:text-stone-400">{t('Ersetzt alle aktuellen Einstellungen durch die aus der Sicherung. Dateien auf den Festplatten bleiben unverändert.', 'Replaces all current settings with those from the backup. Files on the disks stay unchanged.')}</p>
+            <Field label={t('Sicherungsdatei (.oraosbak)', 'Backup file (.oraosbak)')} htmlFor="restore-file">
+              <Input id="restore-file" type="file" accept=".oraosbak,application/octet-stream" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            </Field>
+            <TextField label={t('Passwort der Sicherung', 'Backup password')} type="password" autoComplete="off" value={rpass} onChange={(e) => setRpass(e.target.value)} />
+            <ErrorText error={rerr} />
+            <Button variant="danger" icon="upload" busy={rbusy} disabled={!file || rpass === ''} onClick={() => void restore()}>
+              {t('Wiederherstellen', 'Restore')}
+            </Button>
+          </div>
+        )}
+      </Card>
+    </div>
+  )
+}

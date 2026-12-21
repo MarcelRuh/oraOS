@@ -19,6 +19,7 @@ import { AppsPage } from './pages/Apps'
 import { FilesPage } from './pages/Files'
 import { NotificationsPage } from './pages/Notifications'
 import { SystemPage } from './pages/System'
+import { BackupPage } from './pages/Backup'
 import { MePage } from './pages/Me'
 
 type Boot = { kind: 'loading' } | { kind: 'offline' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'ready'; session: S['Session'] }
@@ -141,6 +142,8 @@ function pageFor(path: string, isAdmin: boolean) {
         return <FilesPage />
       case '/notifications':
         return <NotificationsPage />
+      case '/backup':
+        return <BackupPage />
       case '/system':
         return <SystemPage />
     }

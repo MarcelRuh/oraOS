@@ -1,4 +1,4 @@
-// „Sicherung“ im App-Store: Zeitplan (Ordner, Uhrzeit, Aufbewahrung),
+// Bereich „App-Daten“ im Programm „Sicherung“: Zeitplan (Ordner, Uhrzeit, Aufbewahrung),
 // Discord-Benachrichtigung und die vorhandenen Sicherungen mit
 // Wiederherstellen/Löschen. Die Webhook-Adresse kommt nie zurück in die
 // Oberfläche – sichtbar ist nur, ob eine gespeichert ist.
