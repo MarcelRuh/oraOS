@@ -37,6 +37,8 @@ vfs=$(testparm -s --parameter-name='vfs objects' --section-name=global $smb 2>/d
 grep -q fruit <<<"$vfs" || fail "fruit-Einstellungen nicht aktiv"
 test -f /etc/apt/apt.conf.d/21oraos-auto-upgrades || fail "Auto-Upgrades fehlen"
 test -f /etc/avahi/services/oraos.service || fail "Avahi-Dienst fehlt"
+test -f /usr/lib/sysctl.d/90-oraos-console.conf || fail "Konsolen-Loglevel fehlt"
+[ "$(readlink /etc/systemd/system-generators/systemd-ssh-generator)" = /dev/null ] || fail "ssh-Generator nicht abgeschaltet"
 dpkg-query -W -f='${Conffiles}\n' oraos | grep -q /etc/samba/oraos-global.conf || fail "conffiles unvollständig"
 
 step "Erneute Installation verdoppelt nichts"

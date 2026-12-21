@@ -60,6 +60,7 @@ func TestInstallerCode(t *testing.T) {
 }
 
 func TestInstallerIssueText(t *testing.T) {
+	noNIC(t, "")
 	fp := strings.Repeat("AB:", 31) + "AB" // 95 Zeichen wie tlsutil.Fingerprint
 	s := installerIssueText("ABCD-2345", fp, 443)
 	for _, want := range []string{"oraOS-Installer", "https://\\4\n", "Zugangscode: ABCD-2345", fp[:48] + "\n", fp[48:] + "\n"} {

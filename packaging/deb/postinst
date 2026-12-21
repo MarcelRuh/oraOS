@@ -46,6 +46,8 @@ configure)
 		echo "oraos: Hinweis – orad.service konnte nicht aktiviert werden." >&2
 
 	if [ -d /run/systemd/system ]; then
+		# Konsolen-Loglevel sofort übernehmen (sonst erst nach dem Neustart).
+		sysctl -q -p /usr/lib/sysctl.d/90-oraos-console.conf >/dev/null 2>&1 || true
 		systemctl daemon-reload
 		systemctl try-reload-or-restart smbd.service >/dev/null 2>&1 || true
 		systemctl try-reload-or-restart avahi-daemon.service >/dev/null 2>&1 || true

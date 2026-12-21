@@ -59,6 +59,14 @@ install -D -m 0644 "$repo/packaging/apt/21oraos-auto-upgrades"   "$root/etc/apt/
 # Weboberfläche im Heimnetz bekannt machen (Avahi/Bonjour).
 install -D -m 0644 "$repo/packaging/avahi/oraos.service"         "$root/etc/avahi/services/oraos.service"
 
+# Konsole: nur kritische Kernel-Meldungen über der Anmeldung.
+install -D -m 0644 "$repo/packaging/sysctl/90-oraos-console.conf" "$root/usr/lib/sysctl.d/90-oraos-console.conf"
+# systemd-ssh-generator (SSH über AF_VSOCK, nur in VMs sinnvoll) abschalten:
+# Auf echter Hardware meldet er bei jedem „daemon-reload“ (Docker, Updates)
+# „Failed to query local AF_VSOCK CID“ auf der Konsole. Normales ssh bleibt.
+install -d -m 0755 "$root/etc/systemd/system-generators"
+ln -s /dev/null "$root/etc/systemd/system-generators/systemd-ssh-generator"
+
 install -d -m 0755 "$root/DEBIAN"
 for script in postinst prerm postrm; do
 	install -m 0755 "$here/$script" "$root/DEBIAN/$script"
