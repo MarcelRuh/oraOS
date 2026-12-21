@@ -14,7 +14,7 @@ import { Alert, Badge, Bar, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
 import { Icon, type IconName } from '../components/icons'
 import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
-import { HISTORY, hottest, memPercent, nics, useLiveStats, type Live, type Sample } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, nics, useLiveStats, type Live, type Sample } from '../lib/liveStats'
 
 type T = (de: string, en: string) => string
 /* ---------------------------------------------------------------- Bausteine */
@@ -98,6 +98,8 @@ function Hero({ live }: { live: Live }) {
   const now = useNow()
   const info = useApi<S['SystemInfo']>('/system/info')
   const { s, hist, beat, health } = live
+  // CPU-Kachel und Verlauf färben nur nach Systemlast – ein Pool-Problem steht in der Pille.
+  const load = health.reason === 'pool' ? sysHealth(s, hist).level : health.level
   const net = hist[hist.length - 1] ?? { rx: 0, tx: 0 }
   const temp = s ? hottest(s) : undefined
   return (
@@ -139,7 +141,7 @@ function Hero({ live }: { live: Live }) {
             label={t('Prozessor', 'CPU')}
             value={s ? `${Math.round(s.cpuPercent)} %` : '–'}
             sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : undefined}
-            accent={accent[health.level]}
+            accent={accent[load]}
           />
           <Stat
             label={t('Arbeitsspeicher', 'Memory')}
@@ -156,7 +158,7 @@ function Hero({ live }: { live: Live }) {
       </div>
 
       <div className="relative mt-1 h-20 sm:h-24">
-        <Pulse hist={hist} level={health.level} beat={beat} className="absolute inset-0 size-full" />
+        <Pulse hist={hist} level={load} beat={beat} className="absolute inset-0 size-full" />
         <span className="absolute bottom-2 left-5 text-[11px] font-medium text-stone-500 sm:left-7 dark:text-stone-400">
           {t('CPU · letzte 80 s', 'CPU · last 80 s')}
         </span>

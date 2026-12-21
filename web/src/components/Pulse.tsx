@@ -101,6 +101,8 @@ export function healthLabel(h: Health, t: T): string {
   if (h.level === 'ok') return t('Alles im grünen Bereich', 'All systems normal')
   const crit = h.level === 'crit'
   switch (h.reason) {
+    case 'pool':
+      return crit ? t(`Speicher „${h.pool}“ ausgefallen`, `Pool “${h.pool}” failed`) : t(`Speicher „${h.pool}“ eingeschränkt`, `Pool “${h.pool}” degraded`)
     case 'mem':
       return crit ? t('Arbeitsspeicher voll', 'Memory full') : t('Arbeitsspeicher fast voll', 'Memory almost full')
     case 'temp':

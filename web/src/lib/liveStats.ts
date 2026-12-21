@@ -2,14 +2,15 @@
 // Verlauf und Herzschlag beim Seitenwechsel erhalten bleiben. Erster Stand per
 // API, danach alle 2 s über den Ereignis-Kanal (stats).
 import { useSyncExternalStore } from 'react'
-import { api, errorText, type S } from '../api/client'
+import { ApiError, api, errorText, type S } from '../api/client'
 import { onEvent } from './events'
 
 export type Stats = S['SystemStats']
 export type Sample = { cpu: number; rx: number; tx: number }
 export type Level = 'ok' | 'warn' | 'crit'
-export type Health = { level: Level; reason?: 'cpu' | 'mem' | 'temp' }
-export type Live = { s?: Stats; hist: Sample[]; beat: number; health: Health; error: string }
+export type Health = { level: Level; reason?: 'cpu' | 'mem' | 'temp' | 'pool'; pool?: string }
+export type PoolState = { name: string; health: string }
+export type Live = { s?: Stats; hist: Sample[]; beat: number; health: Health; error: string; pools: PoolState[] }
 
 // so viele Messpunkte zeigen Puls und Netzwerk-Verlauf
 export const HISTORY = 40
@@ -36,9 +37,29 @@ function grade(v: number | undefined, warn: number, crit: number): Level {
   return v >= warn ? 'warn' : 'ok'
 }
 
-// health fasst CPU (Mittel der letzten Messungen), RAM und Temperatur zu einem Zustand zusammen.
-export function health(s: Stats | undefined, hist: Sample[]): Health {
-  if (!s) return { level: 'ok' }
+// Speicher-Pools: eingeschränkt (ein Laufwerk fehlt) ist eine Warnung, ausgefallen kritisch.
+function poolLevel(h: string): Level {
+  switch (h.toUpperCase()) {
+    case 'DEGRADED':
+      return 'warn'
+    case 'FAULTED':
+    case 'UNAVAIL':
+    case 'REMOVED':
+      return 'crit'
+    default:
+      return 'ok'
+  }
+}
+
+// health fasst CPU (Mittel der letzten Messungen), RAM, Temperatur und Speicher-Pools zu einem Zustand zusammen.
+// Bei gleicher Stufe gewinnt der Pool – ein fehlendes Laufwerk ist wichtiger als kurze Last.
+export function health(s: Stats | undefined, hist: Sample[], pools: PoolState[] = []): Health {
+  let worst: Health = { level: 'ok' }
+  for (const p of pools) {
+    const level = poolLevel(p.health)
+    if (rank[level] > rank[worst.level]) worst = { level, reason: 'pool', pool: p.name }
+  }
+  if (!s) return worst
   const recent = hist.slice(-3)
   const cpu = recent.length ? recent.reduce((a, x) => a + x.cpu, 0) / recent.length : s.cpuPercent
   const checks: [NonNullable<Health['reason']>, Level][] = [
@@ -46,19 +67,21 @@ export function health(s: Stats | undefined, hist: Sample[]): Health {
     ['mem', grade(memPercent(s), 90, 95)],
     ['temp', grade(hottest(s), 80, 90)],
   ]
-  let out: Health = { level: 'ok' }
+  let out: Health = worst
   for (const [reason, level] of checks) if (rank[level] > rank[out.level]) out = { level, reason }
   return out
 }
 
-let state: Live = { hist: [], beat: 0, health: { level: 'ok' }, error: '' }
+let state: Live = { hist: [], beat: 0, health: { level: 'ok' }, error: '', pools: [] }
 const listeners = new Set<() => void>()
 let off: (() => void) | null = null
+let offPools: (() => void) | null = null
+let poolTimer: ReturnType<typeof setInterval> | undefined
 let loading = false
 
 function set(next: Partial<Live>) {
   const merged = { ...state, ...next }
-  merged.health = health(merged.s, merged.hist)
+  merged.health = health(merged.s, merged.hist, merged.pools)
   state = merged
   for (const l of listeners) l()
 }
@@ -67,8 +90,28 @@ function push(s: Stats, beat: boolean) {
   set({ s, hist: [...state.hist.slice(-(HISTORY - 1)), sample(s)], beat: beat ? state.beat + 1 : state.beat, error: '' })
 }
 
+// Pools lesen (nur Admins dürfen das). Ohne Rechte wird nicht weiter gefragt;
+// andere Fehler lassen den letzten Stand stehen.
+let poolsDenied = false
+function loadPools() {
+  if (poolsDenied) return
+  api
+    .get<{ pools: S['Pool'][] }>('/pools')
+    .then((r) => set({ pools: (r.pools ?? []).map((p) => ({ name: p.name, health: p.health })) }))
+    .catch((e: unknown) => {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        poolsDenied = true
+        set({ pools: [] })
+      }
+    })
+}
+
 function start() {
   off = onEvent(['stats'], (m) => push(m.data as Stats, true))
+  poolsDenied = false
+  loadPools()
+  offPools = onEvent(['pool.changed', 'disks.changed', 'ws.open'], loadPools)
+  poolTimer = setInterval(loadPools, 60_000)
   if (state.s || loading) return
   loading = true
   api
@@ -90,6 +133,9 @@ function subscribe(fn: () => void) {
     if (listeners.size === 0) {
       off?.()
       off = null
+      offPools?.()
+      offPools = null
+      clearInterval(poolTimer)
     }
   }
 }
