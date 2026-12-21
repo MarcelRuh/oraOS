@@ -18,6 +18,7 @@ import { levelTone } from '../lib/labels'
 import { useLiveStats, type Level } from '../lib/liveStats'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
+import { PowerHost, openPower } from './Power'
 import { PulseDot, healthLabel } from './Pulse'
 import { Logo, Wallpaper } from './Screen'
 import { TileMenu } from './TileMenu'
@@ -166,6 +167,7 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
       )}
       <Dock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} onMenu={setMenu} />
       <MobileDock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} onMenu={setMenu} />
+      <PowerHost />
       <Launcher open={launcher} onClose={() => setLauncher(false)} dock={dock} running={openPaths} onAction={runDock} />
       {menu && sel && (
         <TileMenu
@@ -601,8 +603,12 @@ function ControlCenter() {
           </div>
         </div>
 
-        <div className="flex gap-2 border-t border-stone-900/5 p-3 dark:border-ora-purple/15">
-          <Link to="/me" onClick={hide} className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md text-sm font-semibold hover:bg-stone-900/5 dark:hover:bg-ora-purple/15">
+        <div className="flex flex-wrap gap-2 border-t border-stone-900/5 p-3 dark:border-ora-purple/15">
+          <Link
+            to="/me"
+            onClick={hide}
+            className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap hover:bg-stone-900/5 dark:hover:bg-ora-purple/15"
+          >
             <Icon name="key" className="size-4" />
             {t('Mein Konto', 'My account')}
           </Link>
@@ -612,11 +618,24 @@ function ControlCenter() {
               hide()
               void logout()
             }}
-            className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md text-sm font-semibold text-brand-700 hover:bg-brand-500/10 dark:text-brand-300"
+            className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap text-brand-700 hover:bg-brand-500/10 dark:text-brand-300"
           >
             <Icon name="logout" className="size-4" />
             {t('Abmelden', 'Sign out')}
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                hide()
+                openPower()
+              }}
+              className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap hover:bg-stone-900/5 dark:hover:bg-ora-purple/15"
+            >
+              <Icon name="power" className="size-4" />
+              {t('Ein/Aus', 'Power')}
+            </button>
+          )}
         </div>
       </div>
     </>
@@ -857,7 +876,7 @@ function LauncherBody({
   onMenuDismiss: () => void
 }) {
   const { t } = usePrefs()
-  const { logout } = useSession()
+  const { logout, isAdmin } = useSession()
   const [q, setQ] = useState('')
   const [menu, setMenu] = useState<DockMenuState | null>(null)
   const now = useNow()
@@ -951,6 +970,19 @@ function LauncherBody({
             <Icon name="logout" className="size-4" />
             {t('Abmelden', 'Sign out')}
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                done()
+                openPower()
+              }}
+              className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold"
+            >
+              <Icon name="power" className="size-4" />
+              {t('Ein/Aus', 'Power')}
+            </button>
+          )}
         </div>
       </div>
       {menu && sel && (

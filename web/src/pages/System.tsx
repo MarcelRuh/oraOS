@@ -8,7 +8,8 @@ import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, dateTime, duration } from '../lib/format'
 import { NetworkTab } from './Network'
-import { Alert, Badge, Button, Card, CopyText, Details, ErrorText, Field, KV, Loading, Modal, PageHeader, Select, Spinner, Tabs, TextField } from '../components/ui'
+import { openPower } from '../components/Power'
+import { Alert, Badge, Button, Card, CopyText, Details, ErrorText, Field, KV, Loading, PageHeader, Select, Spinner, Tabs, TextField } from '../components/ui'
 
 type Tab = 'device' | 'network' | 'update' | 'audit' | 'about'
 
@@ -169,66 +170,16 @@ function SettingsCard({ info, onSaved }: { info: S['SystemInfo']; onSaved: () =>
 
 function PowerCard() {
   const { t } = usePrefs()
-  const [ask, setAsk] = useState<'reboot' | 'poweroff' | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const [done, setDone] = useState<'reboot' | 'poweroff' | null>(null)
-  const run = async () => {
-    if (!ask) return
-    setBusy(true)
-    setErr('')
-    try {
-      await api.post('/system/power', { action: ask })
-      setDone(ask)
-      setAsk(null)
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
   return (
     <Card title={t('Ein/Aus', 'Power')} icon="power">
-      {done ? (
-        <Alert tone="info" title={done === 'reboot' ? t('oraOS startet neu …', 'oraOS is restarting …') : t('oraOS wird ausgeschaltet …', 'oraOS is shutting down …')}>
-          {done === 'reboot'
-            ? t('Lade die Seite in ein bis zwei Minuten neu.', 'Reload the page in a minute or two.')
-            : t('Du kannst das Gerät vom Strom trennen, sobald es aus ist.', 'You can unplug the device once it is off.')}
-        </Alert>
-      ) : (
-        <div className="flex flex-wrap gap-3">
-          <Button icon="refresh" onClick={() => setAsk('reboot')}>
-            {t('Neu starten', 'Restart')}
-          </Button>
-          <Button variant="danger" icon="power" onClick={() => setAsk('poweroff')}>
-            {t('Ausschalten', 'Shut down')}
-          </Button>
-        </div>
-      )}
-      <Modal
-        open={!!ask}
-        onClose={() => setAsk(null)}
-        title={ask === 'reboot' ? t('Jetzt neu starten?', 'Restart now?') : t('Jetzt ausschalten?', 'Shut down now?')}
-        footer={
-          <>
-            <Button onClick={() => setAsk(null)}>{t('Abbrechen', 'Cancel')}</Button>
-            <Button variant={ask === 'poweroff' ? 'danger' : 'primary'} busy={busy} onClick={() => void run()}>
-              {ask === 'reboot' ? t('Neu starten', 'Restart') : t('Ausschalten', 'Shut down')}
-            </Button>
-          </>
-        }
-      >
-        <p>
-          {t(
-            'Freigaben und Apps sind währenddessen nicht erreichbar. Laufende Kopiervorgänge werden abgebrochen.',
-            'Shares and apps are unavailable meanwhile. Running copy jobs will be interrupted.',
-          )}
-        </p>
-        {ask === 'poweroff' && (
-          <p className="text-sm text-stone-500">{t('Zum Wiedereinschalten musst du den Knopf am Gerät drücken.', 'To turn it back on you need to press the button on the device.')}</p>
-        )}
-        <ErrorText error={err} />
-      </Modal>
+      <div className="flex flex-wrap gap-3">
+        <Button icon="refresh" onClick={() => openPower('reboot')}>
+          {t('Neu starten', 'Restart')}
+        </Button>
+        <Button variant="danger" icon="power" onClick={() => openPower('poweroff')}>
+          {t('Ausschalten', 'Shut down')}
+        </Button>
+      </div>
     </Card>
   )
 }

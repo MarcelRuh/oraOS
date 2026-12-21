@@ -54,6 +54,10 @@ var backupNameRe = regexp.MustCompile(`^[a-z0-9-]+-\d{8}-\d{6}(-\d+)?\.tar\.gz$`
 // Sicherung kommen. Andere Namen werden beim Wiederherstellen abgelehnt.
 var backupProjectFiles = []string{"compose.yaml", ".env", originalCompose, originalEnv, overrideFile}
 
+// ProjectFiles nennt die Projektdateien einer App, die gesichert werden
+// (auch für die Sicherung der Einstellungen im Paket system).
+func ProjectFiles() []string { return append([]string{}, backupProjectFiles...) }
+
 func noProgress(float64, string) {}
 
 // BackupManifest beschreibt eine Sicherung.

@@ -10,11 +10,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"oraos/internal/apps"
 	"oraos/internal/auth"
 	"oraos/internal/fakesys"
 	"oraos/internal/plans"
@@ -318,6 +320,9 @@ func TestBackupRestore(t *testing.T) {
 	write(t, dir, "secret.key", strings.Repeat("k", 32))
 	write(t, dir, "apps/jellyfin/compose.yaml", "services: {}\n")
 	write(t, dir, "apps/jellyfin/.env", "A=1\n")
+	write(t, dir, "apps/jellyfin/.oraos-original.yaml", "services: {original: true}\n")
+	write(t, dir, "apps/jellyfin/.oraos-changes.json", `{"ports":[]}`)
+	write(t, dir, "apps/jellyfin/run.sh", "geheim")
 	write(t, dir, "apps/Bad Name/compose.yaml", "x")
 	if err := s.Store.SetSetting(ctx, "marker", "vorher"); err != nil {
 		t.Fatal(err)
@@ -335,6 +340,22 @@ func TestBackupRestore(t *testing.T) {
 	}
 	if strings.Contains(string(data), "services: {}") {
 		t.Fatal("Sicherung nicht verschlüsselt")
+	}
+	plain, err := open("sicherung-123", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, files, err := unpack(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"apps/jellyfin/compose.yaml", "apps/jellyfin/.env", "apps/jellyfin/.oraos-original.yaml", "apps/jellyfin/.oraos-changes.json"} {
+		if _, ok := files[n]; !ok {
+			t.Errorf("%s fehlt in der Sicherung", n)
+		}
+	}
+	if _, ok := files["apps/jellyfin/run.sh"]; ok {
+		t.Error("fremde Datei in der Sicherung")
 	}
 
 	if _, err := b.Restore(ctx, admin, data, "falsch-falsch"); status(err) != 400 {
@@ -356,6 +377,8 @@ func TestBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, dir, "apps/jellyfin/compose.yaml", "services: {geändert: true}\n")
+	write(t, dir, "apps/jellyfin/.oraos-original.yaml", "services: {neu: true}\n")
+	write(t, dir, "apps/jellyfin/.oraos-original.env", "NEU=1\n")
 	man, err := b.Restore(ctx, admin, data, "sicherung-123")
 	if err != nil {
 		t.Fatal(err)
@@ -381,8 +404,22 @@ func TestBackupRestore(t *testing.T) {
 	if v, _, _ := st.Setting(ctx, "marker"); v != "vorher" {
 		t.Fatalf("marker = %q", v)
 	}
-	if c, _ := os.ReadFile(filepath.Join(dir, "apps/jellyfin/compose.yaml")); string(c) != "services: {}\n" {
-		t.Fatalf("compose = %q", c)
+	for fn, want := range map[string]string{
+		"compose.yaml":         "services: {}\n",
+		".env":                 "A=1\n",
+		".oraos-original.yaml": "services: {original: true}\n",
+		".oraos-changes.json":  `{"ports":[]}`,
+	} {
+		if c, _ := os.ReadFile(filepath.Join(dir, "apps/jellyfin", fn)); string(c) != want {
+			t.Fatalf("%s = %q", fn, c)
+		}
+	}
+	// Nach der Sicherung angelegte Projektdateien werden beiseitegelegt.
+	if _, err := os.Stat(filepath.Join(dir, "apps/jellyfin/.oraos-original.env")); err == nil {
+		t.Fatal("neues .oraos-original.env nicht beiseitegelegt")
+	}
+	if moved, _ := filepath.Glob(filepath.Join(dir, "before-restore-*", "apps/jellyfin/.oraos-original.env")); len(moved) != 1 {
+		t.Fatalf("beiseitegelegt: %v", moved)
 	}
 	olds, _ := filepath.Glob(filepath.Join(dir, "before-restore-*", store.FileName))
 	if len(olds) != 1 {
@@ -396,13 +433,24 @@ func TestBackupRestore(t *testing.T) {
 	}
 }
 
+// Die Sicherung der Einstellungen nimmt dieselben Projektdateien mit wie
+// die Sicherung einer einzelnen App.
+func TestAppFilesMatchAppBackup(t *testing.T) {
+	got, want := slices.Clone(appFiles), apps.ProjectFiles()
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("appFiles = %v, apps.ProjectFiles = %v", got, want)
+	}
+}
+
 func TestUnpackRejectsBadNames(t *testing.T) {
 	for _, n := range []string{"../etc/passwd", "apps/x/compose.yaml", "apps/jellyfin/../../x", "apps/jellyfin/run.sh", "/abs"} {
 		if allowedEntry(n) {
 			t.Errorf("%q erlaubt", n)
 		}
 	}
-	for _, n := range []string{"manifest.json", "oraos.db", "secret.key", "apps/jellyfin/compose.yaml", "apps/my-app/.env"} {
+	for _, n := range []string{"manifest.json", "oraos.db", "secret.key", "apps/jellyfin/compose.yaml", "apps/my-app/.env", "apps/my-app/.oraos-original.yaml", "apps/my-app/.oraos-original.env", "apps/my-app/.oraos-changes.json"} {
 		if !allowedEntry(n) {
 			t.Errorf("%q abgelehnt", n)
 		}

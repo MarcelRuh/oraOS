@@ -37,7 +37,9 @@ import (
 //
 // Der Kopf ist als zusätzliche Daten (AAD) in die Verschlüsselung
 // eingebunden. Inhalt des tar.gz: manifest.json, oraos.db (konsistente
-// Kopie per VACUUM INTO), secret.key und apps/<id>/{compose.yaml,.env}.
+// Kopie per VACUUM INTO), secret.key und je App die Projektdateien aus
+// appFiles (Compose-Datei, .env, die Originale aus dem Editor und die
+// Änderungen aus dem Formular).
 const (
 	backupMagic   = "ORAOSBK1"
 	headerLen     = 8 + 16 + 4 + 4 + 1 + 12
@@ -76,6 +78,11 @@ type Backups struct {
 }
 
 var appIDRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
+
+// appFiles sind die Projektdateien einer App in DataDir/apps/<id>/, die in
+// die Sicherung kommen (Namen wie im Paket apps). Ältere Sicherungen
+// enthalten nur compose.yaml und .env.
+var appFiles = []string{"compose.yaml", ".env", ".oraos-original.yaml", ".oraos-original.env", ".oraos-changes.json"}
 
 func (b *Backups) appsDir() string { return filepath.Join(b.DataDir, "apps") }
 
@@ -133,7 +140,7 @@ func (b *Backups) Create(ctx context.Context, a plans.Actor, passphrase string) 
 			continue
 		}
 		found := false
-		for _, fn := range []string{"compose.yaml", ".env"} {
+		for _, fn := range appFiles {
 			p := filepath.Join(b.appsDir(), e.Name(), fn)
 			fi, err := os.Lstat(p)
 			if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxAppFile {
@@ -296,8 +303,7 @@ func allowedEntry(name string) bool {
 		return false
 	}
 	parts := strings.Split(name, "/")
-	return len(parts) == 3 && parts[0] == "apps" && appIDRe.MatchString(parts[1]) &&
-		(parts[2] == "compose.yaml" || parts[2] == ".env")
+	return len(parts) == 3 && parts[0] == "apps" && appIDRe.MatchString(parts[1]) && slices.Contains(appFiles, parts[2])
 }
 
 // Restore prüft eine Sicherung und legt sie für den nächsten Start bereit.
@@ -413,15 +419,20 @@ func ApplyPendingRestore(dataDir string) (bool, error) {
 		if err := os.MkdirAll(dst, 0o700); err != nil {
 			return false, err
 		}
-		for _, fn := range []string{"compose.yaml", ".env"} {
+		// Alle Projektdateien der App kommen aus der Sicherung. Was dort
+		// fehlt (z. B. ein später angelegtes Original aus dem Editor), wird
+		// mit den übrigen alten Dateien beiseitegelegt, damit nichts Altes
+		// zur Compose-Datei aus der Sicherung gemischt wird.
+		for _, fn := range appFiles {
 			from := filepath.Join(src, "apps", e.Name(), fn)
-			if _, err := os.Stat(from); err != nil {
-				continue
-			}
+			_, ferr := os.Stat(from)
 			to := filepath.Join(dst, fn)
-			if _, err := os.Stat(to); err == nil {
+			if _, err := os.Lstat(to); err == nil {
 				_ = os.MkdirAll(filepath.Join(old, "apps", e.Name()), 0o700)
 				_ = os.Rename(to, filepath.Join(old, "apps", e.Name(), fn))
+			}
+			if ferr != nil {
+				continue
 			}
 			if err := os.Rename(from, to); err != nil {
 				return false, err
