@@ -9,11 +9,11 @@ import { usePrefs } from '../lib/prefs'
 import { navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
-import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Tabs, TextArea, TextField, Toggle } from '../components/ui'
+import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Tabs, TextArea, TextField } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { JobProgress } from '../components/JobProgress'
-import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
+import { AppRemoveModal } from '../components/AppRemove'
 import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
 
@@ -541,7 +541,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
       {logs && <LogsModal app={logs} onClose={() => setLogs(null)} />}
       {edit && <EditModal app={edit} onClose={() => setEdit(null)} onDone={reload} />}
       {remove && (
-        <RemoveModal
+        <AppRemoveModal
           app={remove}
           onClose={() => setRemove(null)}
           onJob={(id) => {
@@ -581,66 +581,6 @@ function LogsModal({ app, onClose }: { app: S['App']; onClose: () => void }) {
           {logs.data.lines.length ? logs.data.lines.join('\n') : t('(noch keine Einträge)', '(no entries yet)')}
         </pre>
       )}
-    </Modal>
-  )
-}
-
-function RemoveModal({ app, onClose, onJob, onDone }: { app: S['App']; onClose: () => void; onJob: (id: string) => void; onDone: () => void }) {
-  const { t } = usePrefs()
-  const [deleteData, setDeleteData] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const plan = usePlan()
-  const run = async () => {
-    if (deleteData) {
-      await plan.start(t(`${app.name} samt Daten entfernen`, `Remove ${app.name} including data`), { action: 'app.remove', appRemove: { id: app.id, deleteData: true } })
-      return
-    }
-    setBusy(true)
-    setErr('')
-    try {
-      const r = await api.del<S['JobStarted']>(`/apps/${enc(app.id)}`)
-      onJob(r.jobId)
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  if (plan.preview)
-    return (
-      <ConfirmPlan
-        preview={plan.preview}
-        title={plan.title}
-        onClose={() => {
-          plan.clear()
-          onClose()
-        }}
-        onDone={onDone}
-      />
-    )
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={t(`${app.name} entfernen?`, `Remove ${app.name}?`)}
-      footer={
-        <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-          <Button variant="danger" busy={busy || plan.busy} onClick={() => void run()}>
-            {deleteData ? t('Weiter', 'Next') : t('Entfernen', 'Remove')}
-          </Button>
-        </>
-      }
-    >
-      <p>{t('Die App wird gestoppt und entfernt.', 'The app is stopped and removed.')}</p>
-      <Toggle
-        checked={deleteData}
-        onChange={setDeleteData}
-        label={t('Auch alle Daten der App löschen', 'Also delete all app data')}
-        hint={deleteData ? t('Achtung: Das kann nicht rückgängig gemacht werden. Im nächsten Schritt musst du es bestätigen.', 'Warning: this cannot be undone. You must confirm it in the next step.') : t('Ohne Haken bleiben die Daten erhalten – bei einer Neuinstallation ist alles wieder da.', 'Unchecked, the data is kept – everything is back if you reinstall.')}
-      />
-      <ErrorText error={err || plan.error} />
     </Modal>
   )
 }

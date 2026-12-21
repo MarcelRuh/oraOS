@@ -3,13 +3,16 @@
 // pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
 // Dazu kommen eigene Links (/home/links, Kachel-Schlüssel "link:<id>"), die jeder
 // Benutzer über „App hinzufügen“ → „Link hinzufügen“ anlegt.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
-import { Link } from '../lib/router'
+import { Link, navigate } from '../lib/router'
+import { TileMenu, type TileMenuItem } from './TileMenu'
+import { AppRemoveModal } from './AppRemove'
+import { JobProgress } from './JobProgress'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
 import { Alert, Button, ErrorText, Modal, TextField, cx } from './ui'
@@ -126,6 +129,12 @@ export function Launchpad() {
   const [adder, setAdder] = useState<null | { step: 'choose' } | { step: 'link'; id?: string; name: string; url: string }>(null)
   const [linkErr, setLinkErr] = useState('')
   const [linkBusy, setLinkBusy] = useState(false)
+  // Kontextmenü (Rechtsklick / „⋯“) und was daraus folgt.
+  const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null)
+  const menuFrom = useRef<HTMLElement | null>(null)
+  const [confirmLink, setConfirmLink] = useState<S['HomeLink'] | null>(null)
+  const [removeApp, setRemoveApp] = useState<S['App'] | null>(null)
+  const [job, setJob] = useState<{ id: string; title: string } | null>(null)
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, tile: hashColor(a.name), app: a }))
@@ -149,15 +158,17 @@ export function Launchpad() {
     setLinkErr('')
     setAdder({ step: 'link', id: l.id, name: l.name, url: l.url })
   }
-  const saveLinks = async (next: S['HomeLink'][]) => {
+  const saveLinks = async (next: S['HomeLink'][]): Promise<boolean> => {
     setLinkBusy(true)
     setLinkErr('')
     try {
       await api.put<S['HomeLinks']>('/home/links', { links: next })
       await links.reload()
       setAdder(null)
+      return true
     } catch (e) {
       setLinkErr(errorText(e))
+      return false
     } finally {
       setLinkBusy(false)
     }
@@ -172,7 +183,15 @@ export function Launchpad() {
     const next = adder.id ? cur.map((l) => (l.id === adder.id ? { ...l, name, url } : l)) : [...cur, { id: newLinkId(), name, url }]
     void saveLinks(next)
   }
-  const removeLink = (id: string) => void saveLinks((links.data?.links ?? []).filter((l) => l.id !== id))
+  const removeLink = (id: string) => saveLinks((links.data?.links ?? []).filter((l) => l.id !== id))
+  const confirmRemoveLink = async () => {
+    if (!confirmLink) return
+    const name = confirmLink.name
+    if (await removeLink(confirmLink.id)) {
+      setConfirmLink(null)
+      setLive(t(`„${name}“ entfernt.`, `“${name}” removed.`))
+    }
+  }
 
   /* ------------------------------------------------------------ Refs */
   const ulRef = useRef<HTMLUListElement>(null)
@@ -385,7 +404,7 @@ export function Launchpad() {
     if (focusKey.current) {
       const k = focusKey.current
       focusKey.current = null
-      liOf(k)?.querySelector<HTMLElement>(':scope > button')?.focus()
+      liOf(k)?.querySelector<HTMLElement>(':scope > a, :scope > button')?.focus()
     }
     if (focusArrange.current) {
       focusArrange.current = false
@@ -394,11 +413,12 @@ export function Launchpad() {
   })
 
   /* ------------------------------------------------------------ Aktionen */
-  const startArrange = (fromButton: boolean) => {
+  // focus: welche Kachel danach den Fokus bekommt (null = keine, z. B. beim langen Drücken).
+  const startArrange = (focus: string | null) => {
     if (locked) return
     snapshot()
     setArranging(true)
-    if (fromButton) focusKey.current = ordered[0]?.key ?? null
+    focusKey.current = focus
     setLive(t('Anordnen aktiv. Ziehe Kacheln oder nutze die Pfeiltasten.', 'Arranging. Drag tiles or use the arrow keys.'))
   }
 
@@ -474,7 +494,7 @@ export function Launchpad() {
       p.timer = 0
       suppressClick.current = true
       navigator.vibrate?.(10)
-      startArrange(false)
+      startArrange(null)
     }, 550)
   }
   const onPressMove = (e: PointerEvent<HTMLElement>) => {
@@ -488,17 +508,106 @@ export function Launchpad() {
     window.clearTimeout(press.current.timer)
     press.current.timer = 0
   }
-  const pressProps = {
+  /* ------------------------------------------------------------ Kontextmenü */
+  // Rechtsklick (Maus) bzw. Kontextmenü-Taste/Umschalt+F10 öffnet das Menü. Auf
+  // Touch bleibt langes Drücken beim Anordnen; dort gibt es den „⋯“-Knopf.
+  const openMenu = (e: MouseEvent<HTMLElement>, key: string) => {
+    e.preventDefault()
+    onPressEnd()
+    if (drag.current.on) return
+    const el = e.currentTarget
+    let x = e.clientX
+    let y = e.clientY
+    if (x === 0 && y === 0) {
+      const r = el.getBoundingClientRect()
+      x = r.left + r.width / 2
+      y = r.top + r.height / 2
+    }
+    menuFrom.current = el
+    setMenu({ key, x, y })
+  }
+  const onTileContext = (e: MouseEvent<HTMLElement>, key: string) => {
+    const pt = (e.nativeEvent as { pointerType?: string }).pointerType
+    if (pt === 'touch' || pt === 'pen' || (pt === undefined && press.current.touch && e.clientX !== 0)) {
+      e.preventDefault()
+      return
+    }
+    openMenu(e, key)
+  }
+  const closeMenu = (refocus: boolean) => {
+    setMenu(null)
+    if (refocus) menuFrom.current?.focus()
+  }
+
+  const menuItems = (it: Item): TileMenuItem[] => {
+    const out: TileMenuItem[] = []
+    const l = it.link
+    const a = it.app
+    const url = l?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
+    if (url) out.push({ id: 'open', label: t('Öffnen', 'Open'), icon: 'external' })
+    if (l) out.push({ id: 'edit', label: t('Bearbeiten', 'Edit'), icon: 'edit' })
+    if (a) out.push({ id: 'manage', label: t('Im App-Store verwalten', 'Manage in App Store'), icon: 'apps' })
+    const i = visible.findIndex((x) => x.key === it.key)
+    if (!arranging) out.push({ id: 'move', label: t('Verschieben', 'Move'), icon: 'grid', sep: true, disabled: locked })
+    out.push(
+      { id: 'first', label: t('An den Anfang', 'Move to start'), icon: 'up', sep: arranging, disabled: locked || i <= 0 },
+      { id: 'last', label: t('Ans Ende', 'Move to end'), icon: 'up', iconClass: 'rotate-180', disabled: locked || i < 0 || i === visible.length - 1 },
+    )
+    if (l) out.push({ id: 'remove', label: t('Entfernen …', 'Remove …'), icon: 'trash', danger: true, sep: true })
+    if (a) out.push({ id: 'uninstall', label: t('Deinstallieren …', 'Uninstall …'), icon: 'trash', danger: true, sep: true, disabled: a.busy })
+    return out
+  }
+
+  const onMenuSelect = (id: string) => {
+    const it = menu ? items.find((x) => x.key === menu.key) : undefined
+    if (!it) return
+    const l = it.link
+    const a = it.app
+    const key = it.key
+    switch (id) {
+      case 'open': {
+        const url = l?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
+        if (url) window.open(url, '_blank', 'noopener,noreferrer')
+        break
+      }
+      case 'edit':
+        if (l) editLink(l)
+        break
+      case 'manage':
+        navigate('/apps?view=installed')
+        break
+      case 'move':
+        startArrange(key)
+        break
+      case 'first':
+        shift(key, 0, key)
+        break
+      case 'last':
+        shift(key, visible.length - 1, key)
+        break
+      case 'remove':
+        if (l) {
+          setLinkErr('')
+          setConfirmLink(l)
+        }
+        break
+      case 'uninstall':
+        if (a) setRemoveApp(a)
+        break
+    }
+  }
+
+  const menuItem = menu ? items.find((i) => i.key === menu.key) : undefined
+
+  const pressProps = (key: string) => ({
     draggable: false,
     onPointerDown: onPressDown,
     onPointerMove: onPressMove,
     onPointerUp: onPressEnd,
     onPointerCancel: onPressEnd,
     onPointerLeave: onPressEnd,
-    onContextMenu: (e: { preventDefault: () => void }) => {
-      if (press.current.touch) e.preventDefault()
-    },
-  }
+    onContextMenu: (e: MouseEvent<HTMLElement>) => onTileContext(e, key),
+  })
 
   /* ------------------------------------------------------------ Tastatur (Anordnen) */
   const onTileKey = (e: KeyboardEvent<HTMLButtonElement>, key: string) => {
@@ -514,7 +623,13 @@ export function Launchpad() {
     else if (e.key === 'End') j = n - 1
     else return
     e.preventDefault()
-    j = Math.max(0, Math.min(n - 1, j))
+    shift(key, Math.max(0, Math.min(n - 1, j)), key)
+  }
+
+  // shift setzt eine Kachel an Position j (Tastatur und Kontextmenü) und speichert.
+  const shift = (key: string, j: number, focus: string | null) => {
+    const keys = keysRef.current.length ? [...keysRef.current] : ordered.map((i) => i.key)
+    const i = keys.indexOf(key)
     if (i < 0 || j === i) return
     keys.splice(i, 1)
     keys.splice(j, 0, key)
@@ -522,7 +637,7 @@ export function Launchpad() {
     keysRef.current = keys
     setLocal(keys)
     persist(keys)
-    focusKey.current = key
+    focusKey.current = focus
     announce(key, keys)
   }
 
@@ -614,7 +729,7 @@ export function Launchpad() {
           onPointerUp={onDragUp}
           onPointerCancel={onDragUp}
           onKeyDown={(e) => onTileKey(e, it.key)}
-          onContextMenu={(e) => e.preventDefault()}
+          onContextMenu={(e) => onTileContext(e, it.key)}
         >
           {face(it)}
         </button>
@@ -623,7 +738,7 @@ export function Launchpad() {
     const cls = cx(tileCls, 'ora-press')
     if (it.link) {
       return (
-        <a href={it.link.url} target="_blank" rel="noreferrer noopener" title={t(`${it.name} öffnen (neuer Tab) – ${it.link.url}`, `Open ${it.name} (new tab) – ${it.link.url}`)} className={cls} {...pressProps}>
+        <a href={it.link.url} target="_blank" rel="noreferrer noopener" title={t(`${it.name} öffnen (neuer Tab) – ${it.link.url}`, `Open ${it.name} (new tab) – ${it.link.url}`)} className={cls} {...pressProps(it.key)}>
           {face(it)}
         </a>
       )
@@ -634,13 +749,13 @@ export function Launchpad() {
     const upd = a.updateAvailable ? t(' – Update verfügbar', ' – update available') : ''
     if (a.state === 'running' && a.webUrl) {
       return (
-        <a href={a.webUrl} target="_blank" rel="noreferrer" title={t(`${a.name} öffnen (neuer Tab)`, `Open ${a.name} (new tab)`) + upd} className={cls} {...pressProps}>
+        <a href={a.webUrl} target="_blank" rel="noreferrer" title={t(`${a.name} öffnen (neuer Tab)`, `Open ${a.name} (new tab)`) + upd} className={cls} {...pressProps(it.key)}>
           {face(it)}
         </a>
       )
     }
     return (
-      <Link to="/apps?view=installed" title={`${a.name} – ${st.text}${upd}`} className={cls} {...pressProps}>
+      <Link to="/apps?view=installed" title={`${a.name} – ${st.text}${upd}`} className={cls} {...pressProps(it.key)}>
         {face(it)}
       </Link>
     )
@@ -682,7 +797,7 @@ export function Launchpad() {
         </div>
       ) : (
         // Für Tastatur: erscheint erst beim Fokussieren (Maus/Touch: gedrückt halten).
-        <Button id={arrangeId} variant="ghost" size="sm" icon="grid" disabled={locked} onClick={() => startArrange(true)} className="sr-only focus:not-sr-only focus:mb-2">
+        <Button id={arrangeId} variant="ghost" size="sm" icon="grid" disabled={locked} onClick={() => startArrange(ordered[0]?.key ?? null)} className="sr-only focus:not-sr-only focus:mb-2">
           {t('Apps anordnen', 'Arrange apps')}
         </Button>
       )}
@@ -731,15 +846,22 @@ export function Launchpad() {
           {visible.map((it, idx) => (
             <li key={it.key} data-key={it.key} data-name={it.name} className={cx('relative isolate', dragKey === it.key && 'z-20')}>
               {tile(it, idx)}
-              {arranging && it.link && dragKey !== it.key && (
+              {arranging && dragKey !== it.key && (
+                // Beim Anordnen (auch auf Touch): Aktionen über „⋯“ statt Rechtsklick.
                 <button
                   type="button"
-                  onClick={() => it.link && editLink(it.link)}
-                  aria-label={t(`Link „${it.name}“ bearbeiten oder entfernen`, `Edit or remove link “${it.name}”`)}
-                  title={t('Bearbeiten oder entfernen', 'Edit or remove')}
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.key === it.key}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect()
+                    menuFrom.current = e.currentTarget
+                    setMenu({ key: it.key, x: r.left, y: r.bottom + 4 })
+                  }}
+                  aria-label={t(`Aktionen für „${it.name}“`, `Actions for “${it.name}”`)}
+                  title={t('Bearbeiten, verschieben oder entfernen', 'Edit, move or remove')}
                   className="absolute top-0.5 left-0.5 z-10 grid size-8 place-items-center rounded-full bg-ink text-white shadow-lg ring-2 ring-white outline-none hover:bg-brand-600 focus-visible:ring-brand-500 dark:bg-white dark:text-ink dark:ring-ink"
                 >
-                  <Icon name="edit" className="size-4" />
+                  <Icon name="more" className="size-4" />
                 </button>
               )}
             </li>
@@ -771,7 +893,7 @@ export function Launchpad() {
           adder?.step === 'link' ? (
             <>
               {adder.id && (
-                <Button variant="danger" icon="trash" disabled={linkBusy} onClick={() => adder.id && removeLink(adder.id)} className="mr-auto">
+                <Button variant="danger" icon="trash" disabled={linkBusy} onClick={() => adder.id && void removeLink(adder.id)} className="mr-auto">
                   {t('Entfernen', 'Remove')}
                 </Button>
               )}
@@ -845,11 +967,61 @@ export function Launchpad() {
               onChange={(e) => setAdder({ ...adder, url: e.target.value })}
             />
             {adder.id && (
-              <p className="text-xs text-stone-500 dark:text-stone-400">{t('Verschieben: Kachel gedrückt halten und ziehen.', 'To move: press and hold the tile, then drag.')}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400">{t('Verschieben: Kachel gedrückt halten und ziehen – oder Rechtsklick → Verschieben.', 'To move: press and hold the tile, then drag – or right-click → Move.')}</p>
             )}
             <ErrorText error={linkErr} />
           </form>
         )}
+      </Modal>
+
+      {menu && menuItem && (
+        <TileMenu
+          x={menu.x}
+          y={menu.y}
+          title={menuItem.name}
+          subtitle={menuItem.link ? hostOf(menuItem.link.url) : menuItem.app ? appState(menuItem.app.state, t).text : undefined}
+          items={menuItems(menuItem)}
+          onSelect={onMenuSelect}
+          onClose={closeMenu}
+        />
+      )}
+
+      <Modal
+        open={confirmLink !== null}
+        onClose={() => !linkBusy && setConfirmLink(null)}
+        title={t(`„${confirmLink?.name ?? ''}“ entfernen?`, `Remove “${confirmLink?.name ?? ''}”?`)}
+        footer={
+          <>
+            <Button variant="ghost" disabled={linkBusy} onClick={() => setConfirmLink(null)}>
+              {t('Abbrechen', 'Cancel')}
+            </Button>
+            <Button variant="danger" icon="trash" busy={linkBusy} onClick={() => void confirmRemoveLink()}>
+              {t('Entfernen', 'Remove')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-stone-600 dark:text-stone-300">
+          {t('Die Kachel verschwindet von der Startseite. Die Webseite selbst bleibt unberührt.', 'The tile disappears from the home screen. The website itself is not affected.')}
+        </p>
+        {confirmLink && <p className="mt-2 truncate text-xs text-stone-500 dark:text-stone-400">{confirmLink.url}</p>}
+        <ErrorText error={linkErr} />
+      </Modal>
+
+      {removeApp && (
+        <AppRemoveModal
+          app={removeApp}
+          onClose={() => setRemoveApp(null)}
+          onJob={(id) => {
+            const name = removeApp.name
+            setRemoveApp(null)
+            setJob({ id, title: t(`${name} wird entfernt`, `Removing ${name}`) })
+          }}
+          onDone={() => void apps.reload()}
+        />
+      )}
+      <Modal open={!!job} onClose={() => setJob(null)} title={job?.title ?? ''} footer={<Button onClick={() => setJob(null)}>{t('Schließen', 'Close')}</Button>}>
+        {job && <JobProgress jobId={job.id} onDone={() => void apps.reload()} />}
       </Modal>
     </section>
   )
