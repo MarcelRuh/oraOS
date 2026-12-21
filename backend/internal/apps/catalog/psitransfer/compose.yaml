@@ -1,0 +1,17 @@
+services:
+  app:
+    image: psitrax/psitransfer:latest
+    user: "0:0"
+    environment:
+      PSITRANSFER_ADMIN_PASS: ''
+      PSITRANSFER_UPLOAD_PASS: ''
+      PSITRANSFER_REQUIRE_BUCKET_PASSWORD: 'false'
+      PSITRANSFER_MAX_FILE_SIZE: ''
+      PSITRANSFER_MAX_BUCKET_SIZE: ''
+      PSITRANSFER_DEFAULT_RETENTION: '604800'
+      PSITRANSFER_MAX_AGE: '6480000'
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    restart: unless-stopped

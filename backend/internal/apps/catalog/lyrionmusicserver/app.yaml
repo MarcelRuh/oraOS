@@ -1,0 +1,31 @@
+id: lyrionmusicserver
+name: "Lyrion Music Server"
+version: "9.2.0-1"
+category: [media]
+description:
+  de: "Musikserver für Squeezebox- und kompatible Player."
+  en: "Music server for Squeezebox and compatible players."
+website: "https://lyrion.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 9000
+    default: 9000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p9090
+    container: 9090
+    default: 9090
+  - name: p3483
+    container: 3483
+    default: 3483
+  - name: p3483_udp
+    container: 3483
+    default: 3483
+    protocol: udp
+volumes:
+  - name: config
+  - name: music
+  - name: playlists
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

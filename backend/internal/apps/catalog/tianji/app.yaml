@@ -1,0 +1,19 @@
+id: tianji
+name: "Tianji"
+version: "latest-1"
+category: [network]
+description:
+  de: "Web-Statistik, Uptime-Monitoring und Serverstatus in einem."
+  en: "Web analytics, uptime monitoring and server status in one."
+website: "https://tianji.dev"
+web: {port: web}
+ports:
+  - name: web
+    container: 12345
+    default: 12345
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: pgdata
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

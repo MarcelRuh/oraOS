@@ -1,0 +1,25 @@
+id: your-spotify
+name: "Your Spotify"
+version: "latest-1"
+category: [media]
+description:
+  de: "Statistiken darüber, was du bei Spotify hörst."
+  en: "Statistics on what you listen to on Spotify."
+website: "https://github.com/Yooooomi/your_spotify"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p443
+    container: 443
+    default: 443
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

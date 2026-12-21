@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/bitcoin-knots:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    - ${ORAOS_PORT_P3001}:3001
+    - ${ORAOS_PORT_P8333}:8333
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

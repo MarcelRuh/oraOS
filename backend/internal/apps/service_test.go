@@ -179,8 +179,14 @@ func TestInstallAllCatalogApps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat) != 31 {
+	if len(cat) < minCatalogApps {
 		t.Fatalf("Katalog hat %d Apps", len(cat))
+	}
+	// Alle zusammen installieren nur die Kern-Apps (deren Ports sind aufeinander
+	// abgestimmt); jede einzelne Katalog-App prüft TestCatalogAppsRender.
+	cat = slices.DeleteFunc(cat, func(c CatalogApp) bool { return !slices.Contains(coreCatalogApps, c.ID) })
+	if len(cat) != len(coreCatalogApps) {
+		t.Fatalf("Kern-Apps: %d statt %d", len(cat), len(coreCatalogApps))
 	}
 	// Nginx Proxy Manager braucht 80/443: solange oraOS dort lauscht, abgelehnt.
 	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "nginx-proxy-manager", Pool: "tank"}); status(err) != 409 || !strings.Contains(err.Error(), "443") {
@@ -225,10 +231,10 @@ func TestInstallAllCatalogApps(t *testing.T) {
 			seen[key] = a.ID
 		}
 	}
-	// Im Katalog gelten jetzt alle als installiert.
+	// Im Katalog gelten jetzt alle Kern-Apps als installiert, die übrigen nicht.
 	cat, _ = e.s.Catalog(ctx)
 	for _, c := range cat {
-		if !c.Installed {
+		if core := slices.Contains(coreCatalogApps, c.ID); c.Installed != core {
 			t.Errorf("%s: nicht als installiert markiert", c.ID)
 		}
 	}
@@ -604,7 +610,7 @@ func TestSystemDiskLegacyDir(t *testing.T) {
 
 // casaCompose ist eine Compose-Datei, wie sie in CasaOS- oder Portainer-
 // Vorlagen üblich ist: env_file, relative Pfade, /DATA/AppData, Zeitzone.
-const casaCompose = `name: big-bear-kino
+const casaCompose = `name: vorlage-kino
 services:
   app:
     image: lscr.io/linuxserver/jellyfin:latest

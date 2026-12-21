@@ -1,0 +1,45 @@
+id: planka
+name: "Planka"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Kanban-Board in Echtzeit für Teams und Projekte."
+  en: "Real-time kanban board for teams and projects."
+website: "https://planka.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 1337
+    default: 3001
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: background_images
+  - name: user_avatars
+  - name: project_background_image
+  - name: attachments
+  - name: postgresql
+settings:
+  - key: admin_user
+    title: {de: "Admin-Benutzername", en: "Admin username"}
+    type: text
+    default: "demo"
+    required: true
+  - key: admin_email
+    title: {de: "Admin-E-Mail", en: "Admin email"}
+    type: text
+    default: "demo@demo.demo"
+    required: true
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+  - {name: DEFAULT_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: DEFAULT_ADMIN_EMAIL, value: "{{setting:admin_email}}"}
+  - {name: DEFAULT_ADMIN_USERNAME, value: "{{setting:admin_user}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

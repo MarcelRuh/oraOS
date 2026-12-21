@@ -1,0 +1,22 @@
+id: pydio-cells
+name: "Pydio Cells"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateiplattform zum Teilen und Zusammenarbeiten in Organisationen."
+  en: "File platform for sharing and collaboration in organizations."
+website: "https://pydio.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

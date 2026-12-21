@@ -1,0 +1,26 @@
+id: qdirstat
+name: "QDirStat"
+version: "latest-1"
+category: [files]
+description:
+  de: "Zeigt, was den Speicherplatz belegt, als Desktop im Browser."
+  en: "Shows what is using your disk space, as a desktop in your browser."
+website: "https://github.com/shundhammer/qdirstat"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+  - name: data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

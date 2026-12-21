@@ -1,0 +1,29 @@
+id: minisatip
+name: "minisatip"
+version: "latest-1"
+category: [media]
+description:
+  de: "SAT>IP-Server, der DVB-Tuner im Netzwerk bereitstellt."
+  en: "SAT>IP server that shares DVB tuners on your network."
+website: "https://github.com/catalinii/minisatip"
+web: {port: web}
+ports:
+  - name: web
+    container: 8875
+    default: 8875
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p554
+    container: 554
+    default: 554
+  - name: p1900_udp
+    container: 1900
+    default: 1900
+    protocol: udp
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

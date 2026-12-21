@@ -1,0 +1,9 @@
+services:
+  app:
+    user: "0:0"
+    image: mattermost/focalboard:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/opt/focalboard/data

@@ -1,0 +1,12 @@
+services:
+  app:
+    image: mumblevoip/mumble-server:latest
+    hostname: mumble-server
+    restart: on-failure
+    ports:
+    - ${ORAOS_PORT_WEB}:64738
+    - ${ORAOS_PORT_P64738_UDP}:64738/udp
+    networks:
+      default:
+        aliases:
+        - mumble-server

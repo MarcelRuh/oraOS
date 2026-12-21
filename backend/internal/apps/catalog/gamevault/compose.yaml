@@ -1,0 +1,40 @@
+services:
+  app:
+    image: phalcode/gamevault-backend:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    environment:
+      DB_HOST: gamevault-db
+      DB_USERNAME: gamevault
+      DB_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_FILES}:/files
+    - ${ORAOS_VOL_MEDIA}:/media
+    networks:
+      default:
+        aliases:
+        - gamevault
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gamevault
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+      POSTGRES_DB: gamevault
+    volumes:
+    - ${ORAOS_VOL_DATABASE}:/var/lib/postgresql
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U gamevault -d gamevault
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      default:
+        aliases:
+        - gamevault-db

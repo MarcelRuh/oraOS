@@ -1,0 +1,28 @@
+id: bitcoin-knots
+name: "Bitcoin Knots"
+version: "latest-1"
+category: [other]
+description:
+  de: "Bitcoin-Vollknoten mit Wallet, als Desktop im Browser."
+  en: "Bitcoin full node with wallet, as a desktop in your browser."
+website: "https://bitcoinknots.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+  - name: p8333
+    container: 8333
+    default: 8333
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

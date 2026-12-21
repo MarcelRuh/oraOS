@@ -1,0 +1,25 @@
+id: heimdall
+name: "Heimdall"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Startseite mit Kacheln für deine Web-Apps und Lesezeichen."
+  en: "Start page with tiles for your web apps and bookmarks."
+website: "https://heimdall.site"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p443
+    container: 443
+    default: 443
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

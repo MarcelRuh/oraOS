@@ -1,0 +1,12 @@
+services:
+  app:
+    image: caddy:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443
+    - ${ORAOS_PORT_P2019}:2019
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_CADDYFILE}:/etc/caddy/caddyfile

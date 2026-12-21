@@ -1,0 +1,18 @@
+id: web-check
+name: "Web-Check"
+version: "latest-1"
+category: [security]
+description:
+  de: "Analysiert Websites: Server, DNS, Zertifikate und Sicherheit."
+  en: "Analyzes websites: server, DNS, certificates and security."
+website: "https://web-check.xyz"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 20003
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

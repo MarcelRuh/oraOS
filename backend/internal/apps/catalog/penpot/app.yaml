@@ -1,0 +1,23 @@
+id: penpot
+name: "Penpot"
+version: "latest-1"
+category: [development]
+description:
+  de: "Design- und Prototyping-Werkzeug – Figma-Alternative."
+  en: "Design and prototyping tool – a Figma alternative."
+website: "https://penpot.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 9001
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p1080
+    container: 1080
+    default: 1080
+volumes:
+  - name: assets
+  - name: pgdata
+requirements:
+  memoryMB: 2048
+  arch: [amd64, arm64]

@@ -1,0 +1,13 @@
+services:
+  app:
+    image: linuxserver/webgrabplus:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_DATA}:/data

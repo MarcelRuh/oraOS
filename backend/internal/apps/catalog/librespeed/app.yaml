@@ -1,0 +1,22 @@
+id: librespeed
+name: "LibreSpeed"
+version: "latest-1"
+category: [network]
+description:
+  de: "Eigener Speedtest für dein Netzwerk."
+  en: "Your own speed test for your network."
+website: "https://librespeed.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

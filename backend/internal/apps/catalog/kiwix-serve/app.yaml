@@ -1,0 +1,19 @@
+id: kiwix-serve
+name: "Kiwix"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Stellt Offline-Inhalte wie Wikipedia aus ZIM-Dateien bereit – .zim-Dateien in den Ordner „zim“ legen."
+  en: "Serves offline content such as Wikipedia from ZIM files – put .zim files into the “zim” folder."
+website: "https://kiwix.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: zim
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -1,0 +1,22 @@
+id: ayon
+name: "AYON"
+version: "latest-1"
+category: [development]
+description:
+  de: "Pipeline-Server für Film-, Animations- und VFX-Produktionen."
+  en: "Pipeline server for film, animation and VFX productions."
+website: "https://ynput.io/ayon"
+web: {port: web}
+ports:
+  - name: web
+    container: 5000
+    default: 5000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: addons
+  - name: storage
+  - name: postgres
+  - name: redis
+requirements:
+  memoryMB: 768
+  arch: [amd64]

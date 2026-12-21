@@ -1,0 +1,16 @@
+services:
+  app:
+    image: pihole/pihole:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      FTLCONF_webserver_api_password: ${FTLCONF_WEBSERVER_API_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_ETC}:/etc/pihole/
+    - ${ORAOS_VOL_DNSMASQ_D}:/etc/dnsmasq.d/
+    ports:
+    - ${ORAOS_PORT_P53}:53
+    - ${ORAOS_PORT_P53_UDP}:53/udp
+    - ${ORAOS_PORT_P67_UDP}:67/udp
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443

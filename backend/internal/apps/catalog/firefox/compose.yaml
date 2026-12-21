@@ -1,0 +1,18 @@
+services:
+  app:
+    image: linuxserver/firefox:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    - ${ORAOS_PORT_P3001}:3001
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    shm_size: 1gb
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    networks:
+      default:
+        aliases:
+        - firefox
+    restart: unless-stopped

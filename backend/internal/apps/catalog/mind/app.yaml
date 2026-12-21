@@ -1,0 +1,19 @@
+id: mind
+name: "MIND"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Erinnerungen planen und als Push-Nachricht erhalten."
+  en: "Schedule reminders and receive them as push notifications."
+website: "https://github.com/Casvt/MIND"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: db
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

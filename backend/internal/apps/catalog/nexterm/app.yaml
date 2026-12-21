@@ -1,0 +1,19 @@
+id: nexterm
+name: "Nexterm"
+version: "latest-1"
+category: [network]
+description:
+  de: "Serververwaltung für SSH, VNC und RDP im Browser."
+  en: "Server management for SSH, VNC and RDP in the browser."
+website: "https://github.com/gnmyt/Nexterm"
+web: {port: web}
+ports:
+  - name: web
+    container: 6989
+    default: 6989
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

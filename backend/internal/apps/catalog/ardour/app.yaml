@@ -1,0 +1,25 @@
+id: ardour
+name: "Ardour"
+version: "latest-1"
+category: [media]
+description:
+  de: "Professionelle Audio-Workstation zum Aufnehmen, Schneiden und Mischen, im Browser."
+  en: "Professional digital audio workstation for recording, editing and mixing, in your browser."
+website: "https://ardour.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

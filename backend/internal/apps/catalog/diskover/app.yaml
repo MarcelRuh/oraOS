@@ -1,0 +1,23 @@
+id: diskover
+name: "Diskover"
+version: "latest-1"
+category: [files]
+description:
+  de: "Indiziert Dateisysteme und macht große Datenbestände durchsuchbar."
+  en: "Indexes file systems and makes large data stores searchable."
+website: "https://diskoverdata.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

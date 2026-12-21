@@ -1,0 +1,25 @@
+services:
+  app:
+    image: odoo:20
+    restart: unless-stopped
+    user: root
+    volumes:
+    - ${ORAOS_VOL_DATA_ETC}:/etc/odoo
+    - ${ORAOS_VOL_DATA_ADDONS}:/mnt/extra-addons
+    - ${ORAOS_VOL_DATA_FILESTORE}:/var/lib/odoo
+    ports:
+    - ${ORAOS_PORT_WEB}:8069
+    environment:
+      HOST: db
+      USER: odoo
+      PASSWORD: ${ORAOS_SECRET_PASSWORD}
+  db:
+    image: postgres:16
+    user: root
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_PASSWORD}
+      POSTGRES_DB: postgres
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA_POSTGRESQL}:/var/lib/postgresql/data

@@ -1,0 +1,22 @@
+id: linkstack
+name: "LinkStack"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Eigene Link-in-Bio-Seite – Linktree-Alternative."
+  en: "Your own link-in-bio page – a Linktree alternative."
+website: "https://linkstack.org"
+web: {port: web, https: true}
+ports:
+  - name: p80
+    container: 80
+    default: 8080
+  - name: web
+    container: 443
+    default: 10443
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

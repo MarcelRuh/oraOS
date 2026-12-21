@@ -1,0 +1,23 @@
+services:
+  app:
+    image: linuxserver/piwigo:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_GALLERY}:/gallery
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+  db:
+    image: mariadb:10.6
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: piwigo
+      MYSQL_USER: piwigo
+      MYSQL_PASSWORD: ${ORAOS_SECRET_MYSQL_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    restart: unless-stopped

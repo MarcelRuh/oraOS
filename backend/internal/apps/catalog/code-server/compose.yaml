@@ -1,0 +1,20 @@
+services:
+  app:
+    image: linuxserver/code-server:latest
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      PASSWORD: ${PASSWORD}
+      SUDO_PASSWORD: ${ORAOS_SECRET_SUDO_PASSWORD}
+      DEFAULT_WORKSPACE: /config/workspace
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_PROJECTS}:/projects
+    ports:
+    - ${ORAOS_PORT_WEB}:8443
+    restart: always
+    networks:
+      default:
+        aliases:
+        - code-server

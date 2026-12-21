@@ -1,0 +1,35 @@
+id: stalwart-mail
+name: "Stalwart Mail"
+version: "latest-1"
+category: [network]
+description:
+  de: "Moderner Mailserver mit IMAP, JMAP und SMTP."
+  en: "Modern mail server with IMAP, JMAP and SMTP."
+website: "https://stalw.art"
+web: {port: web, https: true, path: "/admin"}
+ports:
+  - name: p25
+    container: 25
+    default: 25
+  - name: p465
+    container: 465
+    default: 465
+  - name: p993
+    container: 993
+    default: 993
+  - name: p995
+    container: 995
+    default: 995
+  - name: p4190
+    container: 4190
+    default: 4190
+  - name: web
+    container: 443
+    default: 443
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

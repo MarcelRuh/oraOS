@@ -1,0 +1,15 @@
+services:
+  app:
+    image: linuxserver/diskover:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      ES_HOST: ''
+      ES_PORT: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_DATA}:/data

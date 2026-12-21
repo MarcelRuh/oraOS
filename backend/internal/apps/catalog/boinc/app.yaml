@@ -1,0 +1,25 @@
+id: boinc
+name: "BOINC"
+version: "latest-1"
+category: [other]
+description:
+  de: "Spendet ungenutzte Rechenleistung an wissenschaftliche Forschungsprojekte."
+  en: "Donates idle computing power to scientific research projects."
+website: "https://boinc.berkeley.edu"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p8181
+    container: 8181
+    default: 8181
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

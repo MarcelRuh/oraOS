@@ -1,0 +1,20 @@
+id: pingvin-share
+name: "Pingvin Share"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien hochladen und per Link teilen – WeTransfer-Alternative."
+  en: "Upload files and share them by link – a WeTransfer alternative."
+website: "https://github.com/stonith404/pingvin-share"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: images
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

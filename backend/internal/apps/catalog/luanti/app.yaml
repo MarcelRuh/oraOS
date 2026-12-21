@@ -1,0 +1,21 @@
+id: luanti
+name: "Luanti"
+version: "latest-1"
+category: [other]
+description:
+  de: "Open-Source-Voxelspiel und Spiele-Engine – Server für Mehrspieler."
+  en: "Open-source voxel game and engine – multiplayer server."
+website: "https://www.luanti.org"
+ports:
+  - name: p30000_udp
+    container: 30000
+    default: 30000
+    protocol: udp
+volumes:
+  - name: config_minetest
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

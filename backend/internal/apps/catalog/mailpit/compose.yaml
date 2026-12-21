@@ -1,0 +1,15 @@
+services:
+  app:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    environment:
+      TZ: ${TZ}
+    ports:
+    - ${ORAOS_PORT_WEB}:8025
+    - ${ORAOS_PORT_P1025}:1025
+    networks:
+      default:
+        aliases:
+        - mailpit

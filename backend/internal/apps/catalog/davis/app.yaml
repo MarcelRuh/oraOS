@@ -1,0 +1,34 @@
+id: davis
+name: "Davis"
+version: "latest-1"
+category: [sync]
+description:
+  de: "CalDAV-, CardDAV- und WebDAV-Server mit Verwaltungsoberfläche."
+  en: "CalDAV, CardDAV and WebDAV server with an admin interface."
+website: "https://github.com/tchapi/davis"
+web: {port: web}
+ports:
+  - name: web
+    container: 9000
+    default: 9000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p8025
+    container: 8025
+    default: 8025
+  - name: p1025
+    container: 1025
+    default: 1025
+volumes:
+  - name: mailpit_data
+  - name: mysql
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

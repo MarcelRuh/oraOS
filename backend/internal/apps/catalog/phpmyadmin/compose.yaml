@@ -1,0 +1,12 @@
+services:
+  app:
+    image: phpmyadmin:latest
+    environment:
+      PMA_ARBITRARY: '1'
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    networks:
+      default:
+        aliases:
+        - phpmyadmin
+    restart: unless-stopped

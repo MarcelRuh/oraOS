@@ -1,0 +1,22 @@
+id: pairdrop
+name: "PairDrop"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien zwischen Geräten im Netz teilen – AirDrop-Alternative."
+  en: "Share files between devices on your network – an AirDrop alternative."
+website: "https://pairdrop.net"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

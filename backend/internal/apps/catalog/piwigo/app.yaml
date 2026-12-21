@@ -1,0 +1,24 @@
+id: piwigo
+name: "Piwigo"
+version: "latest-1"
+category: [photos]
+description:
+  de: "Fotogalerie für das Web mit Alben und Benutzerverwaltung."
+  en: "Web photo gallery with albums and user management."
+website: "https://piwigo.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: gallery
+  - name: mysql
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

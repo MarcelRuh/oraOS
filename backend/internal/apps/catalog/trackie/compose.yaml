@@ -1,0 +1,26 @@
+services:
+  app:
+    user: "0:0"
+    image: ghcr.io/trackie-nz/trackie:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:5006
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    environment:
+      NODE_ENV: production
+      ACTUAL_LOGIN_METHOD: openid
+      ACTUAL_OPENID_ENFORCE: 'true'
+      ACTUAL_USER_CREATION_MODE: login
+      ACTUAL_OPENID_DISCOVERY_URL: ''
+      ACTUAL_OPENID_CLIENT_ID: ''
+      ACTUAL_OPENID_CLIENT_SECRET: ''
+      ACTUAL_OPENID_SERVER_HOSTNAME: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      ACTUAL_TOKEN_EXPIRATION: '7776000'
+      ACTUAL_IDENTITY_SECRET: ${ORAOS_SECRET_ACTUAL_IDENTITY_SECRET}
+      ACTUAL_AKAHU_TOKEN_SECRET: ${ACTUAL_AKAHU_TOKEN_SECRET}
+      TZ: ${TZ}
+    networks:
+      default:
+        aliases:
+        - trackie

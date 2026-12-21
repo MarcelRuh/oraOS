@@ -1,0 +1,22 @@
+id: hermes
+name: "Hermes Agent"
+version: "latest-1"
+category: [development]
+description:
+  de: "KI-Agent mit Gateway-Schnittstelle und Werkzeugen für eigene Aufgaben."
+  en: "AI agent with a gateway API and tools for your own tasks."
+website: "https://github.com/NousResearch/hermes-agent"
+web: {port: web}
+ports:
+  - name: web
+    container: 9119
+    default: 9119
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p8642
+    container: 8642
+    default: 8642
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

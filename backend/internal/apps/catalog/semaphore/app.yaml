@@ -1,0 +1,32 @@
+id: semaphore
+name: "Semaphore UI"
+version: "latest-1"
+category: [development]
+description:
+  de: "Weboberfläche für Ansible-, Terraform- und Skript-Aufgaben."
+  en: "Web interface for Ansible, Terraform and script tasks."
+website: "https://semaphoreui.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: home
+  - name: lib
+  - name: mysql
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: SEMAPHORE_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: "Anmeldung mit Benutzer „admin“ und dem Admin-Passwort."
+  en: "Sign in with user \"admin\" and the admin password."

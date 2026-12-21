@@ -1,0 +1,13 @@
+services:
+  app:
+    image: pommee/goaway:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_P53_UDP}:53/udp
+    - ${ORAOS_PORT_P53}:53
+    - ${ORAOS_PORT_WEB}:8080
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/app/config
+    cap_add:
+    - NET_BIND_SERVICE
+    - NET_RAW

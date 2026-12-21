@@ -1,0 +1,16 @@
+services:
+  app:
+    user: "0:0"
+    image: stalwartlabs/stalwart:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/etc/stalwart
+    - ${ORAOS_VOL_DATA}:/var/lib/stalwart
+    ports:
+    - ${ORAOS_PORT_P25}:25
+    - ${ORAOS_PORT_P465}:465
+    - ${ORAOS_PORT_P993}:993
+    - ${ORAOS_PORT_P995}:995
+    - ${ORAOS_PORT_P4190}:4190
+    - ${ORAOS_PORT_WEB}:443
+    init: true

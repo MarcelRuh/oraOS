@@ -1,0 +1,13 @@
+services:
+  app:
+    image: linuxserver/luanti:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      CLI_ARGS: ''
+    ports:
+    - ${ORAOS_PORT_P30000_UDP}:30000/udp
+    volumes:
+    - ${ORAOS_VOL_CONFIG_MINETEST}:/config/.minetest

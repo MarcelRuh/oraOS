@@ -1,0 +1,15 @@
+services:
+  app:
+    image: linuxserver/nginx:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      NGINX_AUTORELOAD: ''
+      NGINX_AUTORELOAD_WATCHLIST: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

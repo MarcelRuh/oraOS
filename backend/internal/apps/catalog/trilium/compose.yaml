@@ -1,0 +1,10 @@
+services:
+  app:
+    image: triliumnext/trilium:latest
+    restart: unless-stopped
+    environment:
+      TRILIUM_DATA_DIR: /home/node/trilium-data
+    volumes:
+    - ${ORAOS_VOL_DATA}:/home/node/trilium-data
+    ports:
+    - ${ORAOS_PORT_WEB}:8080

@@ -1,0 +1,18 @@
+id: it-tools
+name: "IT Tools"
+version: "latest-1"
+category: [development]
+description:
+  de: "Sammlung praktischer Helfer für Entwickler und Admins."
+  en: "Collection of handy helpers for developers and admins."
+website: "https://it-tools.tech"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

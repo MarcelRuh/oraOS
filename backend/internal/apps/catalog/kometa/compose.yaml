@@ -1,0 +1,17 @@
+services:
+  app:
+    image: linuxserver/kometa:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      KOMETA_CONFIG: ''
+      KOMETA_TIMES: ''
+      KOMETA_RUN: ''
+      KOMETA_TESTS: ''
+      KOMETA_NO_MISSING: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

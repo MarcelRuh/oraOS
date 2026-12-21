@@ -1,0 +1,26 @@
+services:
+  app:
+    image: m1k1o/neko:firefox
+    restart: unless-stopped
+    shm_size: 2gb
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    - ${ORAOS_PORT_P52000_UDP}:52000/udp
+    - ${ORAOS_PORT_P52001_UDP}:52001/udp
+    - ${ORAOS_PORT_P52002_UDP}:52002/udp
+    - ${ORAOS_PORT_P52003_UDP}:52003/udp
+    - ${ORAOS_PORT_P52004_UDP}:52004/udp
+    - ${ORAOS_PORT_P52005_UDP}:52005/udp
+    - ${ORAOS_PORT_P52006_UDP}:52006/udp
+    - ${ORAOS_PORT_P52007_UDP}:52007/udp
+    - ${ORAOS_PORT_P52008_UDP}:52008/udp
+    - ${ORAOS_PORT_P52009_UDP}:52009/udp
+    - ${ORAOS_PORT_P52010_UDP}:52010/udp
+    environment:
+      NEKO_SCREEN: 1920x1080@30
+      NEKO_PASSWORD: ${ORAOS_SECRET_NEKO_PASSWORD}
+      NEKO_PASSWORD_ADMIN: ${ORAOS_SECRET_NEKO_PASSWORD_ADMIN}
+      NEKO_EPR: 52000-52010
+      NEKO_ICELITE: '1'
+      NEKO_DEBUG: '1'
+      NEKO_NAT1TO1: ${SERVER_HOST}

@@ -1,0 +1,21 @@
+id: zipline
+name: "Zipline"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien und Screenshots hochladen und per Link teilen."
+  en: "Upload files and screenshots and share them by link."
+website: "https://zipline.diced.sh"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: uploads
+  - name: public
+  - name: postgres
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

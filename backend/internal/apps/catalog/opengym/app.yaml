@@ -1,0 +1,23 @@
+id: opengym
+name: "openGym"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Trainingsplaner und Fortschrittstracker fürs Fitnessstudio."
+  en: "Workout planner and progress tracker for the gym."
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 20808
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: media_img
+  - name: media_gif
+  - name: data
+  - name: coach_auth
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

@@ -1,0 +1,19 @@
+id: psitransfer
+name: "PsiTransfer"
+version: "latest-1"
+category: [files]
+description:
+  de: "Schlichtes Teilen von Dateien per Link, auch große Uploads."
+  en: "Simple file sharing by link, including large uploads."
+website: "https://github.com/psi-4ward/psitransfer"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

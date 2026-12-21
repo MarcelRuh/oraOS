@@ -1,0 +1,10 @@
+services:
+  app:
+    image: nexterm/aio:latest
+    restart: unless-stopped
+    environment:
+      ENCRYPTION_KEY: ${ORAOS_SECRET_ENCRYPTION_KEY_HEX}
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data
+    ports:
+    - ${ORAOS_PORT_WEB}:6989

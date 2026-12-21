@@ -1,0 +1,25 @@
+id: chromium
+name: "Chromium"
+version: "latest-1"
+category: [network]
+description:
+  de: "Open-Source-Browser Chromium als Desktop im Browser."
+  en: "The open-source Chromium browser as a desktop in your browser."
+website: "https://www.chromium.org"
+web: {port: web, https: true}
+ports:
+  - name: p3000
+    container: 3000
+    default: 3000
+  - name: web
+    container: 3001
+    default: 3001
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -1,0 +1,20 @@
+id: jellystat
+name: "Jellystat"
+version: "latest-1"
+category: [media]
+description:
+  de: "Statistiken und Wiedergabeverlauf für deinen Jellyfin-Server."
+  en: "Statistics and playback history for your Jellyfin server."
+website: "https://github.com/CyferShepard/Jellystat"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: backup_data
+  - name: postgres_data
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

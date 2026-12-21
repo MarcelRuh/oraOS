@@ -1,0 +1,14 @@
+services:
+  app:
+    image: ghcr.io/cmintey/wishlist:latest
+    restart: unless-stopped
+    environment:
+      ORIGIN: ''
+      TOKEN_TIME: '72'
+      DEFAULT_CURRENCY: USD
+      LOG_LEVEL: info
+    volumes:
+    - ${ORAOS_VOL_UPLOADS}:/usr/src/app/uploads
+    - ${ORAOS_VOL_DATA}:/usr/src/app/data
+    ports:
+    - ${ORAOS_PORT_WEB}:3280

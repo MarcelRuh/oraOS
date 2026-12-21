@@ -1,0 +1,39 @@
+id: healthchecks
+name: "Healthchecks"
+version: "latest-1"
+category: [network]
+description:
+  de: "Überwacht Cronjobs und meldet, wenn ein Ping ausbleibt."
+  en: "Monitors cron jobs and alerts you when a ping goes missing."
+website: "https://healthchecks.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p2525
+    container: 2525
+    default: 2525
+volumes:
+  - name: config
+settings:
+  - key: admin_email
+    title: {de: "Admin-E-Mail", en: "Admin email"}
+    type: text
+    default: "user@example.com"
+    required: true
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+  - {name: SUPERUSER_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: SUPERUSER_EMAIL, value: "{{setting:admin_email}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

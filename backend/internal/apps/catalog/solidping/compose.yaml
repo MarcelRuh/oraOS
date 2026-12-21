@@ -1,0 +1,20 @@
+services:
+  app:
+    image: ghcr.io/fclairamb/solidping:latest
+    restart: unless-stopped
+    user: 0:0
+    cap_add:
+    - NET_RAW
+    ports:
+    - ${ORAOS_PORT_WEB}:4000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    healthcheck:
+      test:
+      - CMD
+      - /app/solidping
+      - healthcheck
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

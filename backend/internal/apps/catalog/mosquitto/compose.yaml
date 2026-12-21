@@ -1,0 +1,11 @@
+services:
+  app:
+    image: eclipse-mosquitto:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:1883
+    - ${ORAOS_PORT_P9001}:9001
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/mosquitto/config
+    - ${ORAOS_VOL_DATA}:/mosquitto/data
+    - ${ORAOS_VOL_LOG}:/mosquitto/log

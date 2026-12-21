@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/boinc:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      PASSWORD: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    - ${ORAOS_PORT_P8181}:8181
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

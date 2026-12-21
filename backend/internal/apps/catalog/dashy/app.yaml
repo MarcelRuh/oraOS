@@ -1,0 +1,19 @@
+id: dashy
+name: "Dashy"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Anpassbares Startseiten-Dashboard für alle deine Dienste."
+  en: "Customizable start page dashboard for all your services."
+website: "https://dashy.to"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 4001
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: user_data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

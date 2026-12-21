@@ -1,0 +1,22 @@
+id: mailpit
+name: "Mailpit"
+version: "latest-1"
+category: [development]
+description:
+  de: "Fängt E-Mails beim Entwickeln ab und zeigt sie im Browser."
+  en: "Catches emails during development and shows them in the browser."
+website: "https://mailpit.axllent.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 8025
+    default: 8025
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p1025
+    container: 1025
+    default: 1025
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

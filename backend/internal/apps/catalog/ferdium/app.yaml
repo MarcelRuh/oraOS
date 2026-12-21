@@ -1,0 +1,25 @@
+id: ferdium
+name: "Ferdium"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Bündelt Messenger und Web-Apps in einem Fenster, im Browser."
+  en: "Bundles messengers and web apps in one window, in your browser."
+website: "https://ferdium.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

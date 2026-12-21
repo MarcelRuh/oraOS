@@ -1,0 +1,13 @@
+services:
+  app:
+    image: appsmith/appsmith-ce:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443
+    volumes:
+    - ${ORAOS_VOL_STACKS}:/appsmith-stacks
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - appsmith

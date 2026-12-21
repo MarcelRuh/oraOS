@@ -1,0 +1,21 @@
+id: cloudreve
+name: "Cloudreve"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateiverwaltung mit Freigaben und Anbindung mehrerer Cloud-Speicher."
+  en: "File manager with sharing and support for multiple cloud storage backends."
+website: "https://cloudreve.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 5212
+    default: 5212
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: postgres
+  - name: redis
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

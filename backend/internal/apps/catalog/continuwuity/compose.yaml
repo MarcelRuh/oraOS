@@ -1,0 +1,19 @@
+services:
+  app:
+    image: forgejo.ellis.link/continuwuation/continuwuity:latest
+    restart: unless-stopped
+    command: /sbin/conduwuit
+    ports:
+    - ${ORAOS_PORT_WEB}:8008
+    volumes:
+    - ${ORAOS_VOL_DATA}:/var/lib/continuwuity
+    environment:
+      CONTINUWUITY_SERVER_NAME: matrix.localhost
+      CONTINUWUITY_DATABASE_PATH: /var/lib/continuwuity
+      CONTINUWUITY_ADDRESS: 0.0.0.0
+      CONTINUWUITY_PORT: '8008'
+      CONTINUWUITY_ALLOW_FEDERATION: 'false'
+    networks:
+      default:
+        aliases:
+        - continuwuity

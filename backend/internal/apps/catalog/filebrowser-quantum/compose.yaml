@@ -1,0 +1,18 @@
+services:
+  app:
+    user: "0:0"
+    image: gtstef/filebrowser:stable
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      FILEBROWSER_DATABASE_PATH: /home/filebrowser/data/database.sqlite
+      FILEBROWSER_ADMIN_PASSWORD: ${FILEBROWSER_ADMIN_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_DATA}:/home/filebrowser/data
+    - ${ORAOS_VOL_SRV}:/srv
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    entrypoint:
+    - sh
+    - -c
+    - '[ -f data/config.yaml ] || printf ''server:\n  sources:\n    - path: /srv\n      config:\n        defaultEnabled: true\n'' > data/config.yaml; exec ./filebrowser'

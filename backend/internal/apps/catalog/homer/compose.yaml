@@ -1,0 +1,19 @@
+services:
+  app:
+    image: b4bz/homer:latest
+    volumes:
+    - ${ORAOS_VOL_ASSETS}:/www/assets
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    user: "0:0"
+    environment:
+      INIT_ASSETS: '1'
+    networks:
+      default:
+        aliases:
+        - homer
+    restart: unless-stopped
+    entrypoint:
+    - /bin/sh
+    - -c
+    - sed -i 's#/dev/fd/3#/dev/null#' /lighttpd.conf; exec /bin/sh /entrypoint.sh

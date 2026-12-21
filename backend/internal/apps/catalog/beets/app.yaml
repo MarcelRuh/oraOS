@@ -1,0 +1,24 @@
+id: beets
+name: "Beets"
+version: "latest-1"
+category: [media]
+description:
+  de: "Verwaltet und taggt die Musiksammlung automatisch über die Kommandozeile."
+  en: "Organizes and tags your music collection automatically from the command line."
+website: "https://beets.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 8337
+    default: 8337
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: music
+  - name: downloads
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

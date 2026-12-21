@@ -1,0 +1,19 @@
+id: archivebox
+name: "ArchiveBox"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Archiviert Webseiten dauerhaft lokal – als HTML, PDF, Screenshot und mehr."
+  en: "Archives web pages locally for good – as HTML, PDF, screenshot and more."
+website: "https://archivebox.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8002
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

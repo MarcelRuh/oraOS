@@ -1,0 +1,54 @@
+services:
+  app:
+    user: "0:0"
+    image: diegosouzapw/omniroute:latest
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      DATA_DIR: /app/data
+      REDIS_URL: redis://redis:6379
+      REQUIRE_API_KEY: 'true'
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD}
+      OMNIROUTE_MEMORY_MB: '2048'
+    ports:
+    - ${ORAOS_PORT_WEB}:20128
+    - ${ORAOS_PORT_P20129}:20129
+    - ${ORAOS_PORT_P20132}:20132
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - healthcheck.mjs
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      default:
+        aliases:
+        - omniroute
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command:
+    - redis-server
+    - --save
+    - '60'
+    - '1'
+    - --loglevel
+    - warning
+    volumes:
+    - ${ORAOS_VOL_REDIS}:/data
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 10s
+      timeout: 5s
+      retries: 3

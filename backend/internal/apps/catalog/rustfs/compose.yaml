@@ -1,0 +1,32 @@
+services:
+  app:
+    user: "0:0"
+    image: rustfs/rustfs:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:9000
+    - ${ORAOS_PORT_P9001}:9001
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    - ${ORAOS_VOL_LOGS}:/logs
+    environment:
+      RUSTFS_ACCESS_KEY: rustfs
+      RUSTFS_SECRET_KEY: ${ORAOS_SECRET_RUSTFS_SECRET_KEY}
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      TZ: ${TZ}
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - sh
+      - -c
+      - curl -f http://localhost:9000/health && curl -f http://localhost:9001/rustfs/console/health
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      default:
+        aliases:
+        - rustfs

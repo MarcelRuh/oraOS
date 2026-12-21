@@ -1,0 +1,6 @@
+services:
+  app:
+    image: ghcr.io/vert-sh/vert:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:80

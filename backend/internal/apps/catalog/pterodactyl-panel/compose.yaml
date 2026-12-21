@@ -1,0 +1,54 @@
+services:
+  app:
+    image: ghcr.io/pterodactyl/panel:latest
+    restart: always
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443
+    links:
+    - database
+    - cache
+    volumes:
+    - ${ORAOS_VOL_VAR}:/app/var/
+    - ${ORAOS_VOL_NGINX}:/etc/nginx/http.d/
+    - ${ORAOS_VOL_CERTS}:/etc/letsencrypt/
+    - ${ORAOS_VOL_LOGS}:/app/storage/logs
+    environment:
+      APP_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      APP_TIMEZONE: UTC
+      APP_SERVICE_AUTHOR: noreply@example.com
+      MAIL_FROM: noreply@example.com
+      MAIL_DRIVER: smtp
+      MAIL_HOST: mail
+      MAIL_PORT: '1025'
+      MAIL_USERNAME: ''
+      MAIL_PASSWORD: ''
+      MAIL_ENCRYPTION: 'true'
+      APP_ENV: production
+      APP_ENVIRONMENT_ONLY: 'false'
+      CACHE_DRIVER: redis
+      SESSION_DRIVER: redis
+      QUEUE_DRIVER: redis
+      REDIS_HOST: cache
+      DB_HOST: database
+      DB_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+      DB_PORT: '3306'
+      DB_CONNECTION: mariadb
+    networks:
+      default:
+        aliases:
+        - pterodactyl-panel
+  database:
+    image: mariadb:10.5
+    restart: always
+    command: --default-authentication-plugin=mysql_native_password
+    volumes:
+    - ${ORAOS_VOL_DATABASE}:/var/lib/mysql
+    environment:
+      MYSQL_DATABASE: panel
+      MYSQL_USER: pterodactyl
+      MYSQL_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+  cache:
+    image: redis:8-alpine
+    restart: always

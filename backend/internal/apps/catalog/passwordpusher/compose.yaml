@@ -1,0 +1,33 @@
+services:
+  app:
+    user: "0:0"
+    image: pglombardo/pwpush:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://pwpusher:${ORAOS_SECRET_POSTGRES_PASSWORD}@pwpush-v2-db:5432/passwordpusher_db
+      PWP__PW__EXPIRE_AFTER_DAYS_DEFAULT: '1'
+      PWP__PW__EXPIRE_AFTER_VIEWS_MIN: '1'
+      PWP__PW__RETRIEVAL_STEP_DEFAULT: 'true'
+    volumes:
+    - ${ORAOS_VOL_STORAGE}:/opt/PasswordPusher/storage:rw
+    ports:
+    - ${ORAOS_PORT_WEB}:5100
+    depends_on:
+      pwpush-v2-db:
+        condition: service_healthy
+  pwpush-v2-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pwpusher
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: passwordpusher_db
+    volumes:
+    - ${ORAOS_VOL_POSTGRES}:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U pwpusher -d passwordpusher_db
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped

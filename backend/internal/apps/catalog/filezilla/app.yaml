@@ -1,0 +1,25 @@
+id: filezilla
+name: "FileZilla"
+version: "latest-1"
+category: [files]
+description:
+  de: "FTP-, FTPS- und SFTP-Client, als Desktop im Browser."
+  en: "FTP, FTPS and SFTP client, as a desktop in your browser."
+website: "https://filezilla-project.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

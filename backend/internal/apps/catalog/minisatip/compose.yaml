@@ -1,0 +1,15 @@
+services:
+  app:
+    image: linuxserver/minisatip:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      RUN_OPTS: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8875
+    - ${ORAOS_PORT_P554}:554
+    - ${ORAOS_PORT_P1900_UDP}:1900/udp
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

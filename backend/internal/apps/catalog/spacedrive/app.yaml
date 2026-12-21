@@ -1,0 +1,30 @@
+id: spacedrive
+name: "Spacedrive"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateimanager über alle Geräte und Speicherorte hinweg."
+  en: "File manager across all your devices and storage locations."
+website: "https://www.spacedrive.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data_spacedrive
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: SD_AUTH, value: "admin:{{setting:admin_password}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: "Anmeldung mit Benutzer „admin“ und dem Admin-Passwort."
+  en: "Sign in with user \"admin\" and the admin password."

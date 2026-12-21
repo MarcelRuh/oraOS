@@ -1,0 +1,20 @@
+id: wordpress
+name: "WordPress"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Websites und Blogs erstellen und pflegen."
+  en: "Build and manage websites and blogs."
+website: "https://wordpress.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8084
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: html
+  - name: mysql
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

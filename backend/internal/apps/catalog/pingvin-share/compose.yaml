@@ -1,0 +1,9 @@
+services:
+  app:
+    image: stonith404/pingvin-share:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/opt/app/backend/data
+    - ${ORAOS_VOL_IMAGES}:/opt/app/frontend/public/img

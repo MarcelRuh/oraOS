@@ -1,0 +1,19 @@
+id: nova-dso-tracker
+name: "Nova DSO Tracker"
+version: "latest-1"
+category: [other]
+description:
+  de: "Plant Beobachtungen von Deep-Sky-Objekten für die Astrofotografie."
+  en: "Plans deep-sky object sessions for astrophotography."
+website: "https://github.com/mrantonSG/nova_DSO_tracker"
+web: {port: web}
+ports:
+  - name: web
+    container: 5001
+    default: 5001
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: instance
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

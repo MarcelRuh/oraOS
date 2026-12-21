@@ -1,0 +1,10 @@
+services:
+  app:
+    image: grafana/otel-lgtm:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    - ${ORAOS_PORT_P4317}:4317
+    - ${ORAOS_PORT_P4318}:4318

@@ -1,0 +1,55 @@
+services:
+  app:
+    user: "0:0"
+    image: ghcr.io/maybe-finance/maybe:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_APP_STORAGE}:/rails/storage
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    environment:
+      SELF_HOSTED: 'true'
+      RAILS_FORCE_SSL: 'false'
+      RAILS_ASSUME_SSL: 'false'
+      GOOD_JOB_EXECUTION_MODE: async
+      SECRET_KEY_BASE: ${ORAOS_SECRET_SECRET_KEY_BASE}
+      DB_HOST: postgres
+      POSTGRES_DB: maybe_production
+      POSTGRES_USER: maybe_user
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      REDIS_URL: redis://redis:6379/1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_POSTGRES_DATA}:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: maybe_production
+      POSTGRES_USER: maybe_user
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U maybe_user -d maybe_production
+      interval: 5s
+      timeout: 5s
+      retries: 5
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_REDIS_DATA}:/data
+    healthcheck:
+      test:
+      - CMD
+      - sh
+      - -c
+      - '[ "$$(redis-cli ping)" = "PONG" ]'
+      interval: 5s
+      timeout: 5s
+      retries: 5

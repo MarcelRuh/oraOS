@@ -1,0 +1,27 @@
+services:
+  app:
+    image: rocket.chat:latest
+    restart: unless-stopped
+    environment:
+      MONGO_OPLOG_URL: mongodb://db:27017/local
+      ROOT_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mongo:8.2
+    volumes:
+    - ${ORAOS_VOL_DB}:/data/db
+    healthcheck:
+      test:
+      - CMD
+      - mongosh
+      - --eval
+      - db.adminCommand('ping')
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped

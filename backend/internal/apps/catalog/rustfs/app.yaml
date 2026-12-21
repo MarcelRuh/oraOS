@@ -1,0 +1,23 @@
+id: rustfs
+name: "RustFS"
+version: "latest-1"
+category: [files]
+description:
+  de: "Schneller, S3-kompatibler Objektspeicher."
+  en: "Fast, S3-compatible object storage."
+website: "https://rustfs.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 9000
+    default: 9000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p9001
+    container: 9001
+    default: 9001
+volumes:
+  - name: data
+  - name: logs
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

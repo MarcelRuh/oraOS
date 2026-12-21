@@ -1,0 +1,13 @@
+services:
+  app:
+    image: linuxserver/openshot:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    - ${ORAOS_PORT_P3001}:3001
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

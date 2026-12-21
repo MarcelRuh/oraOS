@@ -1,0 +1,24 @@
+services:
+  app:
+    image: morgankryze/cairn:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config:ro
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    healthcheck:
+      test:
+      - CMD
+      - /cairn
+      - -healthcheck
+      interval: 30s
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - cairn

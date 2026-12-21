@@ -1,0 +1,19 @@
+id: rsshub
+name: "RSSHub"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Erzeugt RSS-Feeds für Websites, die selbst keine anbieten."
+  en: "Generates RSS feeds for websites that don't offer one."
+website: "https://rsshub.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 1200
+    default: 1200
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: redis
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

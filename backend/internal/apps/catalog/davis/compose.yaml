@@ -1,0 +1,56 @@
+services:
+  app:
+    image: ghcr.io/tchapi/davis-standalone:latest
+    restart: unless-stopped
+    environment:
+      APP_ENV: prod
+      DATABASE_DRIVER: mysql
+      DATABASE_URL: mysql://:${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}@mysql:3306/davis?serverVersion=10.6.10&charset=utf8mb4
+      MAILER_DSN: smtp://:@mailpit:1025
+      ADMIN_LOGIN: davis
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      AUTH_REALM: ''
+      AUTH_METHOD: ''
+      CALDAV_ENABLED: ''
+      CARDDAV_ENABLED: ''
+      WEBDAV_ENABLED: ''
+      WEBDAV_TMP_DIR: ''
+      WEBDAV_PUBLIC_DIR: ''
+      WEBDAV_HOMES_DIR: ''
+      INVITE_FROM_ADDRESS: ''
+      APP_TIMEZONE: UTC
+    ports:
+    - ${ORAOS_PORT_WEB}:9000
+    depends_on:
+    - mysql
+    - mailpit
+  mailpit:
+    image: axllent/mailpit:v1.32
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_MAILPIT_DATA}:/data
+    environment:
+      TZ: ${TZ}
+    ports:
+    - ${ORAOS_PORT_P8025}:8025
+    - ${ORAOS_PORT_P1025}:1025
+  mysql:
+    image: mariadb:10.6
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: davis
+      MYSQL_USER: davis
+      MYSQL_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    healthcheck:
+      test:
+      - CMD
+      - mysqladmin
+      - ping
+      - -h
+      - localhost
+      interval: 10s
+      retries: 5
+      timeout: 5s
+    restart: unless-stopped

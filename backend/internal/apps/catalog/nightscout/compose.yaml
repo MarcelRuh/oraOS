@@ -1,0 +1,21 @@
+services:
+  app:
+    image: nightscout/cgm-remote-monitor:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:1337
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ}
+      INSECURE_USE_HTTP: 'true'
+      MONGO_CONNECTION: mongodb://mongo:27017/nightscout
+      ENABLE: careportal rawbg iob
+      AUTH_DEFAULT_ROLES: denied
+      API_SECRET: ${API_SECRET}
+    depends_on:
+    - mongo
+  mongo:
+    image: mongo:4.4
+    volumes:
+    - ${ORAOS_VOL_MONGO_DATA}:/data/db
+    restart: unless-stopped

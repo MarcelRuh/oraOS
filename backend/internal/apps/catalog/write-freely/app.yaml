@@ -1,0 +1,25 @@
+id: write-freely
+name: "WriteFreely"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Minimalistische Blog-Plattform zum Schreiben."
+  en: "Minimalist blogging platform for writing."
+website: "https://writefreely.org"
+web: {port: web}
+ports:
+  - name: p70
+    container: 70
+    default: 70
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data_config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

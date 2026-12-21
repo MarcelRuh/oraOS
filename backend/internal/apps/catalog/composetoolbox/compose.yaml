@@ -1,0 +1,11 @@
+services:
+  app:
+    user: "0:0"
+    image: ghcr.io/bluegoosemedia/composetoolbox:latest
+    environment:
+      NODE_ENV: production
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data

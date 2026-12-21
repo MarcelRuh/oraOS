@@ -1,0 +1,23 @@
+id: docmost
+name: "Docmost"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Gemeinsames Wiki und Dokumentation – Confluence- und Notion-Alternative."
+  en: "Collaborative wiki and documentation – a Confluence and Notion alternative."
+website: "https://docmost.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data_storage
+  - name: data_pgdata
+  - name: data_redis
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

@@ -1,0 +1,19 @@
+id: ihatemoney
+name: "I Hate Money"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Gemeinsame Ausgaben in Gruppen fair aufteilen."
+  en: "Split shared expenses fairly within a group."
+website: "https://ihatemoney.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8001
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: mysql
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

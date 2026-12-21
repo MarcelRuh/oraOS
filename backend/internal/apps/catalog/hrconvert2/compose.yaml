@@ -1,0 +1,6 @@
+services:
+  app:
+    image: dwaaan/hrconvert2-docker:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    restart: unless-stopped

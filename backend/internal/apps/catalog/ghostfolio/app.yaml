@@ -1,0 +1,20 @@
+id: ghostfolio
+name: "Ghostfolio"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Behält Aktien, ETFs und Krypto-Depot im Blick."
+  en: "Keeps track of your stocks, ETFs and crypto portfolio."
+website: "https://ghostfol.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 3333
+    default: 3333
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data_db
+  - name: data_redis
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

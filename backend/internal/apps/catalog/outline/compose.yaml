@@ -1,0 +1,62 @@
+services:
+  app:
+    user: "0:0"
+    image: docker.getoutline.com/outlinewiki/outline:1.10.1
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      PORT: '3000'
+      SECRET_KEY: ${ORAOS_SECRET_SECRET_KEY_HEX}
+      UTILS_SECRET: ${ORAOS_SECRET_UTILS_SECRET}
+      DATABASE_URL: postgres://outline:${ORAOS_SECRET_POSTGRES_PASSWORD}@postgres:5432/outline
+      PGSSLMODE: disable
+      REDIS_URL: redis://redis:6379
+      FILE_STORAGE: local
+      FILE_STORAGE_LOCAL_ROOT_DIR: /var/lib/outline/data
+      FILE_STORAGE_UPLOAD_MAX_SIZE: '262144000'
+      FORCE_HTTPS: 'false'
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    volumes:
+    - ${ORAOS_VOL_STORAGE}:/var/lib/outline/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+        - outline
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 10s
+      timeout: 30s
+      retries: 3
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: outline
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: outline
+    volumes:
+    - ${ORAOS_VOL_DATABASE}:/var/lib/postgresql
+    healthcheck:
+      test:
+      - CMD
+      - pg_isready
+      - -d
+      - outline
+      - -U
+      - outline
+      interval: 30s
+      timeout: 20s
+      retries: 3

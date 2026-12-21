@@ -1,0 +1,13 @@
+services:
+  app:
+    image: linuxserver/pwndrop:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      SECRET_PATH: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

@@ -1,0 +1,20 @@
+id: wallos
+name: "Wallos"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Abos und wiederkehrende Kosten im Blick behalten."
+  en: "Keep track of subscriptions and recurring costs."
+website: "https://wallosapp.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8282
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: db
+  - name: logos
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

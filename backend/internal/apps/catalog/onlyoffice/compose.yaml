@@ -1,0 +1,17 @@
+services:
+  app:
+    image: onlyoffice/documentserver:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_ONLYOFFICE_LOGS}:/var/log/onlyoffice
+    - ${ORAOS_VOL_ONLYOFFICE_DATA}:/var/www/onlyoffice/Data
+    - ${ORAOS_VOL_ONLYOFFICE_LIB}:/var/lib/onlyoffice
+    - ${ORAOS_VOL_ONLYOFFICE_RABBITMQ}:/var/lib/rabbitmq
+    - ${ORAOS_VOL_ONLYOFFICE_REDIS}:/var/lib/redis
+    - ${ORAOS_VOL_ONLYOFFICE_DB}:/var/lib/postgresql
+    networks:
+      default:
+        aliases:
+        - documentserver
+    restart: unless-stopped

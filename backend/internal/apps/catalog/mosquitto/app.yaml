@@ -1,0 +1,24 @@
+id: mosquitto
+name: "Mosquitto"
+version: "latest-1"
+category: [smarthome]
+description:
+  de: "MQTT-Broker für Smart-Home- und IoT-Geräte."
+  en: "MQTT broker for smart home and IoT devices."
+website: "https://mosquitto.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 1883
+    default: 1883
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p9001
+    container: 9001
+    default: 48114
+volumes:
+  - name: config
+  - name: data
+  - name: log
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -1,0 +1,10 @@
+services:
+  app:
+    image: tombursch/kitchenowl:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    environment:
+      JWT_SECRET_KEY: ${ORAOS_SECRET_JWT_SECRET_KEY}
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data

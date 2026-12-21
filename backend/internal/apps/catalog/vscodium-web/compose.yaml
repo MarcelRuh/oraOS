@@ -1,0 +1,17 @@
+services:
+  app:
+    image: linuxserver/vscodium-web:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      CONNECTION_TOKEN: ''
+      CONNECTION_TOKEN_FILE: ''
+      SUDO_PASSWORD: ''
+      SUDO_PASSWORD_HASH: ''
+      CODE_ARGS: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

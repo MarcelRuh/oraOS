@@ -1,0 +1,21 @@
+id: portainer-tools
+name: "Portainer Tools"
+version: "latest-1"
+category: [development]
+description:
+  de: "Eigene App-Vorlagen für Portainer verwalten und bereitstellen."
+  en: "Manage and serve your own app templates for Portainer."
+web: {port: web}
+ports:
+  - name: web
+    container: 9999
+    default: 9999
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

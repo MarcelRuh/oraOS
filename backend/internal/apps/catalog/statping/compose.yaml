@@ -1,0 +1,31 @@
+services:
+  app:
+    image: statping/statping:latest
+    restart: always
+    depends_on:
+    - db
+    environment:
+      VIRTUAL_PORT: '8080'
+      DB_CONN: postgres
+      DB_HOST: db
+      DB_USER: statping
+      DB_PASS: ${ORAOS_SECRET_DB_PASS}
+      DB_DATABASE: oraos
+      NAME: ''
+      DESCRIPTION: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    volumes:
+    - ${ORAOS_VOL_APP}:/app
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      POSTGRES_USER: statping
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_DB_PASS}
+      POSTGRES_DB: oraos
+    volumes:
+    - ${ORAOS_VOL_POSTGRES_DATA}:/var/lib/postgresql/data

@@ -1,0 +1,29 @@
+id: sftpgo
+name: "SFTPGo"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateiserver für SFTP, FTP/S, WebDAV und HTTP mit Weboberfläche."
+  en: "File server for SFTP, FTP/S, WebDAV and HTTP with a web interface."
+website: "https://sftpgo.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p2022
+    container: 2022
+    default: 2022
+  - name: p2121
+    container: 2121
+    default: 2121
+  - name: p10080
+    container: 10080
+    default: 10080
+volumes:
+  - name: srv
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

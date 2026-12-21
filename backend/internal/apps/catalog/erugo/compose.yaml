@@ -1,0 +1,8 @@
+services:
+  app:
+    image: wardy784/erugo:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_STORAGE}:/var/www/html/storage
+    ports:
+    - ${ORAOS_PORT_WEB}:80

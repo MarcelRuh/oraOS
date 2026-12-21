@@ -1,0 +1,28 @@
+id: swag
+name: "SWAG"
+version: "latest-1"
+category: [network]
+description:
+  de: "Nginx-Reverse-Proxy mit automatischen Zertifikaten und Fail2ban."
+  en: "Nginx reverse proxy with automatic certificates and Fail2ban."
+web: {port: web, https: true}
+ports:
+  - name: web
+    container: 443
+    default: 443
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p80
+    container: 80
+    default: 80
+  - name: p443_udp
+    container: 443
+    default: 443
+    protocol: udp
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

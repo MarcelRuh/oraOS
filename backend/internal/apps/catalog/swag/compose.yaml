@@ -1,0 +1,28 @@
+services:
+  app:
+    image: linuxserver/swag:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      URL: ''
+      VALIDATION: ''
+      SUBDOMAINS: ''
+      CERTPROVIDER: ''
+      CERT_PROFILE: ''
+      DNSPLUGIN: ''
+      PROPAGATION: ''
+      EMAIL: ''
+      ONLY_SUBDOMAINS: ''
+      EXTRA_DOMAINS: ''
+      STAGING: ''
+      DISABLE_F2B: ''
+      SWAG_AUTORELOAD: ''
+      SWAG_AUTORELOAD_WATCHLIST: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:443
+    - ${ORAOS_PORT_P80}:80
+    - ${ORAOS_PORT_P443_UDP}:443/udp
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

@@ -1,0 +1,12 @@
+services:
+  app:
+    image: octoprint/octoprint:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_OCTOPRINT}:/octoprint
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    networks:
+      default:
+        aliases:
+        - octoprint

@@ -1,0 +1,18 @@
+id: rackpeek
+name: "RackPeek"
+version: "latest-1"
+category: [network]
+description:
+  de: "Homelab-Geräte und Server erfassen und dokumentieren."
+  en: "Inventory and document your homelab devices and servers."
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8095
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

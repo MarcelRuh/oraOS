@@ -1,0 +1,21 @@
+id: twofauth
+name: "2FAuth"
+version: "latest-1"
+category: [security]
+description:
+  de: "Zwei-Faktor-Codes (2FA) zentral verwalten und erzeugen."
+  en: "Manage and generate two-factor (2FA) codes in one place."
+website: "https://docs.2fauth.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

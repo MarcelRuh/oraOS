@@ -1,0 +1,32 @@
+services:
+  app:
+    image: snapotter/snapotter:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:1349
+    environment:
+      AUTH_ENABLED: 'true'
+      DEFAULT_USERNAME: ${DEFAULT_USERNAME}
+      DEFAULT_PASSWORD: ${DEFAULT_PASSWORD}
+      MAX_UPLOAD_SIZE_MB: '0'
+      MAX_BATCH_SIZE: '0'
+      CONCURRENT_JOBS: '0'
+      REDIS_MAXMEMORY: 512mb
+      TRUST_PROXY: 'true'
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    - ${ORAOS_VOL_WORKSPACE}:/tmp/workspace
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - http://localhost:1349/api/v1/health
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+    networks:
+      default:
+        aliases:
+        - snapotter

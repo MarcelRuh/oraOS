@@ -1,0 +1,25 @@
+id: calcom
+name: "Cal.com"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Terminbuchung zum Selbsthosten – Calendly-Alternative."
+  en: "Self-hosted appointment scheduling – a Calendly alternative."
+website: "https://cal.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+  - name: data_db
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

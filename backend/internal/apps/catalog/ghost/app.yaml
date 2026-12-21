@@ -1,0 +1,22 @@
+id: ghost
+name: "Ghost"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Moderne Blog- und Newsletter-Plattform."
+  en: "Modern blogging and newsletter platform."
+website: "https://ghost.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 2368
+    default: 2368
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: content
+  - name: mysql
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

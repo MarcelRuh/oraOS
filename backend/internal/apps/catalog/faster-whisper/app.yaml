@@ -1,0 +1,20 @@
+id: faster-whisper
+name: "Faster Whisper"
+version: "latest-1"
+category: [smarthome]
+description:
+  de: "Schnelle lokale Spracherkennung, z. B. für Sprachassistenten."
+  en: "Fast local speech recognition, e.g. for voice assistants."
+website: "https://github.com/SYSTRAN/faster-whisper"
+ports:
+  - name: p10300
+    container: 10300
+    default: 10300
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

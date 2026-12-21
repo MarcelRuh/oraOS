@@ -1,0 +1,19 @@
+id: minecraft
+name: "Minecraft Server"
+version: "latest-1"
+category: [other]
+description:
+  de: "Eigener Minecraft-Java-Server, der sich selbst aktuell hält."
+  en: "Your own Minecraft Java server that keeps itself up to date."
+website: "https://www.minecraft.net"
+web: {port: web}
+ports:
+  - name: web
+    container: 25565
+    default: 25565
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

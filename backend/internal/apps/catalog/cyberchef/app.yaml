@@ -1,0 +1,18 @@
+id: cyberchef
+name: "CyberChef"
+version: "latest-1"
+category: [development]
+description:
+  de: "Werkzeugkasten zum Kodieren, Dekodieren, Verschlüsseln und Analysieren von Daten."
+  en: "Toolbox for encoding, decoding, encrypting and analysing data."
+website: "https://gchq.github.io/CyberChef"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

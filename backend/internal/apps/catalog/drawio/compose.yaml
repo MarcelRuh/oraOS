@@ -1,0 +1,10 @@
+services:
+  app:
+    image: jgraph/drawio:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - drawio

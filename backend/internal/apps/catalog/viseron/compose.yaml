@@ -1,0 +1,16 @@
+services:
+  app:
+    image: roflcoopter/viseron:latest
+    restart: unless-stopped
+    shm_size: 1024mb
+    volumes:
+    - ${ORAOS_VOL_SEGMENTS}:/segments
+    - ${ORAOS_VOL_SNAPSHOTS}:/snapshots
+    - ${ORAOS_VOL_THUMBNAILS}:/thumbnails
+    - ${ORAOS_VOL_EVENT_CLIPS}:/event_clips
+    - ${ORAOS_VOL_CONFIG}:/config
+    ports:
+    - ${ORAOS_PORT_WEB}:8888
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}

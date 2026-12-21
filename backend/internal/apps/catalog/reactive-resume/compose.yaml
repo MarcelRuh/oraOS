@@ -1,0 +1,31 @@
+services:
+  app:
+    image: amruthpillai/reactive-resume:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      AUTH_SECRET: ${ORAOS_SECRET_AUTH_SECRET}
+      DATABASE_URL: postgresql://postgres:${ORAOS_SECRET_POSTGRES_PASSWORD}@db:5432/postgres
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_PG}:/var/lib/postgresql
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U postgres -d postgres
+      interval: 10s
+      timeout: 5s
+      retries: 10

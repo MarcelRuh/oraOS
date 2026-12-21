@@ -1,0 +1,21 @@
+id: homelable
+name: "Homelable"
+version: "latest-1"
+category: [network]
+description:
+  de: "Zeichnet dein Homelab als Diagramm mit Live-Status."
+  en: "Draws your homelab as a diagram with live status."
+website: "https://github.com/Pouzor/homelable"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 20033
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

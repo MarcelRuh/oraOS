@@ -1,0 +1,16 @@
+services:
+  app:
+    image: linuxserver/manyfold:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      DATABASE_URL: ''
+      REDIS_URL: ''
+      SECRET_KEY_BASE: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:3214
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_LIBRARIES}:/libraries

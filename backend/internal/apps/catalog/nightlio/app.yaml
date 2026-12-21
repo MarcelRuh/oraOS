@@ -1,0 +1,21 @@
+id: nightlio
+name: "Nightlio"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Stimmungstracker und Tagebuch mit Fokus auf Privatsphäre."
+  en: "Mood tracker and journal with a focus on privacy."
+website: "https://github.com/shirsakm/nightlio"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 5173
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

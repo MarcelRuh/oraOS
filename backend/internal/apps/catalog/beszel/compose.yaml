@@ -1,0 +1,8 @@
+services:
+  app:
+    image: henrygd/beszel:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA}:/beszel_data
+    ports:
+    - ${ORAOS_PORT_WEB}:8090

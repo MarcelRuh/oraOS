@@ -1,0 +1,28 @@
+id: filebrowser-quantum
+name: "FileBrowser Quantum"
+version: "stable-1"
+category: [files]
+description:
+  de: "Weiterentwickelter Dateimanager mit schneller Suche und mehreren Quellen."
+  en: "Enhanced file manager with fast search and multiple sources."
+website: "https://github.com/gtsteffaniak/filebrowser"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8701
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: srv
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: FILEBROWSER_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

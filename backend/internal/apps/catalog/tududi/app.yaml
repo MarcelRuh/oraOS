@@ -1,0 +1,19 @@
+id: tududi
+name: "tududi"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Aufgaben und Projekte übersichtlich organisieren."
+  en: "Organize tasks and projects clearly."
+website: "https://tududi.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 9292
+    default: 9292
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: tududi_db
+requirements:
+  memoryMB: 256
+  arch: [amd64]

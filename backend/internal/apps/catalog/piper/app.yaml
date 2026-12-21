@@ -1,0 +1,22 @@
+id: piper
+name: "Piper"
+version: "latest-1"
+category: [smarthome]
+description:
+  de: "Schnelle lokale Sprachausgabe (Text-to-Speech) für Sprachassistenten."
+  en: "Fast local text-to-speech for voice assistants."
+website: "https://github.com/rhasspy/piper"
+web: {port: web}
+ports:
+  - name: web
+    container: 10200
+    default: 10200
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

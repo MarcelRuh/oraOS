@@ -1,0 +1,22 @@
+id: linkwarden
+name: "Linkwarden"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Lesezeichen sammeln, ordnen und Seiten dauerhaft sichern."
+  en: "Collect and organize bookmarks and preserve the pages."
+website: "https://linkwarden.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data_linkwarden
+  - name: data_postgres
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

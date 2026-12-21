@@ -1,0 +1,11 @@
+services:
+  app:
+    user: "0:0"
+    image: 2fauth/2fauth:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/2fauth
+    environment:
+      APP_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}

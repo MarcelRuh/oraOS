@@ -1,0 +1,11 @@
+services:
+  app:
+    image: lobehub/lobe-chat:latest
+    restart: unless-stopped
+    environment:
+      OPENAI_API_KEY: ''
+      OPENAI_PROXY_URL: ''
+      CUSTOM_MODELS: ''
+      ACCESS_CODE: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:3210

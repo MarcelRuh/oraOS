@@ -1,0 +1,22 @@
+id: odoo
+name: "Odoo"
+version: "20-1"
+category: [productivity]
+description:
+  de: "Unternehmenssoftware für CRM, Buchhaltung, Lager und mehr."
+  en: "Business software for CRM, accounting, inventory and more."
+website: "https://www.odoo.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8069
+    default: 8070
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data_etc
+  - name: data_addons
+  - name: data_filestore
+  - name: data_postgresql
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

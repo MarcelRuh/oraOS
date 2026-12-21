@@ -1,0 +1,27 @@
+services:
+  guacd:
+    image: guacamole/guacd:latest
+    restart: always
+  app:
+    image: guacamole/guacamole:latest
+    restart: always
+    links:
+    - guacd
+    environment:
+      GUACD_HOSTNAME: guacd
+      MYSQL_HOSTNAME: mysql
+      MYSQL_DATABASE: guacamole_db
+      MYSQL_USER: guacamole_user
+      MYSQL_PASSWORD: ${ORAOS_SECRET_MYSQL_PASSWORD}
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+  mysql:
+    image: mysql:5.7
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: guacamole_db
+      MYSQL_USER: guacamole_user
+      MYSQL_PASSWORD: ${ORAOS_SECRET_MYSQL_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql

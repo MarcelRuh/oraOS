@@ -1,0 +1,18 @@
+id: immich-kiosk
+name: "Immich Kiosk"
+version: "latest-1"
+category: [photos]
+description:
+  de: "Diashow deiner Immich-Fotos für Bilderrahmen und Kiosk-Bildschirme."
+  en: "Slideshow of your Immich photos for picture frames and kiosk screens."
+website: "https://github.com/damongolding/immich-kiosk"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

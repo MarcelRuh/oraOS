@@ -1,0 +1,21 @@
+id: pd3f
+name: "pd3f"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Extrahiert sauberen Text aus PDF-Dateien, lokal."
+  en: "Extracts clean text from PDF files, locally."
+website: "https://github.com/pd3f/pd3f"
+web: {port: web}
+ports:
+  - name: web
+    container: 5000
+    default: 1616
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: uploads
+  - name: cache
+  - name: to_ocr
+requirements:
+  memoryMB: 1280
+  arch: [amd64, arm64]

@@ -1,0 +1,25 @@
+id: trackie
+name: "Trackie"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Server für die Haushaltsbuch-App Actual mit Anmeldung über OpenID."
+  en: "Server for the Actual budgeting app with OpenID sign-in."
+web: {port: web}
+ports:
+  - name: web
+    container: 5006
+    default: 20005
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+settings:
+  - key: actual_akahu_token_secret
+    title: {de: "Akahu App-Token (optional)", en: "Akahu app token (optional)"}
+    type: password
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+  - {name: ACTUAL_AKAHU_TOKEN_SECRET, value: "{{setting:actual_akahu_token_secret}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

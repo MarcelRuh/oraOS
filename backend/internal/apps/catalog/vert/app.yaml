@@ -1,0 +1,18 @@
+id: vert
+name: "VERT"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien direkt im Browser umwandeln, ohne Upload."
+  en: "Convert files right in your browser, without uploading."
+website: "https://vert.sh"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 3030
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

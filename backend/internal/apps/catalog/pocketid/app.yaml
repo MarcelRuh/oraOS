@@ -1,0 +1,23 @@
+id: pocketid
+name: "Pocket ID"
+version: "latest-1"
+category: [security]
+description:
+  de: "Einfacher OIDC-Anbieter für Anmeldungen per Passkey."
+  en: "Simple OIDC provider for passkey sign-in."
+website: "https://pocket-id.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 1411
+    default: 1411
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -1,0 +1,21 @@
+id: rocket-chat
+name: "Rocket.Chat"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Team-Chat mit Kanälen, Videoanrufen und Integrationen."
+  en: "Team chat with channels, video calls and integrations."
+website: "https://www.rocket.chat"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3100
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: db
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64]

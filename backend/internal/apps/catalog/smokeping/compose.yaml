@@ -1,0 +1,16 @@
+services:
+  app:
+    image: linuxserver/smokeping:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      MASTER_URL: ''
+      SHARED_SECRET: ''
+      CACHE_DIR: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_DATA}:/data

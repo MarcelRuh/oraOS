@@ -1,0 +1,21 @@
+id: skysend
+name: "SkySend"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien und Notizen verschlüsselt per Link teilen."
+  en: "Share files and notes encrypted via link."
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 23001
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: uploads
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

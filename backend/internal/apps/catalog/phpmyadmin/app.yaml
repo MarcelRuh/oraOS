@@ -1,0 +1,21 @@
+id: phpmyadmin
+name: "phpMyAdmin"
+version: "latest-1"
+category: [development]
+description:
+  de: "Weboberfläche zur Verwaltung von MySQL- und MariaDB-Datenbanken."
+  en: "Web interface for managing MySQL and MariaDB databases."
+website: "https://www.phpmyadmin.net"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: "Beim Anmelden Adresse, Benutzer und Passwort des Datenbankservers eingeben."
+  en: "Enter the database server address, user and password when signing in."

@@ -1,0 +1,38 @@
+id: filebrowser
+name: "File Browser"
+version: "s6-1"
+category: [files]
+description:
+  de: "Schlanker Dateimanager im Browser zum Hochladen, Bearbeiten und Teilen."
+  en: "Lightweight browser file manager for uploading, editing and sharing."
+website: "https://filebrowser.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: appdata
+    shared: true
+    description: {de: "Freigegebener Ordner „AppData“", en: "Shared folder “AppData”"}
+  - name: documents
+    shared: true
+    description: {de: "Ordner mit Dokumenten", en: "Folder with documents"}
+  - name: downloads
+    shared: true
+    description: {de: "Ordner für Downloads", en: "Downloads folder"}
+  - name: photos
+    shared: true
+    description: {de: "Ordner mit Fotos", en: "Folder with photos"}
+  - name: media
+    shared: true
+    description: {de: "Medienordner", en: "Media folder"}
+  - name: data_db
+  - name: data_config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

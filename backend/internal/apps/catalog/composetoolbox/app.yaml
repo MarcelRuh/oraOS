@@ -1,0 +1,19 @@
+id: composetoolbox
+name: "Compose Toolbox"
+version: "latest-1"
+category: [development]
+description:
+  de: "Docker-Compose-Dateien bearbeiten, prüfen und verbessern lassen."
+  en: "Edit, validate and get suggestions for Docker Compose files."
+website: "https://github.com/bluegoosemedia/composetoolbox"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3002
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

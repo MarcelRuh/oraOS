@@ -1,0 +1,33 @@
+id: omniroute
+name: "OmniRoute"
+version: "latest-1"
+category: [development]
+description:
+  de: "Verteilt Anfragen an verschiedene KI-Sprachmodelle über eine gemeinsame API."
+  en: "Routes requests to different AI language models through one shared API."
+web: {port: web}
+ports:
+  - name: web
+    container: 20128
+    default: 20128
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p20129
+    container: 20129
+    default: 20129
+  - name: p20132
+    container: 20132
+    default: 20132
+volumes:
+  - name: data
+  - name: redis
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: INITIAL_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

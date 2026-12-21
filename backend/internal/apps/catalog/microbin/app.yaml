@@ -1,0 +1,27 @@
+id: microbin
+name: "MicroBin"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Kleiner Pastebin zum Teilen von Texten, Dateien und Links."
+  en: "Small pastebin for sharing text, files and links."
+website: "https://microbin.eu"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8888
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: MICROBIN_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

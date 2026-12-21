@@ -1,0 +1,19 @@
+id: gotify
+name: "Gotify"
+version: "latest-1"
+category: [network]
+description:
+  de: "Eigener Server zum Senden und Empfangen von Push-Nachrichten."
+  en: "Your own server for sending and receiving push messages."
+website: "https://gotify.net"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8091
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64]

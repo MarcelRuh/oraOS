@@ -1,0 +1,77 @@
+services:
+  app:
+    image: ghcr.io/toeverything/affine:stable
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:3010
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    volumes:
+    - ${ORAOS_VOL_STORAGE}:/root/.affine/storage
+    - ${ORAOS_VOL_CONFIG}:/root/.affine/config
+    environment:
+      REDIS_SERVER_HOST: redis
+      DATABASE_URL: postgresql://affine@postgres:5432/affine
+      AFFINE_INDEXER_ENABLED: 'false'
+    networks:
+      default:
+        aliases:
+        - affine
+  migration:
+    image: ghcr.io/toeverything/affine:stable
+    volumes:
+    - ${ORAOS_VOL_STORAGE}:/root/.affine/storage
+    - ${ORAOS_VOL_CONFIG}:/root/.affine/config
+    command:
+    - sh
+    - -c
+    - node ./scripts/self-host-predeploy.js
+    environment:
+      REDIS_SERVER_HOST: redis
+      DATABASE_URL: postgresql://affine@postgres:5432/affine
+      AFFINE_INDEXER_ENABLED: 'false'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - --raw
+      - incr
+      - ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_POSTGRES}:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: affine
+      POSTGRES_DB: affine
+      POSTGRES_INITDB_ARGS: --data-checksums
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test:
+      - CMD
+      - pg_isready
+      - -U
+      - affine
+      - -d
+      - affine
+      interval: 10s
+      timeout: 5s
+      retries: 5

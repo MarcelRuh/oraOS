@@ -1,0 +1,25 @@
+id: lm-studio
+name: "LM Studio"
+version: "latest-1"
+category: [development]
+description:
+  de: "Lokale KI-Sprachmodelle ausführen, als Desktop im Browser."
+  en: "Run local AI language models, as a desktop in your browser."
+website: "https://lmstudio.ai"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

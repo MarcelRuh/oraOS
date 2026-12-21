@@ -1,0 +1,22 @@
+id: kometa
+name: "Kometa"
+version: "latest-1"
+category: [media]
+description:
+  de: "Pflegt Sammlungen, Poster und Metadaten in Plex automatisch."
+  en: "Automatically maintains collections, posters and metadata in Plex."
+website: "https://kometa.wiki"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

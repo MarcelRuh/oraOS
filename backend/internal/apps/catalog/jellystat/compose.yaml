@@ -1,0 +1,23 @@
+services:
+  app:
+    image: cyfershepard/jellystat:latest
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_IP: db
+      POSTGRES_PORT: '5432'
+      JWT_SECRET: ${ORAOS_SECRET_JWT_SECRET}
+    volumes:
+    - ${ORAOS_VOL_BACKUP_DATA}:/app/backend/backup-data
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: jfstat
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_POSTGRES_DATA}:/var/lib/postgresql/data
+    restart: unless-stopped

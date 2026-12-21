@@ -1,0 +1,21 @@
+id: pelorus
+name: "Pelorus"
+version: "latest-1"
+category: [development]
+description:
+  de: "KI-Assistent, der Linux-Desktops im Browser bedienen kann."
+  en: "AI assistant that can operate Linux desktops in the browser."
+web: {port: web}
+ports:
+  - name: web
+    container: 3001
+    default: 3001
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

@@ -1,0 +1,21 @@
+id: affine
+name: "AFFiNE"
+version: "stable-1"
+category: [productivity]
+description:
+  de: "Arbeitsbereich für Dokumente, Whiteboards und Datenbanken in einem – Notion- und Miro-Alternative."
+  en: "All-in-one workspace for docs, whiteboards and databases – an alternative to Notion and Miro."
+website: "https://affine.pro"
+web: {port: web}
+ports:
+  - name: web
+    container: 3010
+    default: 3010
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: storage
+  - name: config
+  - name: postgres
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]

@@ -1,0 +1,25 @@
+id: habridge
+name: "HA Bridge"
+version: "latest-1"
+category: [smarthome]
+description:
+  de: "Emuliert eine Hue-Bridge, damit Sprachassistenten beliebige Geräte schalten."
+  en: "Emulates a Hue bridge so voice assistants can control any device."
+website: "https://github.com/bwssytems/ha-bridge"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p50000
+    container: 50000
+    default: 50000
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

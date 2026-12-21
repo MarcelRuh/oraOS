@@ -1,0 +1,28 @@
+id: pterodactyl-panel
+name: "Pterodactyl Panel"
+version: "latest-1"
+category: [other]
+description:
+  de: "Verwaltungsoberfläche für Spieleserver."
+  en: "Management panel for game servers."
+website: "https://pterodactyl.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 1180
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p443
+    container: 443
+    default: 11443
+volumes:
+  - name: var
+  - name: nginx
+  - name: certs
+  - name: logs
+  - name: database
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

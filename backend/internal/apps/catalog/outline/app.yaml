@@ -1,0 +1,22 @@
+id: outline
+name: "Outline"
+version: "1.10.1-1"
+category: [documents]
+description:
+  de: "Team-Wiki und Wissensdatenbank mit schnellem Editor."
+  en: "Team wiki and knowledge base with a fast editor."
+website: "https://www.getoutline.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 23000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: storage
+  - name: database
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

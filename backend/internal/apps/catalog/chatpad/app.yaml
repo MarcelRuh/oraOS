@@ -1,0 +1,18 @@
+id: chatpad
+name: "Chatpad"
+version: "latest-1"
+category: [development]
+description:
+  de: "Aufgeräumte Oberfläche für Chats mit KI-Modellen."
+  en: "Tidy interface for chatting with AI models."
+website: "https://github.com/deiucanta/chatpad"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

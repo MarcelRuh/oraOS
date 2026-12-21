@@ -1,0 +1,41 @@
+services:
+  app:
+    image: msdeluise/plant-it-server:latest
+    restart: unless-stopped
+    environment:
+      MYSQL_HOST: db
+      MYSQL_PORT: '3306'
+      MYSQL_USERNAME: root
+      MYSQL_PSW: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: plantit
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      JWT_SECRET: ${ORAOS_SECRET_JWT_SECRET}
+      JWT_EXP: '1'
+      USERS_LIMIT: '-1'
+      UPLOAD_DIR: /upload-dir
+      API_PORT: '8080'
+      TREFLE_KEY: ''
+      LOG_LEVEL: DEBUG
+      ALLOWED_ORIGINS: '*'
+      CACHE_TTL: '86400'
+      CACHE_HOST: cache
+      CACHE_PORT: '6379'
+      SSL_ENABLED: 'false'
+      CERTIFICATE_PATH: /certificates/
+    volumes:
+    - ${ORAOS_VOL_UPLOAD_DIR}:/upload-dir
+    - ${ORAOS_VOL_CERTIFICATES}:/certificates
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    - ${ORAOS_PORT_P8080}:8080
+  db:
+    image: mysql:8.0
+    restart: always
+    environment:
+      MYSQL_DATABASE: plantit
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+  cache:
+    image: redis:7
+    restart: always

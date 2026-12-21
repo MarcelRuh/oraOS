@@ -1,0 +1,23 @@
+id: smokeping
+name: "SmokePing"
+version: "latest-1"
+category: [network]
+description:
+  de: "Misst Latenz und Paketverlust im Netzwerk über die Zeit."
+  en: "Measures network latency and packet loss over time."
+website: "https://oss.oetiker.ch/smokeping"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

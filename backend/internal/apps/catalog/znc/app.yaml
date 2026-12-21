@@ -1,0 +1,22 @@
+id: znc
+name: "ZNC"
+version: "latest-1"
+category: [network]
+description:
+  de: "IRC-Bouncer, der dich dauerhaft mit dem Netzwerk verbindet."
+  en: "IRC bouncer that keeps you connected to the network."
+website: "https://znc.in"
+web: {port: web}
+ports:
+  - name: web
+    container: 6501
+    default: 6501
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

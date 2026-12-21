@@ -1,0 +1,22 @@
+id: mumble-server
+name: "Mumble Server"
+version: "latest-1"
+category: [network]
+description:
+  de: "Sprachchat mit geringer Latenz für Gaming und Teams."
+  en: "Low-latency voice chat for gaming and teams."
+website: "https://www.mumble.info"
+web: {port: web}
+ports:
+  - name: web
+    container: 64738
+    default: 64738
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p64738_udp
+    container: 64738
+    default: 64738
+    protocol: udp
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64]

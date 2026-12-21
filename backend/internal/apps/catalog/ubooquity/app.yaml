@@ -1,0 +1,28 @@
+id: ubooquity
+name: "Ubooquity"
+version: "latest-1"
+category: [media]
+description:
+  de: "Heimserver für E-Books und Comics."
+  en: "Home server for e-books and comics."
+website: "https://vaemendis.net/ubooquity"
+web: {port: web}
+ports:
+  - name: web
+    container: 2202
+    default: 2202
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p2203
+    container: 2203
+    default: 2203
+volumes:
+  - name: config
+  - name: books
+  - name: comics
+  - name: files
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

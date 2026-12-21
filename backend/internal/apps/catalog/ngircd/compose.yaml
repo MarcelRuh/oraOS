@@ -1,0 +1,12 @@
+services:
+  app:
+    image: linuxserver/ngircd:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+    - ${ORAOS_PORT_WEB}:6667
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

@@ -1,0 +1,22 @@
+services:
+  app:
+    image: ihatemoney/ihatemoney:latest
+    restart: unless-stopped
+    environment:
+      SECRET_KEY: ${ORAOS_SECRET_SECRET_KEY}
+      SQLALCHEMY_DATABASE_URI: mysql+pymysql://:${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}@db/ihatemoney
+      ACTIVATE_ADMIN_DASHBOARD: 'True'
+      ADMIN_PASSWORD: ''
+      SESSION_COOKIE_SECURE: 'False'
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+  db:
+    image: mariadb:10
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ihatemoney
+      MYSQL_USER: ihatemoney
+      MYSQL_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    restart: unless-stopped

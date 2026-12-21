@@ -1,0 +1,20 @@
+id: komga
+name: "Komga"
+version: "latest-1"
+category: [media]
+description:
+  de: "Medienserver für Comics, Mangas und Magazine."
+  en: "Media server for comics, manga and magazines."
+website: "https://komga.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 25600
+    default: 25600
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

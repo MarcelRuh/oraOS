@@ -1,0 +1,26 @@
+id: viseron
+name: "Viseron"
+version: "latest-1"
+category: [smarthome]
+description:
+  de: "Lokaler Videorekorder für Kameras mit Objekterkennung."
+  en: "Local video recorder for cameras with object detection."
+website: "https://viseron.netlify.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 8888
+    default: 8888
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: segments
+  - name: snapshots
+  - name: thumbnails
+  - name: event_clips
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

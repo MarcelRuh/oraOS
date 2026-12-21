@@ -1,0 +1,19 @@
+id: beszel
+name: "Beszel"
+version: "latest-1"
+category: [network]
+description:
+  de: "Leichtes Server-Monitoring mit Verlauf, Docker-Statistiken und Alarmen."
+  en: "Lightweight server monitoring with history, Docker stats and alerts."
+website: "https://beszel.dev"
+web: {port: web}
+ports:
+  - name: web
+    container: 8090
+    default: 8090
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

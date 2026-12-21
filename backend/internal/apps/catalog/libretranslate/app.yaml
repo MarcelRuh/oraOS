@@ -1,0 +1,20 @@
+id: libretranslate
+name: "LibreTranslate"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Maschinelle Übersetzung, lokal und ohne Cloud."
+  en: "Machine translation, local and without the cloud."
+website: "https://libretranslate.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 5000
+    default: 5000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: db
+  - name: local
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

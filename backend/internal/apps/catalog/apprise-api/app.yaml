@@ -1,0 +1,23 @@
+id: apprise-api
+name: "Apprise API"
+version: "latest-1"
+category: [network]
+description:
+  de: "Zentrale Schnittstelle, die Benachrichtigungen an über hundert Dienste wie Telegram, E-Mail oder Discord verteilt."
+  en: "Central endpoint that forwards notifications to more than a hundred services such as Telegram, email or Discord."
+website: "https://github.com/caronc/apprise-api"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: attachments
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

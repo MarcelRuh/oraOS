@@ -1,0 +1,19 @@
+id: docuseal
+name: "DocuSeal"
+version: "latest-1"
+category: [documents]
+description:
+  de: "PDF-Formulare erstellen, ausfüllen und digital signieren."
+  en: "Create, fill and digitally sign PDF forms."
+website: "https://www.docuseal.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 20031
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

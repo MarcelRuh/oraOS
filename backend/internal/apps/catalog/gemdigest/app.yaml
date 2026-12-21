@@ -1,0 +1,34 @@
+id: gemdigest
+name: "GemDigest"
+version: "1.0-1"
+category: [productivity]
+description:
+  de: "Telegram-Bot, der Artikel und Links per KI zusammenfasst."
+  en: "Telegram bot that summarizes articles and links using AI."
+website: "https://github.com/Piero24/GemDigest"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 3333
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: extra_configs
+settings:
+  - key: telegram_api_key
+    title: {de: "Telegram-Bot-Token", en: "Telegram bot token"}
+    type: password
+    required: true
+  - key: gemini_api_key
+    title: {de: "Gemini API-Schlüssel", en: "Gemini API key"}
+    type: password
+    required: true
+env:
+  - {name: TELEGRAM_API_KEY, value: "{{setting:telegram_api_key}}"}
+  - {name: GEMINI_API_KEY, value: "{{setting:gemini_api_key}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: "Benötigt einen Telegram-Bot-Token und einen Gemini-API-Schlüssel."
+  en: "Requires a Telegram bot token and a Gemini API key."

@@ -1,0 +1,19 @@
+id: spoolman
+name: "Spoolman"
+version: "latest-1"
+category: [other]
+description:
+  de: "Bestand an 3D-Drucker-Filamentrollen verwalten."
+  en: "Manage your stock of 3D printer filament spools."
+website: "https://github.com/Donkie/Spoolman"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 7912
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

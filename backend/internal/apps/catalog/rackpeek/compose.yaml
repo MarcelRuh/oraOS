@@ -1,0 +1,9 @@
+services:
+  app:
+    user: "0:0"
+    image: aptacode/rackpeek:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/app/config
+    ports:
+    - ${ORAOS_PORT_WEB}:8080

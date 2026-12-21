@@ -1,0 +1,8 @@
+services:
+  app:
+    image: mrantonsg/nova-dso-tracker:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:5001
+    volumes:
+    - ${ORAOS_VOL_INSTANCE}:/app/instance
+    restart: unless-stopped

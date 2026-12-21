@@ -1,0 +1,19 @@
+id: cantinarr
+name: "Cantinarr"
+version: "latest-1"
+category: [media]
+description:
+  de: "Bündelt Medienwünsche und Serververwaltung in einer App."
+  en: "One app for media wishes and managing your media server."
+website: "https://github.com/windoze95/cantinarr"
+web: {port: web}
+ports:
+  - name: web
+    container: 8585
+    default: 8585
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

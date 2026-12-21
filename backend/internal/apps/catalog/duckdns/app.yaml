@@ -1,0 +1,22 @@
+id: duckdns
+name: "Duck DNS"
+version: "latest-1"
+category: [network]
+description:
+  de: "Hält deine kostenlose Duck-DNS-Subdomain auf der aktuellen IP."
+  en: "Keeps your free Duck DNS subdomain pointed at your current IP."
+website: "https://www.duckdns.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

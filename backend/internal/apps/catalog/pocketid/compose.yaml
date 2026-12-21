@@ -1,0 +1,28 @@
+services:
+  app:
+    user: "0:0"
+    image: ghcr.io/pocket-id/pocket-id:latest
+    restart: unless-stopped
+    cpu_shares: 90
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+    environment:
+      APP_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      TRUST_PROXY: 'false'
+      MAXMIND_LICENSE_KEY: ''
+      PUID: ${PUID}
+      PGID: ${PGID}
+      ENCRYPTION_KEY: ${ORAOS_SECRET_ENCRYPTION_KEY}
+    hostname: app
+    ports:
+    - ${ORAOS_PORT_WEB}:1411
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data
+    healthcheck:
+      test: curl -f http://localhost:1411/healthz
+      interval: 1m30s
+      timeout: 5s
+      retries: 2
+      start_period: 10s

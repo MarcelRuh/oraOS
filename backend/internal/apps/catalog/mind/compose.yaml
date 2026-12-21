@@ -1,0 +1,14 @@
+services:
+  app:
+    image: mrcas/mind:latest
+    environment:
+      TZ: ${TZ}
+    volumes:
+    - ${ORAOS_VOL_DB}:/app/db
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    networks:
+      default:
+        aliases:
+        - mind
+    restart: unless-stopped

@@ -1,0 +1,21 @@
+id: note-mark
+name: "Note Mark"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Schnelle Markdown-Notizen in Notizbüchern organisieren."
+  en: "Organize fast Markdown notes in notebooks."
+website: "https://github.com/enchant97/note-mark"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

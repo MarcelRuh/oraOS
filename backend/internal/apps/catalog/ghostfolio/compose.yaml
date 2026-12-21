@@ -1,0 +1,58 @@
+services:
+  app:
+    image: ghostfolio/ghostfolio:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3333'
+      ACCESS_TOKEN_SALT: ${ORAOS_SECRET_ACCESS_TOKEN_SALT}
+      DATABASE_URL: postgresql://ghostfolio:${ORAOS_SECRET_POSTGRES_PASSWORD}@db:5432/ghostfolio
+      JWT_SECRET_KEY: ${ORAOS_SECRET_JWT_SECRET_KEY}
+      POSTGRES_DB: ghostfolio
+      POSTGRES_USER: ghostfolio
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${ORAOS_SECRET_REDIS_PASSWORD}
+      REDIS_PORT: '6379'
+    ports:
+    - ${ORAOS_PORT_WEB}:3333
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ghostfolio
+      POSTGRES_USER: ghostfolio
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -d ghostfolio -U ghostfolio
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+    - ${ORAOS_VOL_DATA_DB}:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+    - --requirepass
+    - ${ORAOS_SECRET_REDIS_PASSWORD}
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    volumes:
+    - ${ORAOS_VOL_DATA_REDIS}:/data

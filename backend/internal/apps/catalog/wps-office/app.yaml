@@ -1,0 +1,25 @@
+id: wps-office
+name: "WPS Office"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Office-Paket, als Desktop im Browser."
+  en: "Office suite, as a desktop in your browser."
+website: "https://www.wps.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

@@ -1,0 +1,20 @@
+id: paperclip
+name: "Paperclip"
+version: "latest-1"
+category: [development]
+description:
+  de: "Board zur Steuerung von KI-Coding-Agenten und ihren Aufgaben."
+  en: "Board for managing AI coding agents and their tasks."
+web: {port: web}
+ports:
+  - name: web
+    container: 3100
+    default: 3101
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

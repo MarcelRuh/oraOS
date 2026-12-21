@@ -1,0 +1,10 @@
+services:
+  app:
+    image: dysta/playitgg:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_SECRETS}:/secrets
+    networks:
+      default:
+        aliases:
+        - playitgg

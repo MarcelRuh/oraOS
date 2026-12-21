@@ -1,0 +1,23 @@
+services:
+  app:
+    image: ghcr.io/windoze95/cantinarr:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:8585
+    environment:
+      CANTINARR_PUSH_GATEWAY_URL: https://push.cantinarr.com
+      CANTINARR_ARR_CALLBACK_URL: ''
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - --no-verbose
+      - --tries=1
+      - --spider
+      - http://127.0.0.1:8585/api/health
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s

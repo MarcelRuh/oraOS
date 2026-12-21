@@ -1,0 +1,29 @@
+services:
+  app:
+    image: ghcr.io/umami-software/umami:postgresql-latest
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    environment:
+      DATABASE_URL: postgresql://umami:${ORAOS_SECRET_POSTGRES_PASSWORD}@db:5432/umami
+      DATABASE_TYPE: postgresql
+      APP_SECRET: ${ORAOS_SECRET_APP_SECRET}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: always
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_PGDATA}:/var/lib/postgresql/data
+    restart: always
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 5s
+      timeout: 5s
+      retries: 5

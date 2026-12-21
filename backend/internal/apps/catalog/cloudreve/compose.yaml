@@ -1,0 +1,38 @@
+services:
+  app:
+    image: cloudreve/cloudreve:latest
+    restart: unless-stopped
+    depends_on:
+      postgresql:
+        condition: service_started
+      redis:
+        condition: service_started
+    ports:
+    - ${ORAOS_PORT_WEB}:5212
+    environment:
+      CR_CONF_Database.Type: postgres
+      CR_CONF_Database.Host: postgresql
+      CR_CONF_Database.User: cloudreve
+      CR_CONF_Database.Name: cloudreve
+      CR_CONF_Database.Port: '5432'
+      CR_CONF_Redis.Server: redis:6379
+    volumes:
+    - ${ORAOS_VOL_DATA}:/cloudreve/data
+    networks:
+      default:
+        aliases:
+        - cloudreve
+  postgresql:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cloudreve
+      POSTGRES_DB: cloudreve
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+    - ${ORAOS_VOL_POSTGRES}:/var/lib/postgresql/data
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_REDIS}:/data

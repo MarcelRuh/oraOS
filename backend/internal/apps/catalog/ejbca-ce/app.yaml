@@ -1,0 +1,22 @@
+id: ejbca-ce
+name: "EJBCA Community"
+version: "latest-1"
+category: [security]
+description:
+  de: "Eigene Zertifizierungsstelle (PKI) für Zertifikate im Netzwerk."
+  en: "Your own certificate authority (PKI) for network certificates."
+website: "https://www.ejbca.org"
+web: {port: web, https: true}
+ports:
+  - name: p8080
+    container: 8080
+    default: 8080
+  - name: web
+    container: 8443
+    default: 8443
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: persistent
+requirements:
+  memoryMB: 256
+  arch: [amd64]

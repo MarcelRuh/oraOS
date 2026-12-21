@@ -1,0 +1,23 @@
+id: projectsend
+name: "ProjectSend"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien für Kunden hochladen und gezielt freigeben."
+  en: "Upload files and share them with specific clients."
+website: "https://www.projectsend.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

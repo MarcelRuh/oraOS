@@ -1,0 +1,19 @@
+services:
+  app:
+    image: linuxserver/your_spotify:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      APP_URL: ''
+      SPOTIFY_PUBLIC: ''
+      SPOTIFY_SECRET: ''
+      SPOTIFY_API_DELAY_MS: ''
+      CORS: ''
+      MONGO_ENDPOINT: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

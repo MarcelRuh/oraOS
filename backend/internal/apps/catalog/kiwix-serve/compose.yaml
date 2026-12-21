@@ -1,0 +1,15 @@
+services:
+  app:
+    user: "0:0"
+    image: ghcr.io/kiwix/kiwix-serve:latest
+    command: '*.zim'
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_ZIM}:/data
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    entrypoint:
+    - /bin/sh
+    - -c
+    - until ls /data/*.zim >/dev/null 2>&1; do echo 'Keine ZIM-Datei im Ordner – lege eine .zim-Datei ab, oraOS wartet.'; sleep 30; done; exec /usr/bin/dumb-init -- /usr/local/bin/start.sh "$@"
+    - --

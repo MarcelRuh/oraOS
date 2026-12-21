@@ -1,0 +1,23 @@
+id: calibre-web
+name: "Calibre-Web"
+version: "latest-1"
+category: [media]
+description:
+  de: "Weboberfläche zum Durchstöbern, Lesen und Herunterladen deiner Calibre-E-Books."
+  en: "Read and download your Calibre e-books from any browser."
+website: "https://github.com/janeczku/calibre-web"
+web: {port: web}
+ports:
+  - name: web
+    container: 8083
+    default: 8083
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: books
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

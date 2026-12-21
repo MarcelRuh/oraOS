@@ -1,0 +1,20 @@
+id: jfa-go
+name: "jfa-go"
+version: "latest-1"
+category: [media]
+description:
+  de: "Benutzerverwaltung und Einladungen für Jellyfin."
+  en: "User management and invitations for Jellyfin."
+website: "https://github.com/hrfee/jfa-go"
+web: {port: web}
+ports:
+  - name: web
+    container: 8056
+    default: 8056
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config_jfa_go
+  - name: jellyfin
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

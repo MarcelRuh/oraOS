@@ -1,0 +1,12 @@
+services:
+  app:
+    image: actualbudget/actual-server:latest
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    ports:
+    - ${ORAOS_PORT_WEB}:5006
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - actual-server

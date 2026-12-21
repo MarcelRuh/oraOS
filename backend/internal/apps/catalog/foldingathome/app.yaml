@@ -1,0 +1,25 @@
+id: foldingathome
+name: "Folding@home"
+version: "latest-1"
+category: [other]
+description:
+  de: "Rechenleistung für die Erforschung von Proteinfaltung und Krankheiten spenden."
+  en: "Donate computing power to research on protein folding and disease."
+website: "https://foldingathome.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p7396
+    container: 7396
+    default: 7396
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

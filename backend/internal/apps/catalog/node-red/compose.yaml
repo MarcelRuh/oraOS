@@ -1,0 +1,13 @@
+services:
+  app:
+    user: "0:0"
+    image: nodered/node-red:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:1880
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    networks:
+      default:
+        aliases:
+        - node-red

@@ -1,0 +1,22 @@
+id: mariadb
+name: "MariaDB"
+version: "11.8.8-1"
+category: [development]
+description:
+  de: "Relationale Datenbank, kompatibel zu MySQL."
+  en: "Relational database, compatible with MySQL."
+website: "https://mariadb.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3306
+    default: 3306
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

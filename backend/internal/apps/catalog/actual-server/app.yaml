@@ -1,0 +1,19 @@
+id: actual-server
+name: "Actual Budget"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Schnelle, datenschutzfreundliche Haushaltsbuch-App nach dem Umschlagprinzip – mit Sync zwischen Geräten."
+  en: "Fast, privacy-friendly envelope budgeting app with sync across your devices."
+website: "https://actualbudget.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 5006
+    default: 5006
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

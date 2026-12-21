@@ -1,0 +1,26 @@
+id: airsonic-advanced
+name: "Airsonic Advanced"
+version: "latest-1"
+category: [media]
+description:
+  de: "Musik-Streaming-Server mit Weboberfläche, um die eigene Sammlung überall zu hören."
+  en: "Music streaming server with a web interface for listening to your collection anywhere."
+website: "https://github.com/airsonic-advanced/airsonic-advanced"
+web: {port: web}
+ports:
+  - name: web
+    container: 4040
+    default: 4040
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: music
+  - name: playlists
+  - name: podcasts
+  - name: media
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

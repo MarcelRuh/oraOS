@@ -1,0 +1,25 @@
+id: peppermint
+name: "Peppermint"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Ticketsystem und Helpdesk für Teams."
+  en: "Ticketing system and help desk for teams."
+website: "https://peppermint.sh"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p5003
+    container: 5003
+    default: 5003
+volumes:
+  - name: postgres_data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64]

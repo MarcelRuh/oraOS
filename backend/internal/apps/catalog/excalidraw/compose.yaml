@@ -1,0 +1,6 @@
+services:
+  app:
+    image: excalidraw/excalidraw:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:80

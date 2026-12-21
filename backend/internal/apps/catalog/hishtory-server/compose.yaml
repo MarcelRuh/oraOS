@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/hishtory-server:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      HISHTORY_POSTGRES_DB: ''
+      HISHTORY_SQLITE_DB: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

@@ -1,0 +1,9 @@
+services:
+  app:
+    image: redis:8
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:6379
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    - ${ORAOS_VOL_CONFIG}:/usr/local/etc/redis

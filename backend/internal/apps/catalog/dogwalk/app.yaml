@@ -1,0 +1,25 @@
+id: dogwalk
+name: "Dogwalk"
+version: "latest-1"
+category: [other]
+description:
+  de: "Kleines Abenteuerspiel mit Hund im Schnee, im Browser spielbar."
+  en: "Small adventure game with a dog in the snow, playable in your browser."
+website: "https://studio.blender.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

@@ -1,0 +1,23 @@
+id: privatebin
+name: "PrivateBin"
+version: "latest-1"
+category: [security]
+description:
+  de: "Verschlüsselter Pastebin – der Server sieht die Inhalte nie."
+  en: "Encrypted pastebin – the server never sees the content."
+website: "https://privatebin.info"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 48106
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

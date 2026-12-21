@@ -1,0 +1,57 @@
+services:
+  app:
+    image: ynput/ayon:latest
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -f
+      - http://localhost:5000/api/info
+      interval: 10s
+      timeout: 2s
+      retries: '3'
+    volumes:
+    - ${ORAOS_VOL_ADDONS}:/addons
+    - ${ORAOS_VOL_STORAGE}:/storage
+    ports:
+    - ${ORAOS_PORT_WEB}:5000
+    expose:
+    - '5000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ayon
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: ayon
+    volumes:
+    - ${ORAOS_VOL_POSTGRES}:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U ayon
+      interval: 10s
+      timeout: 5s
+      retries: '5'
+    expose:
+    - '5432'
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_REDIS}:/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - redis-cli ping | grep PONG
+      interval: 5s
+      timeout: 5s
+      retries: '5'
+    expose:
+    - '6379'

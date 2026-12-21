@@ -1,0 +1,38 @@
+services:
+  app:
+    image: nocodb/nocodb:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://nocodb:${ORAOS_SECRET_POSTGRES_PASSWORD}@db:5432/nocodb
+      NC_AUTH_JWT_SECRET: ${ORAOS_SECRET_NC_AUTH_JWT_SECRET}
+      NC_REDIS_URL: redis://default:${ORAOS_SECRET_REDIS_PASSWORD}@redis:6379
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    volumes:
+    - ${ORAOS_VOL_DATA}:/usr/src/app/data
+  db:
+    image: postgres:13
+    restart: always
+    environment:
+      POSTGRES_DB: nocodb
+      POSTGRES_USER: nocodb
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_PGDATA}:/var/lib/postgresql/data
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command:
+    - redis-server
+    - --requirepass
+    - ${ORAOS_SECRET_REDIS_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_REDIS}:/data
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 1s
+      timeout: 3s
+      retries: 30

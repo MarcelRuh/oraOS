@@ -1,0 +1,19 @@
+id: changedetection
+name: "Changedetection"
+version: "latest-1"
+category: [network]
+description:
+  de: "Überwacht Webseiten auf Änderungen und benachrichtigt dich."
+  en: "Monitors websites for changes and notifies you."
+website: "https://changedetection.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 5000
+    default: 5000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: datastore
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

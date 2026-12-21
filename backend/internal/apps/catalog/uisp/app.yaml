@@ -1,0 +1,22 @@
+id: uisp
+name: "UISP"
+version: "latest-1"
+category: [network]
+description:
+  de: "Verwaltung für Ubiquiti-Netzwerkgeräte."
+  en: "Management for Ubiquiti network devices."
+website: "https://uisp.com"
+web: {port: web, https: true}
+ports:
+  - name: p80
+    container: 80
+    default: 8080
+  - name: web
+    container: 443
+    default: 10443
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

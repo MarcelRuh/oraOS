@@ -1,0 +1,23 @@
+id: statping
+name: "Statping"
+version: "latest-1"
+category: [network]
+description:
+  de: "Statusseite und Überwachung für deine Dienste."
+  en: "Status page and monitoring for your services."
+website: "https://github.com/statping/statping"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 48107
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: app
+  - name: postgres_data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

@@ -1,0 +1,20 @@
+id: ntfysh
+name: "ntfy"
+version: "latest-1"
+category: [network]
+description:
+  de: "Push-Benachrichtigungen per einfachem HTTP-Aufruf aufs Handy."
+  en: "Push notifications to your phone with a simple HTTP call."
+website: "https://ntfy.sh"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 7200
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: cache
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

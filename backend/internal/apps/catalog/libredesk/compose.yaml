@@ -1,0 +1,40 @@
+services:
+  app:
+    image: libredesk/libredesk:v0.7.4-alpha
+    restart: unless-stopped
+    environment:
+      DB_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      LIBREDESK_SYSTEM_USER_PASSWORD: ${LIBREDESK_SYSTEM_USER_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_UPLOADS}:/libredesk/uploads:rw
+    - ${ORAOS_VOL_CONFIG}:/libredesk/config:rw
+    ports:
+    - ${ORAOS_PORT_WEB}:9000
+    command:
+    - sh
+    - -c
+    - '[ -f config/config.toml ] || sed -e "s/^password = \"libredesk\"/password = \"$$DB_PASSWORD\"/" -e ''s/^env = "dev"/env = "prod"/'' config.toml > config/config.toml; ./libredesk --install --idempotent-install --yes --config /libredesk/config/config.toml && ./libredesk --upgrade --yes --config /libredesk/config/config.toml && exec ./libredesk --config /libredesk/config/config.toml'
+    depends_on:
+    - db
+    - redis
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: libredesk
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: libredesk
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U libredesk
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    volumes:
+    - ${ORAOS_VOL_DATA_POSTGRES}:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA_REDIS}:/data

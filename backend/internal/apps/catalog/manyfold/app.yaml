@@ -1,0 +1,23 @@
+id: manyfold
+name: "Manyfold"
+version: "latest-1"
+category: [files]
+description:
+  de: "Verwaltet deine Sammlung an 3D-Druck-Modellen."
+  en: "Manages your collection of 3D printing models."
+website: "https://manyfold.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 3214
+    default: 3214
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: libraries
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

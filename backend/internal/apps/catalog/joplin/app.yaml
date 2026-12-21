@@ -1,0 +1,21 @@
+id: joplin
+name: "Joplin Server"
+version: "latest-1"
+category: [sync]
+description:
+  de: "Sync-Server für die Notiz- und Aufgaben-App Joplin."
+  en: "Sync server for the Joplin notes and to-do app."
+website: "https://joplinapp.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 22300
+    default: 22300
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: postgresql_data
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

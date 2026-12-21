@@ -1,0 +1,38 @@
+id: fireshare
+name: "Fireshare"
+version: "latest-1"
+category: [media]
+description:
+  de: "Eigene Videoclips und Bilder hochladen und per Link teilen."
+  en: "Upload your own video clips and images and share them by link."
+website: "https://github.com/ShaneIsrael/fireshare"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8585
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: processed
+  - name: videos
+  - name: images
+settings:
+  - key: admin_user
+    title: {de: "Admin-Benutzername", en: "Admin username"}
+    type: text
+    default: "admin"
+    required: true
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+  - {name: ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: ADMIN_USERNAME, value: "{{setting:admin_user}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

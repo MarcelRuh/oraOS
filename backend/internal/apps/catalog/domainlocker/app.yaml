@@ -1,0 +1,19 @@
+id: domainlocker
+name: "Domain Locker"
+version: "latest-1"
+category: [network]
+description:
+  de: "Behält alle deine Domains, Ablaufdaten und DNS-Einträge im Blick."
+  en: "Keeps track of all your domains, expiry dates and DNS records."
+website: "https://domain-locker.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 8180
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: postgres_data
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

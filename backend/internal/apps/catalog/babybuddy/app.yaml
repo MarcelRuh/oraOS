@@ -1,0 +1,22 @@
+id: babybuddy
+name: "Baby Buddy"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Hilft Eltern, Schlaf, Mahlzeiten, Windeln und Bauchzeit des Babys festzuhalten."
+  en: "Helps parents log their baby's sleep, feedings, diaper changes and tummy time."
+website: "https://github.com/babybuddy/babybuddy"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -1,0 +1,19 @@
+id: focalboard
+name: "Focalboard"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Projekt- und Aufgabenboards – Trello-Alternative."
+  en: "Project and task boards – a Trello alternative."
+website: "https://www.focalboard.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64]

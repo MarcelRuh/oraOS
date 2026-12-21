@@ -1,0 +1,23 @@
+id: mstream
+name: "mStream"
+version: "latest-1"
+category: [media]
+description:
+  de: "Musik vom eigenen Server streamen und synchronisieren."
+  en: "Stream and sync music from your own server."
+website: "https://mstream.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: music
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

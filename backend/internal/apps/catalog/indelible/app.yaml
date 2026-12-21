@@ -1,0 +1,21 @@
+id: indelible
+name: "Indelible"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Später-lesen-Liste und Wissensbibliothek für gespeicherte Artikel."
+  en: "Read-it-later list and knowledge library for saved articles."
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 38473
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: pgdata
+  - name: silodata
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 1536
+  arch: [amd64, arm64]

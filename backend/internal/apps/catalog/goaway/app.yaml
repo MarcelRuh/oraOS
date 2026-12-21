@@ -1,0 +1,26 @@
+id: goaway
+name: "GoAway"
+version: "latest-1"
+category: [network]
+description:
+  de: "Leichter DNS-Filter gegen Werbung und Tracker im ganzen Netzwerk."
+  en: "Lightweight DNS filter against ads and trackers across your network."
+website: "https://github.com/pommee/goaway"
+web: {port: web}
+ports:
+  - name: p53_udp
+    container: 53
+    default: 53
+    protocol: udp
+  - name: p53
+    container: 53
+    default: 53
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

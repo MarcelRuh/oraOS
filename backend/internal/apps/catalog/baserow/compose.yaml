@@ -1,0 +1,15 @@
+services:
+  app:
+    image: baserow/baserow:latest
+    environment:
+      BASEROW_PUBLIC_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443
+    volumes:
+    - ${ORAOS_VOL_DATA}:/baserow/data
+    networks:
+      default:
+        aliases:
+        - baserow
+    restart: unless-stopped

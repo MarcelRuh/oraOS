@@ -1,0 +1,18 @@
+id: lobe-chat
+name: "LobeChat"
+version: "latest-1"
+category: [development]
+description:
+  de: "Moderne Chat-Oberfläche für viele KI-Anbieter mit Plugins."
+  en: "Modern chat interface for many AI providers with plugins."
+website: "https://lobehub.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3210
+    default: 3210
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

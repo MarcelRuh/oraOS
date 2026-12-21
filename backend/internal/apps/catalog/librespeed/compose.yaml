@@ -1,0 +1,21 @@
+services:
+  app:
+    image: linuxserver/librespeed:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      PASSWORD: ''
+      CUSTOM_RESULTS: ''
+      DB_TYPE: ''
+      DB_NAME: ''
+      DB_HOSTNAME: ''
+      DB_USERNAME: ''
+      DB_PASSWORD: ''
+      DB_PORT: ''
+      IPINFO_APIKEY: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

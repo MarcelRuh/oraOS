@@ -1,0 +1,29 @@
+id: seafile
+name: "Seafile"
+version: "14.0.9-1"
+category: [sync]
+description:
+  de: "Schnelle Dateisynchronisation und Freigaben mit Bibliotheken."
+  en: "Fast file sync and sharing with libraries."
+website: "https://www.seafile.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8146
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: shared
+  - name: mysql
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+  - {name: INIT_SEAFILE_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/apprise-api:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      APPRISE_ATTACH_SIZE: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_ATTACHMENTS}:/attachments

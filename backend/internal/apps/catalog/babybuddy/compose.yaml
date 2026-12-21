@@ -1,0 +1,13 @@
+services:
+  app:
+    image: linuxserver/babybuddy:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      CSRF_TRUSTED_ORIGINS: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

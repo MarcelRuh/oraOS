@@ -312,7 +312,7 @@ function AppIcon({ src, name, size = 'md' }: { src?: string; name: string; size?
         {name.slice(0, 1).toUpperCase()}
       </span>
     )
-  return <img src={src} alt="" className={cx('app-tile shrink-0 object-contain', s.box)} onError={() => setBroken(src)} />
+  return <img src={src} alt="" loading="lazy" decoding="async" className={cx('app-tile shrink-0 object-contain', s.box)} onError={() => setBroken(src)} />
 }
 
 // Aktion zu einer Katalog-App: öffnen (installiert), Hinweis oder Installieren.

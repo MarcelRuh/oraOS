@@ -1,0 +1,40 @@
+services:
+  app:
+    image: ghcr.io/tandoorrecipes/recipes:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_STATICFILES}:/opt/recipes/staticfiles
+    - ${ORAOS_VOL_MEDIAFILES}:/opt/recipes/mediafiles
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    environment:
+      SECRET_KEY: ${ORAOS_SECRET_SECRET_KEY}
+      DB_ENGINE: django.db.backends.postgresql
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      POSTGRES_USER: tandoor
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: tandoordb
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:15-alpine
+    volumes:
+    - ${ORAOS_VOL_POSTGRESQL}:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PORT: '5432'
+      POSTGRES_USER: tandoor
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: tandoordb
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready
+      - -d
+      - tandoor
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s

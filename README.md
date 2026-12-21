@@ -20,10 +20,11 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
 - **Freigaben & Benutzer** – Netzlaufwerke für Windows, macOS und Linux
   (Samba), Time Machine, eigene Konten mit Rechten.
-- **App-Store** – 31 Apps per Klick (Docker Compose), z. B. Jellyfin, Plex,
+- **App-Store** – über 330 Apps per Klick (Docker Compose), z. B. Jellyfin, Plex,
   Nextcloud, Immich, Vaultwarden, Home Assistant, AdGuard Home, Paperless-ngx,
   Syncthing, die *arr-Familie, qBittorrent, Gitea, Uptime Kuma, Stirling-PDF,
-  Nginx Proxy Manager und frp (Server und Client).
+  Nginx Proxy Manager, frp (Server und Client), Outline, Penpot, Vikunja und
+  viele mehr.
 - **Benachrichtigungen** – E-Mail, ntfy oder Telegram, z. B. wenn eine Platte
   ausfällt oder der Speicher voll wird.
 - **Updates & Sicherung** – oraOS-Updates per Knopf (mit Prüfsumme),

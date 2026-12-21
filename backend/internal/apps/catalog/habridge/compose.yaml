@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/habridge:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      SEC_KEY: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    - ${ORAOS_PORT_P50000}:50000
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

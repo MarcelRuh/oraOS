@@ -1,0 +1,11 @@
+services:
+  app:
+    image: ghcr.io/gotson/komga:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_DATA}:/data
+    ports:
+    - ${ORAOS_PORT_WEB}:25600

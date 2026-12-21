@@ -1,0 +1,71 @@
+services:
+  app:
+    image: seafileltd/seafile-mc:14.0.9
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+    - ${ORAOS_VOL_SHARED}:/shared
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    environment:
+      SEAFILE_MYSQL_DB_HOST: db
+      SEAFILE_MYSQL_DB_PORT: '3306'
+      SEAFILE_MYSQL_DB_USER: seafile
+      SEAFILE_MYSQL_DB_PASSWORD: ${ORAOS_SECRET_SEAFILE_MYSQL_DB_PASSWORD}
+      INIT_SEAFILE_MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_SEAFILE_MYSQL_ROOT_PASSWORD}
+      SEAFILE_MYSQL_DB_CCNET_DB_NAME: ccnet_db
+      SEAFILE_MYSQL_DB_SEAFILE_DB_NAME: seafile_db
+      SEAFILE_MYSQL_DB_SEAHUB_DB_NAME: seahub_db
+      TIME_ZONE: Etc/UTC
+      INIT_SEAFILE_ADMIN_EMAIL: admin@example.com
+      INIT_SEAFILE_ADMIN_PASSWORD: ${INIT_SEAFILE_ADMIN_PASSWORD}
+      SEAFILE_SERVER_HOSTNAME: ${SERVER_HOST}:${ORAOS_PORT_WEB}
+      SEAFILE_SERVER_PROTOCOL: http
+      JWT_PRIVATE_KEY: ${ORAOS_SECRET_JWT_PRIVATE_KEY}
+      ENABLE_SEADOC: 'false'
+      CACHE_PROVIDER: redis
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      REDIS_PASSWORD: ${ORAOS_SECRET_REDIS_PASSWORD}
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - curl -f http://localhost:80 || exit 1
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_SEAFILE_MYSQL_ROOT_PASSWORD}
+      MYSQL_LOG_CONSOLE: 'true'
+      MARIADB_AUTO_UPGRADE: '1'
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    healthcheck:
+      test:
+      - CMD
+      - healthcheck.sh
+      - --connect
+      - --mariadbupgrade
+      - --innodb_initialized
+      start_period: 1m
+      start_interval: 10s
+      interval: 1m
+      timeout: 5s
+      retries: 3
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command:
+    - /bin/sh
+    - -c
+    - exec docker-entrypoint.sh redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no
+    environment:
+      REDIS_PASSWORD: ${ORAOS_SECRET_REDIS_PASSWORD}

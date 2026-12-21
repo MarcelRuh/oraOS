@@ -1,0 +1,17 @@
+services:
+  app:
+    image: linuxserver/ubooquity:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      MAXMEM: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:2202
+    - ${ORAOS_PORT_P2203}:2203
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_BOOKS}:/books
+    - ${ORAOS_VOL_COMICS}:/comics
+    - ${ORAOS_VOL_FILES}:/files

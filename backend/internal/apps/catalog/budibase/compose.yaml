@@ -1,0 +1,8 @@
+services:
+  app:
+    image: budibase/budibase:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    ports:
+    - ${ORAOS_PORT_WEB}:80

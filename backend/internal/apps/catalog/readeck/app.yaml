@@ -1,0 +1,19 @@
+id: readeck
+name: "Readeck"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Artikel speichern und später in Ruhe lesen."
+  en: "Save articles and read them later at your leisure."
+website: "https://readeck.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

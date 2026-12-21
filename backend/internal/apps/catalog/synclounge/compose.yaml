@@ -1,0 +1,10 @@
+services:
+  app:
+    image: linuxserver/synclounge:latest
+    restart: unless-stopped
+    environment:
+      AUTH_LIST: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8088
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

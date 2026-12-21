@@ -1,0 +1,14 @@
+services:
+  app:
+    image: daya0576/beaverhabits:latest
+    restart: unless-stopped
+    user: "0:0"
+    environment:
+      HABITS_STORAGE: USER_DISK
+      TRUSTED_LOCAL_EMAIL: your@email.com
+      INDEX_HABIT_DATE_COLUMNS: '5'
+      ENABLE_IOS_STANDALONE: 'true'
+    volumes:
+    - ${ORAOS_VOL_USER}:/app/.user/
+    ports:
+    - ${ORAOS_PORT_WEB}:8080

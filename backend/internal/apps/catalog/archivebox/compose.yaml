@@ -1,0 +1,14 @@
+services:
+  app:
+    image: archivebox/archivebox:latest
+    restart: unless-stopped
+    environment:
+      ALLOWED_HOSTS: '*'
+      MEDIA_MAX_SIZE: 500m
+      PUBLIC_INDEX: 'true'
+      PUBLIC_SNAPSHOTS: 'true'
+      PUBLIC_ADD_VIEW: 'true'
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data

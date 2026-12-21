@@ -1,0 +1,25 @@
+id: otel-lgtm
+name: "Grafana OTel LGTM"
+version: "latest-1"
+category: [development]
+description:
+  de: "OpenTelemetry-Backend mit Grafana, Loki, Tempo und Prometheus in einem."
+  en: "OpenTelemetry backend with Grafana, Loki, Tempo and Prometheus in one."
+website: "https://github.com/grafana/docker-otel-lgtm"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p4317
+    container: 4317
+    default: 4317
+  - name: p4318
+    container: 4318
+    default: 4318
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

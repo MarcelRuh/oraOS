@@ -1,0 +1,19 @@
+id: octoprint
+name: "OctoPrint"
+version: "latest-1"
+category: [smarthome]
+description:
+  de: "Weboberfläche zur Steuerung und Überwachung deines 3D-Druckers."
+  en: "Web interface to control and monitor your 3D printer."
+website: "https://octoprint.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 1080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: octoprint
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

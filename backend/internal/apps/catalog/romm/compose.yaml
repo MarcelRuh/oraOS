@@ -1,0 +1,43 @@
+services:
+  app:
+    image: rommapp/romm:latest
+    environment:
+      DB_HOST: rommdb
+      DB_PORT: '3306'
+      DB_USER: romm-user
+      DB_NAME: romm
+      DB_PASSWD: ${ORAOS_SECRET_DB_PASSWD}
+      ROMM_AUTH_SECRET_KEY: ${ORAOS_SECRET_ROMM_AUTH_KEY_HEX}
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET}
+      MOBYGAMES_API_KEY: ''
+      STEAMGRIDDB_API_KEY: ${STEAMGRIDDB_API_KEY}
+      SCREENSCRAPER_USER: ''
+      SCREENSCRAPER_PASSWORD: ''
+      RETROACHIEVEMENTS_API_KEY: ''
+      HASHEOUS_API_ENABLED: 'true'
+      ENABLE_RESCAN_ON_FILESYSTEM_CHANGE: 'true'
+      ENABLE_SCHEDULED_RESCAN: 'true'
+      ENABLE_SCHEDULED_UPDATE_SWITCH_TITLEDB: 'true'
+    volumes:
+    - ${ORAOS_VOL_RESOURCES}:/romm/resources
+    - ${ORAOS_VOL_REDIS_DATA}:/redis-data
+    - ${ORAOS_VOL_LIBRARY}:/romm/library
+    - ${ORAOS_VOL_ASSETS}:/romm/assets
+    - ${ORAOS_VOL_CONFIG}:/romm/config
+    - ${ORAOS_VOL_LOGS}:/romm/logs
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    depends_on:
+    - rommdb
+    restart: unless-stopped
+  rommdb:
+    image: mariadb:latest
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_DB_PASSWD}
+      MYSQL_DATABASE: romm
+      MYSQL_USER: romm-user
+      MYSQL_PASSWORD: ${ORAOS_SECRET_DB_PASSWD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    restart: unless-stopped

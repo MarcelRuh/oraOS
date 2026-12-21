@@ -1,0 +1,19 @@
+id: synclounge
+name: "SyncLounge"
+version: "latest-1"
+category: [media]
+description:
+  de: "Plex-Inhalte gemeinsam und synchron mit anderen schauen."
+  en: "Watch Plex content together, in sync with others."
+website: "https://synclounge.tv"
+web: {port: web}
+ports:
+  - name: web
+    container: 8088
+    default: 8088
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

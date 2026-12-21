@@ -1,0 +1,45 @@
+id: pihole
+name: "Pi-hole"
+version: "latest-1"
+category: [network]
+description:
+  de: "Blockiert Werbung und Tracker für alle Geräte per DNS."
+  en: "Blocks ads and trackers for every device via DNS."
+website: "https://pi-hole.net"
+web: {port: web}
+ports:
+  - name: p53
+    container: 53
+    default: 53
+  - name: p53_udp
+    container: 53
+    default: 53
+    protocol: udp
+  - name: p67_udp
+    container: 67
+    default: 67
+    protocol: udp
+  - name: web
+    container: 80
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p443
+    container: 443
+    default: 10443
+volumes:
+  - name: etc
+  - name: dnsmasq_d
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: FTLCONF_WEBSERVER_API_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: "Das Admin-Passwort ist das Passwort für die Weboberfläche unter /admin."
+  en: "The admin password is the password for the web interface at /admin."

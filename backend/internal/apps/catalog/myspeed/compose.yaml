@@ -1,0 +1,8 @@
+services:
+  app:
+    image: germannewsmaker/myspeed:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:5216
+    volumes:
+    - ${ORAOS_VOL_DATA}:/myspeed/data
+    restart: unless-stopped

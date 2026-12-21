@@ -1,0 +1,36 @@
+services:
+  app:
+    image: ghcr.io/paperclipai/paperclip:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:3100
+    environment:
+      PORT: '3100'
+      HOST: 0.0.0.0
+      SERVE_UI: 'true'
+      PAPERCLIP_HOME: /paperclip
+      PAPERCLIP_PUBLIC_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      PAPERCLIP_DEPLOYMENT_MODE: authenticated
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: private
+      BETTER_AUTH_SECRET: ${ORAOS_SECRET_BETTER_AUTH_SECRET}
+      PAPERCLIP_TOOL_ACTION_SIGNING_SECRET: ${ORAOS_SECRET_BETTER_AUTH_SECRET}
+      ANTHROPIC_API_KEY: ''
+      OPENAI_API_KEY: ''
+      GEMINI_API_KEY: ''
+      GITHUB_TOKEN: ''
+    volumes:
+    - ${ORAOS_VOL_DATA}:/paperclip
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - http://localhost:3100/api/health
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - paperclip

@@ -1,0 +1,21 @@
+id: rallly
+name: "Rallly"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Terminumfragen erstellen und gemeinsam einen Termin finden."
+  en: "Create scheduling polls and find a date together."
+website: "https://rallly.co"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: postgresql
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

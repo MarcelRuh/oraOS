@@ -1,0 +1,19 @@
+id: node-red
+name: "Node-RED"
+version: "latest-1"
+category: [smarthome]
+description:
+  de: "Flussbasierte Automatisierung für Geräte, APIs und Dienste."
+  en: "Flow-based automation for devices, APIs and services."
+website: "https://nodered.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 1880
+    default: 1880
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -1,0 +1,39 @@
+id: romm
+name: "RomM"
+version: "latest-1"
+category: [other]
+description:
+  de: "Spielesammlung ordnen, mit Infos anreichern und im Browser spielen."
+  en: "Organize your game library, enrich it with info and play in the browser."
+website: "https://romm.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 1080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: resources
+  - name: redis_data
+  - name: library
+  - name: assets
+  - name: config
+  - name: logs
+  - name: mysql
+settings:
+  - key: igdb_client_id
+    title: {de: "IGDB Client-ID (optional, für Spiele-Metadaten)", en: "IGDB client ID (optional, for game metadata)"}
+    type: text
+  - key: igdb_client_secret
+    title: {de: "IGDB Client-Secret (optional)", en: "IGDB client secret (optional)"}
+    type: password
+  - key: steamgriddb_api_key
+    title: {de: "SteamGridDB API-Schlüssel (optional, für Cover)", en: "SteamGridDB API key (optional, for covers)"}
+    type: password
+env:
+  - {name: IGDB_CLIENT_ID, value: "{{setting:igdb_client_id}}"}
+  - {name: IGDB_CLIENT_SECRET, value: "{{setting:igdb_client_secret}}"}
+  - {name: STEAMGRIDDB_API_KEY, value: "{{setting:steamgriddb_api_key}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

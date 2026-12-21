@@ -1,0 +1,11 @@
+services:
+  app:
+    image: ghcr.io/open-webui/open-webui:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/backend/data
+    environment:
+      OLLAMA_BASE_URL: ''
+      OPENAI_API_KEY: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8080

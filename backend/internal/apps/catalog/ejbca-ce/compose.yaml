@@ -1,0 +1,12 @@
+services:
+  app:
+    user: "0:0"
+    image: keyfactor/ejbca-ce:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_PERSISTENT}:/mnt/persistent
+    ports:
+    - ${ORAOS_PORT_P8080}:8080
+    - ${ORAOS_PORT_WEB}:8443
+    environment:
+      TLS_SETUP_ENABLED: simple

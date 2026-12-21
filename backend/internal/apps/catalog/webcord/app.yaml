@@ -1,0 +1,25 @@
+id: webcord
+name: "WebCord"
+version: "latest-1"
+category: [network]
+description:
+  de: "Discord-Client mit Fokus auf Privatsphäre, als Desktop im Browser."
+  en: "Privacy-focused Discord client, as a desktop in your browser."
+website: "https://github.com/SpacingBat3/WebCord"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -9,17 +9,26 @@ import (
 	"testing/fstest"
 )
 
+// coreCatalogApps sind die handgepflegten Kern-Apps; sie müssen immer im Katalog sein.
+var coreCatalogApps = []string{"adguardhome", "aliasvault", "audiobookshelf", "bazarr", "freshrss", "frpc", "frps", "gitea", "homeassistant", "immich", "jellyfin", "kavita", "lidarr", "mealie", "memos", "navidrome", "nextcloud", "nginx-proxy-manager", "paperless-ngx", "plex", "profilarr", "prowlarr", "qbittorrent", "radarr", "sabnzbd", "seerr", "sonarr", "stirling-pdf", "syncthing", "uptime-kuma", "vaultwarden"}
+
+// minCatalogApps schützt davor, dass beim Einbetten versehentlich Apps verloren gehen.
+const minCatalogApps = 332
+
+// noWebApps sind Dienste ohne Browser-Oberfläche (Spielserver, Tunnel, Sprach-Dienste).
+var noWebApps = []string{"faster-whisper", "luanti", "playitgg"}
+
 func TestBuiltinCatalog(t *testing.T) {
 	cat, err := LoadCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"adguardhome", "aliasvault", "audiobookshelf", "bazarr", "freshrss", "frpc", "frps", "gitea", "homeassistant", "immich", "jellyfin", "kavita", "lidarr", "mealie", "memos", "navidrome", "nextcloud", "nginx-proxy-manager", "paperless-ngx", "plex", "profilarr", "prowlarr", "qbittorrent", "radarr", "sabnzbd", "seerr", "sonarr", "stirling-pdf", "syncthing", "uptime-kuma", "vaultwarden"}
+	want := coreCatalogApps
 	var got []string
 	for _, m := range cat.Apps() {
 		got = append(got, m.ID)
 		checkCatalogIcon(t, m.ID, m.IconData)
-		if m.Web == nil {
+		if m.Web == nil && !slices.Contains(noWebApps, m.ID) {
 			t.Errorf("%s: keine Weboberfläche", m.ID)
 		}
 		if m.Requirements.MemoryMB <= 0 {
@@ -30,8 +39,17 @@ func TestBuiltinCatalog(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if !slices.Equal(got, want) {
-		t.Fatalf("Katalog = %v, erwartet %v", got, want)
+	// Die Kern-Apps müssen immer dabei sein; der Katalog darf darüber hinaus wachsen.
+	for _, id := range want {
+		if _, found := slices.BinarySearch(got, id); !found {
+			t.Errorf("Kern-App %s fehlt im Katalog", id)
+		}
+	}
+	if len(got) < minCatalogApps {
+		t.Fatalf("Katalog hat nur %d Apps, erwartet mindestens %d", len(got), minCatalogApps)
+	}
+	if dup := slices.Compact(slices.Clone(got)); len(dup) != len(got) {
+		t.Fatalf("doppelte App-IDs im Katalog")
 	}
 	// Sortierung nach Name.
 	apps := cat.Apps()

@@ -1,0 +1,11 @@
+services:
+  app:
+    image: ghcr.io/c4illin/convertx:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    environment:
+      JWT_SECRET: ${ORAOS_SECRET_JWT_SECRET}
+      HTTP_ALLOWED: 'true'
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data

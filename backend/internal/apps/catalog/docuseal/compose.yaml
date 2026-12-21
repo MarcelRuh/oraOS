@@ -1,0 +1,12 @@
+services:
+  app:
+    image: docuseal/docuseal:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    networks:
+      default:
+        aliases:
+        - docuseal

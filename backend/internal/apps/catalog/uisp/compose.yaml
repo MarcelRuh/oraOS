@@ -1,0 +1,11 @@
+services:
+  app:
+    image: nico640/docker-unms:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    ports:
+    - ${ORAOS_PORT_P80}:80
+    - ${ORAOS_PORT_WEB}:443

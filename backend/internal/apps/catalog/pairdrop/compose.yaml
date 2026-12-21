@@ -1,0 +1,16 @@
+services:
+  app:
+    image: linuxserver/pairdrop:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      RATE_LIMIT: ''
+      WS_FALLBACK: ''
+      RTC_CONFIG: ''
+      DEBUG_MODE: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

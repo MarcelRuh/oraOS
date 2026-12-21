@@ -1,0 +1,15 @@
+services:
+  app:
+    image: kasmweb/brave:1.15.0-rolling
+    ports:
+    - ${ORAOS_PORT_WEB}:6901
+    environment:
+      VNC_PW: ${VNC_PW}
+    shm_size: 512m
+    volumes:
+    - ${ORAOS_VOL_DOWNLOADS}:/home/kasm-user/Downloads
+    networks:
+      default:
+        aliases:
+        - brave
+    restart: unless-stopped

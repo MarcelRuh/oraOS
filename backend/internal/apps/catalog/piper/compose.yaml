@@ -1,0 +1,19 @@
+services:
+  app:
+    image: linuxserver/piper:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      PIPER_VOICE: ''
+      LOCAL_ONLY: ''
+      PIPER_LENGTH: ''
+      PIPER_NOISE: ''
+      PIPER_NOISEW: ''
+      PIPER_SPEAKER: ''
+      NO_STREAMING: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:10200
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

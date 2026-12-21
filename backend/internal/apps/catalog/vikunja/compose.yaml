@@ -1,0 +1,39 @@
+services:
+  app:
+    user: "0:0"
+    image: vikunja/vikunja:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:3456
+    volumes:
+    - ${ORAOS_VOL_FILES}:/app/vikunja/files
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}/
+      VIKUNJA_DATABASE_HOST: vikunja-v2-db
+      VIKUNJA_DATABASE_PASSWORD: ${ORAOS_SECRET_VIKUNJA_DATABASE_PASSWORD}
+      VIKUNJA_DATABASE_TYPE: mysql
+      VIKUNJA_DATABASE_USER: vikunja
+      VIKUNJA_DATABASE_DATABASE: vikunja
+    restart: unless-stopped
+    depends_on:
+    - db
+    networks:
+      default:
+        aliases:
+        - vikunja-v2
+  db:
+    image: mariadb:11
+    command:
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      MYSQL_USER: vikunja
+      MYSQL_PASSWORD: ${ORAOS_SECRET_VIKUNJA_DATABASE_PASSWORD}
+      MYSQL_DATABASE: vikunja
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - vikunja-v2-db

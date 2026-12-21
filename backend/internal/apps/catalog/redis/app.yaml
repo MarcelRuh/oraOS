@@ -1,0 +1,20 @@
+id: redis
+name: "Redis"
+version: "8-1"
+category: [development]
+description:
+  de: "Schneller In-Memory-Datenspeicher für Cache und Warteschlangen."
+  en: "Fast in-memory data store for caching and queues."
+website: "https://redis.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 6379
+    default: 48110
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

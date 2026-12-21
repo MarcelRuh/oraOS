@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/msedge:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      EDGE_CLI: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    - ${ORAOS_PORT_P3001}:3001
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

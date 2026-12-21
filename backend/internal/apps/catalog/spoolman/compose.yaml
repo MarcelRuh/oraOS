@@ -1,0 +1,13 @@
+services:
+  app:
+    image: ghcr.io/donkie/spoolman:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_DATA}:/home/app/.local/share/spoolman
+    environment:
+      TZ: ${TZ}
+      SPOOLMAN_DB_TYPE: sqlite
+      SPOOLMAN_LOGGING_LEVEL: INFO
+      SPOOLMAN_AUTOMATIC_BACKUP: 'TRUE'
+    restart: unless-stopped

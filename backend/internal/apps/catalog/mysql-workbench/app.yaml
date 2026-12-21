@@ -1,0 +1,25 @@
+id: mysql-workbench
+name: "MySQL Workbench"
+version: "8.0.47-1"
+category: [development]
+description:
+  de: "Datenbank-Werkzeug für MySQL, als Desktop im Browser."
+  en: "Database tool for MySQL, as a desktop in your browser."
+website: "https://www.mysql.com/products/workbench"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

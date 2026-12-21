@@ -1,0 +1,13 @@
+services:
+  app:
+    image: linuxserver/obsidian:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    - ${ORAOS_PORT_P3001}:3001

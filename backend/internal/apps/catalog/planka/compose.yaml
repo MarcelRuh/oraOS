@@ -1,0 +1,39 @@
+services:
+  app:
+    user: "0:0"
+    image: ghcr.io/plankanban/planka:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data
+    - ${ORAOS_VOL_BACKGROUND_IMAGES}:/app/public/background-images
+    - ${ORAOS_VOL_USER_AVATARS}:/app/public/user-avatars
+    - ${ORAOS_VOL_PROJECT_BACKGROUND_IMAGE}:/app/public/project-background-images
+    - ${ORAOS_VOL_ATTACHMENTS}:/app/private/attachments
+    ports:
+    - ${ORAOS_PORT_WEB}:1337
+    environment:
+      BASE_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      DATABASE_URL: postgresql://postgres@postgres/planka
+      SECRET_KEY: ${ORAOS_SECRET_SECRET_KEY}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD}
+      DEFAULT_ADMIN_NAME: Demo Demo
+      DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME}
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:14-alpine
+    restart: on-failure
+    volumes:
+    - ${ORAOS_VOL_POSTGRESQL}:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: planka
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U postgres -d planka
+      interval: 10s
+      timeout: 5s
+      retries: 5

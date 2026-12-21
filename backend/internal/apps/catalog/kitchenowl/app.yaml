@@ -1,0 +1,19 @@
+id: kitchenowl
+name: "KitchenOwl"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Einkaufsliste, Rezepte und Essensplanung für den Haushalt."
+  en: "Shopping list, recipes and meal planning for your household."
+website: "https://kitchenowl.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 9287
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

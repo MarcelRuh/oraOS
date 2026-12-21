@@ -1,0 +1,20 @@
+services:
+  app:
+    image: libretranslate/libretranslate:latest
+    restart: unless-stopped
+    user: root
+    environment:
+      LT_API_KEYS: 'true'
+      LT_API_KEYS_DB_PATH: /app/db/api_keys.db
+      LT_UPDATE_MODELS: 'true'
+      LT_LOAD_ONLY: en,fr,es,de,it,pt,ru,ja,zh
+    volumes:
+    - ${ORAOS_VOL_DB}:/app/db
+    - ${ORAOS_VOL_LOCAL}:/home/libretranslate/.local:rw
+    ports:
+    - ${ORAOS_PORT_WEB}:5000
+    tty: true
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - ./venv/bin/python scripts/healthcheck.py

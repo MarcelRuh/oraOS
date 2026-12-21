@@ -1,0 +1,15 @@
+services:
+  app:
+    image: lmscommunity/lyrionmusicserver:9.2.0
+    restart: unless-stopped
+    environment:
+      HTTP_PORT: '9000'
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config:rw
+    - ${ORAOS_VOL_MUSIC}:/music:ro
+    - ${ORAOS_VOL_PLAYLISTS}:/playlist:rw
+    ports:
+    - ${ORAOS_PORT_WEB}:9000
+    - ${ORAOS_PORT_P9090}:9090
+    - ${ORAOS_PORT_P3483}:3483
+    - ${ORAOS_PORT_P3483_UDP}:3483/udp

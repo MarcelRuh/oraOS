@@ -1,0 +1,25 @@
+id: komf
+name: "Komf"
+version: "latest-1"
+category: [media]
+description:
+  de: "Holt Metadaten für Comics und Mangas in Komga und Kavita."
+  en: "Fetches metadata for comics and manga in Komga and Kavita."
+website: "https://github.com/Snd-R/komf"
+web: {port: web}
+ports:
+  - name: web
+    container: 8085
+    default: 8085
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+settings:
+  - key: komf_kavita_api_key
+    title: {de: "Kavita API-Schlüssel (optional)", en: "Kavita API key (optional)"}
+    type: password
+env:
+  - {name: KOMF_KAVITA_API_KEY, value: "{{setting:komf_kavita_api_key}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

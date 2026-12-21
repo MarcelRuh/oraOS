@@ -1,0 +1,24 @@
+id: onlyoffice
+name: "ONLYOFFICE Docs"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Online-Office für Texte, Tabellen und Präsentationen mit Zusammenarbeit."
+  en: "Online office for documents, spreadsheets and presentations with collaboration."
+website: "https://www.onlyoffice.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 7400
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: onlyoffice_logs
+  - name: onlyoffice_data
+  - name: onlyoffice_lib
+  - name: onlyoffice_rabbitmq
+  - name: onlyoffice_redis
+  - name: onlyoffice_db
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

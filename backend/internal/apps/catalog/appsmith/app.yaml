@@ -1,0 +1,22 @@
+id: appsmith
+name: "Appsmith"
+version: "latest-1"
+category: [development]
+description:
+  de: "Low-Code-Plattform für interne Werkzeuge, Admin-Panels und Dashboards."
+  en: "Low-code platform for internal tools, admin panels and dashboards."
+website: "https://www.appsmith.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 1080
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p443
+    container: 443
+    default: 10443
+volumes:
+  - name: stacks
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

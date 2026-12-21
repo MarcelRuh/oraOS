@@ -1,0 +1,25 @@
+id: audacity
+name: "Audacity"
+version: "latest-1"
+category: [media]
+description:
+  de: "Bekannter Audio-Editor zum Aufnehmen und Bearbeiten, als Desktop im Browser."
+  en: "Popular audio editor for recording and editing, as a desktop in your browser."
+website: "https://www.audacityteam.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

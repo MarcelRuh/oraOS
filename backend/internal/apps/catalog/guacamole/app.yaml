@@ -1,0 +1,19 @@
+id: guacamole
+name: "Guacamole"
+version: "latest-1"
+category: [network]
+description:
+  de: "Remote-Desktop-Gateway für RDP, VNC und SSH im Browser."
+  en: "Remote desktop gateway for RDP, VNC and SSH in the browser."
+website: "https://guacamole.apache.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8090
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: mysql
+requirements:
+  memoryMB: 768
+  arch: [amd64]

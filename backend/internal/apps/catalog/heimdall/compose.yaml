@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/heimdall:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      ALLOW_INTERNAL_REQUESTS: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P443}:443
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

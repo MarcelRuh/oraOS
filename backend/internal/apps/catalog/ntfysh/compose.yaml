@@ -1,0 +1,13 @@
+services:
+  app:
+    image: binwiederhier/ntfy:latest
+    command:
+    - serve
+    environment:
+      TZ: ${TZ}
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_CACHE}:/var/cache/ntfy
+    - ${ORAOS_VOL_CONFIG}:/etc/ntfy

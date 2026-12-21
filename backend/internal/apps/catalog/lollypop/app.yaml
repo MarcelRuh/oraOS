@@ -1,0 +1,25 @@
+id: lollypop
+name: "Lollypop"
+version: "latest-1"
+category: [media]
+description:
+  de: "Musikplayer für GNOME, als Desktop im Browser."
+  en: "Music player for GNOME, as a desktop in your browser."
+website: "https://wiki.gnome.org/Apps/Lollypop"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

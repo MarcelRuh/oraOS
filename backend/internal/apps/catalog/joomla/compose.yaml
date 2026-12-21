@@ -1,0 +1,20 @@
+services:
+  app:
+    image: joomla:latest
+    environment:
+      JOOMLA_DB_HOST: joomladb
+      JOOMLA_DB_PASSWORD: ${ORAOS_SECRET_JOOMLA_DB_PASSWORD}
+    depends_on:
+    - joomladb
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_WWW}:/var/www/html
+    restart: unless-stopped
+  joomladb:
+    image: mysql:9.7
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_JOOMLA_DB_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql

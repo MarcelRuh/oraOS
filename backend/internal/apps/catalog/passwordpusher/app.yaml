@@ -1,0 +1,20 @@
+id: passwordpusher
+name: "Password Pusher"
+version: "latest-1"
+category: [security]
+description:
+  de: "Passwörter per selbstablaufendem Link sicher weitergeben."
+  en: "Share passwords securely via self-expiring links."
+website: "https://pwpush.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 5100
+    default: 5101
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: storage
+  - name: postgres
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

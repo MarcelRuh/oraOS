@@ -73,6 +73,28 @@ func TestLoadSecretsStable(t *testing.T) {
 	}
 }
 
+func TestLoadSecretsHex(t *testing.T) {
+	dir := t.TempDir()
+	// Ein altes, alphanumerisches Geheimnis unter einem _hex-Namen wird ersetzt.
+	if err := os.WriteFile(filepath.Join(dir, secretsFile), []byte(`{"key_hex":"abcdefghijklmnopqrstuvwxyz012345"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := loadSecrets(dir, []string{"key_hex", "pw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a["key_hex"]) != 64 || strings.Trim(a["key_hex"], "0123456789abcdef") != "" {
+		t.Fatalf("Hex-Geheimnis = %q", a["key_hex"])
+	}
+	if !validSecret(a["pw"]) || len(a["pw"]) != secretLength {
+		t.Fatalf("normales Geheimnis = %q", a["pw"])
+	}
+	b, err := loadSecrets(dir, []string{"key_hex", "pw"})
+	if err != nil || b["key_hex"] != a["key_hex"] {
+		t.Fatal("Hex-Geheimnis nicht stabil")
+	}
+}
+
 func TestRandomSecret(t *testing.T) {
 	s, err := RandomSecret(32)
 	if err != nil || len(s) != 32 || !validSecret(s) {

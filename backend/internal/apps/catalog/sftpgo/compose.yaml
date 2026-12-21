@@ -1,0 +1,20 @@
+services:
+  app:
+    user: "0:0"
+    image: drakkan/sftpgo:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_SRV}:/srv/sftpgo
+    - ${ORAOS_VOL_DATA}:/var/lib/sftpgo
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    - ${ORAOS_PORT_P2022}:2022
+    - ${ORAOS_PORT_P2121}:2121
+    - ${ORAOS_PORT_P10080}:10080
+    environment:
+      SFTPGO_HTTPD_BINDINGS_0_PORT: '8080'
+      SFTPGO_HTTPD_BINDINGS_0_ADDRESS: 0.0.0.0
+      SFTPGO_DATA_PROVIDER_CREATE_DEFAULT_ADMIN: 'true'
+      SFTPGO_WEBDAVD_BINDINGS_0_PORT: '10080'
+      SFTPGO_FTPD_BINDINGS_0_PORT: '2121'
+      SFTPGO_FTPD_BINDINGS_0_FORCE_PASSIVE_IP: ${ORAOS_SECRET_BINDINGS_0_FORCE_PASSIVE_IP}

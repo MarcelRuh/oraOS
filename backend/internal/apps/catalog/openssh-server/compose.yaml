@@ -1,0 +1,22 @@
+services:
+  app:
+    image: linuxserver/openssh-server:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      PUBLIC_KEY: ''
+      PUBLIC_KEY_FILE: ''
+      PUBLIC_KEY_DIR: ''
+      PUBLIC_KEY_URL: ''
+      SUDO_ACCESS: ''
+      PASSWORD_ACCESS: ''
+      USER_PASSWORD: ''
+      USER_PASSWORD_FILE: ''
+      USER_NAME: ''
+      LOG_STDOUT: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:2222
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

@@ -1,0 +1,33 @@
+services:
+  app:
+    image: ghcr.io/diced/zipline:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_UPLOADS}:/zipline/uploads
+    - ${ORAOS_VOL_PUBLIC}:/zipline/public
+    environment:
+      CORE_RETURN_HTTPS: 'false'
+      CORE_SECRET: ${ORAOS_SECRET_CORE_SECRET}
+      CORE_HOST: 0.0.0.0
+      CORE_PORT: '3000'
+      CORE_DATABASE_URL: postgres://postgres:${ORAOS_SECRET_POSTGRES_PASSWORD}@zipline-db/zipline
+      CORE_LOGGER: 'true'
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    networks:
+      default:
+        aliases:
+        - zipline
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DATABASE: zipline
+    volumes:
+    - ${ORAOS_VOL_POSTGRES}:/var/lib/postgresql/data
+    networks:
+      default:
+        aliases:
+        - zipline-db

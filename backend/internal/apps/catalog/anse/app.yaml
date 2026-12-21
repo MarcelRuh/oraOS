@@ -1,0 +1,18 @@
+id: anse
+name: "Anse"
+version: "latest-1"
+category: [development]
+description:
+  de: "Schlanke Chat-Oberfläche für verschiedene KI-Sprachmodelle."
+  en: "Lightweight chat interface for various AI language models."
+website: "https://github.com/anse-app/anse"
+web: {port: web}
+ports:
+  - name: web
+    container: 8014
+    default: 8014
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

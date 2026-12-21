@@ -1,0 +1,30 @@
+id: nightscout
+name: "Nightscout"
+version: "latest-1"
+category: [other]
+description:
+  de: "Zeigt Werte kontinuierlicher Glukosemessung (CGM) im Browser an."
+  en: "Shows continuous glucose monitoring (CGM) data in the browser."
+website: "https://nightscout.github.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 1337
+    default: 1337
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: mongo_data
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: API_SECRET, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: "Das Admin-Passwort dient als API-Secret und muss mindestens 12 Zeichen lang sein."
+  en: "The admin password is used as API secret and must be at least 12 characters long."

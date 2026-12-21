@@ -1,0 +1,21 @@
+id: nocodb
+name: "NocoDB"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Macht aus Datenbanken eine Tabellen-Oberfläche – Airtable-Alternative."
+  en: "Turns databases into a spreadsheet interface – an Airtable alternative."
+website: "https://nocodb.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: pgdata
+  - name: redis
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

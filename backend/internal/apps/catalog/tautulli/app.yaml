@@ -1,0 +1,22 @@
+id: tautulli
+name: "Tautulli"
+version: "latest-1"
+category: [media]
+description:
+  de: "Überwachung und Statistiken für deinen Plex-Server."
+  en: "Monitoring and statistics for your Plex server."
+website: "https://tautulli.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8181
+    default: 8181
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

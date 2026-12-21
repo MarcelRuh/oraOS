@@ -1,0 +1,19 @@
+id: erugo
+name: "Erugo"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien sicher teilen – WeTransfer-Alternative."
+  en: "Share files securely – a WeTransfer alternative."
+website: "https://github.com/ErugoOSS/Erugo"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 9997
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: storage
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

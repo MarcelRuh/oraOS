@@ -1,0 +1,13 @@
+services:
+  app:
+    image: ghcr.io/damongolding/immich-kiosk:latest
+    tty: true
+    restart: unless-stopped
+    environment:
+      LANG: en_us
+      TZ: ${TZ}
+      KIOSK_IMMICH_API_KEY: ''
+      KIOSK_IMMICH_URL: ''
+      KIOSK_IMMICH_EXTERNAL_URL: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:3000

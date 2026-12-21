@@ -1,0 +1,55 @@
+services:
+  app:
+    image: photoprism/photoprism:latest
+    environment:
+      PHOTOPRISM_ADMIN_PASSWORD: ${PHOTOPRISM_ADMIN_PASSWORD}
+      PHOTOPRISM_ORIGINALS_LIMIT: '5000'
+      PHOTOPRISM_HTTP_COMPRESSION: gzip
+      PHOTOPRISM_LOG_LEVEL: info
+      PHOTOPRISM_PUBLIC: 'false'
+      PHOTOPRISM_READONLY: 'false'
+      PHOTOPRISM_EXPERIMENTAL: 'false'
+      PHOTOPRISM_DISABLE_CHOWN: 'false'
+      PHOTOPRISM_DISABLE_WEBDAV: 'false'
+      PHOTOPRISM_DISABLE_SETTINGS: 'false'
+      PHOTOPRISM_DISABLE_TENSORFLOW: 'false'
+      PHOTOPRISM_DISABLE_FACES: 'false'
+      PHOTOPRISM_DISABLE_CLASSIFICATION: 'false'
+      PHOTOPRISM_DISABLE_RAW: 'false'
+      PHOTOPRISM_RAW_PRESETS: 'false'
+      PHOTOPRISM_JPEG_QUALITY: '85'
+      PHOTOPRISM_DETECT_NSFW: 'false'
+      PHOTOPRISM_UPLOAD_NSFW: 'true'
+      PHOTOPRISM_DATABASE_DRIVER: mysql
+      PHOTOPRISM_DATABASE_SERVER: db:3306
+      PHOTOPRISM_DATABASE_NAME: photoprism
+      PHOTOPRISM_DATABASE_USER: photoprism
+      PHOTOPRISM_DATABASE_PASSWORD: ${ORAOS_SECRET_PHOTOPRISM_DATABASE_PASSWORD}
+      PHOTOPRISM_SITE_CAPTION: AI-Powered Photos App
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_ORIGINALS}:/photoprism/originals
+    - ${ORAOS_VOL_STORAGE}:/photoprism/storage
+    ports:
+    - ${ORAOS_PORT_WEB}:2342
+    depends_on:
+    - db
+  db:
+    image: mariadb:10.8
+    restart: unless-stopped
+    command:
+    - mysqld
+    - --innodb-buffer-pool-size=128M
+    - --transaction-isolation=READ-COMMITTED
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_unicode_ci
+    - --max-connections=512
+    - --innodb-rollback-on-timeout=OFF
+    - --innodb-lock-wait-timeout=120
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    environment:
+      MARIADB_DATABASE: photoprism
+      MARIADB_USER: photoprism
+      MARIADB_PASSWORD: ${ORAOS_SECRET_PHOTOPRISM_DATABASE_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${ORAOS_SECRET_PHOTOPRISM_DATABASE_PASSWORD}

@@ -1,0 +1,24 @@
+services:
+  app:
+    image: monica:latest
+    restart: unless-stopped
+    environment:
+      APP_KEY: ${ORAOS_SECRET_APP_KEY}
+      DB_HOST: db
+      DB_USERNAME: usermonica
+      DB_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_STORAGE}:/var/www/html/storage
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+  db:
+    image: mariadb:10.6
+    environment:
+      TZ: ${TZ}
+      MARIADB_RANDOM_ROOT_PASSWORD: 'true'
+      MARIADB_DATABASE: monica
+      MARIADB_USER: usermonica
+      MARIADB_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    restart: unless-stopped

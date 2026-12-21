@@ -1,0 +1,14 @@
+id: playitgg
+name: "playit.gg"
+version: "latest-1"
+category: [network]
+description:
+  de: "Macht Spieleserver ohne Portfreigabe aus dem Internet erreichbar."
+  en: "Makes game servers reachable from the internet without port forwarding."
+website: "https://playit.gg"
+ports: []
+volumes:
+  - name: secrets
+requirements:
+  memoryMB: 256
+  arch: [amd64]

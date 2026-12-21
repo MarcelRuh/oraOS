@@ -1,0 +1,11 @@
+services:
+  app:
+    image: ghcr.io/enchant97/note-mark-aio:latest
+    restart: unless-stopped
+    environment:
+      JWT_SECRET: ${ORAOS_SECRET_JWT_SECRET}
+      CORS_ORIGINS: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    ports:
+    - ${ORAOS_PORT_WEB}:8000

@@ -1,0 +1,19 @@
+id: continuwuity
+name: "Continuwuity"
+version: "latest-1"
+category: [network]
+description:
+  de: "Schlanker Matrix-Homeserver für eigene Chat-Räume."
+  en: "Lightweight Matrix homeserver for your own chat rooms."
+website: "https://continuwuity.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 8008
+    default: 20006
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

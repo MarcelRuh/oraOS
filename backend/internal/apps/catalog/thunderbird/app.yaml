@@ -1,0 +1,25 @@
+id: thunderbird
+name: "Thunderbird"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "E-Mail-Programm und Kalender, als Desktop im Browser."
+  en: "Email client and calendar, as a desktop in your browser."
+website: "https://www.thunderbird.net"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p3001
+    container: 3001
+    default: 3001
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

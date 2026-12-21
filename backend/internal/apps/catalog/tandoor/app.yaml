@@ -1,0 +1,21 @@
+id: tandoor
+name: "Tandoor Recipes"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Rezepte sammeln, Mahlzeiten planen und Einkaufslisten erstellen."
+  en: "Collect recipes, plan meals and build shopping lists."
+website: "https://tandoor.dev"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: staticfiles
+  - name: mediafiles
+  - name: postgresql
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

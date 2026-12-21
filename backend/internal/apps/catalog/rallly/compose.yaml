@@ -1,0 +1,38 @@
+services:
+  app:
+    image: lukevella/rallly:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://rallly:${ORAOS_SECRET_POSTGRES_PASSWORD}@db/app
+      SECRET_PASSWORD: ${ORAOS_SECRET_SECRET_PASSWORD}
+      NEXT_PUBLIC_BASE_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      NOREPLY_EMAIL: noreply@example.com
+      SUPPORT_EMAIL: support@example.com
+      SMTP_HOST: ${SERVER_HOST}
+      SMTP_PORT: '1025'
+      SMTP_SECURE: ''
+      SMTP_USER: ''
+      SMTP_PWD: ''
+      SMTP_TLS_ENABLED: ''
+      ALLOWED_EMAILS: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:14
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_POSTGRESQL}:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: app
+      POSTGRES_USER: rallly
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U rallly
+      interval: 5s
+      timeout: 5s
+      retries: 5

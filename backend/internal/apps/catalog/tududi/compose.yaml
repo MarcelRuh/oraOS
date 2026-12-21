@@ -1,0 +1,13 @@
+services:
+  app:
+    image: chrisvel/tududi:latest
+    restart: unless-stopped
+    environment:
+      TUDUDI_USER_EMAIL: admin@example.com
+      TUDUDI_USER_PASSWORD: ${ORAOS_SECRET_TUDUDI_USER_PASSWORD}
+      TUDUDI_SESSION_SECRET: ${ORAOS_SECRET_TUDUDI_SESSION_SECRET}
+      TUDUDI_INTERNAL_SSL_ENABLED: 'false'
+    volumes:
+    - ${ORAOS_VOL_TUDUDI_DB}:/usr/src/app/tududi_db
+    ports:
+    - ${ORAOS_PORT_WEB}:9292

@@ -1,0 +1,21 @@
+id: gamevault
+name: "GameVault"
+version: "latest-1"
+category: [media]
+description:
+  de: "Bibliothek für DRM-freie Spiele mit Metadaten und Downloads."
+  en: "Library for DRM-free games with metadata and downloads."
+website: "https://gamevau.lt"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 20032
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: files
+  - name: media
+  - name: database
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

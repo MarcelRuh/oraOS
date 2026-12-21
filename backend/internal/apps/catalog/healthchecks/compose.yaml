@@ -1,0 +1,32 @@
+services:
+  app:
+    image: linuxserver/healthchecks:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      SITE_ROOT: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      SITE_NAME: HealthChecks
+      SUPERUSER_EMAIL: ${SUPERUSER_EMAIL}
+      SUPERUSER_PASSWORD: ${SUPERUSER_PASSWORD}
+      ALLOWED_HOSTS: ''
+      APPRISE_ENABLED: 'False'
+      CSRF_TRUSTED_ORIGINS: ''
+      DEBUG: 'True'
+      DEFAULT_FROM_EMAIL: ''
+      EMAIL_HOST: ''
+      EMAIL_PORT: ''
+      EMAIL_HOST_USER: ''
+      EMAIL_HOST_PASSWORD: ''
+      EMAIL_USE_TLS: ''
+      INTEGRATIONS_ALLOW_PRIVATE_IPS: ''
+      PING_EMAIL_DOMAIN: ''
+      RP_ID: ''
+      SECRET_KEY: ${ORAOS_SECRET_SECRET_KEY}
+      SITE_LOGO_URL: ''
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    - ${ORAOS_PORT_P2525}:2525

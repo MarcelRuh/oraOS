@@ -1,0 +1,16 @@
+services:
+  app:
+    image: linuxserver/foldingathome:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      ACCOUNT_TOKEN: ''
+      MACHINE_NAME: ''
+      CLI_ARGS: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    - ${ORAOS_PORT_P7396}:7396
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

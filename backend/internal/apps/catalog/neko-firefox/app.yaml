@@ -1,0 +1,64 @@
+id: neko-firefox
+name: "Neko"
+version: "firefox-1"
+category: [network]
+description:
+  de: "Virtueller Browser, den mehrere Personen gemeinsam nutzen können."
+  en: "Virtual browser that several people can use together."
+website: "https://neko.m1k1o.net"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p52000_udp
+    container: 52000
+    default: 52000
+    protocol: udp
+  - name: p52001_udp
+    container: 52001
+    default: 52001
+    protocol: udp
+  - name: p52002_udp
+    container: 52002
+    default: 52002
+    protocol: udp
+  - name: p52003_udp
+    container: 52003
+    default: 52003
+    protocol: udp
+  - name: p52004_udp
+    container: 52004
+    default: 52004
+    protocol: udp
+  - name: p52005_udp
+    container: 52005
+    default: 52005
+    protocol: udp
+  - name: p52006_udp
+    container: 52006
+    default: 52006
+    protocol: udp
+  - name: p52007_udp
+    container: 52007
+    default: 52007
+    protocol: udp
+  - name: p52008_udp
+    container: 52008
+    default: 52008
+    protocol: udp
+  - name: p52009_udp
+    container: 52009
+    default: 52009
+    protocol: udp
+  - name: p52010_udp
+    container: 52010
+    default: 52010
+    protocol: udp
+volumes: []
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

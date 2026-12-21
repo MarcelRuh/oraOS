@@ -1,0 +1,18 @@
+id: solidping
+name: "SolidPing"
+version: "latest-1"
+category: [network]
+description:
+  de: "Überwacht Websites, Ports, DNS und Zertifikate."
+  en: "Monitors websites, ports, DNS and certificates."
+web: {port: web}
+ports:
+  - name: web
+    container: 4000
+    default: 4000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

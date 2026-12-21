@@ -1,0 +1,10 @@
+services:
+  app:
+    image: itzg/minecraft-server:latest
+    environment:
+      EULA: 'true'
+    ports:
+    - ${ORAOS_PORT_WEB}:25565
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    restart: unless-stopped

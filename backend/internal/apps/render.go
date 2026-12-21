@@ -3,6 +3,7 @@ package apps
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,12 @@ const (
 	secretsFile  = ".oraos-secrets.json"
 	secretLength = 32
 	secretChars  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	// Geheimnisse, deren Name auf hexSuffix endet (z. B. ${ORAOS_SECRET_KEY_HEX}),
+	// bestehen aus hexLength Hex-Zeichen – für Apps, die einen Schlüssel im
+	// Format von `openssl rand -hex 32` verlangen.
+	hexSuffix = "_hex"
+	hexLength = 64
+	hexChars  = "0123456789abcdef"
 )
 
 // RandomSecret erzeugt ein zufälliges Passwort aus Buchstaben und Ziffern.
@@ -36,6 +43,23 @@ func RandomSecret(n int) (string, error) {
 	return b.String(), nil
 }
 
+// randomHex erzeugt n zufällige Hex-Zeichen (Kleinbuchstaben).
+func randomHex(n int) (string, error) {
+	buf := make([]byte, (n+1)/2)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf)[:n], nil
+}
+
+// newSecret erzeugt ein Geheimnis im passenden Format für seinen Namen.
+func newSecret(name string) (string, error) {
+	if strings.HasSuffix(name, hexSuffix) {
+		return randomHex(hexLength)
+	}
+	return RandomSecret(secretLength)
+}
+
 // loadSecrets liest die gespeicherten Geheimnisse einer App und ergänzt
 // fehlende. Sie liegen im Daten-Ordner der App, damit eine Neuinstallation
 // mit den alten Daten (z. B. Datenbank-Passwort) weiter funktioniert.
@@ -51,10 +75,10 @@ func loadSecrets(dataDir string, names []string) (map[string]string, error) {
 	}
 	changed := false
 	for _, n := range names {
-		if v, ok := out[n]; ok && validSecret(v) {
+		if v, ok := out[n]; ok && validSecretFor(n, v) {
 			continue
 		}
-		v, err := RandomSecret(secretLength)
+		v, err := newSecret(n)
 		if err != nil {
 			return nil, err
 		}
@@ -71,6 +95,15 @@ func loadSecrets(dataDir string, names []string) (map[string]string, error) {
 
 func validSecret(v string) bool {
 	return len(v) >= 16 && strings.Trim(v, secretChars) == ""
+}
+
+// validSecretFor prüft ein gespeichertes Geheimnis gegen das Format, das sein
+// Name verlangt.
+func validSecretFor(name, v string) bool {
+	if strings.HasSuffix(name, hexSuffix) {
+		return len(v) == hexLength && strings.Trim(v, hexChars) == ""
+	}
+	return validSecret(v)
 }
 
 // generatedEnvHeader steht über jeder .env, die oraOS für Katalog-Apps schreibt.

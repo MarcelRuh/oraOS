@@ -1,0 +1,15 @@
+services:
+  app:
+    image: linuxserver/calibre-web:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      DOCKER_MODS: ''
+      OAUTHLIB_RELAX_TOKEN_SCOPE: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8083
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_BOOKS}:/books

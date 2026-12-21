@@ -1,0 +1,13 @@
+services:
+  app:
+    image: nephatrine/write-freely:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    volumes:
+    - ${ORAOS_VOL_DATA_CONFIG}:/mnt/config
+    ports:
+    - ${ORAOS_PORT_P70}:70
+    - ${ORAOS_PORT_WEB}:8080

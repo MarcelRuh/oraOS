@@ -1,0 +1,25 @@
+services:
+  app:
+    image: wordpress:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: oraos
+      WORDPRESS_DB_PASSWORD: ${ORAOS_SECRET_WORDPRESS_DB_PASSWORD}
+      WORDPRESS_DB_NAME: wordpress
+    volumes:
+    - ${ORAOS_VOL_HTML}:/var/www/html
+    depends_on:
+    - db
+    restart: unless-stopped
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: wordpress
+      MYSQL_USER: oraos
+      MYSQL_PASSWORD: ${ORAOS_SECRET_WORDPRESS_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_WORDPRESS_DB_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    restart: unless-stopped

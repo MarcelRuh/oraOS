@@ -1,0 +1,28 @@
+id: financial-freedom
+name: "Financial Freedom"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Persönliche Finanzverwaltung mit Konten, Budgets und Prognosen."
+  en: "Personal finance management with accounts, budgets and forecasts."
+website: "https://github.com/serversideup/financial-freedom"
+web: {port: web, https: true}
+ports:
+  - name: p80
+    container: 80
+    default: 8080
+  - name: web
+    container: 443
+    default: 8443
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: logs
+  - name: sessions
+  - name: mariadb
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

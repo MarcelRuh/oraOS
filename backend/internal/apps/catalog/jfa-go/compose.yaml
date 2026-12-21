@@ -1,0 +1,9 @@
+services:
+  app:
+    image: hrfee/jfa-go:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_CONFIG_JFA_GO}:/data
+    - ${ORAOS_VOL_JELLYFIN}:/jf
+    ports:
+    - ${ORAOS_PORT_WEB}:8056

@@ -1,0 +1,22 @@
+id: pwndrop
+name: "Pwndrop"
+version: "latest-1"
+category: [files]
+description:
+  de: "Dateien schnell über eigene Download-Links bereitstellen."
+  en: "Quickly serve files through your own download links."
+website: "https://github.com/kgretzky/pwndrop"
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

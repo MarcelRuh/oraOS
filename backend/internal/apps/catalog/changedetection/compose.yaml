@@ -1,0 +1,8 @@
+services:
+  app:
+    image: ghcr.io/dgtlmoon/changedetection.io:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:5000
+    volumes:
+    - ${ORAOS_VOL_DATASTORE}:/datastore

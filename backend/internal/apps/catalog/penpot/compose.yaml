@@ -1,0 +1,101 @@
+services:
+  app:
+    user: "0:0"
+    image: penpotapp/frontend:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_ASSETS}:/opt/data/assets
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    depends_on:
+    - backend
+    - exporter
+    - admin-console
+    - mcp
+    networks:
+      default:
+        aliases:
+        - penpot-frontend
+    environment:
+      PENPOT_ADMIN_CONSOLE_URI: http://penpot-admin-console:3000
+  backend:
+    user: "0:0"
+    image: penpotapp/backend:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_ASSETS}:/opt/data/assets
+    depends_on:
+    - postgres
+    - redis
+    environment:
+      PENPOT_FLAGS: enable-registration enable-login-with-password disable-email-verification disable-secure-session-cookies
+      PENPOT_SECRET_KEY: ${ORAOS_SECRET_PENPOT_SECRET_KEY}
+      PENPOT_PUBLIC_URI: http://app:8080
+      PENPOT_DATABASE_URI: postgresql://postgres/penpot
+      PENPOT_DATABASE_USERNAME: penpot
+      PENPOT_DATABASE_PASSWORD: ${ORAOS_SECRET_PENPOT_DATABASE_PASSWORD}
+      PENPOT_REDIS_URI: redis://redis/0
+      PENPOT_ASSETS_STORAGE_BACKEND: assets-fs
+      PENPOT_STORAGE_ASSETS_FS_DIRECTORY: /opt/data/assets
+      PENPOT_TELEMETRY_ENABLED: 'false'
+      PENPOT_ADMIN_CONSOLE_URI: http://penpot-admin-console:3000
+    networks:
+      default:
+        aliases:
+        - penpot-backend
+  exporter:
+    image: penpotapp/exporter:latest
+    restart: unless-stopped
+    environment:
+      PENPOT_PUBLIC_URI: http://app:8080
+      PENPOT_REDIS_URI: redis://redis/0
+      PENPOT_SECRET_KEY: ${ORAOS_SECRET_PENPOT_SECRET_KEY}
+      PENPOT_INTERNAL_URI: http://penpot-frontend:8080
+    networks:
+      default:
+        aliases:
+        - penpot-exporter
+  postgres:
+    image: postgres:14
+    restart: unless-stopped
+    stop_signal: SIGINT
+    volumes:
+    - ${ORAOS_VOL_PGDATA}:/var/lib/postgresql/data
+    environment:
+      POSTGRES_INITDB_ARGS: --data-checksums
+      POSTGRES_DB: penpot
+      POSTGRES_USER: penpot
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_PENPOT_DATABASE_PASSWORD}
+  redis:
+    image: redis:7
+    restart: unless-stopped
+  mailcatch:
+    image: sj26/mailcatcher:latest
+    restart: always
+    expose:
+    - '1025'
+    ports:
+    - ${ORAOS_PORT_P1080}:1080
+  admin-console:
+    image: penpotapp/admin-console:latest
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - penpot-admin-console
+    depends_on:
+    - postgres
+    environment:
+      PENPOT_PUBLIC_URI: http://app:8080
+      PENPOT_SECRET_KEY: ${ORAOS_SECRET_PENPOT_SECRET_KEY}
+      PENPOT_DATABASE_URI: postgresql://postgres/penpot
+      PENPOT_DATABASE_USERNAME: penpot
+      PENPOT_DATABASE_PASSWORD: ${ORAOS_SECRET_PENPOT_DATABASE_PASSWORD}
+      PENPOT_INTERNAL_URI: http://penpot-frontend:8080
+  mcp:
+    image: penpotapp/mcp:latest
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - penpot-mcp

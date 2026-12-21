@@ -1,0 +1,22 @@
+id: vscodium-web
+name: "VSCodium Web"
+version: "latest-1"
+category: [development]
+description:
+  de: "Code-Editor ohne Telemetrie direkt als Weboberfläche."
+  en: "Telemetry-free code editor served as a web interface."
+website: "https://vscodium.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

@@ -1,0 +1,21 @@
+id: maybe-finance
+name: "Maybe"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Persönliche Finanzen und Vermögen an einem Ort verwalten."
+  en: "Manage personal finances and net worth in one place."
+website: "https://maybefinance.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 4000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: app_storage
+  - name: postgres_data
+  - name: redis_data
+requirements:
+  memoryMB: 768
+  arch: [amd64, arm64]

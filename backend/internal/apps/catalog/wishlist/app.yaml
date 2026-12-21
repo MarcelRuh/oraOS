@@ -1,0 +1,20 @@
+id: wishlist
+name: "Wishlist"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Wunschlisten mit Familie und Freunden teilen."
+  en: "Share wish lists with family and friends."
+website: "https://github.com/cmintey/wishlist"
+web: {port: web}
+ports:
+  - name: web
+    container: 3280
+    default: 3280
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: uploads
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

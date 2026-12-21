@@ -1,0 +1,16 @@
+services:
+  app:
+    image: linuxserver/ldap-auth:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      FERNETKEY: ''
+      CERTFILE: ''
+      KEYFILE: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8888
+    - ${ORAOS_PORT_P9000}:9000
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

@@ -1,0 +1,21 @@
+id: yuvomi
+name: "Yuvomi"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Familienplaner für Aufgaben, Kalender, Essen und Einkäufe."
+  en: "Plans your family's to-dos, calendar, meals and groceries."
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 20004
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: backups
+  - name: modules
+  - name: documents
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

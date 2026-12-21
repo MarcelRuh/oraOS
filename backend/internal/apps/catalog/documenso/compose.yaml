@@ -1,0 +1,50 @@
+services:
+  app:
+    image: documenso/documenso:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+    - ${ORAOS_PORT_WEB}:3000
+    environment:
+      PORT: '3000'
+      NEXTAUTH_SECRET: ${ORAOS_SECRET_NEXTAUTH_SECRET}
+      NEXT_PRIVATE_ENCRYPTION_KEY: ${ORAOS_SECRET_NEXT_PRIVATE_ENCRYPTION_KEY}
+      NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: ${ORAOS_SECRET_ENCRYPTION_SECONDARY_KEY}
+      NEXT_PUBLIC_WEBAPP_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      NEXT_PRIVATE_INTERNAL_WEBAPP_URL: http://localhost:3000
+      NEXT_PRIVATE_DATABASE_URL: postgresql://documenso:${ORAOS_SECRET_POSTGRES_PASSWORD}@documenso-db:5432/documenso
+      NEXT_PRIVATE_DIRECT_DATABASE_URL: postgresql://documenso:${ORAOS_SECRET_POSTGRES_PASSWORD}@documenso-db:5432/documenso
+      NEXT_PUBLIC_UPLOAD_TRANSPORT: database
+      NEXT_PRIVATE_SMTP_TRANSPORT: smtp-auth
+      NEXT_PRIVATE_SMTP_HOST: smtp.example.com
+      NEXT_PRIVATE_SMTP_PORT: '587'
+      NEXT_PRIVATE_SMTP_USERNAME: documenso-4RI74RoG
+      NEXT_PRIVATE_SMTP_PASSWORD: ''
+      NEXT_PRIVATE_SMTP_FROM_NAME: Documenso
+      NEXT_PRIVATE_SMTP_FROM_ADDRESS: noreply@localhost
+    networks:
+      default:
+        aliases:
+        - documenso
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: documenso
+      POSTGRES_PASSWORD: ${ORAOS_SECRET_POSTGRES_PASSWORD}
+      POSTGRES_DB: documenso
+    volumes:
+    - ${ORAOS_VOL_DATABASE}:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U documenso -d documenso
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      default:
+        aliases:
+        - documenso-db

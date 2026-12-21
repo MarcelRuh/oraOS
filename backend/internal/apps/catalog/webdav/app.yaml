@@ -1,0 +1,34 @@
+id: webdav
+name: "WebDAV"
+version: "latest-1"
+category: [files]
+description:
+  de: "Einfacher WebDAV-Server für den Dateizugriff übers Netz."
+  en: "Simple WebDAV server for file access over the network."
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 48108
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: documents
+    shared: true
+    description: {de: "Ordner mit Dokumenten", en: "Folder with documents"}
+settings:
+  - key: admin_user
+    title: {de: "Admin-Benutzername", en: "Admin username"}
+    type: text
+    default: "webdav"
+    required: true
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: USERNAME, value: "{{setting:admin_user}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64]

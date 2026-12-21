@@ -1,0 +1,19 @@
+id: gitea-mirror
+name: "Gitea Mirror"
+version: "latest-1"
+category: [development]
+description:
+  de: "Spiegelt GitHub-Repositories automatisch in deine Gitea-Instanz."
+  en: "Automatically mirrors GitHub repositories into your Gitea instance."
+website: "https://github.com/RayLabsHQ/gitea-mirror"
+web: {port: web}
+ports:
+  - name: web
+    container: 4321
+    default: 4321
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

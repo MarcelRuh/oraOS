@@ -1,0 +1,27 @@
+id: caddy
+name: "Caddy"
+version: "latest-1"
+category: [network]
+description:
+  de: "Webserver und Reverse-Proxy mit automatischem HTTPS."
+  en: "Web server and reverse proxy with automatic HTTPS."
+website: "https://caddyserver.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 48100
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p443
+    container: 443
+    default: 48101
+  - name: p2019
+    container: 2019
+    default: 2019
+volumes:
+  - name: data
+  - name: config
+  - name: caddyfile
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

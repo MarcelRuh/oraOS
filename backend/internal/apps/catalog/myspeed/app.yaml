@@ -1,0 +1,19 @@
+id: myspeed
+name: "MySpeed"
+version: "latest-1"
+category: [network]
+description:
+  de: "Misst regelmäßig deine Internetgeschwindigkeit und zeigt den Verlauf."
+  en: "Measures your internet speed regularly and charts the history."
+website: "https://myspeed.dev"
+web: {port: web}
+ports:
+  - name: web
+    container: 5216
+    default: 5216
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

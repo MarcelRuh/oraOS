@@ -1,0 +1,12 @@
+services:
+  app:
+    image: bytemark/webdav:latest
+    restart: unless-stopped
+    environment:
+      AUTH_TYPE: Digest
+      USERNAME: ${USERNAME}
+      PASSWORD: ${PASSWORD}
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_DOCUMENTS}:/var/lib/dav

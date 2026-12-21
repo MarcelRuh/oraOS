@@ -1,0 +1,22 @@
+id: vikunja
+name: "Vikunja"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Aufgaben, Listen und Projekte planen und teilen."
+  en: "Plan and share tasks, lists and projects."
+website: "https://vikunja.io"
+web: {port: web}
+ports:
+  - name: web
+    container: 3456
+    default: 8082
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: files
+  - name: mysql
+env:
+  - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

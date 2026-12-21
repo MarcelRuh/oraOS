@@ -1,0 +1,22 @@
+id: thelounge
+name: "The Lounge"
+version: "latest-1"
+category: [network]
+description:
+  de: "IRC-Client im Browser, der dauerhaft verbunden bleibt."
+  en: "IRC client in the browser that stays connected."
+website: "https://thelounge.chat"
+web: {port: web}
+ports:
+  - name: web
+    container: 9000
+    default: 9000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

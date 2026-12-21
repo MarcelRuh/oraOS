@@ -1,0 +1,20 @@
+id: joomla
+name: "Joomla"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Bewährtes Content-Management-System für Websites."
+  en: "Established content management system for websites."
+website: "https://www.joomla.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 48105
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: www
+  - name: mysql
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

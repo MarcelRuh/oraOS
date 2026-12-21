@@ -1,0 +1,19 @@
+id: dbgate
+name: "DbGate"
+version: "latest-1"
+category: [development]
+description:
+  de: "Datenbank-Client im Browser für SQL- und NoSQL-Datenbanken."
+  en: "Browser-based client for SQL and NoSQL databases."
+website: "https://dbgate.org"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

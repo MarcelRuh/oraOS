@@ -1,0 +1,29 @@
+id: photoprism
+name: "PhotoPrism"
+version: "latest-1"
+category: [photos]
+description:
+  de: "KI-gestützte Fotoverwaltung mit Gesichtern, Orten und Suche."
+  en: "AI-powered photo management with faces, places and search."
+website: "https://www.photoprism.app"
+web: {port: web}
+ports:
+  - name: web
+    container: 2342
+    default: 2342
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: originals
+  - name: storage
+  - name: mysql
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: PHOTOPRISM_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]

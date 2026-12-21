@@ -1,0 +1,34 @@
+id: podfetch
+name: "PodFetch"
+version: "latest-1"
+category: [media]
+description:
+  de: "Podcasts abonnieren, herunterladen und im Browser hören."
+  en: "Subscribe to, download and listen to podcasts in the browser."
+website: "https://github.com/SamTV12345/PodFetch"
+web: {port: web}
+ports:
+  - name: web
+    container: 8000
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: podcasts
+  - name: db
+settings:
+  - key: admin_user
+    title: {de: "Admin-Benutzername", en: "Admin username"}
+    type: text
+    default: "podfetch"
+    required: true
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: USERNAME, value: "{{setting:admin_user}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

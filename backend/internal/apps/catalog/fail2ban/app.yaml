@@ -1,0 +1,35 @@
+id: fail2ban
+name: "Fail2ban"
+version: "latest-1"
+category: [security]
+description:
+  de: "Sperrt IP-Adressen nach wiederholten fehlgeschlagenen Anmeldungen."
+  en: "Bans IP addresses after repeated failed logins."
+website: "https://github.com/fail2ban/fail2ban"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 80
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: var_log_ro
+  - name: remotelogs_airsonic_ro
+  - name: remotelogs_apache2_ro
+  - name: remotelogs_authelia_ro
+  - name: remotelogs_emby_ro
+  - name: remotelogs_filebrowser_r
+  - name: remotelogs_homeassistant
+  - name: remotelogs_lighttpd_ro
+  - name: remotelogs_nextcloud_ro
+  - name: remotelogs_nginx_ro
+  - name: remotelogs_overseerr_ro
+  - name: remotelogs_unificontroll
+  - name: remotelogs_vaultwarden_r
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

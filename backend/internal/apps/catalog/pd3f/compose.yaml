@@ -1,0 +1,51 @@
+services:
+  app:
+    image: pd3f/pd3f:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_UPLOADS}:/uploads/
+    ports:
+    - ${ORAOS_PORT_WEB}:5000
+    command:
+    - gunicorn
+    - app:app
+    - --bind=0.0.0.0:5000
+    depends_on:
+    - redis
+    - parsr
+    - worker
+    - ocr_worker
+  parsr:
+    image: axarev/parsr:v1.2.2
+    expose:
+    - 3001
+    restart: unless-stopped
+  redis:
+    image: redis:6-alpine
+    expose:
+    - 6379
+    restart: unless-stopped
+  worker:
+    image: pd3f/pd3f:latest
+    depends_on:
+    - parsr
+    - redis
+    volumes:
+    - ${ORAOS_VOL_CACHE}:/root/.cache/
+    - ${ORAOS_VOL_TO_OCR}:/to-ocr/
+    - ${ORAOS_VOL_UPLOADS}:/uploads/
+    environment:
+      KEEP_RESULTS_HOURS: '24'
+    command:
+    - rq
+    - worker
+    - -u
+    - redis://redis:6379
+    - --results-ttl
+    - '86400'
+    restart: unless-stopped
+  ocr_worker:
+    image: pd3f/pd3f-ocr:latest
+    volumes:
+    - ${ORAOS_VOL_TO_OCR}:/to-ocr/
+    restart: unless-stopped

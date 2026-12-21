@@ -1,0 +1,22 @@
+id: openssh-server
+name: "OpenSSH Server"
+version: "latest-1"
+category: [network]
+description:
+  de: "Abgeschotteter SSH-Zugang, z. B. für Dateiübertragung."
+  en: "Sandboxed SSH access, e.g. for file transfers."
+website: "https://www.openssh.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 2222
+    default: 2222
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

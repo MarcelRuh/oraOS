@@ -1,0 +1,27 @@
+id: netboot-xyz
+name: "netboot.xyz"
+version: "latest-1"
+category: [network]
+description:
+  de: "Startet Betriebssystem-Installer und Werkzeuge über das Netzwerk (PXE)."
+  en: "Boots OS installers and tools over the network (PXE)."
+website: "https://netboot.xyz"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p69_udp
+    container: 69
+    default: 69
+    protocol: udp
+  - name: p80
+    container: 80
+    default: 8080
+volumes:
+  - name: config
+  - name: assets
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

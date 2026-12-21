@@ -1,0 +1,18 @@
+id: excalidraw
+name: "Excalidraw"
+version: "latest-1"
+category: [productivity]
+description:
+  de: "Virtuelles Whiteboard für handgezeichnet wirkende Skizzen."
+  en: "Virtual whiteboard for hand-drawn style sketches."
+website: "https://excalidraw.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes: []
+requirements:
+  memoryMB: 256
+  arch: [amd64]

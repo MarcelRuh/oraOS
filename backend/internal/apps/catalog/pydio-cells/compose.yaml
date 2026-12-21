@@ -1,0 +1,14 @@
+services:
+  app:
+    image: linuxserver/pydio-cells:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      EXTERNALURL: ''
+      SERVER_IP: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8080
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config

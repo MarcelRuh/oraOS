@@ -1,0 +1,15 @@
+services:
+  app:
+    image: linuxserver/faster-whisper:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      WHISPER_MODEL: tiny-int8
+      WHISPER_BEAM: '1'
+      WHISPER_LANG: en
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    ports:
+    - ${ORAOS_PORT_P10300}:10300

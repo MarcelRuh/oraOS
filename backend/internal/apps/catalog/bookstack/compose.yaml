@@ -1,0 +1,27 @@
+services:
+  app:
+    image: linuxserver/bookstack:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    environment:
+      APP_KEY: ${ORAOS_SECRET_APP_KEY}
+      APP_URL: http://${SERVER_HOST}:${ORAOS_PORT_WEB}
+      DB_HOST: db
+      DB_USERNAME: bookstack
+      DB_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+      DB_DATABASE: bookstackapp
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    depends_on:
+    - db
+  db:
+    image: linuxserver/mariadb:10.11.6
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: bookstackapp
+      MYSQL_USER: bookstack
+      MYSQL_PASSWORD: ${ORAOS_SECRET_DB_PASSWORD}
+    volumes:
+    - ${ORAOS_VOL_MYSQL}:/config
+    restart: unless-stopped

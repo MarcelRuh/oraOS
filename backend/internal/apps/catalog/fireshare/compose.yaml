@@ -1,0 +1,25 @@
+services:
+  app:
+    image: shaneisrael/fireshare:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_DATA}:/data
+    - ${ORAOS_VOL_PROCESSED}:/processed
+    - ${ORAOS_VOL_VIDEOS}:/videos
+    - ${ORAOS_VOL_IMAGES}:/images
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      MINUTES_BETWEEN_VIDEO_SCANS: '5'
+      THUMBNAIL_VIDEO_LOCATION: '10'
+      DOMAIN: ''
+      PUID: ${PUID}
+      PGID: ${PGID}
+      ENABLE_TRANSCODING: 'false'
+      TRANSCODE_GPU: 'false'
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - fireshare

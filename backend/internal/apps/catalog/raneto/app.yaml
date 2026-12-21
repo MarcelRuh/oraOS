@@ -1,0 +1,22 @@
+id: raneto
+name: "Raneto"
+version: "latest-1"
+category: [documents]
+description:
+  de: "Wissensdatenbank aus einfachen Markdown-Dateien."
+  en: "Knowledge base built from plain Markdown files."
+website: "https://raneto.com"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

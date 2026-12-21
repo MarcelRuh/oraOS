@@ -1,0 +1,30 @@
+id: lancache
+name: "LANCache"
+version: "latest-1"
+category: [network]
+description:
+  de: "Zwischenspeicher für Spiele-Downloads im Heimnetz."
+  en: "Cache for game downloads on your home network."
+website: "https://lancache.net"
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+  - name: p443
+    container: 443
+    default: 10443
+  - name: p53_udp
+    container: 53
+    default: 53
+    protocol: udp
+  - name: p53
+    container: 53
+    default: 53
+volumes:
+  - name: cache
+  - name: logs
+requirements:
+  memoryMB: 512
+  arch: [amd64]

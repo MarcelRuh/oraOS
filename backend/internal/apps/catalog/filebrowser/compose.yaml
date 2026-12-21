@@ -1,0 +1,17 @@
+services:
+  app:
+    image: filebrowser/filebrowser:s6
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+    volumes:
+    - ${ORAOS_VOL_APPDATA}:/srv/app-data
+    - ${ORAOS_VOL_DOCUMENTS}:/srv/documents
+    - ${ORAOS_VOL_DOWNLOADS}:/srv/downloads
+    - ${ORAOS_VOL_PHOTOS}:/srv/gallery
+    - ${ORAOS_VOL_MEDIA}:/srv/media
+    - ${ORAOS_VOL_DATA_DB}:/database
+    - ${ORAOS_VOL_DATA_CONFIG}:/config
+    ports:
+    - ${ORAOS_PORT_WEB}:80

@@ -1,0 +1,8 @@
+services:
+  app:
+    image: dbgate/dbgate:latest
+    restart: unless-stopped
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/root/.dbgate
+    ports:
+    - ${ORAOS_PORT_WEB}:3000

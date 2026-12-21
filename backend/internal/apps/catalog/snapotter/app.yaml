@@ -1,0 +1,33 @@
+id: snapotter
+name: "SnapOtter"
+version: "latest-1"
+category: [files]
+description:
+  de: "Werkzeugkasten zum Bearbeiten und Umwandeln von Dateien."
+  en: "Toolkit for editing and converting files."
+web: {port: web}
+ports:
+  - name: web
+    container: 1349
+    default: 1349
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+  - name: workspace
+settings:
+  - key: admin_user
+    title: {de: "Admin-Benutzername", en: "Admin username"}
+    type: text
+    default: "admin"
+    required: true
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: DEFAULT_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: DEFAULT_USERNAME, value: "{{setting:admin_user}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

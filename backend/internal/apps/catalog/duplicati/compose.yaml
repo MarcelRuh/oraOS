@@ -1,0 +1,17 @@
+services:
+  app:
+    image: linuxserver/duplicati:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      SETTINGS_ENCRYPTION_KEY: ''
+      CLI_ARGS: ''
+      DUPLICATI__WEBSERVICE_PASSWORD: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:8200
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_BACKUPS}:/backups
+    - ${ORAOS_VOL_SOURCE}:/source

@@ -1,0 +1,10 @@
+services:
+  app:
+    image: ghcr.io/spacedriveapp/spacedrive/server:latest
+    restart: unless-stopped
+    environment:
+      SD_AUTH: ${SD_AUTH}
+    volumes:
+    - ${ORAOS_VOL_DATA_SPACEDRIVE}:/var/spacedrive
+    ports:
+    - ${ORAOS_PORT_WEB}:8080

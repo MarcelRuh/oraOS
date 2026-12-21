@@ -1,0 +1,19 @@
+id: convertx
+name: "ConvertX"
+version: "latest-1"
+category: [files]
+description:
+  de: "Konvertiert Dateien zwischen über tausend Formaten."
+  en: "Converts files between more than a thousand formats."
+website: "https://github.com/C4illin/ConvertX"
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3000
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

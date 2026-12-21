@@ -1,0 +1,30 @@
+id: code-server
+name: "code-server"
+version: "latest-1"
+category: [development]
+description:
+  de: "VS Code auf dem Server, bedienbar über den Browser."
+  en: "VS Code on your server, used from the browser."
+website: "https://coder.com"
+web: {port: web, https: true}
+ports:
+  - name: web
+    container: 8443
+    default: 8080
+    description: {de: "Weboberfläche", en: "Web interface"}
+volumes:
+  - name: config
+  - name: projects
+settings:
+  - key: admin_password
+    title: {de: "Admin-Passwort", en: "Admin password"}
+    type: password
+    generate: true
+    required: true
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+  - {name: PASSWORD, value: "{{setting:admin_password}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]

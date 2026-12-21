@@ -1,0 +1,33 @@
+services:
+  app:
+    image: ghcr.io/pouzor/homelable-frontend:latest
+    restart: unless-stopped
+    depends_on:
+    - backend
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    environment:
+      BACKEND_UPSTREAM: backend:8000
+    networks:
+      default:
+        aliases:
+        - homelable
+  backend:
+    image: ghcr.io/pouzor/homelable-backend:latest
+    restart: unless-stopped
+    cap_add:
+    - NET_RAW
+    environment:
+      SECRET_KEY: ${ORAOS_SECRET_SECRET_KEY}
+      SQLITE_PATH: /app/data/homelab.db
+      CORS_ORIGINS: '["http://${SERVER_HOST}:${ORAOS_PORT_WEB}"]'
+      AUTH_MODE: local
+      AUTH_USERNAME: admin
+      AUTH_PASSWORD_HASH: $$2y$$12$$.578Mwn8ZZsSrG.o1.zDR.N3sIHeeLWcXOQsfeT1v5l9Vz2zqMJTi
+      SCANNER_RANGES: ''
+    volumes:
+    - ${ORAOS_VOL_DATA}:/app/data
+    networks:
+      default:
+        aliases:
+        - homelable-backend

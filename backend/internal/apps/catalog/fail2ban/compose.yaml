@@ -1,0 +1,26 @@
+services:
+  app:
+    image: linuxserver/fail2ban:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      VERBOSITY: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:80
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_VAR_LOG_RO}:/var/log:ro
+    - ${ORAOS_VOL_REMOTELOGS_AIRSONIC_RO}:/remotelogs/airsonic:ro
+    - ${ORAOS_VOL_REMOTELOGS_APACHE2_RO}:/remotelogs/apache2:ro
+    - ${ORAOS_VOL_REMOTELOGS_AUTHELIA_RO}:/remotelogs/authelia:ro
+    - ${ORAOS_VOL_REMOTELOGS_EMBY_RO}:/remotelogs/emby:ro
+    - ${ORAOS_VOL_REMOTELOGS_FILEBROWSER_R}:/remotelogs/filebrowser:ro
+    - ${ORAOS_VOL_REMOTELOGS_HOMEASSISTANT}:/remotelogs/homeassistant:ro
+    - ${ORAOS_VOL_REMOTELOGS_LIGHTTPD_RO}:/remotelogs/lighttpd:ro
+    - ${ORAOS_VOL_REMOTELOGS_NEXTCLOUD_RO}:/remotelogs/nextcloud:ro
+    - ${ORAOS_VOL_REMOTELOGS_NGINX_RO}:/remotelogs/nginx:ro
+    - ${ORAOS_VOL_REMOTELOGS_OVERSEERR_RO}:/remotelogs/overseerr:ro
+    - ${ORAOS_VOL_REMOTELOGS_UNIFICONTROLL}:/remotelogs/unificontroller:ro
+    - ${ORAOS_VOL_REMOTELOGS_VAULTWARDEN_R}:/remotelogs/vaultwarden:ro

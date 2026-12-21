@@ -1,0 +1,11 @@
+services:
+  app:
+    image: bellamy/wallos:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    volumes:
+    - ${ORAOS_VOL_DB}:/var/www/html/db
+    - ${ORAOS_VOL_LOGOS}:/var/www/html/images/uploads/logos
+    ports:
+    - ${ORAOS_PORT_WEB}:80

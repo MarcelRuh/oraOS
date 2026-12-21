@@ -1,0 +1,6 @@
+services:
+  app:
+    image: corentinth/it-tools:latest
+    restart: unless-stopped
+    ports:
+    - ${ORAOS_PORT_WEB}:80

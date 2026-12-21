@@ -1,0 +1,20 @@
+services:
+  app:
+    image: samuel19982/podfetch:latest
+    ports:
+    - ${ORAOS_PORT_WEB}:8000
+    volumes:
+    - ${ORAOS_VOL_PODCASTS}:/app/podcasts
+    - ${ORAOS_VOL_DB}:/app/db
+    environment:
+      DATABASE_URL: sqlite:///app/db/podcast.db
+      POLLING_INTERVAL: '300'
+      BASIC_AUTH: 'false'
+      USERNAME: ${USERNAME}
+      PASSWORD: ${PASSWORD}
+      GPODDER_INTEGRATION_ENABLED: 'false'
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+        - podfetch

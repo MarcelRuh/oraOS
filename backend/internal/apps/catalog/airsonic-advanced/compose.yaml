@@ -1,0 +1,18 @@
+services:
+  app:
+    image: linuxserver/airsonic-advanced:latest
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      CONTEXT_PATH: ''
+      JAVA_OPTS: ''
+    ports:
+    - ${ORAOS_PORT_WEB}:4040
+    volumes:
+    - ${ORAOS_VOL_CONFIG}:/config
+    - ${ORAOS_VOL_MUSIC}:/music
+    - ${ORAOS_VOL_PLAYLISTS}:/playlists
+    - ${ORAOS_VOL_PODCASTS}:/podcasts
+    - ${ORAOS_VOL_MEDIA}:/media
