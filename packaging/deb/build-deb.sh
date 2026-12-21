@@ -48,6 +48,8 @@ install -D -m 0644 "$repo/ARCHITECTURE.md"               "$root/usr/share/doc/or
 # Update über die Weboberfläche (orad lädt und prüft, der Dienst installiert).
 install -D -m 0755 "$repo/packaging/update/oraos-update"         "$root/usr/lib/oraos/oraos-update"
 install -D -m 0644 "$repo/packaging/systemd/oraos-update.service" "$root/usr/lib/systemd/system/oraos-update.service"
+install -D -m 0755 "$repo/packaging/network/oraos-network"        "$root/usr/lib/oraos/oraos-network"
+install -D -m 0644 "$repo/packaging/systemd/oraos-network@.service" "$root/usr/lib/systemd/system/oraos-network@.service"
 # ZFS-Ereignisse (Plattenfehler, Scrub) an orad melden.
 install -D -m 0755 "$repo/packaging/zed/all-oraos.sh"            "$root/etc/zfs/zed.d/all-oraos.sh"
 # Samba: macOS-/Time-Machine-Einstellungen (Freigaben erzeugt orad).

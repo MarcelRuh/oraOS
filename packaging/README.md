@@ -13,6 +13,7 @@ in einem frischen Debian-13-Chroot).
 | `deb/copyright` | `/usr/share/doc/oraos/copyright` | Lizenz (GPL-3.0-only) |
 | `systemd/orad.service` | `/usr/lib/systemd/system/` | Dienst für orad (mit systemd-Härtung) |
 | `systemd/oraos-update.service`, `update/oraos-update` | `/usr/lib/systemd/system/`, `/usr/lib/oraos/` | installiert ein von orad geprüftes Update (siehe ARCHITECTURE.md, Abschnitt 13) |
+| `systemd/oraos-network@.service`, `network/oraos-network` | `/usr/lib/systemd/system/`, `/usr/lib/oraos/` | stellt die Netzwerkeinstellung um bzw. zurück (System → Netzwerk, mit Bestätigungsfrist) |
 | `samba/oraos-global.conf` | `/etc/samba/` | Grundeinstellungen für Windows und macOS (inkl. Time Machine) |
 | `avahi/oraos.service` | `/etc/avahi/services/` | Weboberfläche im Heimnetz bekannt machen (`https://oraos.local`) |
 | `zed/all-oraos.sh` | `/etc/zfs/zed.d/` | meldet ZFS-Ereignisse (z. B. Plattenausfall) an orad |

@@ -594,6 +594,52 @@ paths:
       responses:
         "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateSchedule" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /system/network:
+    get:
+      tags: [system]
+      operationId: getNetwork
+      summary: Netzwerkkarten, Adressen, Gateway und DNS (nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NetworkView" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setNetwork
+      summary: Netzwerkeinstellung einer Karte ändern (nur Admin)
+      description: |
+        Die Änderung wird im Hintergrund angewendet. Danach muss sie innerhalb von
+        `window` Sekunden mit dem Bestätigungscode bestätigt werden – sonst stellt
+        oraOS die alte Einstellung automatisch wieder her.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NetworkInput" } } }
+      responses:
+        "202": { description: Gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/NetworkApplied" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/network/confirm:
+    post:
+      tags: [system]
+      operationId: confirmNetwork
+      summary: Neue Netzwerkeinstellung bestätigen
+      description: Ohne Anmeldung nutzbar (die neue Adresse hat noch kein Sitzungs-Cookie); berechtigt ist, wer den Bestätigungscode kennt.
+      security:
+        - preloginCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NetworkConfirm" } } }
+      responses:
+        "200":
+          description: Bestätigt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [confirmed]
+                properties:
+                  confirmed: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
   /home/order:
     get:
       tags: [system]
@@ -2288,6 +2334,68 @@ components:
                 result: { type: string, enum: [current, available, installing, installed, failed, skipped, error] }
                 message: { type: string }
                 version: { type: string }
+    NetworkInterface:
+      type: object
+      required: [name, mac, up, addresses, mode, dns]
+      properties:
+        name: { type: string, examples: [enp1s0] }
+        mac: { type: string }
+        up: { type: boolean }
+        speedMbps: { type: integer }
+        addresses: { type: array, items: { type: string }, description: "Aktuelle IPv4-Adressen mit Präfix" }
+        mode: { type: string, enum: [dhcp, static, other], description: "Laut /etc/network/interfaces; other = von Hand gepflegt, hier nicht änderbar" }
+        address: { type: string, description: "Statische Adresse mit Präfix" }
+        gateway: { type: string }
+        dns: { type: array, items: { type: string } }
+    NetworkPending:
+      type: object
+      required: [iface, mode, state, deadline]
+      properties:
+        iface: { type: string }
+        mode: { type: string, enum: [dhcp, static] }
+        address: { type: string }
+        state: { type: string, enum: [applying, waiting, rollback] }
+        deadline: { type: integer, description: "Unix-Sekunden" }
+    NetworkLast:
+      type: object
+      required: [result, iface, at, message]
+      properties:
+        result: { type: string, enum: [confirmed, rolledBack, failed] }
+        iface: { type: string }
+        at: { type: integer }
+        message: { type: string }
+    NetworkView:
+      type: object
+      required: [supported, interfaces, dns, window]
+      properties:
+        supported: { type: boolean, description: "false = kein ifupdown (/etc/network/interfaces fehlt)" }
+        interfaces: { type: array, items: { $ref: "#/components/schemas/NetworkInterface" } }
+        gateway: { type: string }
+        dns: { type: array, items: { type: string } }
+        pending: { $ref: "#/components/schemas/NetworkPending" }
+        last: { $ref: "#/components/schemas/NetworkLast" }
+        window: { type: integer, description: "Bestätigungsfrist in Sekunden" }
+    NetworkInput:
+      type: object
+      required: [iface, mode]
+      properties:
+        iface: { type: string }
+        mode: { type: string, enum: [dhcp, static] }
+        address: { type: string, examples: [192.168.178.20/24] }
+        gateway: { type: string }
+        dns: { type: array, items: { type: string }, maxItems: 3 }
+    NetworkApplied:
+      allOf:
+        - $ref: "#/components/schemas/NetworkView"
+        - type: object
+          required: [token]
+          properties:
+            token: { type: string, description: "Bestätigungscode (nur in dieser Antwort)" }
+    NetworkConfirm:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
     Dataset:
       type: object
       required: [name, pool, mountpoint, usedBytes, availableBytes, quotaBytes, kind]

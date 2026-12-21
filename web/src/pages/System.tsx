@@ -1,4 +1,4 @@
-// System: Gerät, Updates, Protokoll, Über oraOS. Die Sicherung ist ein eigenes
+// System: Gerät, Netzwerk (pages/Network.tsx), Updates, Protokoll, Über oraOS. Die Sicherung ist ein eigenes
 // Programm (pages/Backup.tsx).
 import { useEffect, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
@@ -7,27 +7,30 @@ import { checkUi, reloadUi, useUiStale } from '../lib/uiVersion'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, dateTime, duration } from '../lib/format'
+import { NetworkTab } from './Network'
 import { Alert, Badge, Button, Card, CopyText, Details, ErrorText, Field, KV, Loading, Modal, PageHeader, Select, Spinner, Tabs, TextField } from '../components/ui'
 
-type Tab = 'device' | 'update' | 'audit' | 'about'
+type Tab = 'device' | 'network' | 'update' | 'audit' | 'about'
 
 export function SystemPage() {
   const { t } = usePrefs()
   const [tab, setTab] = useState<Tab>('device')
   return (
     <>
-      <PageHeader title={t('System', 'System')} subtitle={t('Gerät, Updates und Protokoll.', 'Device, updates and log.')} />
+      <PageHeader title={t('System', 'System')} subtitle={t('Gerät, Netzwerk, Updates und Protokoll.', 'Device, network, updates and log.')} />
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         tabs={[
           { id: 'device', label: t('Gerät', 'Device') },
+          { id: 'network', label: t('Netzwerk', 'Network') },
           { id: 'update', label: t('Updates', 'Updates') },
           { id: 'audit', label: t('Protokoll', 'Log') },
           { id: 'about', label: t('Über', 'About') },
         ]}
       />
       {tab === 'device' && <Device />}
+      {tab === 'network' && <NetworkTab />}
       {tab === 'update' && <Update />}
       {tab === 'audit' && <Audit />}
       {tab === 'about' && <About />}

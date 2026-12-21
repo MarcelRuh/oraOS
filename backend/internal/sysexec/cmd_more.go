@@ -3,6 +3,7 @@ package sysexec
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -270,7 +271,7 @@ func SystemctlUnit(verb, unit string) (Cmd, error) {
 	args := []string{verb}
 	// Nicht auf das Ende warten: das Update-Skript bzw. der Neustart von
 	// orad selbst würde den Aufruf sonst mitten drin beenden.
-	if (verb == "start" && unit == "oraos-update.service") || (verb == "restart" && unit == "orad") {
+	if (verb == "start" && (unit == "oraos-update.service" || strings.HasPrefix(unit, "oraos-network@"))) || (verb == "restart" && unit == "orad") {
 		args = append(args, "--no-block")
 	}
 	return newCmd(Systemctl, 2*time.Minute, append(args, unit)...)

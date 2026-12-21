@@ -498,6 +498,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/network": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Netzwerkkarten, Adressen, Gateway und DNS (nur Admin) */
+        get: operations["getNetwork"];
+        /**
+         * Netzwerkeinstellung einer Karte ändern (nur Admin)
+         * @description Die Änderung wird im Hintergrund angewendet. Danach muss sie innerhalb von
+         *     `window` Sekunden mit dem Bestätigungscode bestätigt werden – sonst stellt
+         *     oraOS die alte Einstellung automatisch wieder her.
+         */
+        put: operations["setNetwork"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/network/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Neue Netzwerkeinstellung bestätigen
+         * @description Ohne Anmeldung nutzbar (die neue Adresse hat noch kein Sitzungs-Cookie); berechtigt ist, wer den Bestätigungscode kennt.
+         */
+        post: operations["confirmNetwork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home/order": {
         parameters: {
             query?: never;
@@ -2158,6 +2201,68 @@ export interface components {
                 version?: string;
             };
         };
+        NetworkInterface: {
+            /** @example enp1s0 */
+            name: string;
+            mac: string;
+            up: boolean;
+            speedMbps?: number;
+            /** @description Aktuelle IPv4-Adressen mit Präfix */
+            addresses: string[];
+            /**
+             * @description Laut /etc/network/interfaces; other = von Hand gepflegt, hier nicht änderbar
+             * @enum {string}
+             */
+            mode: "dhcp" | "static" | "other";
+            /** @description Statische Adresse mit Präfix */
+            address?: string;
+            gateway?: string;
+            dns: string[];
+        };
+        NetworkPending: {
+            iface: string;
+            /** @enum {string} */
+            mode: "dhcp" | "static";
+            address?: string;
+            /** @enum {string} */
+            state: "applying" | "waiting" | "rollback";
+            /** @description Unix-Sekunden */
+            deadline: number;
+        };
+        NetworkLast: {
+            /** @enum {string} */
+            result: "confirmed" | "rolledBack" | "failed";
+            iface: string;
+            at: number;
+            message: string;
+        };
+        NetworkView: {
+            /** @description false = kein ifupdown (/etc/network/interfaces fehlt) */
+            supported: boolean;
+            interfaces: components["schemas"]["NetworkInterface"][];
+            gateway?: string;
+            dns: string[];
+            pending?: components["schemas"]["NetworkPending"];
+            last?: components["schemas"]["NetworkLast"];
+            /** @description Bestätigungsfrist in Sekunden */
+            window: number;
+        };
+        NetworkInput: {
+            iface: string;
+            /** @enum {string} */
+            mode: "dhcp" | "static";
+            /** @example 192.168.178.20/24 */
+            address?: string;
+            gateway?: string;
+            dns?: string[];
+        };
+        NetworkApplied: components["schemas"]["NetworkView"] & {
+            /** @description Bestätigungscode (nur in dieser Antwort) */
+            token: string;
+        };
+        NetworkConfirm: {
+            token: string;
+        };
         Dataset: {
             /** @example tank/fotos */
             name: string;
@@ -3427,6 +3532,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateSchedule"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNetwork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setNetwork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkInput"];
+            };
+        };
+        responses: {
+            /** @description Gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkApplied"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmNetwork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkConfirm"];
+            };
+        };
+        responses: {
+            /** @description Bestätigt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        confirmed: boolean;
+                    };
                 };
             };
             default: components["responses"]["Error"];

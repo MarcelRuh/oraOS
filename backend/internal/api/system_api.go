@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"oraos/internal/plans"
 	"oraos/internal/system"
 )
 
@@ -162,6 +163,58 @@ func (s *Server) handleSaveUpdateSchedule(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// GET /system/network
+func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
+	if s.Network == nil {
+		unavailable(w)
+		return
+	}
+	v, err := s.Network.Get(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// PUT /system/network – startet die Umstellung; die Antwort enthält den
+// Einmal-Code für die Bestätigung über die neue Adresse.
+func (s *Server) handleSaveNetwork(w http.ResponseWriter, r *http.Request) {
+	var in system.NetInput
+	if s.Network == nil {
+		unavailable(w)
+		return
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	v, err := s.Network.Apply(r.Context(), actorOf(r), in)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, v)
+}
+
+// POST /system/network/confirm (ohne Sitzung, mit Einmal-Code)
+func (s *Server) handleNetworkConfirm(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if s.Network == nil {
+		unavailable(w)
+		return
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if _, err := s.Network.Confirm(r.Context(), plans.Actor{UserName: "Bestätigungscode", IP: clientIP(r)}, in.Token); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"confirmed": true})
 }
 
 // POST /system/backup

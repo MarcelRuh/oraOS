@@ -1,0 +1,118 @@
+#!/bin/sh
+# oraos-network – stellt die Netzwerkeinstellung einer Karte um (apply) oder
+# setzt sie zurück (rollback). Gestartet nur von orad über
+# oraos-network@apply.service bzw. oraos-network@rollback.service.
+#
+# orad legt in /var/lib/oraos/network ab:
+#   iface           Name der Karte
+#   interfaces.new  die komplette neue /etc/network/interfaces
+#   resolv.new      DNS-Server (nur bei fester Adresse, optional)
+# Das Skript sichert die alten Dateien (interfaces.bak, resolv.bak), stellt um
+# und schreibt das Ergebnis nach result: "applied|failed|restored <unix>".
+# Bestätigt niemand innerhalb der Frist, startet orad den rollback.
+set -u
+umask 022
+export LC_ALL=C PATH="${ORAOS_NET_PATH:+$ORAOS_NET_PATH:}/usr/sbin:/usr/bin:/sbin:/bin"
+
+dir=${ORAOS_NET_DIR:-/var/lib/oraos/network}
+etc=${ORAOS_NET_ETC:-/etc}
+ifaces="$etc/network/interfaces"
+resolv="$etc/resolv.conf"
+
+log() { echo "oraos-network: $*" >&2; }
+
+result() {
+	tmp=$(mktemp "$dir/.result-XXXXXX") || return 1
+	printf '%s %s\n' "$1" "$(date +%s)" >"$tmp"
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$dir/result"
+}
+
+# put <quelle> <ziel> – ersetzt eine Datei atomar (auch einen Symlink).
+put() {
+	cp "$1" "$2.oraos-tmp" && chmod 0644 "$2.oraos-tmp" && mv -f "$2.oraos-tmp" "$2"
+}
+
+down() { ifdown --force "$iface" >/dev/null 2>&1 || true; }
+
+# up – Karte starten (DHCP wartet höchstens 90 s auf eine Adresse).
+up() { timeout 90 ifup "$iface"; }
+
+restore() {
+	[ -f "$dir/interfaces.bak" ] && cp -a "$dir/interfaces.bak" "$ifaces.oraos-tmp" && mv -f "$ifaces.oraos-tmp" "$ifaces"
+	if [ -e "$dir/resolv.bak" ] || [ -L "$dir/resolv.bak" ]; then
+		cp -a "$dir/resolv.bak" "$resolv.oraos-tmp" && mv -fT "$resolv.oraos-tmp" "$resolv"
+	elif [ -f "$dir/resolv.bak.missing" ]; then
+		rm -f "$resolv"
+	fi
+}
+
+action=${1:-}
+iface=$(cat "$dir/iface" 2>/dev/null) || iface=""
+if ! printf '%s\n' "$iface" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$' || [ "$iface" = lo ]; then
+	log "ungültige Karte: $iface"
+	result failed
+	exit 1
+fi
+if ! command -v ifup >/dev/null 2>&1; then
+	log "ifupdown fehlt – Netzwerk wird hier anders verwaltet"
+	result failed
+	exit 1
+fi
+
+case "$action" in
+apply)
+	if [ ! -f "$dir/interfaces.new" ] || [ ! -f "$ifaces" ]; then
+		log "interfaces.new oder $ifaces fehlt"
+		result failed
+		exit 1
+	fi
+	rm -f "$dir/resolv.bak" "$dir/resolv.bak.missing"
+	cp -a "$ifaces" "$dir/interfaces.bak" || { result failed; exit 1; }
+	if [ -e "$resolv" ] || [ -L "$resolv" ]; then
+		cp -a "$resolv" "$dir/resolv.bak" || { result failed; exit 1; }
+	else
+		: >"$dir/resolv.bak.missing"
+	fi
+	log "stelle $iface um"
+	# Erst mit der alten Einstellung herunterfahren (ifdown liest sie).
+	down
+	put "$dir/interfaces.new" "$ifaces" || { restore; up; result failed; exit 1; }
+	# Mit resolvconf trägt ifup die dns-nameservers selbst ein; ist
+	# resolv.conf ein Symlink (systemd-resolved o. Ä.), bleibt sie unberührt.
+	if [ -f "$dir/resolv.new" ] && [ ! -L "$resolv" ] && ! command -v resolvconf >/dev/null 2>&1; then
+		put "$dir/resolv.new" "$resolv" || log "resolv.conf nicht geschrieben"
+	fi
+	if up; then
+		result applied
+		exit 0
+	fi
+	log "$iface startet mit der neuen Einstellung nicht – nehme die alte"
+	down
+	restore
+	up || log "$iface startet auch mit der alten Einstellung nicht"
+	result failed
+	exit 1
+	;;
+rollback)
+	if [ ! -f "$dir/interfaces.bak" ]; then
+		log "keine Sicherung vorhanden"
+		result failed
+		exit 1
+	fi
+	log "setze $iface zurück"
+	down
+	restore
+	if up; then
+		result restored
+		exit 0
+	fi
+	log "$iface startet mit der alten Einstellung nicht"
+	result failed
+	exit 1
+	;;
+*)
+	log "Aufruf: oraos-network apply|rollback"
+	exit 2
+	;;
+esac

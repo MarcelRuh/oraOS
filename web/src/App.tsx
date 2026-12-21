@@ -21,6 +21,10 @@ import { NotificationsPage } from './pages/Notifications'
 import { SystemPage } from './pages/System'
 import { BackupPage } from './pages/Backup'
 import { MePage } from './pages/Me'
+import { NetworkConfirmPage } from './pages/Network'
+
+// Wird beim Laden einmal festgestellt; die Seite navigiert nicht weiter.
+const confirmPage = location.pathname === '/network-confirm'
 
 type Boot = { kind: 'loading' } | { kind: 'offline' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'ready'; session: S['Session'] }
 
@@ -42,6 +46,7 @@ export function App() {
   }, [])
 
   const load = useCallback(async () => {
+    if (confirmPage) return
     try {
       const st = await api.get<{ needed: boolean }>('/setup')
       if (st.needed) {
@@ -89,6 +94,8 @@ export function App() {
   const session = boot.kind === 'ready' ? boot.session : null
   const ctx = useMemo<SessionCtx | null>(() => (session ? { user: session.user, isAdmin: session.user.role === 'admin', logout } : null), [session, logout])
 
+  // Öffentliche Bestätigungsseite nach einer Netzwerkänderung (ohne Anmeldung).
+  if (confirmPage) return <NetworkConfirmPage />
   if (boot.kind === 'loading') return <BootScreen />
   if (boot.kind === 'offline')
     return (
@@ -106,15 +113,7 @@ export function App() {
   if (boot.kind === 'setup') return <SetupPage onDone={enter} />
   if (boot.kind === 'login' || !ctx) return <LoginPage onDone={enter} />
 
-  return (
-    <SessionContext.Provider value={ctx}>
-      {welcome ? (
-        <WelcomePage info={welcome} onDone={() => setWelcome(null)} />
-      ) : (
-        <Shell render={(p) => pageFor(p, ctx.isAdmin)} />
-      )}
-    </SessionContext.Provider>
-  )
+  return <SessionContext.Provider value={ctx}>{welcome ? <WelcomePage info={welcome} onDone={() => setWelcome(null)} /> : <Shell render={(p) => pageFor(p, ctx.isAdmin)} />}</SessionContext.Provider>
 }
 
 // Liefert die Seite zu einem Pfad. Jede Seite läuft in ihrem eigenen Fenster.

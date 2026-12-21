@@ -58,6 +58,32 @@ printf 'kein deb' >$upd/pending.deb
 if ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update; then fail "Müll sollte abgelehnt werden"; fi
 grep -q 'kein oraOS-Paket' $upd/result.json || fail "Müll nicht erkannt"
 
+step "oraos-network (mit Attrappen für ifup/ifdown)"
+net=/tmp/oraos-net
+mkdir -p $net/bin $net/dir $net/etc/network
+printf '#!/bin/sh\ngrep -q "address 10.9.9.9" %s/etc/network/interfaces && exit 1\nexit 0\n' $net >$net/bin/ifup
+printf '#!/bin/sh\nexit 0\n' >$net/bin/ifdown
+chmod +x $net/bin/ifup $net/bin/ifdown
+printf 'allow-hotplug oratest0\niface oratest0 inet dhcp\n' >$net/etc/network/interfaces
+echo 'nameserver 192.0.2.1' >$net/etc/resolv.conf
+echo oratest0 >$net/dir/iface
+printf 'allow-hotplug oratest0\niface oratest0 inet static\n\taddress 10.0.0.5/24\n\tgateway 10.0.0.1\n' >$net/dir/interfaces.new
+echo 'nameserver 10.0.0.1' >$net/dir/resolv.new
+netrun() { ORAOS_NET_PATH=$net/bin ORAOS_NET_DIR=$net/dir ORAOS_NET_ETC=$net/etc /usr/lib/oraos/oraos-network "$@"; }
+netrun apply || fail "oraos-network apply fehlgeschlagen"
+grep -q '^applied ' $net/dir/result || fail "apply nicht gemeldet"
+grep -q 'address 10.0.0.5/24' $net/etc/network/interfaces || fail "interfaces nicht umgestellt"
+grep -q 10.0.0.1 $net/etc/resolv.conf || fail "resolv.conf nicht umgestellt"
+netrun rollback || fail "oraos-network rollback fehlgeschlagen"
+grep -q '^restored ' $net/dir/result || fail "rollback nicht gemeldet"
+grep -q 'inet dhcp' $net/etc/network/interfaces || fail "interfaces nicht zurückgesetzt"
+grep -q 192.0.2.1 $net/etc/resolv.conf || fail "resolv.conf nicht zurückgesetzt"
+sed -i 's/10.0.0.5/10.9.9.9/' $net/dir/interfaces.new
+if netrun apply; then fail "kaputte Einstellung sollte scheitern"; fi
+grep -q '^failed ' $net/dir/result || fail "Fehlschlag nicht gemeldet"
+grep -q 'inet dhcp' $net/etc/network/interfaces || fail "nach Fehlschlag nicht zurückgesetzt"
+systemctl cat oraos-network@apply.service >/dev/null 2>&1 || test -f /usr/lib/systemd/system/oraos-network@.service || fail "Unit fehlt"
+
 step "contrib-Freischaltung (für ZFS)"
 # Funktionen aus install.sh laden, ohne main auszuführen.
 # shellcheck source=/dev/null

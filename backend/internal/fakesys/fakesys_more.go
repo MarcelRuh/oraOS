@@ -529,7 +529,7 @@ func (s *System) systemctl(args []string) (sysexec.Result, error) {
 			st := s.units[u]
 			if st == "" {
 				st = "active"
-				if strings.HasPrefix(u, "oraos-update") {
+				if strings.HasPrefix(u, "oraos-update") || strings.HasPrefix(u, "oraos-network@") {
 					st = "inactive"
 				}
 			}
@@ -548,7 +548,7 @@ func (s *System) systemctl(args []string) (sysexec.Result, error) {
 		return sysexec.Result{}, nil
 	case "start", "restart", "reload", "try-restart":
 		u := args[len(args)-1]
-		if strings.HasPrefix(u, "oraos-update") {
+		if strings.HasPrefix(u, "oraos-update") || strings.HasPrefix(u, "oraos-network@") {
 			return sysexec.Result{}, nil // läuft sofort durch
 		}
 		s.units[u] = "active"

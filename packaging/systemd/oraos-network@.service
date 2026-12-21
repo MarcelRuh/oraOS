@@ -1,0 +1,15 @@
+# oraos-network@.service – stellt die Netzwerkeinstellung um (apply) oder
+# setzt sie zurück (rollback); siehe /usr/lib/oraos/oraos-network.
+#
+# Wird nur von orad gestartet (System → Netzwerk). Eigener Dienst, damit
+# die Umstellung unabhängig von orad zu Ende läuft – auch wenn orad
+# währenddessen neu startet.
+[Unit]
+Description=oraOS-Netzwerkeinstellung (%i)
+Documentation=https://github.com/MarcelRuh/oraOS
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/oraos/oraos-network %i
+Environment=LC_ALL=C
+TimeoutStartSec=3min

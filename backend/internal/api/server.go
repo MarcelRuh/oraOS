@@ -68,7 +68,9 @@ type Deps struct {
 	Updater *system.Updater
 	// AutoUpdate: Zeitplan für automatische Updates.
 	AutoUpdate *system.AutoUpdater
-	Backups    *system.Backups
+	// Network: Netzwerkeinstellung mit Bestätigungsfrist.
+	Network *system.Network
+	Backups *system.Backups
 	// AppBackups: Sicherungsplan für Apps (Ordner, Uhrzeit, Discord).
 	AppBackups *backup.Scheduler
 	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
@@ -130,6 +132,9 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/auth/login", s.preLogin(s.handleLogin))
 	s.handle("GET /api/v1/setup", s.handleSetupStatus)
 	s.handle("POST /api/v1/setup", s.preLogin(s.handleSetup))
+	// Bestätigt eine Netzwerk-Umstellung über die neue Adresse – dort gibt es
+	// noch keine Sitzung (Cookies hängen an der alten). Schutz: Einmal-Code.
+	s.handle("POST /api/v1/system/network/confirm", s.preLogin(s.handleNetworkConfirm))
 
 	// Mit Sitzung.
 	s.handle("GET /api/v1/auth/session", s.authed(s.handleSession))
@@ -143,6 +148,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
 	s.handle("GET /api/v1/system/update/schedule", s.admin(s.handleUpdateSchedule))
 	s.handle("PUT /api/v1/system/update/schedule", s.admin(s.limited(s.writeLimit, s.handleSaveUpdateSchedule)))
+	s.handle("GET /api/v1/system/network", s.admin(s.handleNetwork))
+	s.handle("PUT /api/v1/system/network", s.admin(s.limited(s.writeLimit, s.handleSaveNetwork)))
 	s.handle("GET /api/v1/home/order", s.authed(s.handleHomeOrder))
 	s.handle("PUT /api/v1/home/order", s.authed(s.handleSetHomeOrder))
 	s.handle("GET /api/v1/home/links", s.authed(s.handleHomeLinks))

@@ -143,6 +143,7 @@ func (p ComposeProject) File() string { return p.Dir + "/compose.yaml" }
 var allowedUnits = map[string]bool{
 	"smbd": true, "nmbd": true, "avahi-daemon": true, "docker": true,
 	"zfs-zed": true, "orad": true, "oraos-update.service": true,
+	"oraos-network@apply.service": true, "oraos-network@rollback.service": true,
 }
 
 // AllowedUnit meldet, ob orad eine Unit steuern darf.

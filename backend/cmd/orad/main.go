@@ -294,6 +294,14 @@ func run(args []string) int {
 	case !cfg.UpdateCheck:
 		autoUpdate.Disabled = "off"
 	}
+	// Netzwerk: Umstellen mit Bestätigungsfrist. Im Entwicklungsmodus nur
+	// ein Spielzeug-Netz unter dem Datenordner – das echte bleibt unberührt.
+	network := &system.Network{S: sysSvc}
+	if cfg.Dev {
+		if err := system.DevNetwork(network, filepath.Join(cfg.DataDir, "devfs", "network")); err != nil {
+			log.Warn("Spielzeug-Netzwerk nicht angelegt", "err", err)
+		}
+	}
 	backups := &system.Backups{S: sysSvc, DataDir: cfg.DataDir}
 	if !cfg.Dev {
 		backups.Restart = func() { restartSelf(runner, log) }
@@ -320,6 +328,9 @@ func run(args []string) int {
 	// installieren (nur die öffentliche Release-Liste, keine Gerätedaten).
 	// Abschaltbar: ORAD_UPDATE_CHECK=off; im Entwicklungsmodus immer aus.
 	go autoUpdate.Run(ctx, 5*time.Minute)
+	// Eine unbestätigte Netzwerk-Umstellung (z. B. vor einem Neustart) weiter
+	// überwachen und nach Ablauf der Frist zurücksetzen.
+	network.Resume(ctx)
 	socket := zevent.DefaultSocket
 	if cfg.Dev {
 		socket = filepath.Join(cfg.DataDir, "events.sock")
@@ -349,6 +360,7 @@ func run(args []string) int {
 		Sampler:    sampler,
 		Updater:    updater,
 		AutoUpdate: autoUpdate,
+		Network:    network,
 		Backups:    backups,
 		AppBackups: backupSched,
 		Hub:        hub,
