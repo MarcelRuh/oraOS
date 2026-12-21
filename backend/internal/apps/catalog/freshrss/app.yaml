@@ -1,0 +1,25 @@
+id: freshrss
+name: FreshRSS
+version: 1.31.0-1
+category: [productivity]
+description:
+  de: Eigener RSS-Reader für Nachrichten und Blogs – im Browser und mit vielen Feed-Apps.
+  en: Your own RSS reader for news and blogs – in the browser and with many feed apps.
+website: https://freshrss.org
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 8091
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen führt FreshRSS durch die Einrichtung – SQLite als Datenbank reicht.
+  en: On first start FreshRSS guides you through setup – SQLite is fine as database.

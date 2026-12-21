@@ -1,0 +1,22 @@
+id: memos
+name: Memos
+version: 26.11.3-1
+category: [productivity]
+description:
+  de: Schnelle Notizen und Gedanken im Timeline-Stil festhalten – mit Markdown, Tags und Anhängen.
+  en: Capture quick notes and thoughts in a timeline – with Markdown, tags and attachments.
+website: https://usememos.com
+web: {port: web}
+ports:
+  - name: web
+    container: 5230
+    default: 5230
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: Das erste Konto, das du beim Öffnen anlegst, wird Admin. Weitere Registrierungen kannst du in den Einstellungen sperren.
+  en: The first account you create becomes admin. You can disable further sign-ups in the settings.

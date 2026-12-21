@@ -1,0 +1,37 @@
+id: qbittorrent
+name: qBittorrent
+version: 5.3.1-1
+category: [media]
+description:
+  de: Schlanker Torrent-Client mit Weboberfläche – ideal als Download-Programm für Radarr, Sonarr und Lidarr.
+  en: Lightweight torrent client with a web interface – a good download client for Radarr, Sonarr and Lidarr.
+website: https://www.qbittorrent.org
+web: {port: web}
+ports:
+  - name: web
+    container: 8090
+    default: 8090
+    description: {de: Weboberfläche, en: Web interface}
+  - name: torrent
+    container: 6881
+    default: 6881
+    description: {de: Torrent-Verbindungen, en: Torrent connections}
+  - name: torrent_udp
+    container: 6881
+    default: 6881
+    protocol: udp
+    description: {de: Torrent-Verbindungen, en: Torrent connections}
+volumes:
+  - name: config
+  - name: downloads
+    shared: true
+    description: {de: "Ordner für Downloads", en: "Folder for downloads"}
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Benutzer ist „admin“, das vorläufige Passwort steht beim ersten Start im Protokoll der App – danach unter „Optionen → WebUI“ ein eigenes setzen. Downloads landen unter „/downloads“.
+  en: The user is “admin”; the temporary password is printed in the app log on first start – set your own under “Options → WebUI”. Downloads go to “/downloads”.

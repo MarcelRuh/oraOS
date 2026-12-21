@@ -1,0 +1,10 @@
+services:
+  app:
+    image: neosmemo/memos:26.11.3
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "${ORAOS_PORT_WEB}:5230"
+    volumes:
+      - ${ORAOS_VOL_DATA}:/var/opt/memos

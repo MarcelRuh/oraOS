@@ -9,7 +9,7 @@ SVG-Attribute umgewandelt.
 
 | Logo | Quelle | Lizenz |
 | --- | --- | --- |
-| AdGuard Home, Home Assistant, Immich, Jellyfin, Nextcloud, Paperless-ngx, Syncthing | [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) | Apache License 2.0 ([Text](docs/licenses/Apache-2.0.txt)) |
+| AdGuard Home, Audiobookshelf, Bazarr, FreshRSS, Gitea, Home Assistant, Immich, Jellyfin, Kavita, Lidarr, Mealie, Memos, Navidrome, Nextcloud, Paperless-ngx, Plex, Profilarr, Prowlarr, qBittorrent, Radarr, SABnzbd, Seerr, Sonarr, Stirling-PDF, Syncthing, Uptime Kuma | [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) | Apache License 2.0 ([Text](docs/licenses/Apache-2.0.txt)) |
 | Vaultwarden | [Simple Icons](https://github.com/simple-icons/simple-icons) | CC0 1.0 |
 
 Alle Produktnamen, Marken und eingetragenen Marken gehören ihren jeweiligen

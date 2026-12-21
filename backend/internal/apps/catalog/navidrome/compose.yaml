@@ -1,0 +1,13 @@
+services:
+  app:
+    image: deluan/navidrome:0.65.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      ND_SCANSCHEDULE: 1h
+      ND_LOGLEVEL: info
+    ports:
+      - "${ORAOS_PORT_WEB}:4533"
+    volumes:
+      - ${ORAOS_VOL_DATA}:/data
+      - ${ORAOS_VOL_MUSIC}:/music:ro

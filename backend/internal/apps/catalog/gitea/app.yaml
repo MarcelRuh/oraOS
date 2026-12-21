@@ -1,0 +1,26 @@
+id: gitea
+name: Gitea
+version: 28.5.0-1
+category: [development]
+description:
+  de: Eigener Git-Server mit Weboberfläche, Issues, Pull-Requests und Paketen.
+  en: Your own Git server with web interface, issues, pull requests and packages.
+website: https://about.gitea.com
+web: {port: web}
+ports:
+  - name: web
+    container: 3000
+    default: 3010
+    description: {de: Weboberfläche, en: Web interface}
+  - name: ssh
+    container: 22
+    default: 2222
+    description: {de: Git über SSH, en: Git over SSH}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen läuft die Einrichtung – SQLite als Datenbank reicht. Trage dort als Server-Adresse die IP von oraOS ein; den SSH-Port übernimmt oraOS automatisch.
+  en: The setup runs on first start – SQLite is fine as database. Enter the oraOS IP as server address there; oraOS sets the SSH port automatically.

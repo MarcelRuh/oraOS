@@ -177,7 +177,7 @@ func TestInstallAllCatalogApps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat) != 16 {
+	if len(cat) != 28 {
 		t.Fatalf("Katalog hat %d Apps", len(cat))
 	}
 	for _, c := range cat {

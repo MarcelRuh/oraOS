@@ -1,0 +1,14 @@
+services:
+  app:
+    image: lscr.io/linuxserver/lidarr:3.1.6.5079-ls53
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "${ORAOS_PORT_WEB}:8686"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config
+      - ${ORAOS_VOL_MUSIC}:/music
+      - ${ORAOS_VOL_DOWNLOADS}:/downloads

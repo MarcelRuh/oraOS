@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs><clipPath id="oraos-clip"><path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z"/></clipPath></defs>
+  <g clip-path="url(#oraos-clip)"><svg width="64" height="64" viewBox="-0.5 -0.5 192 192" preserveAspectRatio="xMidYMid slice"><path fill="#8e3131" d="M30.5-.5h130q24 7 31 31v130q-7 24-31 31h-130q-24-7-31-31v-130q7-24 31-31" opacity=".996"/><path fill="#fdfcfc" d="M114.5 24.5q1.815 32.745 1.5 66a4142 4142 0 0 1-41.5 35 2346 2346 0 0 0-45.5 37 1122 1122 0 0 1 0-67 8209 8209 0 0 1 85.5-71"/><path fill="#d1abab" d="M114.5 24.5q.09-.814 1-1a884 884 0 0 1 1.5 42 2284 2284 0 0 0 43.5-36 1090 1090 0 0 1 1 66 11605 11605 0 0 1-86.5 72 882 882 0 0 1-.5-42 4142 4142 0 0 0 41.5-35q.315-33.255-1.5-66"/><path fill="#af6e6e" d="M160.5 29.5q.09-.814 1-1 1.992 33.745 0 67 .496-33.26-1-66"/></svg></g>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="none" stroke="#0f172a" stroke-opacity=".1" stroke-width="1"/>
+</svg>

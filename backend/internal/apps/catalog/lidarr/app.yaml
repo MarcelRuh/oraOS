@@ -1,0 +1,31 @@
+id: lidarr
+name: Lidarr
+version: 3.1.6-1
+category: [media]
+description:
+  de: Musik automatisch finden, herunterladen und nach Künstlern und Alben ordnen.
+  en: Automatically find, download and organise music by artist and album.
+website: https://lidarr.audio
+web: {port: web}
+ports:
+  - name: web
+    container: 8686
+    default: 8686
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+  - name: music
+    shared: true
+    description: {de: "Ordner für Musik", en: "Folder for music"}
+  - name: downloads
+    shared: true
+    description: {de: "Ordner des Download-Programms", en: "Download client folder"}
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Lege beim ersten Öffnen ein Login fest. Musik liegt unter „/music“, Downloads unter „/downloads“ – im Download-Programm denselben Ordner wählen.
+  en: Set a login on first start. Music lives in “/music”, downloads in “/downloads” – use the same folder in your download client.

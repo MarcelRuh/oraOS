@@ -15,7 +15,9 @@ Pro App ein Ordner mit
 
 Enthalten: Jellyfin, Nextcloud, Immich, Vaultwarden, Home Assistant,
 AdGuard Home, Paperless-ngx, Syncthing, AliasVault, Plex, Radarr, Sonarr,
-Prowlarr, Seerr, Profilarr, SABnzbd.
+Prowlarr, Seerr, Profilarr, SABnzbd, Lidarr, Bazarr, qBittorrent,
+Audiobookshelf, Navidrome, Uptime Kuma, Gitea, Mealie, Stirling-PDF, FreshRSS,
+Memos, Kavita.
 
 Variablen in `compose.yaml` (orad schreibt sie in die `.env` des Projekts):
 

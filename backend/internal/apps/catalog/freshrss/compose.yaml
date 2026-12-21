@@ -1,0 +1,12 @@
+services:
+  app:
+    image: lscr.io/linuxserver/freshrss:1.31.0-ls337
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "${ORAOS_PORT_WEB}:80"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config

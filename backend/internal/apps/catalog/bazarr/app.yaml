@@ -1,0 +1,31 @@
+id: bazarr
+name: Bazarr
+version: 1.6.3-1
+category: [media]
+description:
+  de: Lädt passende Untertitel für Filme und Serien automatisch – arbeitet mit Radarr und Sonarr zusammen.
+  en: Automatically fetches matching subtitles for movies and shows – works with Radarr and Sonarr.
+website: https://www.bazarr.media
+web: {port: web}
+ports:
+  - name: web
+    container: 6767
+    default: 6767
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+  - name: movies
+    shared: true
+    description: {de: "Ordner für Filme (wie in Radarr)", en: "Folder for movies (same as Radarr)"}
+  - name: tv
+    shared: true
+    description: {de: "Ordner für Serien (wie in Sonarr)", en: "Folder for TV shows (same as Sonarr)"}
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Verbinde unter „Settings“ Radarr und Sonarr und wähle Untertitel-Anbieter. Filme liegen unter „/movies“, Serien unter „/tv“.
+  en: Connect Radarr and Sonarr under “Settings” and pick subtitle providers. Movies live in “/movies”, shows in “/tv”.

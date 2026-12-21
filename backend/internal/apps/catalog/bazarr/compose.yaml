@@ -1,0 +1,14 @@
+services:
+  app:
+    image: lscr.io/linuxserver/bazarr:v1.6.3-ls377
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "${ORAOS_PORT_WEB}:6767"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/config
+      - ${ORAOS_VOL_MOVIES}:/movies
+      - ${ORAOS_VOL_TV}:/tv

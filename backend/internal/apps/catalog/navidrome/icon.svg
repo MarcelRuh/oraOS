@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="oraos-bg" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eceef4"/></linearGradient>
+  </defs>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#oraos-bg)"/>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="none" stroke="#0f172a" stroke-opacity=".1" stroke-width="1"/>
+  <svg x="9" y="9" width="46" height="46" viewBox="0 0 256 256"><g><circle cx="128" cy="128" r="122.8" fill="#0084ff" stroke="#fff" stroke-miterlimit="15.118" stroke-width="10.364"/><circle cx="128" cy="128" r="43.7" stroke="#fff" stroke-miterlimit="15.118" stroke-width="10"/><path fill="none" stroke="#fff" stroke-linecap="round" stroke-miterlimit="15.118" stroke-width="10" d="M201.8 128c0 40.7-33 73.8-73.8 73.8M54.2 128c0-40.7 33-73.8 73.8-73.8"/><path fill="none" stroke="#fff" stroke-linecap="round" stroke-miterlimit="15.118" stroke-width="10" d="M224.9 128c0 1.2 0 2.5-.1 3.7m-2.2 17.6c-9.7 43.3-48.4 75.6-94.6 75.6M31.1 128c0-1.1 0-2.2.1-3.3m1.8-16c9-44.2 48.1-77.6 95-77.6"/><circle cx="128" cy="128" r="9" stroke="#fff" stroke-miterlimit="15.118" stroke-width="10"/><animateTransform attributeName="transform" dur="3s" from="0 128 128" repeatCount="indefinite" to="360 128 128" type="rotate"/></g></svg>
+</svg>

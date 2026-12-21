@@ -1,0 +1,25 @@
+id: kavita
+name: Kavita
+version: 0.9.2-1
+category: [documents, media]
+description:
+  de: Lese-Server für E-Books, Comics und Mangas – im Browser lesen, mit Fortschritt pro Nutzer.
+  en: Reading server for ebooks, comics and manga – read in the browser with per-user progress.
+website: https://www.kavitareader.com
+web: {port: web}
+ports:
+  - name: web
+    container: 5000
+    default: 5000
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+  - name: books
+    shared: true
+    description: {de: "Ordner mit E-Books und Comics", en: "Folder with ebooks and comics"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen legst du das Admin-Konto an und fügst eine Bibliothek mit dem Ordner „/books“ hinzu.
+  en: On first start create the admin account and add a library using the folder “/books”.

@@ -20,8 +20,9 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
 - **Freigaben & Benutzer** – Netzlaufwerke für Windows, macOS und Linux
   (Samba), Time Machine, eigene Konten mit Rechten.
-- **App-Store** – Jellyfin, Nextcloud, Immich, Vaultwarden, Home Assistant,
-  AdGuard Home, Paperless-ngx und Syncthing per Klick (Docker Compose).
+- **App-Store** – 28 Apps per Klick (Docker Compose), z. B. Jellyfin, Plex,
+  Nextcloud, Immich, Vaultwarden, Home Assistant, AdGuard Home, Paperless-ngx,
+  Syncthing, die *arr-Familie, qBittorrent, Gitea, Uptime Kuma und Stirling-PDF.
 - **Benachrichtigungen** – E-Mail, ntfy oder Telegram, z. B. wenn eine Platte
   ausfällt oder der Speicher voll wird.
 - **Updates & Sicherung** – oraOS-Updates per Knopf (mit Prüfsumme),

@@ -1,0 +1,11 @@
+services:
+  app:
+    image: stirlingtools/stirling-pdf:3.6.2
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      LANGS: de_DE
+    ports:
+      - "${ORAOS_PORT_WEB}:8080"
+    volumes:
+      - ${ORAOS_VOL_CONFIG}:/configs

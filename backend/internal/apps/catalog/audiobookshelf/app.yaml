@@ -1,0 +1,29 @@
+id: audiobookshelf
+name: Audiobookshelf
+version: 2.39.0-1
+category: [media]
+description:
+  de: Hörbücher und Podcasts streamen – mit Fortschritt pro Nutzer und Apps fürs Handy.
+  en: Stream audiobooks and podcasts – with per-user progress and mobile apps.
+website: https://www.audiobookshelf.org
+web: {port: web}
+ports:
+  - name: web
+    container: 80
+    default: 13378
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+  - name: metadata
+  - name: audiobooks
+    shared: true
+    description: {de: "Ordner für Hörbücher", en: "Folder for audiobooks"}
+  - name: podcasts
+    shared: true
+    description: {de: "Ordner für Podcasts", en: "Folder for podcasts"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen legst du das Admin-Konto an und fügst Bibliotheken mit den Ordnern „/audiobooks“ oder „/podcasts“ hinzu.
+  en: On first start create the admin account and add libraries using the folders “/audiobooks” or “/podcasts”.

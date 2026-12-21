@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="oraos-bg" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eceef4"/></linearGradient>
+  </defs>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="url(#oraos-bg)"/>
+  <path d="M32 0C60 0 64 4 64 32S60 64 32 64 0 60 0 32 4 0 32 0Z" fill="none" stroke="#0f172a" stroke-opacity=".1" stroke-width="1"/>
+  <svg x="9" y="9" width="46" height="46" viewBox="0 0 260 260"><circle cx="130" cy="130" r="33" fill="#0062be"/><path fill="none" stroke="#0062be" stroke-opacity=".3" stroke-width="24" d="M14 130C14 65.9 65.9 14 130 14s116 51.9 116 116-51.9 116-116 116"/><path fill="none" stroke="#0062be" stroke-opacity=".3" stroke-width="24" d="M56 130c0-40.9 33.1-74 74-74s74 33.1 74 74-33.1 74-74 74"/><path fill="none" stroke="#0062be" stroke-width="24" d="M130 14c64.1 0 116 51.9 116 116M130 56c40.9 0 74 33.1 74 74"/></svg>
+</svg>

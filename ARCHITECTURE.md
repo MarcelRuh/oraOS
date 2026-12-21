@@ -574,8 +574,7 @@ backend/internal/apps/catalog/jellyfin/
   icon.svg
 ```
 
-Enthalten sind 8 Apps: Jellyfin, Nextcloud, Immich, Vaultwarden, Home
-Assistant, AdGuard Home, Paperless-ngx, Syncthing (Variablen und Platzhalter:
+Enthalten sind 28 Apps (Liste, Variablen und Platzhalter:
 `catalog/README.md`).
 
 `app.yaml` (Auszug):

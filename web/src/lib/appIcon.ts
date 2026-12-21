@@ -22,6 +22,18 @@ const imageLogos: [string, string][] = [
   ['seerr', 'seerr'],
   ['profilarr', 'profilarr'],
   ['sabnzbd', 'sabnzbd'],
+  ['lidarr', 'lidarr'],
+  ['bazarr', 'bazarr'],
+  ['qbittorrent', 'qbittorrent'],
+  ['audiobookshelf', 'audiobookshelf'],
+  ['navidrome', 'navidrome'],
+  ['uptime-kuma', 'uptime-kuma'],
+  ['gitea', 'gitea'],
+  ['mealie', 'mealie'],
+  ['stirling-pdf', 'stirling-pdf'],
+  ['freshrss', 'freshrss'],
+  ['memos', 'memos'],
+  ['kavita', 'kavita'],
 ]
 
 // imageRepo liefert den Namen des Images ohne Registry, Pfad, Tag und Digest,

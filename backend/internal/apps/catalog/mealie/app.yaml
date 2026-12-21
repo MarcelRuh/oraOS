@@ -1,0 +1,25 @@
+id: mealie
+name: Mealie
+version: 3.33.0-1
+category: [productivity]
+description:
+  de: Rezepte sammeln, per Link importieren, Wochen planen und Einkaufslisten erstellen.
+  en: Collect recipes, import them from links, plan meals and build shopping lists.
+website: https://mealie.io
+web: {port: web}
+ports:
+  - name: web
+    container: 9000
+    default: 9925
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: data
+env:
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen führt Mealie durch die Einrichtung und das Admin-Konto. Neue Nutzer lädst du per Einladung ein.
+  en: On first start Mealie guides you through setup and the admin account. Invite new users by link.

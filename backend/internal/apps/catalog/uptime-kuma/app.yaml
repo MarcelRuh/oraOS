@@ -1,0 +1,22 @@
+id: uptime-kuma
+name: Uptime Kuma
+version: 2.5.13-1
+category: [network]
+description:
+  de: Überwacht Webseiten, Server und Dienste und meldet Ausfälle per Push, Mail oder Chat.
+  en: Monitors websites, servers and services and alerts you via push, mail or chat.
+website: https://uptime.kuma.pet
+web: {port: web}
+ports:
+  - name: web
+    container: 3001
+    default: 3001
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: data
+requirements:
+  memoryMB: 256
+  arch: [amd64, arm64]
+notes:
+  de: Beim ersten Öffnen wählst du die Datenbank (SQLite reicht) und legst das Admin-Konto an.
+  en: On first start pick the database (SQLite is fine) and create the admin account.

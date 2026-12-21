@@ -1,0 +1,15 @@
+services:
+  app:
+    image: gitea/gitea:28.5.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__server__SSH_PORT: ${ORAOS_PORT_SSH}
+      GITEA__server__SSH_LISTEN_PORT: "22"
+    ports:
+      - "${ORAOS_PORT_WEB}:3000"
+      - "${ORAOS_PORT_SSH}:22"
+    volumes:
+      - ${ORAOS_VOL_DATA}:/data

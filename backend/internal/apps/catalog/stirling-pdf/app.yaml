@@ -1,0 +1,22 @@
+id: stirling-pdf
+name: Stirling-PDF
+version: 3.6.2-1
+category: [documents]
+description:
+  de: PDFs zusammenfügen, teilen, drehen, komprimieren, umwandeln und per Texterkennung durchsuchbar machen.
+  en: Merge, split, rotate, compress and convert PDFs and make them searchable with OCR.
+website: https://www.stirlingpdf.com
+web: {port: web}
+ports:
+  - name: web
+    container: 8080
+    default: 8088
+    description: {de: Weboberfläche, en: Web interface}
+volumes:
+  - name: config
+requirements:
+  memoryMB: 1024
+  arch: [amd64, arm64]
+notes:
+  de: Erste Anmeldung mit „admin“ und Passwort „stirling“ – danach verlangt Stirling-PDF ein neues Passwort. Dateien werden nur auf oraOS verarbeitet.
+  en: First login with “admin” and password “stirling” – Stirling-PDF then asks for a new password. Files are processed on oraOS only.
