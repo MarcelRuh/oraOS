@@ -278,6 +278,22 @@ func run(args []string) int {
 
 	sampler := system.NewSampler(sysSvc)
 	updater := system.NewUpdater(sysSvc, filepath.Join(cfg.DataDir, "updates"))
+	autoUpdate := &system.AutoUpdater{U: updater, Notify: notifySvc,
+		Busy: func(ctx context.Context) string {
+			if backupSched.Running() {
+				return "Es läuft gerade eine Sicherung."
+			}
+			if n, err := st.ActiveJobs(ctx); err != nil || n > 0 {
+				return "Es laufen noch Aufträge (z. B. App-Installationen oder Speicher-Änderungen)."
+			}
+			return ""
+		}}
+	switch {
+	case cfg.Dev:
+		autoUpdate.Disabled = "dev"
+	case !cfg.UpdateCheck:
+		autoUpdate.Disabled = "off"
+	}
 	backups := &system.Backups{S: sysSvc, DataDir: cfg.DataDir}
 	if !cfg.Dev {
 		backups.Restart = func() { restartSelf(runner, log) }
@@ -300,11 +316,10 @@ func run(args []string) int {
 	go storageSvc.RunScheduler(ctx, notifySvc)
 	go backupSched.Run(ctx)
 	go sampler.Run(ctx, 2*time.Second, hub.Count)
-	if !cfg.Dev && cfg.UpdateCheck {
-		// Einmal am Tag nach einer neuen Version suchen (nur die öffentliche
-		// Release-Liste, keine Gerätedaten). Abschaltbar: ORAD_UPDATE_CHECK=off.
-		go updater.RunAutoCheck(ctx, 10*time.Minute, 24*time.Hour, notifySvc)
-	}
+	// Nach Zeitplan nach einer neuen Version suchen und sie melden oder
+	// installieren (nur die öffentliche Release-Liste, keine Gerätedaten).
+	// Abschaltbar: ORAD_UPDATE_CHECK=off; im Entwicklungsmodus immer aus.
+	go autoUpdate.Run(ctx, 5*time.Minute)
 	socket := zevent.DefaultSocket
 	if cfg.Dev {
 		socket = filepath.Join(cfg.DataDir, "events.sock")
@@ -333,6 +348,7 @@ func run(args []string) int {
 		System:     sysSvc,
 		Sampler:    sampler,
 		Updater:    updater,
+		AutoUpdate: autoUpdate,
 		Backups:    backups,
 		AppBackups: backupSched,
 		Hub:        hub,

@@ -237,46 +237,29 @@ type Notifier interface {
 // Neustarts hinweg, damit dieselbe Meldung nicht täglich erscheint.
 const notifiedFile = "notified-version"
 
-// RunAutoCheck sucht nach first und danach alle every nach einer neuen
-// Version und meldet jede neue Version genau einmal. Abgefragt wird nur die
-// öffentliche Release-Liste; es werden keine Gerätedaten übertragen.
-func (u *Updater) RunAutoCheck(ctx context.Context, first, every time.Duration, n Notifier) {
-	t := time.NewTimer(first)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		if v := u.autoCheck(ctx); v != "" && n != nil && v != u.notified() {
-			n.Notify(ctx, "info", "Neue oraOS-Version",
-				"Version "+v+" ist verfügbar. Installieren unter System → Update.", "update")
-			u.setNotified(v)
-		}
-		t.Reset(every)
-	}
-}
+// errUpdaterBusy: es wird gerade von Hand gesucht oder installiert.
+var errUpdaterBusy = errors.New("updater beschäftigt")
 
 // autoCheck sucht still nach Updates und liefert die neue Version (oder "").
-func (u *Updater) autoCheck(ctx context.Context) string {
+// Fehlschläge bleiben still: nur ein Log-Eintrag, der vorherige Stand bleibt.
+func (u *Updater) autoCheck(ctx context.Context) (string, error) {
 	u.mu.Lock()
 	if u.busy() {
 		u.mu.Unlock()
-		return ""
+		return "", errUpdaterBusy
 	}
 	prev := u.st
 	u.st.State = UpdateChecking
 	u.mu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if u.check(cctx, &prev) != nil {
-		return ""
+	if err := u.check(cctx, &prev); err != nil {
+		return "", err
 	}
 	if st := u.Status(); st.Available {
-		return st.Latest
+		return st.Latest, nil
 	}
-	return ""
+	return "", nil
 }
 
 func (u *Updater) notified() string {

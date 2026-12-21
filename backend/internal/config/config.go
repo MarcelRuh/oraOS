@@ -39,8 +39,9 @@ type Config struct {
 	// Dev schaltet Komfortfunktionen für die Entwicklung ein (z. B. ausführlichere
 	// Fehlermeldungen). Darf nie auf einem echten System aktiv sein.
 	Dev bool
-	// UpdateCheck sucht einmal am Tag nach einer neuen oraOS-Version
-	// (Standard: an). Dabei wird nur die öffentliche Release-Liste abgefragt,
+	// UpdateCheck erlaubt die automatische Suche nach neuen oraOS-Versionen
+	// (Zeitplan unter System → Updates, Standard: an). Dabei wird nur die
+	// öffentliche Release-Liste abgefragt,
 	// es werden keine Gerätedaten übertragen.
 	UpdateCheck bool
 }

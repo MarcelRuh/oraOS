@@ -132,6 +132,38 @@ func (s *Server) handleStartUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, st)
 }
 
+// GET /system/update/schedule
+func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
+	if s.AutoUpdate == nil {
+		unavailable(w)
+		return
+	}
+	v, err := s.AutoUpdate.Get(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// PUT /system/update/schedule
+func (s *Server) handleSaveUpdateSchedule(w http.ResponseWriter, r *http.Request) {
+	var in system.AutoInput
+	if s.AutoUpdate == nil {
+		unavailable(w)
+		return
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	v, err := s.AutoUpdate.Save(r.Context(), actorOf(r), in)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
 // POST /system/backup
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	if s.Backups == nil {

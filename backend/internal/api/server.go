@@ -66,7 +66,9 @@ type Deps struct {
 	System  *system.Service
 	Sampler *system.Sampler
 	Updater *system.Updater
-	Backups *system.Backups
+	// AutoUpdate: Zeitplan für automatische Updates.
+	AutoUpdate *system.AutoUpdater
+	Backups    *system.Backups
 	// AppBackups: Sicherungsplan für Apps (Ordner, Uhrzeit, Discord).
 	AppBackups *backup.Scheduler
 	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
@@ -139,6 +141,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/system/stats", s.authed(s.handleSystemStats))
 	s.handle("GET /api/v1/system/timezones", s.authed(s.handleTimezones))
 	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
+	s.handle("GET /api/v1/system/update/schedule", s.admin(s.handleUpdateSchedule))
+	s.handle("PUT /api/v1/system/update/schedule", s.admin(s.limited(s.writeLimit, s.handleSaveUpdateSchedule)))
 	s.handle("GET /api/v1/home/order", s.authed(s.handleHomeOrder))
 	s.handle("PUT /api/v1/home/order", s.authed(s.handleSetHomeOrder))
 	s.handle("GET /api/v1/home/links", s.authed(s.handleHomeLinks))

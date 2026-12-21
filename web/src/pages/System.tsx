@@ -59,7 +59,11 @@ function Device() {
             ['ZFS', i.zfsVersion || t('nicht installiert', 'not installed')],
           ]}
         />
-        {i.devMode && <Alert tone="warn" className="mt-4">{t('Entwicklungsmodus: Festplatten werden nur simuliert.', 'Development mode: disks are simulated.')}</Alert>}
+        {i.devMode && (
+          <Alert tone="warn" className="mt-4">
+            {t('Entwicklungsmodus: Festplatten werden nur simuliert.', 'Development mode: disks are simulated.')}
+          </Alert>
+        )}
       </Card>
       <Card title={t('So erreichst du oraOS', 'How to reach oraOS')} icon="globe">
         <div className="space-y-3">
@@ -69,7 +73,10 @@ function Device() {
           {i.tlsFingerprint && (
             <Details summary={t('Sicherheitswarnung im Browser?', 'Security warning in the browser?')}>
               <p className="mb-2 text-sm">
-                {t('oraOS nutzt ein eigenes Zertifikat. Der Browser warnt deshalb beim ersten Besuch. Vergleiche diesen Fingerabdruck mit dem im Browser angezeigten – stimmt er, ist die Verbindung sicher.', 'oraOS uses its own certificate, so the browser warns on the first visit. Compare this fingerprint with the one shown by the browser – if it matches, the connection is secure.')}
+                {t(
+                  'oraOS nutzt ein eigenes Zertifikat. Der Browser warnt deshalb beim ersten Besuch. Vergleiche diesen Fingerabdruck mit dem im Browser angezeigten – stimmt er, ist die Verbindung sicher.',
+                  'oraOS uses its own certificate, so the browser warns on the first visit. Compare this fingerprint with the one shown by the browser – if it matches, the connection is secure.',
+                )}
               </p>
               <p className="font-mono text-xs break-all">{i.tlsFingerprint}</p>
             </Details>
@@ -139,7 +146,14 @@ function SettingsCard({ info, onSaved }: { info: S['SystemInfo']; onSaved: () =>
             ))}
           </Select>
         </Field>
-        {hostname !== info.hostname && <Alert tone="info">{t('Nach dem Speichern ändert sich die Adresse. Freigaben musst du auf anderen Geräten eventuell neu verbinden.', 'The address changes after saving. You may need to reconnect shares on other devices.')}</Alert>}
+        {hostname !== info.hostname && (
+          <Alert tone="info">
+            {t(
+              'Nach dem Speichern ändert sich die Adresse. Freigaben musst du auf anderen Geräten eventuell neu verbinden.',
+              'The address changes after saving. You may need to reconnect shares on other devices.',
+            )}
+          </Alert>
+        )}
         {ok && <Alert tone="ok">{t('Gespeichert.', 'Saved.')}</Alert>}
         <ErrorText error={err} />
         <Button variant="primary" busy={busy} disabled={!changed || !valid} onClick={() => void save()}>
@@ -174,7 +188,9 @@ function PowerCard() {
     <Card title={t('Ein/Aus', 'Power')} icon="power">
       {done ? (
         <Alert tone="info" title={done === 'reboot' ? t('oraOS startet neu …', 'oraOS is restarting …') : t('oraOS wird ausgeschaltet …', 'oraOS is shutting down …')}>
-          {done === 'reboot' ? t('Lade die Seite in ein bis zwei Minuten neu.', 'Reload the page in a minute or two.') : t('Du kannst das Gerät vom Strom trennen, sobald es aus ist.', 'You can unplug the device once it is off.')}
+          {done === 'reboot'
+            ? t('Lade die Seite in ein bis zwei Minuten neu.', 'Reload the page in a minute or two.')
+            : t('Du kannst das Gerät vom Strom trennen, sobald es aus ist.', 'You can unplug the device once it is off.')}
         </Alert>
       ) : (
         <div className="flex flex-wrap gap-3">
@@ -199,8 +215,15 @@ function PowerCard() {
           </>
         }
       >
-        <p>{t('Freigaben und Apps sind währenddessen nicht erreichbar. Laufende Kopiervorgänge werden abgebrochen.', 'Shares and apps are unavailable meanwhile. Running copy jobs will be interrupted.')}</p>
-        {ask === 'poweroff' && <p className="text-sm text-stone-500">{t('Zum Wiedereinschalten musst du den Knopf am Gerät drücken.', 'To turn it back on you need to press the button on the device.')}</p>}
+        <p>
+          {t(
+            'Freigaben und Apps sind währenddessen nicht erreichbar. Laufende Kopiervorgänge werden abgebrochen.',
+            'Shares and apps are unavailable meanwhile. Running copy jobs will be interrupted.',
+          )}
+        </p>
+        {ask === 'poweroff' && (
+          <p className="text-sm text-stone-500">{t('Zum Wiedereinschalten musst du den Knopf am Gerät drücken.', 'To turn it back on you need to press the button on the device.')}</p>
+        )}
         <ErrorText error={err} />
       </Modal>
     </Card>
@@ -260,12 +283,21 @@ function Update() {
               <Spinner /> <span>{u.message || stateText[u.state]}</span>
             </div>
           )}
-          {u.state === 'failed' && <Alert tone="crit" title={stateText.failed}>{u.message || t('Details stehen im Protokoll. Die bisherige Version läuft weiter.', 'Details are in the log. The previous version keeps running.')}</Alert>}
+          {u.state === 'failed' && (
+            <Alert tone="crit" title={stateText.failed}>
+              {u.message || t('Details stehen im Protokoll. Die bisherige Version läuft weiter.', 'Details are in the log. The previous version keeps running.')}
+            </Alert>
+          )}
           {u.state === 'done' && <Alert tone="ok">{u.message || stateText.done}</Alert>}
           {!working && u.available && (
             <Alert tone="info" title={t(`Version ${u.latest} ist verfügbar`, `Version ${u.latest} is available`)}>
               {u.notes && <p className="whitespace-pre-line">{u.notes}</p>}
-              <p className="mt-2 text-sm">{t('Deine Daten bleiben unverändert. Die Oberfläche ist während der Installation kurz nicht erreichbar.', 'Your data stays untouched. The interface is briefly unavailable during installation.')}</p>
+              <p className="mt-2 text-sm">
+                {t(
+                  'Deine Daten bleiben unverändert. Die Oberfläche ist während der Installation kurz nicht erreichbar.',
+                  'Your data stays untouched. The interface is briefly unavailable during installation.',
+                )}
+              </p>
             </Alert>
           )}
           {!working && !u.available && u.checkedAt && u.state !== 'failed' && <Alert tone="ok">{t('oraOS ist auf dem neuesten Stand.', 'oraOS is up to date.')}</Alert>}
@@ -287,11 +319,150 @@ function Update() {
           </div>
         </div>
       </Card>
-      <Card title={t('Automatische Sicherheits-Updates', 'Automatic security updates')} icon="shield">
+      <AutoUpdate />
+    </div>
+  )
+}
+
+type Schedule = S['UpdateSchedule']
+type AutoMode = Schedule['mode']
+
+// Zeitpunkt in der Zeitzone des Geräts (nicht des Browsers) anzeigen.
+function slotText(unix: number, tz: string, lang: 'de' | 'en'): string {
+  try {
+    return new Date(unix * 1000).toLocaleString(lang === 'en' ? 'en-GB' : 'de-DE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz })
+  } catch {
+    return dateTime(new Date(unix * 1000).toISOString(), lang)
+  }
+}
+
+function AutoUpdate() {
+  const { t } = usePrefs()
+  const sch = useApi<Schedule>('/system/update/schedule')
+  useEvents(['updateSchedule'], () => void sch.reload())
+  return (
+    <Card title={t('Automatische Updates', 'Automatic updates')} icon="shield">
+      {sch.loading ? (
+        <Loading />
+      ) : sch.error || !sch.data ? (
+        <Alert tone="crit">{sch.error}</Alert>
+      ) : (
+        <AutoUpdateForm key={`${sch.data.mode}|${sch.data.day}|${sch.data.time}`} data={sch.data} onSaved={() => void sch.reload()} />
+      )}
+      <p className="mt-4 text-sm text-stone-600 dark:text-stone-400">
+        {t(
+          'Sicherheits-Updates für das Grundsystem (Debian) installiert oraOS unabhängig davon jede Nacht. Bei der Suche werden keine Daten über dich übertragen.',
+          'Security updates for the base system (Debian) are installed every night regardless. No data about you is transmitted when checking.',
+        )}
+      </p>
+    </Card>
+  )
+}
+
+function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void }) {
+  const { t, lang } = usePrefs()
+  const [mode, setMode] = useState<AutoMode>(data.mode)
+  const [day, setDay] = useState(data.day)
+  const [time, setTime] = useState(data.time)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const validTime = /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)
+  const changed = mode !== data.mode || day !== data.day || time !== data.time
+  const days = [
+    t('Täglich', 'Daily'),
+    t('Montags', 'Mondays'),
+    t('Dienstags', 'Tuesdays'),
+    t('Mittwochs', 'Wednesdays'),
+    t('Donnerstags', 'Thursdays'),
+    t('Freitags', 'Fridays'),
+    t('Samstags', 'Saturdays'),
+    t('Sonntags', 'Sundays'),
+  ]
+  const save = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      await api.put('/system/update/schedule', { mode, day, time })
+      onSaved()
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const last = data.last
+  const resultTone: Record<NonNullable<Schedule['last']>['result'], 'ok' | 'info' | 'warn' | 'crit'> = {
+    current: 'ok',
+    available: 'info',
+    installing: 'info',
+    installed: 'ok',
+    failed: 'crit',
+    skipped: 'warn',
+    error: 'warn',
+  }
+  return (
+    <div className="space-y-4">
+      {data.disabled && (
+        <Alert tone="warn">
+          {data.disabled === 'dev'
+            ? t(
+                'Im Entwicklungsmodus sucht oraOS nicht automatisch nach Updates. Die Einstellung wird trotzdem gespeichert.',
+                'In development mode oraOS does not check for updates automatically. The setting is saved anyway.',
+              )
+            : t(
+                'Die Update-Suche ist in der Konfiguration abgeschaltet (ORAD_UPDATE_CHECK). Die Einstellung wird trotzdem gespeichert.',
+                'Update checks are turned off in the configuration (ORAD_UPDATE_CHECK). The setting is saved anyway.',
+              )}
+        </Alert>
+      )}
+      <Field label={t('Neue oraOS-Versionen', 'New oraOS versions')} htmlFor="auto-mode">
+        <Select id="auto-mode" value={mode} onChange={(e) => setMode(e.target.value as AutoMode)}>
+          <option value="off">{t('Nicht automatisch suchen', 'Do not check automatically')}</option>
+          <option value="notify">{t('Suchen und nur melden', 'Check and notify only')}</option>
+          <option value="install">{t('Automatisch installieren', 'Install automatically')}</option>
+        </Select>
+      </Field>
+      {mode !== 'off' && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('Wann', 'When')} htmlFor="auto-day">
+            <Select id="auto-day" value={day} onChange={(e) => setDay(Number(e.target.value))}>
+              {days.map((d, i) => (
+                <option key={i} value={i}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <TextField
+            label={t(`Uhrzeit (${data.timezone})`, `Time (${data.timezone})`)}
+            type="time"
+            step={60}
+            required
+            value={time}
+            error={time && !validTime ? t('Bitte als HH:MM angeben.', 'Please use HH:MM.') : undefined}
+            onChange={(e) => setTime(e.target.value.slice(0, 5))}
+          />
+        </div>
+      )}
+      {mode === 'install' && (
         <p className="text-sm text-stone-600 dark:text-stone-400">
-          {t('Sicherheits-Updates für das Grundsystem (Debian) installiert oraOS automatisch jede Nacht. oraOS selbst prüft einmal täglich, ob es eine neue Version gibt – installiert wird sie erst, wenn du es hier bestätigst. Dabei werden keine Daten über dich übertragen.', 'oraOS installs security updates for the base system (Debian) automatically every night. oraOS itself checks once a day for a new version – it is only installed after you confirm here. No data about you is transmitted.')}
+          {t(
+            'Läuft gerade eine Sicherung oder ein Auftrag (z. B. eine App-Installation), wartet oraOS bis zu 6 Stunden. War das Gerät zum Termin aus oder ist es danach noch beschäftigt, wird die neue Version nur gemeldet. Die Oberfläche ist während der Installation kurz nicht erreichbar.',
+            'If a backup or a job (e.g. an app installation) is running, oraOS waits up to 6 hours. If the device was off at the scheduled time or is still busy afterwards, the new version is only announced. The interface is briefly unavailable during installation.',
+          )}
         </p>
-      </Card>
+      )}
+      <KV
+        items={[
+          [t('Nächster Lauf', 'Next run'), !changed && data.nextRun ? slotText(data.nextRun, data.timezone, lang) : '–'],
+          [t('Letzter Lauf', 'Last run'), last ? slotText(last.lastRun, data.timezone, lang) : t('noch nie', 'never')],
+        ]}
+      />
+      {last && <Alert tone={resultTone[last.result]}>{last.message}</Alert>}
+      <ErrorText error={err} />
+      <Button variant="primary" busy={busy} disabled={!changed || (mode !== 'off' && !validTime)} onClick={() => void save()}>
+        {t('Speichern', 'Save')}
+      </Button>
     </div>
   )
 }
@@ -349,7 +520,10 @@ function Audit() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="flex-1 text-sm text-stone-600 dark:text-stone-400">
-          {t('Hier steht jede wichtige Änderung: wer, wann, was. Die Einträge sind miteinander verkettet, nachträgliche Änderungen fallen auf.', 'Every important change is listed here: who, when, what. Entries are chained, so later tampering is detected.')}
+          {t(
+            'Hier steht jede wichtige Änderung: wer, wann, was. Die Einträge sind miteinander verkettet, nachträgliche Änderungen fallen auf.',
+            'Every important change is listed here: who, when, what. Entries are chained, so later tampering is detected.',
+          )}
         </p>
         <Button icon="shield" busy={vbusy} onClick={() => void check()}>
           {t('Echtheit prüfen', 'Verify integrity')}
@@ -357,7 +531,9 @@ function Audit() {
       </div>
       {verify && (
         <Alert tone={verify.ok ? 'ok' : 'crit'}>
-          {verify.ok ? t(`Alle ${verify.entries} Einträge sind unverändert.`, `All ${verify.entries} entries are unchanged.`) : verify.message || t(`Nach Eintrag ${verify.entries} wurde das Protokoll verändert.`, `The log was altered after entry ${verify.entries}.`)}
+          {verify.ok
+            ? t(`Alle ${verify.entries} Einträge sind unverändert.`, `All ${verify.entries} entries are unchanged.`)
+            : verify.message || t(`Nach Eintrag ${verify.entries} wurde das Protokoll verändert.`, `The log was altered after entry ${verify.entries}.`)}
         </Alert>
       )}
       <ErrorText error={err} />
@@ -406,8 +582,17 @@ function About() {
     <div className="grid gap-6 lg:grid-cols-2">
       <Card title="oraOS" icon="info">
         <div className="space-y-3 text-sm">
-          <p>{t('Ein einfaches Betriebssystem für den Heimserver: Speicher, Freigaben, Benutzer und Apps – ohne Fachwissen.', 'A simple operating system for your home server: storage, shares, users and apps – no expertise required.')}</p>
-          {v.data && <p className="text-stone-500">{t('Version', 'Version')} {v.data.version}</p>}
+          <p>
+            {t(
+              'Ein einfaches Betriebssystem für den Heimserver: Speicher, Freigaben, Benutzer und Apps – ohne Fachwissen.',
+              'A simple operating system for your home server: storage, shares, users and apps – no expertise required.',
+            )}
+          </p>
+          {v.data && (
+            <p className="text-stone-500">
+              {t('Version', 'Version')} {v.data.version}
+            </p>
+          )}
           <p>
             <a className="font-medium text-brand-700 underline dark:text-brand-400" href="https://github.com/MarcelRuh/oraOS" target="_blank" rel="noreferrer noopener">
               github.com/MarcelRuh/oraOS
@@ -417,8 +602,18 @@ function About() {
       </Card>
       <Card title={t('Lizenz & Datenschutz', 'License & privacy')} icon="shield">
         <div className="space-y-3 text-sm text-stone-600 dark:text-stone-400">
-          <p>{t('oraOS ist freie Software unter der GNU General Public License Version 3 (GPL-3.0-only). Du darfst es nutzen, untersuchen, verändern und weitergeben. Es gibt keine Garantie.', 'oraOS is free software under the GNU General Public License version 3 (GPL-3.0-only). You may use, study, modify and share it. There is no warranty.')}</p>
-          <p>{t('oraOS sendet keine Nutzungsdaten. Verbindungen ins Internet gibt es nur für Updates, App-Downloads und die von dir eingerichteten Benachrichtigungen.', 'oraOS sends no usage data. Internet connections are only made for updates, app downloads and the notifications you set up.')}</p>
+          <p>
+            {t(
+              'oraOS ist freie Software unter der GNU General Public License Version 3 (GPL-3.0-only). Du darfst es nutzen, untersuchen, verändern und weitergeben. Es gibt keine Garantie.',
+              'oraOS is free software under the GNU General Public License version 3 (GPL-3.0-only). You may use, study, modify and share it. There is no warranty.',
+            )}
+          </p>
+          <p>
+            {t(
+              'oraOS sendet keine Nutzungsdaten. Verbindungen ins Internet gibt es nur für Updates, App-Downloads und die von dir eingerichteten Benachrichtigungen.',
+              'oraOS sends no usage data. Internet connections are only made for updates, app downloads and the notifications you set up.',
+            )}
+          </p>
         </div>
       </Card>
     </div>

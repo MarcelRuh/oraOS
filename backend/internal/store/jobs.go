@@ -140,3 +140,10 @@ func (s *Store) jobUpdate(ctx context.Context, q string, args ...any) error {
 	}
 	return nil
 }
+
+// ActiveJobs zählt wartende und laufende Aufträge.
+func (s *Store) ActiveJobs(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE state IN ('queued', 'running')`).Scan(&n)
+	return n, err
+}

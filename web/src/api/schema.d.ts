@@ -477,6 +477,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/update/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Zeitplan für automatische Updates (nur Admin) */
+        get: operations["getUpdateSchedule"];
+        /**
+         * Zeitplan für automatische Updates speichern (nur Admin)
+         * @description Ein geänderter Termin gilt ab jetzt – ein heute schon vergangener Termin wird nicht nachgeholt.
+         */
+        put: operations["setUpdateSchedule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home/order": {
         parameters: {
             query?: never;
@@ -2104,6 +2125,39 @@ export interface components {
             /** @description Kurze Beschreibung der neuen Version */
             notes?: string;
         };
+        UpdateScheduleInput: {
+            /**
+             * @description off = nie, notify = nur melden, install = automatisch installieren
+             * @enum {string}
+             */
+            mode: "off" | "notify" | "install";
+            /** @description 0 = täglich, 1–7 = Montag–Sonntag */
+            day: number;
+            /** @description Uhrzeit in der Zeitzone des Systems */
+            time: string;
+        };
+        UpdateSchedule: {
+            /** @enum {string} */
+            mode: "off" | "notify" | "install";
+            day: number;
+            time: string;
+            timezone: string;
+            /** @description Nächster Lauf (Unix-Sekunden), 0 = keiner */
+            nextRun: number;
+            /**
+             * @description Automatik abgeschaltet: dev = Entwicklungsmodus, off = Update-Suche in der Konfiguration aus
+             * @enum {string}
+             */
+            disabled?: "dev" | "off";
+            last: null | {
+                lastRun: number;
+                lastSlot: number;
+                /** @enum {string} */
+                result: "current" | "available" | "installing" | "installed" | "failed" | "skipped" | "error";
+                message: string;
+                version?: string;
+            };
+        };
         Dataset: {
             /** @example tank/fotos */
             name: string;
@@ -3327,6 +3381,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getUpdateSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateSchedule"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setUpdateSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateScheduleInput"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateSchedule"];
                 };
             };
             default: components["responses"]["Error"];
