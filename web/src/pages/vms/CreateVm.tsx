@@ -8,6 +8,7 @@ import { baseName, parentOf } from '../../lib/fileRoots'
 import { Link } from '../../lib/router'
 import { Alert, Button, cx, ErrorText, Field, Input, Modal, Spinner, TextField } from '../../components/ui'
 import { IsoPicker } from './IsoPicker'
+import { TemplateIcon } from './TemplateIcon'
 import {
   blocked,
   FIELD_ORDER,
@@ -118,16 +119,18 @@ export function CreateVm({
         <form id="vm-create" ref={formRef} noValidate onSubmit={submit} className="space-y-4">
           <fieldset disabled={creating}>
             <legend className="mb-1.5 text-sm font-medium">{t('Vorlage', 'Template')}</legend>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 md:grid-cols-3">
               {TEMPLATE_ORDER.map((v) => {
                 const on = form.template === v
                 const reason = blocked(v, list, t, lang)
                 const s = suggestion(v, list)
+                const ram = memory(s.memoryMiB, lang).replace(' ', '\u00a0')
+                const disk = `${s.diskGiB}\u00a0GiB`
                 return (
                   <label
                     key={v}
                     className={cx(
-                      'flex min-h-11 items-start gap-3 rounded-xl p-3 ring-1 transition-colors',
+                      'flex min-h-11 items-start gap-2 rounded-xl p-3 ring-1 transition-colors',
                       reason && !on ? 'cursor-not-allowed ring-stone-200 dark:ring-stone-800' : 'cursor-pointer',
                       on ? 'bg-brand-50 ring-2 ring-brand-500 dark:bg-brand-950/40' : !reason && 'ring-stone-200 hover:bg-stone-50 dark:ring-stone-800 dark:hover:bg-stone-800/50',
                     )}
@@ -136,19 +139,22 @@ export function CreateVm({
                       type="radio"
                       name="vm-template"
                       value={v}
-                      className="mt-0.5 size-4 shrink-0 accent-brand-600"
+                      className="order-last mt-1 size-4 shrink-0 accent-brand-600"
                       checked={on}
                       disabled={Boolean(reason) && !on}
                       onChange={() => choose(v)}
                       data-autofocus={on ? '' : undefined}
                     />
-                    <span className="min-w-0 space-y-0.5">
-                      <span className={cx('block text-sm font-semibold', reason && !on && 'opacity-60')}>{templateName(v, t)}</span>
-                      <span className="block text-xs leading-relaxed text-stone-600 dark:text-stone-400">
+                    <span className="min-w-0 flex-1 space-y-1">
+                      <span className={cx('flex items-center gap-2 text-sm font-semibold', reason && !on && 'opacity-60')}>
+                        <TemplateIcon template={v} />
+                        {templateName(v, t)}
+                      </span>
+                      <span className="block text-xs leading-relaxed text-balance text-stone-600 dark:text-stone-400">
                         {reason ||
                           (v === 'custom'
                             ? t('Für andere Systeme, alles frei wählbar', 'For other systems, everything is up to you')
-                            : t(`Vorschlag: ${s.cpus} CPU, ${memory(s.memoryMiB, lang)} RAM, ${s.diskGiB} GiB Platte`, `Suggested: ${s.cpus} CPU, ${memory(s.memoryMiB, lang)} memory, ${s.diskGiB} GiB disk`))}
+                            : t(`Vorschlag: ${s.cpus} CPU, ${ram} RAM, ${disk} Platte`, `Suggested: ${s.cpus} CPU, ${ram} memory, ${disk} disk`))}
                       </span>
                     </span>
                   </label>

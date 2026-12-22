@@ -11,6 +11,7 @@ import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, Pag
 import { CreateVm } from './vms/CreateVm'
 import { ConfirmVm } from './vms/ConfirmVm'
 import { useVmConfirm, type AskAction } from './vms/useVmConfirm'
+import { TemplateIcon } from './vms/TemplateIcon'
 import { VmConsole } from './vms/VmConsole'
 import { ACTION_ICON, inTransit, isOff, memory, stateView, TEMPLATES, templateName, type Vm, type VmDraft, type VmList } from './vms/types'
 
@@ -288,8 +289,12 @@ function VmCard({
   const profile = vm.template && vm.template in TEMPLATES ? vm.template : 'custom'
   return (
     <Card
-      icon="vm"
-      title={<span className="min-w-0 break-words">{vm.name}</span>}
+      title={
+        <>
+          <TemplateIcon template={profile} />
+          <span className="min-w-0 break-words">{vm.name}</span>
+        </>
+      }
       actions={
         <Badge tone={view.tone}>
           {inTransit(vm.state) && <Spinner className="size-3" />}

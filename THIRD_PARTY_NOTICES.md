@@ -14,6 +14,17 @@ lokal. © 2022 The noVNC authors. Der Kern steht unter der
 [Weitere Lizenzhinweise](docs/licenses/noVNC.txt) betreffen unter anderem
 pako und die mitgelieferte DES-Implementierung.
 
+## Vorlagen für virtuelle Maschinen
+
+Die SVGs für [Windows 11](https://dashboardicons.com/icons/windows-11) und
+[Debian](https://dashboardicons.com/icons/debian-linux) stammen aus
+[Dashboard Icons](https://github.com/homarr-labs/dashboard-icons)
+([Apache License 2.0](docs/licenses/Apache-2.0.txt)). Windows ist eine Marke
+von Microsoft. Beim [Debian Open Use Logo](https://www.debian.org/logos/)
+von Raul Silva, © 1999 Software in the Public Interest, Inc.
+([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), ist die
+Farbe direkt in den SVG-Pfaden hinterlegt.
+
 ## App-Logos im Katalog
 
 Die Logos unter `backend/internal/apps/catalog/<app>/icon.svg` bzw. `icon.png`
