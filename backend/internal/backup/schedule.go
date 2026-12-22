@@ -204,7 +204,9 @@ func Due(now time.Time, hhmm string, loc *time.Location, lastSlot, since int64) 
 	if now.Before(t) {
 		return false, t
 	}
-	if lastSlot >= t.Unix() || since > t.Unix() {
+	// Nach einer Uhrkorrektur dürfen Zeitstempel in der Zukunft den
+	// heutigen Lauf nicht verhindern.
+	if (lastSlot >= t.Unix() && lastSlot <= now.Unix()) || (since > t.Unix() && since <= now.Unix()) {
 		return false, t
 	}
 	return true, t

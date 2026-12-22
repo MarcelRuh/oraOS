@@ -2,12 +2,13 @@
 // den Zustand; die Seite fragt ihn regelmäßig ab, bei Übergängen häufiger.
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { api, enc, errorText } from '../api/client'
+import { api, ApiError, enc, errorText } from '../api/client'
 import { useApi, useInterval } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { bytes } from '../lib/format'
 import { baseName } from '../lib/fileRoots'
 import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, PageHeader, Spinner } from '../components/ui'
+import { VmBackupDialog } from './vms/Backups'
 import { CreateVm } from './vms/CreateVm'
 import { ConfirmVm } from './vms/ConfirmVm'
 import { useVmConfirm, type AskAction } from './vms/useVmConfirm'
@@ -35,6 +36,7 @@ export function VmsPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState<VmDraft | null>(null)
   const [createError, setCreateError] = useState('')
+  const [noLink, setNoLink] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const locked = useRef(new Set<string>()) // gegen doppeltes Auslösen, auch vor dem nächsten Rendern
   const refocus = useRef('')
@@ -111,6 +113,7 @@ export function VmsPage() {
       setNotice(t(`„${vm.name}“ wurde erstellt.`, `“${vm.name}” was created.`))
       refocus.current = vm.id
     } catch (e) {
+      setNoLink(e instanceof ApiError && e.code === 'vm_download' && d.template === 'windows11' && d.iso.startsWith('auto'))
       setCreateError(errorText(e))
     }
     locked.current.delete('new')
@@ -198,8 +201,8 @@ export function VmsPage() {
           <Empty icon="vm" title={t('Noch keine virtuelle Maschine', 'No virtual machines yet')}>
             <p>
               {t(
-                'Zum Einrichten wird die ISO-Datei eines Betriebssystems gebraucht, zum Beispiel von Debian 13 oder Windows 11.',
-                'You need the ISO file of an operating system, for example Debian 13 or Windows 11.',
+                'Wähle Debian 13 oder Windows 11 für den automatischen ISO-Download oder bringe deine eigene ISO mit.',
+                'Choose Debian 13 or Windows 11 for an automatic ISO download or supply your own ISO.',
               )}
             </p>
           </Empty>
@@ -233,14 +236,14 @@ export function VmsPage() {
               <ul className="list-disc space-y-1 pl-5 text-stone-600 dark:text-stone-400">
                 <li>{t('VMs erreichen das Netzwerk und das Internet, sind von außen aber nicht erreichbar.', 'VMs can reach the network and the internet but cannot be reached from outside.')}</li>
                 <li>{t('Dateien und Freigaben des Geräts sind in der VM nicht eingebunden.', 'Files and shares of this device are not mounted in the VM.')}</li>
-                <li>{t('Sichere deine Daten in der VM separat. Die oraOS-Sicherung enthält keine VM-Platten.', 'Back up your data inside the VM separately. oraOS backups exclude VM disks.')}</li>
+                <li>{t('Sichere ausgeschaltete VMs hier oder nach Zeitplan unter „Sicherung → VMs“. Dort kannst du sie auch wiederherstellen.', 'Back up powered-off VMs here or schedule and restore backups under “Backup → VMs”.')}</li>
                 <li>{t('Fahre alle VMs vor dem Ausschalten oder Neustart des Servers herunter. Danach startest du sie von Hand.', 'Shut down all VMs before powering off or restarting the server. Start them manually afterwards.')}</li>
               </ul>
             </div>
           </Details>
         )}
       </div>
-      {data && canCreate && <CreateVm key={formKey} open={createOpen} list={data} creating={copying} error={createError} onSubmit={(d) => void create(d)} onClose={() => setCreateOpen(false)} />}
+      {data && canCreate && <CreateVm key={formKey} open={createOpen} list={data} creating={copying} error={createError} noLink={noLink} clearError={() => setCreateError('')} onSubmit={(d) => void create(d)} onClose={() => setCreateOpen(false)} />}
       {confirm.asking && (
         <ConfirmVm
           key={confirm.asking.vm.id + confirm.asking.action}
@@ -273,6 +276,7 @@ function VmCard({
   onConsole: () => void
 }) {
   const { t, lang } = usePrefs()
+  const [backup, setBackup] = useState(false)
   const view = stateView(vm.state, t)
   if (vm.state === 'broken') {
     return (
@@ -344,6 +348,9 @@ function VmCard({
                   {t('ISO entfernen', 'Remove ISO')}
                 </Button>
               )}
+              <Button size="sm" icon="backup" disabled={locked} onClick={() => setBackup(true)}>
+                {t('Sichern', 'Back up')}
+              </Button>
               <Button size="sm" icon={ACTION_ICON.delete} disabled={locked} onClick={() => onAsk('delete')}>
                 {t('Löschen', 'Delete')}
               </Button>
@@ -364,6 +371,7 @@ function VmCard({
           )}
         </div>
       )}
+      {backup && <VmBackupDialog vm={vm} onClose={() => setBackup(false)} />}
     </Card>
   )
 }

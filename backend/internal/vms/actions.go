@@ -69,6 +69,9 @@ func (s *Service) Preview(ctx context.Context, a plans.Actor, id, op string) (Pr
 	if err != nil {
 		return Preview{}, err
 	}
+	if err := s.checkSaving(id); err != nil {
+		return Preview{}, err
+	}
 	if err := allowed(v, op); err != nil {
 		return Preview{}, err
 	}
@@ -77,7 +80,10 @@ func (s *Service) Preview(ctx context.Context, a plans.Actor, id, op string) (Pr
 	case "stop":
 		message = fmt.Sprintf("„%s“ wird sofort ausgeschaltet. Ungespeicherte Daten gehen verloren. Das Dateisystem kann beschädigt werden.", v.Name)
 	case "delete":
-		message = fmt.Sprintf("„%s“ und die virtuelle Platte mit %d GiB werden unwiderruflich gelöscht. Die Original-ISO bleibt erhalten.", v.Name, v.Disk)
+		message = fmt.Sprintf("„%s“ und die virtuelle Platte mit %d GiB werden unwiderruflich gelöscht.", v.Name, v.Disk)
+		if filepath.IsAbs(v.ISO) {
+			message += " Die eigene ISO in „Dateien“ bleibt erhalten."
+		}
 	default:
 		return Preview{}, svc.Bad("vm_preview", "Für diese Aktion gibt es keine Vorschau.")
 	}
@@ -100,6 +106,9 @@ func (s *Service) Action(ctx context.Context, a plans.Actor, id string, r Reques
 	}
 	v, err := s.current(ctx, id)
 	if err != nil {
+		return err
+	}
+	if err := s.checkSaving(id); err != nil {
 		return err
 	}
 	if err := allowed(v, r.Action); err != nil {

@@ -1480,6 +1480,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vms/{id}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ausgeschaltete VM sichern */
+        post: operations["backupVM"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vm-backups": {
+        parameters: {
+            query: {
+                folder: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** VM-Sicherungen im Ordner auflisten */
+        get: operations["listVMBackups"];
+        put?: never;
+        post?: never;
+        /** VM-Sicherung löschen */
+        delete: operations["deleteVMBackup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vm-backups/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archiv als neue ausgeschaltete VM wiederherstellen */
+        post: operations["restoreVMBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vm-backups/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Zeitplan und letzter Lauf der VM-Sicherung */
+        get: operations["getVMBackupSettings"];
+        /** Zeitplan der VM-Sicherung speichern */
+        put: operations["setVMBackupSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vm-backups/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** VM-Sicherungsplan jetzt starten */
+        post: operations["runVMBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vms/{id}/preview": {
         parameters: {
             query?: never;
@@ -1780,17 +1871,52 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        VMBackupResult: {
+            file: string;
+            /** Format: int64 */
+            size: number;
+        };
+        VMBackupInfo: components["schemas"]["VMBackupResult"] & {
+            vm: string;
+            name: string;
+            template: string;
+            diskGiB: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        VMBackupList: {
+            folder: string;
+            backups: components["schemas"]["VMBackupInfo"][];
+        };
+        VMBackupUpdate: {
+            enabled: boolean;
+            folder: string;
+            /** @example 04:00 */
+            time: string;
+            keep: number;
+            /** @description VM-IDs, leer für alle */
+            vms: string[];
+        };
+        VMBackupSettings: components["schemas"]["VMBackupUpdate"] & {
+            /**
+             * Format: int64
+             * @description Unix-Zeit in Sekunden
+             */
+            lastRun?: number;
+            lastError?: string;
+            running?: boolean;
+        };
         VMConfig: {
             name: string;
             /**
-             * @description Hardwareprofil zur Installation mit eigener ISO. Ohne Angabe gilt custom.
+             * @description Hardwareprofil und mögliche ISO-Quellen. Ohne Angabe gilt custom.
              * @enum {string}
              */
             template?: "custom" | "debian13" | "windows11";
             cpus: number;
             memoryMiB: number;
             diskGiB: number;
-            /** @description Pfad aus Dateien (nach Auswerfen leer) */
+            /** @description Pfad aus Dateien oder beim Anlegen mit Vorlage „auto“ für Debian 13 bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und temporäre Microsoft-Downloadlinks für x64. Bei Downloads enthält die Antwort nur den Dateinamen. Nach dem Auswerfen leer. */
             iso: string;
         };
         VM: components["schemas"]["VMConfig"] & {
@@ -5701,6 +5827,171 @@ export interface operations {
             };
             /** @description Name vergeben */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    backupVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    folder: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Gespeichertes Archiv */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMBackupResult"];
+                };
+            };
+        };
+    };
+    listVMBackups: {
+        parameters: {
+            query: {
+                folder: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gefundene Archive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMBackupList"];
+                };
+            };
+        };
+    };
+    deleteVMBackup: {
+        parameters: {
+            query: {
+                folder: string;
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gelöscht */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreVMBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    folder: string;
+                    file: string;
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Wiederhergestellte VM */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VM"];
+                };
+            };
+        };
+    };
+    getVMBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Einstellungen und Laufstatus */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMBackupSettings"];
+                };
+            };
+        };
+    };
+    setVMBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VMBackupUpdate"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherte Einstellungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMBackupSettings"];
+                };
+            };
+        };
+    };
+    runVMBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Gestartet */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

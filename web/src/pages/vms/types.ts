@@ -74,7 +74,10 @@ export function blocked(v: VmTemplate, l: VmList, t: T, lang: Lang): string {
   if (v === 'custom') return ''
   if (l.maxCpus < min.cpus) return t(`Braucht mindestens ${min.cpus} CPU-Kerne, möglich: ${l.maxCpus}.`, `Needs at least ${min.cpus} CPU cores, available: ${l.maxCpus}.`)
   if (l.maxMemoryMiB < min.memoryMiB)
-    return t(`Braucht mindestens ${memory(min.memoryMiB, lang)} RAM, möglich: ${memory(l.maxMemoryMiB, lang)}.`, `Needs at least ${memory(min.memoryMiB, lang)} of memory, available: ${memory(l.maxMemoryMiB, lang)}.`)
+    return t(
+      `Braucht mindestens ${memory(min.memoryMiB, lang)} RAM, möglich: ${memory(l.maxMemoryMiB, lang)}.`,
+      `Needs at least ${memory(min.memoryMiB, lang)} of memory, available: ${memory(l.maxMemoryMiB, lang)}.`,
+    )
   if (needed(min.diskGiB, 0) > l.freeBytes)
     return t(
       `Braucht mindestens ${bytes(needed(min.diskGiB, 0), lang)} auf der Systemplatte, frei: ${bytes(l.freeBytes, lang)}.`,
@@ -85,7 +88,8 @@ export function blocked(v: VmTemplate, l: VmList, t: T, lang: Lang): string {
 
 // Form hält die Eingaben als Text, damit Felder beim Tippen leer sein dürfen.
 export type FormField = 'name' | 'cpus' | 'memoryMiB' | 'diskGiB' | 'iso'
-export type Form = Record<FormField, string> & { template: VmTemplate }
+export type IsoSource = 'file' | 'auto' | 'auto:en' | 'link'
+export type Form = Record<FormField, string> & { template: VmTemplate; source: IsoSource; link: string }
 export type FormErrors = Partial<Record<FormField, string>>
 export const FIELD_ORDER: FormField[] = ['name', 'iso', 'cpus', 'memoryMiB', 'diskGiB']
 
@@ -106,13 +110,20 @@ export function sizeFields(s: Size): Pick<Form, keyof Size> {
 }
 
 export function initialForm(l: VmList): Form {
-  return { template: 'custom', name: '', iso: '', ...sizeFields(suggestion('custom', l)) }
+  return { template: 'custom', name: '', iso: '', source: 'file', link: '', ...sizeFields(suggestion('custom', l)) }
 }
 
 const whole = (s: string) => (/^\d{1,9}$/.test(s.trim()) ? Number(s) : NaN)
 
 export function toDraft(f: Form): VmDraft {
-  return { template: f.template, name: f.name.trim(), cpus: whole(f.cpus), memoryMiB: whole(f.memoryMiB), diskGiB: whole(f.diskGiB), iso: f.iso.trim() }
+  return {
+    template: f.template,
+    name: f.name.trim(),
+    cpus: whole(f.cpus),
+    memoryMiB: whole(f.memoryMiB),
+    diskGiB: whole(f.diskGiB),
+    iso: f.source === 'file' ? f.iso.trim() : f.source === 'link' ? f.link.trim() : f.source,
+  }
 }
 
 // needed = Platz auf der Systemplatte: volle Platte, Kopie der ISO, Reserve.
@@ -130,13 +141,16 @@ export function validate(f: Form, l: VmList, isoBytes: number, t: T, lang: Lang)
       'Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen, Punkt, Unterstrich und Bindestrich; am Anfang ein Buchstabe oder eine Ziffer.',
       'Up to 40 characters: letters, digits, spaces, dots, underscores and hyphens; starting with a letter or digit.',
     )
-  else if (l.items.some((v) => v.name.toLocaleLowerCase() === d.name.toLocaleLowerCase()))
-    e.name = t('Diesen Namen gibt es schon.', 'This name is already in use.')
+  else if (l.items.some((v) => v.name.toLocaleLowerCase() === d.name.toLocaleLowerCase())) e.name = t('Diesen Namen gibt es schon.', 'This name is already in use.')
 
-  if (!d.iso) e.iso = t('Bitte eine ISO-Datei auswählen.', 'Choose an ISO file.')
-  else if (!d.iso.startsWith('/') || d.iso.endsWith('/') || !/\.iso$/i.test(d.iso))
-    e.iso = t('Bitte den vollen Pfad zu einer Datei mit der Endung .iso angeben.', 'Enter the full path to a file ending in .iso.')
-  else if (isoBytes > MAX_ISO) e.iso = t('Die ISO-Datei ist größer als 16 GiB.', 'The ISO file is larger than 16 GiB.')
+  if (f.source === 'link') {
+    if (!/^https:\/\/[^/]+\.microsoft\.com\/[^?#]+\.iso(?:\?|$)/i.test(d.iso)) e.iso = t('Kopiere den direkten x64-Downloadlink von Microsoft.', 'Copy the direct x64 download link from Microsoft.')
+  } else if (f.source === 'file') {
+    if (!d.iso) e.iso = t('Bitte eine ISO-Datei auswählen.', 'Choose an ISO file.')
+    else if (!d.iso.startsWith('/') || d.iso.endsWith('/') || !/\.iso$/i.test(d.iso))
+      e.iso = t('Bitte den vollen Pfad zu einer Datei mit der Endung .iso angeben.', 'Enter the full path to a file ending in .iso.')
+    else if (isoBytes > MAX_ISO) e.iso = t('Die ISO-Datei ist größer als 16 GiB.', 'The ISO file is larger than 16 GiB.')
+  }
 
   const { min } = TEMPLATES[f.template]
   const cpus = range(d.cpus, min.cpus, l.maxCpus, '')

@@ -33,6 +33,7 @@ import (
 	"oraos/internal/sysexec"
 	"oraos/internal/system"
 	"oraos/internal/version"
+	"oraos/internal/vmbackup"
 	"oraos/internal/vms"
 	"oraos/internal/webport"
 )
@@ -77,6 +78,8 @@ type Deps struct {
 	Backups *system.Backups
 	// AppBackups: Sicherungsplan für Apps (Ordner, Uhrzeit, Discord).
 	AppBackups *backup.Scheduler
+	// VMBackups sichert virtuelle Maschinen nach Zeitplan.
+	VMBackups *vmbackup.Scheduler
 	// WebPorts: Ports der Weboberfläche (HTTPS und Umleitung von HTTP).
 	WebPorts *webport.Manager
 	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
@@ -246,6 +249,13 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/vms", s.admin(s.limited(s.execLimit, s.handleVMCreate)))
 	s.handle("POST /api/v1/vms/{id}/preview", s.admin(s.limited(s.planLimit, s.handleVMPreview)))
 	s.handle("POST /api/v1/vms/{id}/action", s.admin(s.limited(s.execLimit, s.handleVMAction)))
+	s.handle("POST /api/v1/vms/{id}/backup", s.admin(s.limited(s.execLimit, s.handleBackupVM)))
+	s.handle("GET /api/v1/vm-backups", s.admin(s.handleListVMBackups))
+	s.handle("DELETE /api/v1/vm-backups", s.admin(s.limited(s.writeLimit, s.handleDeleteVMBackup)))
+	s.handle("POST /api/v1/vm-backups/restore", s.admin(s.limited(s.execLimit, s.handleRestoreVMBackup)))
+	s.handle("GET /api/v1/vm-backups/settings", s.admin(s.handleGetVMBackupSettings))
+	s.handle("PUT /api/v1/vm-backups/settings", s.admin(s.limited(s.writeLimit, s.handlePutVMBackupSettings)))
+	s.handle("POST /api/v1/vm-backups/run", s.admin(s.limited(s.execLimit, s.handleRunVMBackups)))
 	s.handle("GET /api/v1/vms/{id}/console", s.admin(s.limited(s.planLimit, s.handleVMConsole)))
 	s.handle("GET /api/v1/files/roots", s.admin(s.handleFileRoots))
 	s.handle("POST /api/v1/files/favorites", s.admin(s.handleFileFavorite(true)))

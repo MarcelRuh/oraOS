@@ -75,6 +75,9 @@ func (s *Service) PreparePower(ctx context.Context) error {
 		return nil
 	}
 	if !s.create.TryLock() {
+		if s.Saving() {
+			return svc.Conflict("vm_saving", "Gerade wird eine virtuelle Maschine gesichert oder wiederhergestellt. Warte, bis das fertig ist.")
+		}
 		return busy()
 	}
 	defer s.create.Unlock()

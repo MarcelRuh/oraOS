@@ -53,6 +53,7 @@ import (
 	"oraos/internal/system"
 	"oraos/internal/tlsutil"
 	"oraos/internal/version"
+	"oraos/internal/vmbackup"
 	"oraos/internal/vms"
 	"oraos/internal/webport"
 	"oraos/internal/webui"
@@ -296,6 +297,8 @@ func run(args []string) int {
 		HTTP:     &http.Client{Timeout: 20 * time.Second},
 		Hostname: hostname}
 	backupSched := &backup.Scheduler{Store: st, Apps: appsSvc, Notify: notifySvc, Log: log, Events: hub}
+	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
+	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}
 	appUpdates := &apps.UpdateChecker{S: appsSvc, Notify: notifySvc,
 		Busy: func(ctx context.Context) string {
 			if backupSched.Running() {
@@ -314,6 +317,9 @@ func run(args []string) int {
 		Busy: func(ctx context.Context) string {
 			if backupSched.Running() {
 				return "Es läuft gerade eine Sicherung."
+			}
+			if vmBackupSched.Running() || vmSvc.Busy() {
+				return "Es wird gerade eine virtuelle Maschine angelegt, gesichert oder wiederhergestellt."
 			}
 			if n, err := st.ActiveJobs(ctx); err != nil || n > 0 {
 				return "Es laufen noch Aufträge (z. B. App-Installationen oder Speicher-Änderungen)."
@@ -359,6 +365,7 @@ func run(args []string) int {
 	go purgeLoop(ctx, st, log, 10*time.Minute)
 	go storageSvc.RunScheduler(ctx, notifySvc)
 	go backupSched.Run(ctx)
+	go vmBackupSched.Run(ctx)
 	go shareSvc.RunRetry(ctx, time.Minute)
 	go sampler.Run(ctx, 2*time.Second, hub.Count)
 	// Nach Zeitplan nach einer neuen Version suchen und sie melden oder
@@ -380,7 +387,6 @@ func run(args []string) int {
 		}
 	}()
 
-	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
 	sysSvc.BeforePower = vmSvc.PreparePower
 	var terminalSocket string
 	if !cfg.Dev {
@@ -409,6 +415,7 @@ func run(args []string) int {
 		Network:        network,
 		Backups:        backups,
 		AppBackups:     backupSched,
+		VMBackups:      vmBackupSched,
 		Hub:            hub,
 		Web:            webui.Handler(webui.FS()),
 		Spec:           apispec.Spec,

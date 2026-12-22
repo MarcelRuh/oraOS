@@ -179,7 +179,11 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 	if err := c.validate(h); err != nil {
 		return VM{}, err
 	}
-	if !strings.EqualFold(filepath.Ext(c.ISO), ".iso") || !filepath.IsAbs(c.ISO) || filepath.Clean(c.ISO) != c.ISO {
+	download := remoteISO(c)
+	if !download && (!strings.EqualFold(filepath.Ext(c.ISO), ".iso") || !filepath.IsAbs(c.ISO) || filepath.Clean(c.ISO) != c.ISO) {
+		if strings.HasPrefix(c.ISO, "https:") {
+			return VM{}, svc.Bad("vm_iso", "Verwende den direkten x64-ISO-Link von Microsoft.")
+		}
 		return VM{}, svc.Bad("vm_iso", "Wähle eine ISO-Datei aus „Dateien“.")
 	}
 	s.mu.Lock()
@@ -200,18 +204,24 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 			return VM{}, svc.Conflict("vm_exists", "Dieser Name wird bereits verwendet.")
 		}
 	}
-	src, fi, err := s.files.Open(ctx, c.ISO)
-	if err != nil {
-		return VM{}, err
+	required := uint64(c.Disk)*gib + reserve
+	var src *os.File
+	var fi os.FileInfo
+	if !download {
+		src, fi, err = s.files.Open(ctx, c.ISO)
+		if err != nil {
+			return VM{}, err
+		}
+		defer src.Close()
+		if fi.Size() > 16*gib {
+			return VM{}, svc.Bad("vm_iso", "Das ISO-Abbild darf höchstens 16 GiB groß sein.")
+		}
+		if !installationImage(src, c.Template == "windows11") {
+			return VM{}, svc.Bad("vm_iso", "Wähle ein bootfähiges x86-64-ISO-Abbild für diese Vorlage.")
+		}
+		required += uint64(fi.Size())
 	}
-	defer src.Close()
-	if fi.Size() > 16*gib {
-		return VM{}, svc.Bad("vm_iso", "Das ISO-Abbild darf höchstens 16 GiB groß sein.")
-	}
-	if !installationImage(src, c.Template == "windows11") {
-		return VM{}, svc.Bad("vm_iso", "Wähle ein bootfähiges x86-64-ISO-Abbild für diese Vorlage.")
-	}
-	if h.Free < uint64(c.Disk)*gib+uint64(fi.Size())+reserve {
+	if h.Free < required {
 		return VM{}, svc.Conflict("vm_space", "Zu wenig Platz für die virtuelle Platte, die ISO-Kopie und 2 GiB Reserve auf der Systemplatte.")
 	}
 	v := VM{ID: randomID(8), Config: c, State: "stopped"}
@@ -221,6 +231,16 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 			return err
 		}
 		defer os.RemoveAll(dir)
+		if download {
+			name, err := downloadISO(ctx, mediaClient(), c, filepath.Join(dir, "boot.iso"), h.Free-required)
+			if err != nil {
+				return err
+			}
+			v.ISO = name
+			if s.probe().Free < required {
+				return svc.Conflict("vm_space", "Zu wenig Platz für die virtuelle Platte und 2 GiB Reserve.")
+			}
+		}
 		if c.Template == "windows11" {
 			if err := initWindows(dir, firmwareVars); err != nil {
 				return err
@@ -229,10 +249,12 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 		if err := allocate(filepath.Join(dir, "disk.raw"), int64(c.Disk)*gib); err != nil {
 			return svc.Internal("Der Platz für die virtuelle Platte konnte nicht reserviert werden.", err)
 		}
-		if err := copyISO(ctx, src, fi, filepath.Join(dir, "boot.iso")); err != nil {
-			return svc.Internal("Die ISO-Datei konnte nicht vollständig kopiert werden.", err)
+		if !download {
+			if err := copyISO(ctx, src, fi, filepath.Join(dir, "boot.iso")); err != nil {
+				return svc.Internal("Die ISO-Datei konnte nicht vollständig kopiert werden.", err)
+			}
 		}
-		if err := config(dir, c); err != nil {
+		if err := config(dir, v.Config); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {

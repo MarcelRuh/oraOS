@@ -6,7 +6,7 @@ import { usePrefs } from '../../lib/prefs'
 import { bytes } from '../../lib/format'
 import { baseName, parentOf } from '../../lib/fileRoots'
 import { Link } from '../../lib/router'
-import { Alert, Button, cx, ErrorText, Field, Input, Modal, Spinner, TextField } from '../../components/ui'
+import { Alert, Button, cx, ErrorText, Field, Input, Modal, Select, Spinner, TextField } from '../../components/ui'
 import { IsoPicker } from './IsoPicker'
 import { TemplateIcon } from './TemplateIcon'
 import {
@@ -24,6 +24,7 @@ import {
   toDraft,
   validate,
   type FormField,
+  type IsoSource,
   type VmDraft,
   type VmList,
   type VmTemplate,
@@ -37,6 +38,8 @@ export function CreateVm({
   list,
   creating,
   error,
+  noLink,
+  clearError,
   onSubmit,
   onClose,
 }: {
@@ -44,6 +47,8 @@ export function CreateVm({
   list: VmList
   creating: boolean
   error: string
+  noLink: boolean
+  clearError: () => void
   onSubmit: (d: VmDraft) => void
   onClose: () => void
 }) {
@@ -60,14 +65,22 @@ export function CreateVm({
     if (creating || error) progress.current?.scrollIntoView({ block: 'nearest' })
   }, [creating, error])
 
-  const isoSize = iso.path === form.iso.trim() ? iso.size : 0
+  const isoSize = form.source === 'file' && iso.path === form.iso.trim() ? iso.size : 0
   const found = validate(form, list, isoSize, t, lang)
   const errors = checked ? found : {}
   const draft = toDraft(form)
   const { min } = TEMPLATES[form.template]
   const set = (f: FormField, v: string) => setForm((p) => ({ ...p, [f]: v }))
   // Name und ISO bleiben beim Wechsel der Vorlage stehen, die Ausstattung nicht
-  const choose = (v: VmTemplate) => setForm((p) => ({ ...p, template: v, ...sizeFields(suggestion(v, list)) }))
+  const changeSource = (source: IsoSource) => {
+    clearError()
+    setChecked(false)
+    setForm({ ...form, source })
+  }
+  const choose = (v: VmTemplate) => {
+    clearError()
+    setForm((p) => ({ ...p, template: v, source: v === 'custom' ? 'file' : v === 'windows11' && lang === 'en' ? 'auto:en' : 'auto', ...sizeFields(suggestion(v, list)) }))
+  }
   const field = (f: FormField) => ({
     id: fieldId(f),
     value: form[f],
@@ -163,42 +176,98 @@ export function CreateVm({
             </div>
           </fieldset>
           <TextField label={t('Name', 'Name')} maxLength={40} autoComplete="off" spellCheck={false} required {...field('name')} />
-          <Field
-            label={t('ISO-Datei des Betriebssystems', 'Operating system ISO file')}
-            htmlFor={fieldId('iso')}
-            error={errors.iso}
-            hint={
-              isoSize > 0
-                ? t(`${bytes(isoSize, lang)} · wird für die VM kopiert`, `${bytes(isoSize, lang)} · will be copied for the VM`)
-                : t('Beim Erstellen wird eine eigene Kopie angelegt (bis 16 GiB).', 'A private copy is made when creating the VM (up to 16 GiB).')
-            }
-          >
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
+          {form.template !== 'custom' && (
+            <Field
+              label={t('Installationsmedium', 'Installation media')}
+              htmlFor="vm-source"
+              hint={form.source !== 'file' && t('oraOS lädt die ISO beim Erstellen und prüft die SHA-256-Prüfsumme.', 'oraOS downloads the ISO during creation and verifies its SHA-256 checksum.')}
+            >
+              <Select id="vm-source" disabled={creating} value={form.source} aria-describedby={form.source !== 'file' ? 'vm-source-hint' : undefined} onChange={(e) => changeSource(e.target.value as IsoSource)}>
+                {form.template === 'windows11' ? (
+                  <>
+                    <option value="auto">{t('Automatisch · Deutsch (x64)', 'Automatic · German (x64)')}</option>
+                    <option value="auto:en">{t('Automatisch · Englisch (x64)', 'Automatic · English (x64)')}</option>
+                    <option value="link">{t('Microsoft-Downloadlink', 'Microsoft download link')}</option>
+                  </>
+                ) : (
+                  <option value="auto">{t('Automatisch · Debian 13 Netinst (amd64)', 'Automatic · Debian 13 netinst (amd64)')}</option>
+                )}
+                <option value="file">{t('Eigene ISO aus „Dateien“', 'My ISO from “Files”')}</option>
+              </Select>
+            </Field>
+          )}
+          {form.source === 'link' && (
+            <>
+              <TextField
                 id={fieldId('iso')}
-                value={form.iso}
-                onChange={(e) => set('iso', e.target.value)}
+                label={t('Direkter ISO-Link', 'Direct ISO link')}
+                type="url"
+                maxLength={8192}
+                value={form.link}
+                onChange={(e) => setForm({ ...form, link: e.target.value })}
+                error={errors.iso}
                 disabled={creating}
-                required
                 autoComplete="off"
-                autoCapitalize="off"
                 spellCheck={false}
-                placeholder="/DATA/…/system.iso"
-                aria-describedby={isoHelp}
-                aria-invalid={errors.iso ? true : undefined}
-                className="min-w-0 flex-1"
+                required
+                placeholder="https://software.download.prss.microsoft.com/…"
               />
-              <Button icon="folder" disabled={creating} onClick={() => setPicking(true)} className="shrink-0">
-                {t('Durchsuchen', 'Browse')}
-              </Button>
-            </div>
-          </Field>
-          <p className="text-xs text-stone-600 dark:text-stone-400">
-            {t('Noch keine ISO auf dem Gerät?', 'No ISO on the device yet?')}{' '}
-            <Link to="/files" className="font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300">
-              {t('In „Dateien“ hochladen', 'Upload it in “Files”')}
-            </Link>
-          </p>
+              <p className="text-sm">
+                <a
+                  className="underline underline-offset-2"
+                  href={lang === 'de' ? 'https://www.microsoft.com/de-de/software-download/windows11' : 'https://www.microsoft.com/en-us/software-download/windows11'}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t('Microsoft öffnen', 'Open Microsoft')}
+                </a>{' '}
+                {t(
+                  'und nach der Sprachauswahl den Link für den 64-Bit-Download kopieren. Der Link läuft ab und wird nicht gespeichert.',
+                  'and choose the language, then copy the 64-bit download link. The link expires and is not saved.',
+                )}
+              </p>
+            </>
+          )}
+          {form.source === 'file' && (
+            <>
+              <Field
+                label={t('ISO-Datei des Betriebssystems', 'Operating system ISO file')}
+                htmlFor={fieldId('iso')}
+                error={errors.iso}
+                hint={
+                  isoSize > 0
+                    ? t(`${bytes(isoSize, lang)} · wird für die VM kopiert`, `${bytes(isoSize, lang)} · will be copied for the VM`)
+                    : t('Beim Erstellen wird eine eigene Kopie angelegt (bis 16 GiB).', 'A private copy is made when creating the VM (up to 16 GiB).')
+                }
+              >
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    id={fieldId('iso')}
+                    value={form.iso}
+                    onChange={(e) => set('iso', e.target.value)}
+                    disabled={creating}
+                    required
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    placeholder="/DATA/…/system.iso"
+                    aria-describedby={isoHelp}
+                    aria-invalid={errors.iso ? true : undefined}
+                    className="min-w-0 flex-1"
+                  />
+                  <Button icon="folder" disabled={creating} onClick={() => setPicking(true)} className="shrink-0">
+                    {t('Durchsuchen', 'Browse')}
+                  </Button>
+                </div>
+              </Field>
+              <p className="text-xs text-stone-600 dark:text-stone-400">
+                {t('Noch keine ISO auf dem Gerät?', 'No ISO on the device yet?')}{' '}
+                <Link to="/files" className="font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300">
+                  {t('In „Dateien“ hochladen', 'Upload it in “Files”')}
+                </Link>
+              </p>
+            </>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField
               label={t('CPU-Kerne', 'CPU cores')}
@@ -264,15 +333,31 @@ export function CreateVm({
               <div>
                 <p className="font-semibold">{t(`„${draft.name}“ wird erstellt …`, `Creating “${draft.name}” …`)}</p>
                 <p className="mt-1">
-                  {t(
-                    'ISO wird kopiert und Speicherplatz reserviert. Das kann einige Minuten dauern. Bitte diesen Browser-Tab geöffnet lassen.',
-                    'Copying the ISO and reserving space. This may take a few minutes. Please keep this browser tab open.',
-                  )}
+                  {form.source !== 'file'
+                    ? t(
+                        'oraOS lädt und prüft die ISO und reserviert Speicherplatz. Lass diesen Browser-Tab geöffnet.',
+                        'oraOS downloads and verifies the ISO and reserves disk space. Keep this browser tab open.',
+                      )
+                    : t(
+                        'ISO wird kopiert und Speicherplatz reserviert. Das kann einige Minuten dauern. Bitte diesen Browser-Tab geöffnet lassen.',
+                        'Copying the ISO and reserving space. This may take a few minutes. Please keep this browser tab open.',
+                      )}
                 </p>
               </div>
             </div>
           )}
           {!creating && <ErrorText error={error} />}
+          {!creating && error && noLink && (
+            <Button
+              className="mt-2"
+              onClick={() => {
+                changeSource('link')
+                requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('#vm-iso')?.focus())
+              }}
+            >
+              {t('Microsoft-Link eingeben', 'Enter Microsoft link')}
+            </Button>
+          )}
         </div>
       </Modal>
       {open && picking && (
@@ -297,8 +382,8 @@ function TemplateInfo({ template }: { template: VmTemplate }) {
     return (
       <Alert tone="info" title={t('Debian 13 selbst installieren', 'Installing Debian 13')}>
         {t(
-          'Gebraucht wird eine ISO von Debian 13 für 64-Bit-PCs (amd64). Die Vorlage installiert nichts: Nach dem Start läuft das Debian-Setup in der Konsole der VM. Die VM startet über BIOS, Platte und Netzwerk laufen über VirtIO; die Treiber bringt Debian mit.',
-          'You need a Debian 13 ISO for 64-bit PCs (amd64). The template does not install anything: after starting, run the Debian setup in the VM console. The VM boots through BIOS, disk and network use VirtIO; Debian includes the drivers.',
+          'Starte die VM und öffne die Konsole, um Debian 13 (amd64) zu installieren. Für Netinst brauchst du Internet. Debian bringt die VirtIO-Treiber mit.',
+          'Start the VM and open the console to install Debian 13 (amd64). Netinst needs internet access. Debian includes the VirtIO drivers.',
         )}
       </Alert>
     )
@@ -306,8 +391,8 @@ function TemplateInfo({ template }: { template: VmTemplate }) {
     return (
       <Alert tone="info" title={t('Windows 11 selbst installieren', 'Installing Windows 11')}>
         {t(
-          'Gebraucht wird eine ISO von Windows 11 für 64-Bit-PCs (x64) und eine eigene Lizenz. Die Vorlage installiert nichts: Nach dem Start läuft das Windows-Setup in der Konsole der VM. Die VM hat UEFI mit Secure Boot, TPM 2.0, eine SATA-Platte und eine Intel-Netzwerkkarte (e1000e). Ob Windows den Prozessor dieses Geräts akzeptiert und alle Treiber mitbringt, ist nicht garantiert.',
-          'You need a Windows 11 ISO for 64-bit PCs (x64) and your own licence. The template does not install anything: after starting, run the Windows setup in the VM console. The VM has UEFI with Secure Boot, TPM 2.0, a SATA disk and an Intel network card (e1000e). There is no guarantee that Windows accepts this device’s processor or includes all drivers.',
+          'Starte die VM und öffne die Konsole für das Windows-Setup (x64). Du brauchst eine eigene Lizenz und einen unterstützten Prozessor. Die VM hat UEFI mit Secure Boot und TPM 2.0.',
+          'Start the VM and open the console for Windows setup (x64). You need your own licence and a supported processor. The VM uses UEFI with Secure Boot and TPM 2.0.',
         )}
       </Alert>
     )

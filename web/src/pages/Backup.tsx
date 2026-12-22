@@ -1,4 +1,4 @@
-// Programm „Sicherung“: App-Daten (Zeitplan, vorhandene Stände, Wiederherstellen)
+// Programm „Sicherung“: App-Daten und virtuelle Maschinen
 // und Einstellungen (verschlüsselte .oraosbak-Datei herunterladen/einspielen).
 // Früher lag das eine im App-Store, das andere unter System.
 import { useState } from 'react'
@@ -9,24 +9,26 @@ import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
 import { Alert, Button, Card, ErrorText, Field, Input, Loading, Modal, PageHeader, Tabs, TextField } from '../components/ui'
 import { Backups } from './apps/Backups'
+import { VmBackups } from './vms/Backups'
 
-type Tab = 'apps' | 'settings'
+type Tab = 'apps' | 'vms' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
   const [tab, setTab] = useState<Tab>('apps')
   return (
     <>
-      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Daten deiner Apps automatisch sichern und die Einstellungen von oraOS als Datei aufheben.', 'Back up your apps’ data automatically and keep oraOS settings as a file.')} />
+      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen und die Einstellungen von oraOS sichern.', 'Back up apps, virtual machines and oraOS settings.')} />
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         tabs={[
           { id: 'apps', label: t('App-Daten', 'App data') },
+          { id: 'vms', label: 'VMs' },
           { id: 'settings', label: t('Einstellungen', 'Settings') },
         ]}
       />
-      <div className="@container">{tab === 'apps' ? <AppData /> : <SettingsBackup />}</div>
+      <div className="@container">{tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : <SettingsBackup />}</div>
     </>
   )
 }

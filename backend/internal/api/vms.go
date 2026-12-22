@@ -33,8 +33,12 @@ func (s *Server) handleVMCreate(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	// Das Reservieren der Platte und die ISO-Kopie können länger dauern.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
+	// Zeit für den ISO-Download (bis zwei Stunden) und die Plattenreservierung.
+	rc := http.NewResponseController(w)
+	// Der JSON-Body ist gelesen. Bei HTTP/1.1 darf die allgemeine
+	// Lesefrist jetzt nicht mehr den laufenden Download beenden.
+	_ = rc.SetReadDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Now().Add(vms.CreateTimeout))
 	v, err := s.VMs.Create(r.Context(), actorOf(r), input)
 	if err != nil {
 		s.writeErr(w, r, err)

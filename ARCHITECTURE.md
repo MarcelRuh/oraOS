@@ -722,6 +722,26 @@ Pro VM liegen Konfiguration, reservierte RAW-Datei und optionale ISO-Kopie
 unter `/var/lib/oraos-vms/<id>` außerhalb von Dateien und Systemsicherung.
 Eine neue VM erscheint erst nach vollständiger Kopie durch atomare Umbenennung.
 
+Beim Erstellen nimmt `iso` weiterhin einen Pfad aus „Dateien“ an. Mit
+Vorlage wählt `auto` das Debian-13-Netinst-Abbild (amd64) oder die deutsche
+Windows-11-ISO (x64), `auto:en` die englische Windows-ISO. Debian-Version und
+SHA-256 stammen aus `SHA256SUMS`, die Windows-Daten von Microsofts
+Downloadseite und Connector. Falls dieser keinen Link ausstellt, darf der
+Verwalter einen befristeten x64-ISO-Link von Microsoft einfügen. Der Dienst
+beschränkt Quellen und Weiterleitungen auf festgelegte HTTPS-Hosts. Er prüft
+Länge, freien Platz, SHA-256 und das ISO/UDF-Format vor der Freigabe. Von
+der Downloadadresse bleibt nur der Dateiname im Gastprofil.
+
+`internal/vms` sichert nur ausgeschaltete Gäste. `POST /vms/{id}/backup`
+schreibt ein komprimiertes Archiv in einen Zielordner aus „Dateien“.
+`/vm-backups` verwaltet die Archive unabhängig vom aktuellen Inventar.
+Die Wiederherstellung prüft das Manifest, die vorgegebenen Dateinamen,
+Größen und Prüfsummen und veröffentlicht eine neue ausgeschaltete VM.
+Ein Archiv enthält gegebenenfalls auch ISO, TPM und UEFI. Die Prüfsummen
+erkennen Schäden. Die Archive sind weder signiert noch verschlüsselt.
+`internal/vmbackup` plant die täglichen Läufe und räumt je VM erst nach
+einer erfolgreichen Sicherung im Zielordner auf.
+
 `oraos-vm@.service` startet QEMU unter einer eigenen dynamischen Kennung.
 systemd bindet Platte und schreibgeschützte ISO in den privaten Mount-Namensraum
 ein. Die Instanzkennung besteht aus 16 zufälligen Hex-Zeichen. Die Startparameter

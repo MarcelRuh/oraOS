@@ -34,6 +34,9 @@ func TestDueAndNext(t *testing.T) {
 		{"heute schon gelaufen", at(20, 9, 0), slot, 0, false, at(21, 3, 0)},
 		{"erst nach dem Zeitfenster eingeschaltet", at(20, 9, 0), 0, at(20, 8, 0).Unix(), false, at(21, 3, 0)},
 		{"vor dem Zeitfenster eingeschaltet", at(20, 3, 5), 0, at(20, 2, 0).Unix(), true, at(20, 3, 5)},
+		{"Uhr nach letztem Lauf zurückgestellt", at(20, 7, 0), at(25, 3, 0).Unix(), 0, true, at(20, 7, 0)},
+		{"Uhr nach Einschalten zurückgestellt", at(20, 7, 0), 0, at(25, 5, 0).Unix(), true, at(20, 7, 0)},
+		{"Trotz Uhrkorrektur schon gesichert", at(20, 7, 0), slot, at(25, 5, 0).Unix(), false, at(21, 3, 0)},
 		{"gestern gelaufen", at(20, 3, 1), at(19, 3, 0).Unix(), 0, true, at(20, 3, 1)},
 	}
 	for _, c := range cases {

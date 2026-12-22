@@ -62,8 +62,8 @@ export function ConfirmVm({ asking, onConfirm, onRetry, onClose }: { asking: Ask
         {eject ? (
           <p className="text-sm leading-relaxed">
             {t(
-              `Die ISO-Kopie in „${vm.name}“ wird entfernt. Danach startet die VM direkt von ihrer Systemplatte. Die Originaldatei in „Dateien“ bleibt erhalten.`,
-              `The ISO copy in “${vm.name}” will be removed. The VM then boots straight from its system disk. The original file in “Files” is kept.`,
+              `Die ISO-Kopie in „${vm.name}“ wird entfernt. Danach startet die VM direkt von ihrer Systemplatte. Eigene ISOs in „Dateien“ bleiben erhalten.`,
+              `The ISO copy in “${vm.name}” will be removed. The VM then boots straight from its system disk. Your ISOs in “Files” are kept.`,
             )}
           </p>
         ) : (

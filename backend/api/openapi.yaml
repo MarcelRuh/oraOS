@@ -1510,6 +1510,113 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VM" }
         "409": { description: Name vergeben, Platz fehlt oder Anlage läuft }
+  /vms/{id}/backup:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: backupVM
+      tags: [vms]
+      summary: Ausgeschaltete VM sichern
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folder]
+              properties:
+                folder: { type: string }
+      responses:
+        "200":
+          description: Gespeichertes Archiv
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VMBackupResult" }
+  /vm-backups:
+    parameters:
+      - { name: folder, in: query, required: true, schema: { type: string } }
+    get:
+      operationId: listVMBackups
+      tags: [vms]
+      summary: VM-Sicherungen im Ordner auflisten
+      responses:
+        "200":
+          description: Gefundene Archive
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VMBackupList" }
+    delete:
+      operationId: deleteVMBackup
+      tags: [vms]
+      summary: VM-Sicherung löschen
+      security: [{sessionCookie: [], csrfHeader: []}]
+      parameters:
+        - { name: file, in: query, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Gelöscht }
+  /vm-backups/restore:
+    post:
+      operationId: restoreVMBackup
+      tags: [vms]
+      summary: Archiv als neue ausgeschaltete VM wiederherstellen
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folder, file, name]
+              properties:
+                folder: { type: string }
+                file: { type: string }
+                name: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        "201":
+          description: Wiederhergestellte VM
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VM" }
+  /vm-backups/settings:
+    get:
+      operationId: getVMBackupSettings
+      tags: [vms]
+      summary: Zeitplan und letzter Lauf der VM-Sicherung
+      responses:
+        "200":
+          description: Einstellungen und Laufstatus
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VMBackupSettings" }
+    put:
+      operationId: setVMBackupSettings
+      tags: [vms]
+      summary: Zeitplan der VM-Sicherung speichern
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VMBackupUpdate" }
+      responses:
+        "200":
+          description: Gespeicherte Einstellungen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VMBackupSettings" }
+  /vm-backups/run:
+    post:
+      operationId: runVMBackup
+      tags: [vms]
+      summary: VM-Sicherungsplan jetzt starten
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        "204": { description: Gestartet }
   /vms/{id}/preview:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     post:
@@ -1844,6 +1951,51 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    VMBackupResult:
+      type: object
+      required: [file, size]
+      properties:
+        file: { type: string }
+        size: { type: integer, format: int64 }
+    VMBackupInfo:
+      allOf:
+        - $ref: "#/components/schemas/VMBackupResult"
+        - type: object
+          required: [vm, name, template, diskGiB, createdAt]
+          properties:
+            vm: { type: string }
+            name: { type: string }
+            template: { type: string }
+            diskGiB: { type: integer }
+            createdAt: { type: string, format: date-time }
+    VMBackupList:
+      type: object
+      required: [folder, backups]
+      properties:
+        folder: { type: string }
+        backups:
+          type: array
+          items: { $ref: "#/components/schemas/VMBackupInfo" }
+    VMBackupUpdate:
+      type: object
+      required: [enabled, folder, time, keep, vms]
+      properties:
+        enabled: { type: boolean }
+        folder: { type: string }
+        time: { type: string, example: "04:00" }
+        keep: { type: integer, minimum: 1, maximum: 365 }
+        vms:
+          type: array
+          description: VM-IDs, leer für alle
+          items: { type: string }
+    VMBackupSettings:
+      allOf:
+        - $ref: "#/components/schemas/VMBackupUpdate"
+        - type: object
+          properties:
+            lastRun: { type: integer, format: int64, description: Unix-Zeit in Sekunden }
+            lastError: { type: string }
+            running: { type: boolean }
     VMConfig:
       type: object
       required: [name, cpus, memoryMiB, diskGiB, iso]
@@ -1852,11 +2004,17 @@ components:
         template:
           type: string
           enum: [custom, debian13, windows11]
-          description: Hardwareprofil zur Installation mit eigener ISO. Ohne Angabe gilt custom.
+          description: Hardwareprofil und mögliche ISO-Quellen. Ohne Angabe gilt custom.
         cpus: { type: integer, minimum: 1, maximum: 64 }
         memoryMiB: { type: integer, minimum: 256 }
         diskGiB: { type: integer, minimum: 1, maximum: 2048 }
-        iso: { type: string, description: Pfad aus Dateien (nach Auswerfen leer) }
+        iso:
+          type: string
+          description: >-
+            Pfad aus Dateien oder beim Anlegen mit Vorlage „auto“ für Debian 13
+            bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und
+            temporäre Microsoft-Downloadlinks für x64. Bei Downloads enthält
+            die Antwort nur den Dateinamen. Nach dem Auswerfen leer.
     VM:
       allOf:
         - $ref: "#/components/schemas/VMConfig"

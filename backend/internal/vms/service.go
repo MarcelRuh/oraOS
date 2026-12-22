@@ -70,9 +70,19 @@ type Service struct {
 	probe      func() Overview
 	mu         sync.Mutex // Status prüfen und Änderung bzw. Bestätigung übernehmen
 	create     sync.Mutex // nur eine ISO-Kopie gleichzeitig, blockiert keinen Stopp
+	saving     string     // ID der VM, die gerade gesichert oder wiederhergestellt wird, unter mu
 	previews   map[string]preview
 	powerUntil time.Time // kein Start zwischen Ein/Aus-Bestätigung und systemctl
 	dev        bool
+}
+
+// Busy meldet für automatische Updates auch eine laufende VM-Erstellung.
+func (s *Service) Busy() bool {
+	if !s.create.TryLock() {
+		return true
+	}
+	s.create.Unlock()
+	return false
 }
 
 func New(run sysexec.Runner, st *store.Store, f *files.Service, dev bool) *Service {

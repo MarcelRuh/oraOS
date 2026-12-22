@@ -57,16 +57,25 @@ Eingabe trennt oraOS die Verbindung auch bei laufender Ausgabe.
 
 ## Eine virtuelle Maschine einrichten
 
-1. Lade unter **Dateien** eine bootfähige x86-64-ISO aus vertrauenswürdiger
-   Quelle hoch. Die Vorlagen enthalten kein Betriebssystem.
-2. Öffne als Verwalter **Virtuelle Maschinen**. Wähle Vorlage, ISO, Namen,
-   CPU-Kerne, Arbeitsspeicher und Plattengröße. Die virtuelle Platte wird auf
-   der Systemplatte vollständig reserviert. Dazu kommen eine private ISO-Kopie
-   (bis 16 GiB) und mindestens 2 GiB freier Platz für oraOS.
+1. Öffne als Verwalter **Virtuelle Maschinen → Neue VM**. Wähle Debian 13
+   (Netinst für amd64) oder Windows 11 (x64, Deutsch oder Englisch). oraOS
+   lädt die ISO beim Erstellen und prüft sie mit der SHA-256-Prüfsumme des
+   Anbieters. Die Installation führst du anschließend in der VM aus.
+2. Vergib einen Namen und prüfe CPU-Kerne, Arbeitsspeicher und Plattengröße.
+   Die virtuelle Platte wird auf der Systemplatte vollständig reserviert.
+   Dazu kommen die ISO (bis 16 GiB) und mindestens 2 GiB freier Platz für
+   oraOS. Lass den Browser-Tab bis zum Ende des Downloads geöffnet.
 3. Starte die VM und öffne die Konsole. Installiere auf der virtuellen
    Platte. Der Gast kann über NAT ins Netz. Es gibt keine Portweiterleitung.
 4. Fahre den Gast nach der Installation herunter. Wirf die ISO aus und starte
-   von der virtuellen Platte. Das Original bleibt in **Dateien**.
+   von der virtuellen Platte. Eigene ISOs in **Dateien** bleiben erhalten.
+
+Falls Microsoft keinen Link ausstellt, wähle auf der
+[Downloadseite](https://www.microsoft.com/de-de/software-download/windows11)
+die x64-ISO und die Sprache. Kopiere den temporären Link für den 64-Bit-Download
+und wähle in der Vorlage **Microsoft-Downloadlink**. Du brauchst eine eigene
+Windows-Lizenz. Du kannst bei beiden Vorlagen auch eine eigene ISO aus
+**Dateien** verwenden. Bei einer freien Konfiguration ist sie erforderlich.
 
 **Debian 13** nutzt BIOS und VirtIO wie die freie Konfiguration.
 **Windows 11** nutzt UEFI mit Secure Boot, TPM 2.0, SATA und eine emulierte
@@ -79,8 +88,26 @@ Ohne KVM läuft die VM in langsamer Software-Emulation. Die VM läuft auch bei
 geschlossener Browserkonsole weiter. Fahre Gäste vor einem Neustart oder dem
 Ausschalten des Servers herunter. Reagiert ein Gast nicht auf das ACPI-Signal,
 fahre ihn in seiner Konsole herunter. Sofortiges Ausschalten kann Daten kosten.
-Nach dem Einschalten des Servers startest du Gäste von Hand. Sichere die Daten
-im Gast separat. Die oraOS-Einstellungssicherung enthält keine VM-Platten.
+Nach dem Einschalten des Servers startest du Gäste von Hand.
+
+### Virtuelle Maschinen sichern und wiederherstellen
+
+- Fahre die VM herunter und wähle **Sichern** an der VM. Verwende einen
+  geschützten Ordner auf einem anderen Laufwerk. Das Archiv ist unverschlüsselt
+  und enthält die virtuelle Platte, die Konfiguration, eine noch eingelegte ISO
+  und bei Windows auch die UEFI-Variablen und den TPM-Zustand.
+- Unter **Sicherung → VMs** legst du Ziel, Uhrzeit und Aufbewahrung je VM fest.
+  Ohne Auswahl gilt der Plan für alle VMs. Laufende Gäste werden ausgelassen
+  und gemeldet. Auch **Jetzt sichern** führt den gespeicherten Plan aus.
+  Nach erfolgreicher Sicherung räumt er ältere Archive im Zielordner auf.
+  Dazu zählen auch manuelle Sicherungen derselben VM.
+- Zur Wiederherstellung öffnest du dort den Sicherungsordner. Wähle ein
+  vertrauenswürdiges Archiv, dann **Wiederherstellen** und einen freien Namen.
+  Die Kopie erhält eine neue ID und bleibt ausgeschaltet. Bestehende VMs bleiben
+  erhalten. Prüfe vor dem gleichzeitigen Betrieb die Netzwerkeinstellungen
+  und Lizenzen des Gasts. Nimm die Kopie bei Bedarf in den Zeitplan auf.
+
+Die separate oraOS-Einstellungssicherung enthält keine VM-Platten.
 
 ## Installation
 
