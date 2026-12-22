@@ -53,14 +53,15 @@ type Notifier interface {
 // Settings ist der gespeicherte Zeitplan. Webhook ist verschlüsselt und
 // verlässt den Server nie.
 type Settings struct {
-	Enabled bool     `json:"enabled"`
-	Folder  string   `json:"folder"`
-	Time    string   `json:"time"`
-	Keep    int      `json:"keep"`
-	Stop    bool     `json:"stop"`
-	Apps    []string `json:"apps"`
-	Discord string   `json:"discord"`
-	Webhook string   `json:"webhook,omitempty"`
+	ProtectUpdates bool     `json:"protectUpdates"`
+	Enabled        bool     `json:"enabled"`
+	Folder         string   `json:"folder"`
+	Time           string   `json:"time"`
+	Keep           int      `json:"keep"`
+	Stop           bool     `json:"stop"`
+	Apps           []string `json:"apps"`
+	Discord        string   `json:"discord"`
+	Webhook        string   `json:"webhook,omitempty"`
 	// Since: Zeitpunkt (Unix) des Einschaltens. Zeitfenster davor werden
 	// nicht nachgeholt.
 	Since int64 `json:"since,omitempty"`
@@ -90,30 +91,32 @@ type Status struct {
 
 // View geht an die Oberfläche (ohne Webhook-Adresse).
 type View struct {
-	Enabled    bool     `json:"enabled"`
-	Folder     string   `json:"folder"`
-	Time       string   `json:"time"`
-	Keep       int      `json:"keep"`
-	Stop       bool     `json:"stop"`
-	Apps       []string `json:"apps"`
-	Discord    string   `json:"discord"`
-	HasWebhook bool     `json:"hasWebhook"`
-	Timezone   string   `json:"timezone"`
-	NextRun    int64    `json:"nextRun"`
-	Running    bool     `json:"running"`
-	Last       *Status  `json:"last"`
+	ProtectUpdates bool     `json:"protectUpdates"`
+	Enabled        bool     `json:"enabled"`
+	Folder         string   `json:"folder"`
+	Time           string   `json:"time"`
+	Keep           int      `json:"keep"`
+	Stop           bool     `json:"stop"`
+	Apps           []string `json:"apps"`
+	Discord        string   `json:"discord"`
+	HasWebhook     bool     `json:"hasWebhook"`
+	Timezone       string   `json:"timezone"`
+	NextRun        int64    `json:"nextRun"`
+	Running        bool     `json:"running"`
+	Last           *Status  `json:"last"`
 }
 
 // Update ändert den Zeitplan. Webhook nil = unverändert, "" = entfernen.
 type Update struct {
-	Enabled bool     `json:"enabled"`
-	Folder  string   `json:"folder"`
-	Time    string   `json:"time"`
-	Keep    int      `json:"keep"`
-	Stop    bool     `json:"stop"`
-	Apps    []string `json:"apps"`
-	Discord string   `json:"discord"`
-	Webhook *string  `json:"webhook"`
+	ProtectUpdates *bool    `json:"protectUpdates"`
+	Enabled        bool     `json:"enabled"`
+	Folder         string   `json:"folder"`
+	Time           string   `json:"time"`
+	Keep           int      `json:"keep"`
+	Stop           bool     `json:"stop"`
+	Apps           []string `json:"apps"`
+	Discord        string   `json:"discord"`
+	Webhook        *string  `json:"webhook"`
 }
 
 // Scheduler führt den Sicherungsplan aus.
@@ -496,7 +499,7 @@ func (s *Scheduler) Get(ctx context.Context) (View, error) {
 	}
 	last := s.status(ctx)
 	loc := s.Apps.Location(ctx)
-	v := View{Enabled: st.Enabled, Folder: st.Folder, Time: st.Time, Keep: st.Keep, Stop: st.Stop,
+	v := View{ProtectUpdates: st.ProtectUpdates, Enabled: st.Enabled, Folder: st.Folder, Time: st.Time, Keep: st.Keep, Stop: st.Stop,
 		Apps: st.Apps, Discord: st.Discord, HasWebhook: st.Webhook != "", Timezone: loc.String(),
 		Running: s.Running(), Last: last}
 	if v.Apps == nil {
@@ -510,6 +513,26 @@ func (s *Scheduler) Get(ctx context.Context) (View, error) {
 		v.NextRun = Next(s.now(), st.Time, loc, lastSlot, st.Since).Unix()
 	}
 	return v, nil
+}
+
+// UpdateFolder liest den Schutz unabhängig von Aktivierung und App-Auswahl
+// des Zeitplans. Lesefehler dürfen den Schutz nicht stillschweigend abschalten.
+func (s *Scheduler) UpdateFolder(ctx context.Context) (string, error) {
+	raw, ok, err := s.Store.Setting(ctx, keySettings)
+	if err != nil || !ok {
+		return "", err
+	}
+	var st Settings
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return "", err
+	}
+	if !st.ProtectUpdates {
+		return "", nil
+	}
+	if st.Folder == "" {
+		return "", svc.Bad("no_folder", "Bitte einen Zielordner für den Update-Schutz wählen.")
+	}
+	return st.Folder, nil
 }
 
 // Save prüft und speichert den Zeitplan.
@@ -551,15 +574,23 @@ func (s *Scheduler) Save(ctx context.Context, a plans.Actor, u Update) (View, er
 			ids = append(ids, id)
 		}
 	}
-	if u.Enabled && u.Folder == "" {
+	protect := old.ProtectUpdates
+	if u.ProtectUpdates != nil {
+		protect = *u.ProtectUpdates
+	}
+	if (u.Enabled || protect) && u.Folder == "" {
 		return View{}, svc.Bad("no_folder", "Bitte einen Zielordner wählen.")
 	}
-	if u.Folder != "" {
+	// Ein abgezogenes Ziel darf das Abschalten nicht verhindern. Beim
+	// Einschalten eines der beiden Schalter das Ziel immer neu prüfen.
+	turningOff := (old.Enabled && !u.Enabled || old.ProtectUpdates && !protect) &&
+		(!u.Enabled || old.Enabled) && (!protect || old.ProtectUpdates)
+	if u.Folder != "" && (u.Folder != old.Folder || !turningOff) {
 		if _, err := s.Apps.BackupFolder(ctx, u.Folder, false); err != nil {
 			return View{}, err
 		}
 	}
-	st := Settings{Enabled: u.Enabled, Folder: u.Folder, Time: u.Time, Keep: u.Keep, Stop: u.Stop,
+	st := Settings{ProtectUpdates: protect, Enabled: u.Enabled, Folder: u.Folder, Time: u.Time, Keep: u.Keep, Stop: u.Stop,
 		Apps: ids, Discord: u.Discord, Webhook: old.Webhook, Since: old.Since}
 	if u.Webhook != nil {
 		hook := strings.TrimSpace(*u.Webhook)
@@ -586,7 +617,7 @@ func (s *Scheduler) Save(ctx context.Context, a plans.Actor, u Update) (View, er
 		return View{}, svc.Internal("", err)
 	}
 	_ = svc.Audit(ctx, s.Store, s.log(), a, "backup.settings", "done", map[string]any{
-		"enabled": st.Enabled, "folder": st.Folder, "time": st.Time, "keep": st.Keep,
+		"protectUpdates": protect, "enabled": st.Enabled, "folder": st.Folder, "time": st.Time, "keep": st.Keep,
 		"stop": st.Stop, "apps": len(st.Apps), "discord": st.Discord, "webhook": st.Webhook != "",
 	})
 	svc.Publish(s.Events, "backups", map[string]any{"settings": true})

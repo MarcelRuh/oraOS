@@ -161,6 +161,63 @@ func status(err error) int {
 	return 0
 }
 
+func TestUpdateProtectionIndependentOfSchedule(t *testing.T) {
+	s, _, _, _ := setup(t)
+	ctx := context.Background()
+	on := true
+	u := Update{Time: "03:00", Keep: 7, ProtectUpdates: &on}
+	if _, err := s.Save(ctx, admin, u); status(err) != 400 {
+		t.Fatalf("ohne Ziel: %v", err)
+	}
+	u.Folder = "/tank/sicherung"
+	if v, err := s.Save(ctx, admin, u); err != nil || v.Enabled || !v.ProtectUpdates {
+		t.Fatalf("Schutz ohne Zeitplan: %+v %v", v, err)
+	}
+	u.ProtectUpdates = nil
+	if v, err := s.Save(ctx, admin, u); err != nil || !v.ProtectUpdates {
+		t.Fatalf("alter Client schaltet Schutz ab: %+v %v", v, err)
+	}
+	if got, err := s.UpdateFolder(ctx); err != nil || got != u.Folder {
+		t.Fatalf("Ordner %q: %v", got, err)
+	}
+	on = false
+	u.ProtectUpdates = &on
+	u.Folder = ""
+	if _, err := s.Save(ctx, admin, u); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.UpdateFolder(ctx); err != nil || got != "" {
+		t.Fatalf("Schutz blieb aktiv: %q, %v", got, err)
+	}
+	if err := s.Store.SetSetting(ctx, keySettings, "{"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateFolder(ctx); err == nil {
+		t.Fatal("fehlerhafte Einstellung als ausgeschaltet gewertet")
+	}
+}
+
+func TestDisableWithOfflineTarget(t *testing.T) {
+	s, _, _, _ := setup(t)
+	ctx := t.Context()
+	if err := s.Store.SetSetting(ctx, keySettings, `{"enabled":true,"folder":"@backup:offline","protectUpdates":true,"time":"03:00","keep":7}`); err != nil {
+		t.Fatal(err)
+	}
+	u := Update{Time: "03:00", Keep: 7, Folder: "@backup:offline"}
+	if v, err := s.Save(ctx, admin, u); err != nil || v.Enabled || !v.ProtectUpdates {
+		t.Fatalf("Zeitplan abschalten: %+v %v", v, err)
+	}
+	off := false
+	u.ProtectUpdates = &off
+	if v, err := s.Save(ctx, admin, u); err != nil || v.ProtectUpdates || v.Folder != u.Folder {
+		t.Fatalf("Schutz abschalten: %+v %v", v, err)
+	}
+	u.Enabled = true
+	if _, err := s.Save(ctx, admin, u); err == nil {
+		t.Fatal("Zeitplan trotz fehlendem Ziel eingeschaltet")
+	}
+}
+
 func TestSaveValidation(t *testing.T) {
 	s, _, _, _ := setup(t)
 	ctx := context.Background()

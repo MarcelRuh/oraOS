@@ -1282,6 +1282,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eingehängte externe Sicherungsziele für Apps und VMs
+         * @description Die Kennung kann in allen Sicherungsaufrufen als folder verwendet werden.
+         */
+        get: operations["listBackupTargets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/app-backups": {
         parameters: {
             query?: never;
@@ -2543,8 +2563,10 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             installed: boolean;
+            updateProtection?: boolean;
         };
         BackupSettings: {
+            protectUpdates: boolean;
             enabled: boolean;
             folder: string;
             time: string;
@@ -5680,6 +5702,34 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listBackupTargets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verfügbare Ziele */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            name: string;
+                            /** @enum {string} */
+                            kind: "disk" | "nas" | "cloud";
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listAppBackups: {
         parameters: {
             query?: {
@@ -5792,6 +5842,8 @@ export interface operations {
                     time: string;
                     keep: number;
                     stop?: boolean;
+                    /** @description Vor jedem App-Update sichern. Weglassen behält die Einstellung bei. */
+                    protectUpdates?: boolean;
                     /** @description leer = alle Apps */
                     apps?: string[];
                     /** @enum {string} */

@@ -1,59 +1,33 @@
 // Sicherungen von ausgeschalteten VMs. Bei der Wiederherstellung bleibt die
 // ursprüngliche Maschine unverändert, auch wenn sie noch vorhanden ist.
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { api, enc, errorText, type S } from '../../api/client'
 import { useApi, useInterval } from '../../lib/useApi'
 import { usePrefs } from '../../lib/prefs'
 import { bytes, dateTime } from '../../lib/format'
-import { Alert, Button, Card, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, TextField, Toggle } from '../../components/ui'
-import { FolderPicker } from '../../components/FolderPicker'
+import { Alert, Button, Card, Empty, ErrorText, IconButton, Loading, Modal, TextField, Toggle } from '../../components/ui'
+import { folderPath, SourceField, TargetField, targetMissing, useBackupTargets, type Targets } from '../BackupTarget'
 import type { Vm, VmList } from './types'
 
 type Settings = S['VMBackupSettings']
 type Plan = S['VMBackupUpdate']
 type Backup = S['VMBackupInfo']
 
-function Folder({ value, onChange, disabled }: { value: string; onChange: (path: string) => void; disabled: boolean }) {
+function Folder({ value, onChange, disabled, targets }: { value: string; onChange: (path: string) => void; disabled: boolean; targets: Targets }) {
   const { t } = usePrefs()
-  const id = useId()
-  const [pick, setPick] = useState(false)
   return (
-    <>
-      <Field
-        label={t('Zielordner', 'Target folder')}
-        htmlFor={id}
-        hint={t(
-          'Das Archiv enthält auch Schlüssel und ist unverschlüsselt. Wähle einen geschützten Ordner auf einem anderen Laufwerk.',
-          'Archives contain keys and are not encrypted. Choose a private folder on another drive.',
-        )}
-      >
-        <div className="flex items-center gap-2">
-          <Input
-            id={id}
-            aria-describedby={id + '-hint'}
-            className="min-w-0 flex-1 font-mono"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={disabled}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="/DATA/Backups"
-          />
-          <Button disabled={disabled} icon="folder" onClick={() => setPick(true)} aria-label={t('Ordner wählen', 'Choose folder')} />
-        </div>
-      </Field>
-      {pick && (
-        <FolderPicker
-          value={value || undefined}
-          title={t('Zielordner für VM-Sicherungen', 'VM backup folder')}
-          onPick={(path) => {
-            onChange(path)
-            setPick(false)
-          }}
-          onClose={() => setPick(false)}
-        />
+    <TargetField
+      value={value}
+      onChange={onChange}
+      targets={targets}
+      disabled={disabled}
+      hint={t(
+        'Das Archiv enthält auch Schlüssel und ist unverschlüsselt. Wähle einen geschützten Ordner auf einem anderen Laufwerk.',
+        'Archives contain keys and are not encrypted. Choose a private folder on another drive.',
       )}
-    </>
+      placeholder="/DATA/Backups"
+      pickTitle={t('Zielordner für VM-Sicherungen', 'VM backup folder')}
+    />
   )
 }
 
@@ -65,11 +39,13 @@ function Wait() {
 export function VmBackupDialog({ vm, onClose }: { vm: Vm; onClose: () => void }) {
   const { t, lang } = usePrefs()
   const settings = useApi<Settings>('/vm-backups/settings')
+  const targets = useBackupTargets()
   const [path, setPath] = useState<string>()
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<S['VMBackupResult']>()
   const folder = path ?? settings.data?.folder ?? ''
+  const place = folderPath(folder, targets)
   useInterval(() => {
     if (settings.data?.running) void settings.reload()
   }, 5000)
@@ -107,7 +83,8 @@ export function VmBackupDialog({ vm, onClose }: { vm: Vm; onClose: () => void })
       {result ? (
         <Alert tone="ok" title={t('Sicherung gespeichert', 'Backup saved')}>
           <p className="break-all">
-            {folder.trim().replace(/\/$/, '')}/{result.file} · {bytes(result.size, lang)}
+            {place && `${place}/`}
+            {result.file} · {bytes(result.size, lang)}
           </p>
           <p>{t('Unter „Sicherung → VMs“ kannst du diesen Ordner öffnen und die VM wiederherstellen.', 'Open this folder under “Backup → VMs” to restore the VM.')}</p>
         </Alert>
@@ -115,7 +92,7 @@ export function VmBackupDialog({ vm, onClose }: { vm: Vm; onClose: () => void })
         <>
           <p>{t('Die Sicherung umfasst die virtuelle Platte, Einstellungen und gegebenenfalls ISO, UEFI und TPM.', 'The backup includes the virtual disk, settings and, if present, ISO, UEFI and TPM.')}</p>
           <ErrorText error={settings.error} />
-          <Folder value={folder} onChange={setPath} disabled={busy} />
+          <Folder value={folder} onChange={setPath} disabled={busy} targets={targets} />
           {settings.data?.running && <Alert>{t('Der Sicherungsplan läuft gerade. Versuche es danach erneut.', 'The scheduled backup is running. Please try again later.')}</Alert>}
           {busy && <Wait />}
           <ErrorText error={err} />
@@ -129,6 +106,7 @@ export function VmBackups() {
   const { t } = usePrefs()
   const settings = useApi<Settings>('/vm-backups/settings')
   const list = useApi<VmList>('/vms')
+  const targets = useBackupTargets()
   const s = settings.data
   useInterval(() => void settings.reload(), s?.running ? 3000 : 30000)
   const reload = () => {
@@ -148,8 +126,8 @@ export function VmBackups() {
       )}
       {s && (
         <>
-          <Schedule s={s} items={list.data?.items ?? []} reload={settings.reload} />
-          <Archives s={s} items={list.data?.items ?? []} reload={reload} />
+          <Schedule s={s} items={list.data?.items ?? []} targets={targets} reload={settings.reload} />
+          <Archives s={s} items={list.data?.items ?? []} targets={targets} reload={reload} />
         </>
       )}
     </div>
@@ -160,7 +138,7 @@ function planOf(s: Settings): Plan {
   return { enabled: s.enabled, folder: s.folder, time: s.time, keep: s.keep, vms: s.vms ?? [] }
 }
 
-function Schedule({ s, items, reload }: { s: Settings; items: Vm[]; reload: () => Promise<void> }) {
+function Schedule({ s, items, targets, reload }: { s: Settings; items: Vm[]; targets: Targets; reload: () => Promise<void> }) {
   const { t, lang } = usePrefs()
   const [draft, setDraft] = useState<Plan>()
   const [err, setErr] = useState('')
@@ -208,7 +186,7 @@ function Schedule({ s, items, reload }: { s: Settings; items: Vm[]; reload: () =
           label={t('Jeden Tag automatisch sichern', 'Back up automatically every day')}
           hint={t('Fahre die VMs vorher herunter. Laufende Maschinen bleiben an und werden übersprungen.', 'Shut down the VMs first. Running machines stay on and are skipped.')}
         />
-        <Folder value={f.folder} onChange={(folder) => set({ folder })} disabled={locked} />
+        <Folder value={f.folder} onChange={(folder) => set({ folder })} disabled={locked} targets={targets} />
         <div className="grid gap-4 @md:grid-cols-2">
           <TextField type="time" required value={f.time} label={t('Uhrzeit am Server', 'Server time')} disabled={locked} onChange={(e) => set({ time: e.target.value })} />
           <TextField
@@ -269,43 +247,32 @@ function Schedule({ s, items, reload }: { s: Settings; items: Vm[]; reload: () =
 
 type Action = { backup: Backup; folder: string; remove: boolean }
 
-function Archives({ s, items, reload }: { s: Settings; items: Vm[]; reload: () => void }) {
+function Archives({ s, items, targets, reload }: { s: Settings; items: Vm[]; targets: Targets; reload: () => void }) {
   const { t } = usePrefs()
   const [path, setPath] = useState<string>()
   const folder = path ?? s.folder
-  const [pick, setPick] = useState(false)
   const [action, setAction] = useState<Action>()
   const [revision, refresh] = useState(0)
   const [message, setMessage] = useState('')
   return (
     <Card title={t('Vorhandene Sicherungen', 'Saved backups')} icon="folder">
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 basis-40 font-mono text-sm break-all">{folder || t('Wähle den Ordner mit deinen Sicherungen.', 'Choose your backup folder.')}</p>
-          {path && path !== s.folder && (
-            <Button size="sm" onClick={() => setPath(undefined)}>
-              {t('Zum Zielordner', 'Use target folder')}
-            </Button>
-          )}
-          <Button icon="folder" size="sm" onClick={() => setPick(true)}>
-            {t('Ordner öffnen', 'Open folder')}
-          </Button>
-        </div>
-        {message && <Alert tone="ok">{message}</Alert>}
-        {folder && <BackupList key={JSON.stringify([folder, s.running, s.lastRun, revision])} folder={folder} running={!!s.running} select={setAction} />}
-      </div>
-      {pick && (
-        <FolderPicker
-          value={folder || undefined}
-          title={t('Sicherungsordner öffnen', 'Open backup folder')}
-          onPick={(p) => {
+        <SourceField
+          path={path}
+          plan={s.folder}
+          onChange={(p) => {
             setPath(p)
             setMessage('')
-            setPick(false)
           }}
-          onClose={() => setPick(false)}
+          targets={targets}
+          onRefresh={() => {
+            refresh((n) => n + 1)
+            void targets.refresh()
+          }}
         />
-      )}
+        {message && <Alert tone="ok">{message}</Alert>}
+        {folder && <BackupList key={JSON.stringify([folder, targetMissing(folder, targets), s.running, s.lastRun, revision])} folder={folder} running={!!s.running} select={setAction} />}
+      </div>
       {action && (
         <ArchiveDialog
           action={action}
@@ -329,9 +296,6 @@ function BackupList({ folder, running, select }: { folder: string; running: bool
   const entries = list.data?.backups ?? []
   return (
     <>
-      <Button size="sm" icon="refresh" onClick={() => void list.reload()}>
-        {t('Aktualisieren', 'Refresh')}
-      </Button>
       {list.loading ? (
         <Loading />
       ) : list.error ? (

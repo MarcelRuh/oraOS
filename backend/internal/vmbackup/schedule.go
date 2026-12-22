@@ -173,16 +173,17 @@ func (s *Scheduler) Save(ctx context.Context, a plans.Actor, in Settings) (View,
 			return View{}, svc.Bad("invalid_input", "Ungültige VM-Kennung.")
 		}
 	}
-	if in.Folder != "" {
-		if _, err := s.VMs.BackupFolder(ctx, in.Folder, false); err != nil {
-			return View{}, err
-		}
-	}
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 	old, err := s.settings(ctx)
 	if err != nil {
 		return View{}, err
+	}
+	// Auch bei abgezogener Platte muss sich der Zeitplan abschalten lassen.
+	if in.Folder != "" && (in.Enabled || in.Folder != old.Folder) {
+		if _, err := s.VMs.BackupFolder(ctx, in.Folder, false); err != nil {
+			return View{}, err
+		}
 	}
 	next := stored{in, old.Since}
 	if in.Enabled && (!old.Enabled || old.Time != in.Time) {

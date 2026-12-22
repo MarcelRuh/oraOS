@@ -297,6 +297,7 @@ func run(args []string) int {
 		HTTP:     &http.Client{Timeout: 20 * time.Second},
 		Hostname: hostname}
 	backupSched := &backup.Scheduler{Store: st, Apps: appsSvc, Notify: notifySvc, Log: log, Events: hub}
+	appsSvc.UpdateFolder = backupSched.UpdateFolder
 	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
 	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}
 	appUpdates := &apps.UpdateChecker{S: appsSvc, Notify: notifySvc,

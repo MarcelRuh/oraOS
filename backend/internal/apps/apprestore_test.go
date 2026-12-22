@@ -184,7 +184,7 @@ func TestRestoreWithoutDataKeepsLiveData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.s.writeBackup(ctx, app, "", false, dest)
+	res, err := e.s.writeBackup(ctx, app, "", false, dest, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

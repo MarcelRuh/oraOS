@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/backupdest"
 	"oraos/internal/plans"
 	"oraos/internal/store"
 	"oraos/internal/svc"
@@ -202,6 +203,9 @@ func (s *Service) RestoreApp(ctx context.Context, a plans.Actor, dir, file strin
 	if err != nil {
 		return store.Job{}, err
 	}
+	if strings.HasSuffix(file, ".update.tar.gz") && len(man.Images) == 0 {
+		return store.Job{}, badBackup("Image-Versionen fehlen")
+	}
 	if fid, _, _ := splitBackupFile(file); fid != man.App {
 		return store.Job{}, badBackup("gehört zu einer anderen App")
 	}
@@ -267,6 +271,9 @@ func (s *Service) runRestore(ctx context.Context, a plans.Actor, app store.App, 
 	id := app.ID
 	prev := app.State
 	if installed {
+		if err := s.saveRecovery(ctx, id); err != nil {
+			return err
+		}
 		if err := s.Store.SetAppState(ctx, id, StateUpdating, ""); err != nil {
 			return err
 		}
@@ -301,7 +308,7 @@ func (s *Service) runRestore(ctx context.Context, a plans.Actor, app store.App, 
 		bctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 		if prev == StateRunning {
-			if derr := s.deploy(bctx, id, JobRestore, noProgress); derr == nil {
+			if derr := s.localUp(bctx, id); derr == nil {
 				_ = s.Store.SetAppState(bctx, id, StateRunning, "")
 				return err
 			}
@@ -377,7 +384,7 @@ func (s *Service) runRestore(ctx context.Context, a plans.Actor, app store.App, 
 		}
 	}
 	settings := map[string]string{}
-	if installed {
+	if installed && len(man.Images) == 0 {
 		for k, v := range app.Settings {
 			settings[k] = v
 		}
@@ -401,12 +408,21 @@ func (s *Service) runRestore(ctx context.Context, a plans.Actor, app store.App, 
 	if err != nil {
 		return fail(err)
 	}
-	version, err := s.rebuild(ctx, a, next, dataDir)
+	version, err := s.restoreProjectConfig(ctx, a, next, dataDir, man, archive.files)
 	if err != nil {
 		return fail(err)
 	}
-	if err := s.deploy(ctx, id, JobRestore, progress); err != nil {
+	if err := s.deployImages(ctx, id, JobRestore, progress, man.Images); err != nil {
 		return fail(err)
+	}
+	if len(man.Images) > 0 {
+		version = man.Version
+		// Die nächste automatische Prüfung soll die Rückkehr nicht gleich aufheben.
+		if _, auto := s.appUpdate(ctx, id); auto {
+			if err := s.SetAutoUpdate(ctx, a, id, false); err != nil {
+				return fail(err)
+			}
+		}
 	}
 	if err := s.Store.SetAppVersion(ctx, id, version); err != nil {
 		return fail(err)
@@ -422,6 +438,7 @@ func (s *Service) runRestore(ctx context.Context, a plans.Actor, app store.App, 
 			s.log().Warn("Aufräumen der Wiederherstellung wird beim Start nachgeholt", "app", id, "err", err)
 		}
 	}
+	_ = os.Remove(s.recoveryFile(id))
 	s.refreshLater(id)
 	next.State = StateRunning
 	if man.State == StateStopped {
@@ -899,6 +916,7 @@ func (s *Service) recoverRestores(ctx context.Context) {
 			defer s.publish(app.ID)
 			defer s.release(app.ID)
 			if st.Phase == phaseDone {
+				_ = os.Remove(s.recoveryFile(app.ID))
 				s.clearProjectCopy(app.ID)
 				if err := finishData(d); err != nil {
 					s.log().Warn("Wiederherstellung nicht aufgeräumt", "app", app.ID, "err", err)
@@ -924,7 +942,7 @@ func DeleteBackup(dir, file string) error {
 	if !ok {
 		return svc.Bad("invalid_backup", "Diese Sicherung gibt es nicht.")
 	}
-	root, err := os.OpenRoot(dir)
+	root, err := backupdest.Open(dir, false)
 	if err != nil {
 		return svc.NotFound("backup_not_found", "Den Ordner mit den Sicherungen gibt es nicht (mehr).")
 	}

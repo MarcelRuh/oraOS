@@ -3,10 +3,21 @@ package api
 import (
 	"testing"
 
+	"oraos/internal/apps"
+	"oraos/internal/backup"
 	"oraos/internal/files"
+	"oraos/internal/storage"
 	"oraos/internal/vmbackup"
 	"oraos/internal/vms"
 )
+
+func TestAppBackupOfflineTarget(t *testing.T) {
+	e := newEnv(t)
+	e.srv.Apps = &apps.Service{Store: e.st, Run: e.fs, Storage: &storage.Service{Store: e.st, Run: e.fs}, Dir: t.TempDir()}
+	e.srv.AppBackups = &backup.Scheduler{Store: e.st, Apps: e.srv.Apps}
+	e.setup()
+	e.fail("GET", "/api/v1/app-backups?folder=%40backup%3Amissing", nil, 409, "target_offline")
+}
 
 func TestVMBackupAPI(t *testing.T) {
 	e := newEnv(t)
@@ -18,7 +29,7 @@ func TestVMBackupAPI(t *testing.T) {
 	e.srv.VMs = vms.New(e.fs, e.st, &files.Service{SystemRoot: t.TempDir()}, true)
 	e.srv.VMBackups = &vmbackup.Scheduler{Store: e.st, VMs: e.srv.VMs}
 	routes := []struct{ method, path string }{
-		{"POST", one}, {"GET", base}, {"DELETE", base}, {"POST", base + "/restore"},
+		{"GET", "/api/v1/backup-targets"}, {"POST", one}, {"GET", base}, {"DELETE", base}, {"POST", base + "/restore"},
 		{"GET", settings}, {"PUT", settings}, {"POST", base + "/run"},
 	}
 	for _, r := range routes {
@@ -30,6 +41,13 @@ func TestVMBackupAPI(t *testing.T) {
 			e.call(r.method, r.path, map[string]any{}, 403, nil, noCSRF)
 		}
 	}
+
+	var targets struct{ Items []struct{ ID string } }
+	e.call("GET", "/api/v1/backup-targets", nil, 200, &targets)
+	if targets.Items == nil {
+		t.Fatal("Zielliste fehlt")
+	}
+	e.fail("GET", base+"?folder=@backup:missing", nil, 409, "target_offline")
 
 	var list struct {
 		Folder  string

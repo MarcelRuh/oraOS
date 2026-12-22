@@ -358,6 +358,23 @@ func ComposeUp(p ComposeProject) (Cmd, error) {
 	return composeCmd(p, 20*time.Minute, "up", "--detach", "--remove-orphans")
 }
 
+// ComposeProject.PinFile enthält beim Zurücksetzen nur die für das
+// geprüfte Projekt erzeugten Image-Referenzen.
+func (p ComposeProject) PinFile() string { return p.Dir + "/.oraos-restore-images.json" }
+
+func RestorePull(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, time.Hour, "--file", p.PinFile(), "pull", "--quiet")
+}
+
+func RestoreUp(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, 20*time.Minute, "--file", p.PinFile(), "up", "--detach", "--remove-orphans", "--pull", "never")
+}
+
+// ComposeLocalUp stellt entfernte Container ohne Versionswechsel per Pull wieder her.
+func ComposeLocalUp(p ComposeProject) (Cmd, error) {
+	return composeCmd(p, 20*time.Minute, "up", "--detach", "--remove-orphans", "--pull", "never")
+}
+
 // ComposeDown entfernt die Container einer App. Volumes und Images bleiben.
 func ComposeDown(p ComposeProject) (Cmd, error) {
 	return composeCmd(p, 10*time.Minute, "down", "--remove-orphans")
@@ -378,7 +395,7 @@ func ComposeConfig(p ComposeProject) (Cmd, error) {
 
 // ComposePs liefert den Zustand der Container als JSON (eine Zeile je Container).
 func ComposePs(p ComposeProject) (Cmd, error) {
-	return composeCmd(p, time.Minute, "ps", "--all", "--format", "json")
+	return composeCmd(p, time.Minute, "ps", "--all", "--no-trunc", "--format", "json")
 }
 
 // ComposeLogs liefert die letzten Zeilen der Protokolle.
@@ -435,6 +452,16 @@ var (
 		"--filter", "label=com.docker.compose.config-hash", "--format", ContainerListFormat}
 	containerStatsArgs = []string{"stats", "--no-stream", "--no-trunc", "--format", ContainerStatsFormat}
 )
+
+const containerImageFormat = "{{.Image}}"
+
+// ContainerImage liest nur die lokale Image-ID eines bestimmten Containers.
+func ContainerImage(id string) (Cmd, error) {
+	if !containerIDRe.MatchString(id) {
+		return Cmd{}, invalid("ungültige Container-ID")
+	}
+	return newCmd(Docker, time.Minute, "container", "inspect", "--format", containerImageFormat, id)
+}
 
 // ContainerList listet die Container aller Compose-Projekte (nur lesend).
 func ContainerList() Cmd {

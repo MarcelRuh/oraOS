@@ -1,8 +1,8 @@
-// Bereich „App-Daten“ im Programm „Sicherung“: Zeitplan (Ordner, Uhrzeit, Aufbewahrung),
-// Discord-Benachrichtigung und die vorhandenen Sicherungen mit
+// Bereich „App-Daten“ im Programm „Sicherung“: Speicherort, Zeitplan (Uhrzeit,
+// Aufbewahrung), Update-Schutz, Discord-Benachrichtigung und die vorhandenen Sicherungen mit
 // Wiederherstellen/Löschen. Die Webhook-Adresse kommt nie zurück in die
 // Oberfläche – sichtbar ist nur, ob eine gespeichert ist.
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { api, enc, errorText, type S } from '../../api/client'
 import { useApi } from '../../lib/useApi'
 import { useEvents } from '../../lib/events'
@@ -10,15 +10,16 @@ import { usePrefs, type Lang } from '../../lib/prefs'
 import { bytes, dateTime } from '../../lib/format'
 import { Alert, Badge, Button, Card, cx, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Select, Toggle } from '../../components/ui'
 import { Icon } from '../../components/icons'
-import { FolderPicker, FOLDER_TONE } from '../../components/FolderPicker'
 import { JobProgress } from '../../components/JobProgress'
+import { SourceField, TargetField, useBackupTargets, type Targets } from '../BackupTarget'
 import type { T } from './form'
 
 type App = S['App']
 type Settings = S['BackupSettings']
 type Info = S['AppBackupInfo']
+type Picked = { b: Info; folder: string }
 type Discord = Settings['discord']
-type Form = Pick<Settings, 'enabled' | 'folder' | 'time' | 'keep' | 'stop' | 'apps' | 'discord'> & { webhook: string; dropWebhook: boolean }
+type Form = Pick<Settings, 'enabled' | 'protectUpdates' | 'folder' | 'time' | 'keep' | 'stop' | 'apps' | 'discord'> & { webhook: string; dropWebhook: boolean }
 
 const unixDate = (n: number | undefined, lang: Lang, tz?: string) => {
   if (!n) return '–'
@@ -32,18 +33,23 @@ const unixDate = (n: number | undefined, lang: Lang, tz?: string) => {
   }
   return dateTime(d.toISOString(), lang)
 }
-const formOf = (s: Settings): Form => ({ enabled: s.enabled, folder: s.folder, time: s.time, keep: s.keep, stop: s.stop, apps: s.apps ?? [], discord: s.discord, webhook: '', dropWebhook: false })
+const formOf = (s: Settings): Form => ({ enabled: s.enabled, protectUpdates: s.protectUpdates, folder: s.folder, time: s.time, keep: s.keep, stop: s.stop, apps: s.apps ?? [], discord: s.discord, webhook: '', dropWebhook: false })
 
 export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => void }) {
   const { t, lang } = usePrefs()
   const settings = useApi<Settings>('/app-backups/settings')
-  const folder = settings.data?.folder ?? ''
-  const list = useApi<{ folder: string; backups: Info[] }>(settings.data ? `/app-backups?folder=${enc(folder)}` : null)
+  const targets = useBackupTargets()
+  // Für die Liste geöffneter Ordner; ohne eigene Wahl der aus dem Zeitplan.
+  const [path, setPath] = useState<string>()
+  const folder = path ?? settings.data?.folder ?? ''
+  const list = useApi<{ folder: string; backups: Info[] }>(folder ? `/app-backups?folder=${enc(folder)}` : null)
   useEvents(['backups', 'apps.changed', 'job'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
     if (m.type === 'backups') void settings.reload()
-    if (settings.data?.folder) void list.reload()
+    void list.reload()
   })
+  // Ein wieder eingehängtes Ziel soll auch die Liste zurückbringen.
+  const refreshed: Targets = { ...targets, refresh: () => targets.refresh().then(list.reload) }
 
   if (settings.loading && !settings.data) return <Loading />
   if (settings.error && !settings.data) return <Alert tone="crit">{settings.error}</Alert>
@@ -56,12 +62,25 @@ export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => voi
         <ScheduleForm
           initial={s}
           apps={apps}
+          targets={refreshed}
           onSaved={() => {
             void settings.reload()
           }}
           t={t}
         />
-        <BackupList key={s.folder} s={s} list={list.data?.backups} loading={list.loading} error={list.error} reload={() => void list.reload()} onChanged={onChanged} t={t} lang={lang} />
+        <BackupList
+          s={s}
+          apps={apps}
+          folder={folder}
+          source={<SourceField path={path} plan={s.folder} onChange={setPath} targets={targets} onRefresh={() => void refreshed.refresh()} />}
+          list={list.data?.backups}
+          loading={list.loading}
+          error={list.error}
+          reload={() => void list.reload()}
+          onChanged={onChanged}
+          t={t}
+          lang={lang}
+        />
       </div>
       <div className="min-w-0 space-y-6">
         <Status s={s} t={t} lang={lang} />
@@ -72,14 +91,13 @@ export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => voi
 
 /* ---------------------------------------------------------------- Zeitplan */
 
-function ScheduleForm({ initial, apps, onSaved, t }: { initial: Settings; apps: App[]; onSaved: (s: Settings) => void; t: T }) {
+function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Settings; apps: App[]; targets: Targets; onSaved: (s: Settings) => void; t: T }) {
   const [f, setF] = useState<Form>(() => formOf(initial))
   const [hasWebhook, setHasWebhook] = useState(initial.hasWebhook)
-  const [pick, setPick] = useState(false)
   const [busy, setBusy] = useState<'' | 'save' | 'test' | 'run'>('')
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
-  const ids = { folder: useId(), time: useId(), keep: useId(), discord: useId(), hook: useId() }
+  const ids = { time: useId(), keep: useId(), discord: useId(), hook: useId() }
   const set = (p: Partial<Form>) => {
     setF((o) => ({ ...o, ...p }))
     setMsg('')
@@ -89,7 +107,7 @@ function ScheduleForm({ initial, apps, onSaved, t }: { initial: Settings; apps: 
   const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(f.time)
   const hookTyped = f.webhook.trim()
   const hookOk = !hookTyped || /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+$/.test(hookTyped)
-  const folderErr = f.enabled && !f.folder ? t('Bitte einen Ordner wählen.', 'Please choose a folder.') : ''
+  const folderErr = (f.enabled || f.protectUpdates) && !f.folder.trim() ? t('Bitte einen Ordner wählen.', 'Please choose a folder.') : ''
   const valid = keepOk && timeOk && hookOk && !folderErr
 
   const run = async (kind: 'save' | 'test' | 'run', fn: () => Promise<void>) => {
@@ -107,7 +125,7 @@ function ScheduleForm({ initial, apps, onSaved, t }: { initial: Settings; apps: 
 
   const save = () =>
     run('save', async () => {
-      const body: Record<string, unknown> = { enabled: f.enabled, folder: f.folder, time: f.time, keep: f.keep, stop: f.stop, apps: f.apps, discord: f.discord }
+      const body: Record<string, unknown> = { enabled: f.enabled, protectUpdates: f.protectUpdates, folder: f.folder, time: f.time, keep: f.keep, stop: f.stop, apps: f.apps, discord: f.discord }
       if (hookTyped) body.webhook = hookTyped
       else if (f.dropWebhook) body.webhook = ''
       const r = await api.put<Settings>('/app-backups/settings', body)
@@ -142,6 +160,18 @@ function ScheduleForm({ initial, apps, onSaved, t }: { initial: Settings; apps: 
         if (valid) void save()
       }}
     >
+      <Card title={t('Speicherort', 'Storage location')} icon="storage">
+        <TargetField
+          value={f.folder}
+          onChange={(folder) => set({ folder })}
+          targets={targets}
+          error={folderErr}
+          hint={t('Am besten ein Ordner auf einem anderen Speicher als die Apps.', 'Ideally a folder on a different storage than the apps.')}
+          placeholder="/Speicher/Sicherung"
+          pickTitle={t('Zielordner für Sicherungen', 'Target folder for backups')}
+        />
+      </Card>
+
       <Card title={t('Zeitplan', 'Schedule')} icon="backup">
         <div className="space-y-5">
           <Toggle
@@ -150,18 +180,6 @@ function ScheduleForm({ initial, apps, onSaved, t }: { initial: Settings; apps: 
             label={t('Jeden Tag automatisch sichern', 'Back up automatically every day')}
             hint={t('Gesichert werden Einstellungen und Daten der Apps. Ältere Sicherungen werden automatisch aufgeräumt.', 'App settings and data are backed up. Older backups are cleaned up automatically.')}
           />
-
-          <Field label={t('Zielordner', 'Target folder')} htmlFor={ids.folder} error={folderErr} hint={t('Am besten ein Ordner auf einem anderen Speicher als die Apps.', 'Ideally a folder on a different storage than the apps.')}>
-            <div className="flex gap-2">
-              <div className="relative min-w-0 flex-1">
-                <Icon name="folder" className={cx('pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2', FOLDER_TONE)} />
-                <Input id={ids.folder} className="pl-9 font-mono" placeholder="/Speicher/Sicherung" value={f.folder} onChange={(e) => set({ folder: e.target.value })} spellCheck={false} autoComplete="off" />
-              </div>
-              <Button icon="folder" onClick={() => setPick(true)} aria-label={t('Ordner wählen', 'Choose folder')}>
-                <span className="hidden @md:inline">{t('Wählen', 'Choose')}</span>
-              </Button>
-            </div>
-          </Field>
 
           <div className="grid gap-4 @md:grid-cols-2">
             <Field label={t('Uhrzeit', 'Time')} htmlFor={ids.time} error={timeOk ? '' : t('Bitte eine Uhrzeit angeben.', 'Please enter a time.')} hint={t(`Zeitzone: ${initial.timezone}`, `Time zone: ${initial.timezone}`)}>
@@ -205,6 +223,24 @@ function ScheduleForm({ initial, apps, onSaved, t }: { initial: Settings; apps: 
               </p>
             )}
           </fieldset>
+        </div>
+      </Card>
+
+      <Card title={t('Update-Schutz', 'Update protection')} icon="shield">
+        <div className="space-y-3">
+          <Toggle
+            checked={f.protectUpdates}
+            onChange={(v) => set({ protectUpdates: v })}
+            label={t('Vor jedem App-Update sichern', 'Back up before every app update')}
+            hint={t(
+              'Gilt für manuelle und automatische Updates, auch ohne Zeitplan. Laufende Apps werden dafür kurz angehalten. Klappt die Sicherung nicht, wird nicht aktualisiert.',
+              'Applies to manual and automatic updates, even without a schedule. Running apps are paused briefly. If the backup fails, the app is not updated.',
+            )}
+          />
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            {t('Nach erfolgreichem Update bleiben je App 3 Schutzsicherungen, unabhängig von „Aufbewahren“. Zurück geht es über „Vorhandene Sicherungen“.', 'After a successful update, 3 protection backups per app are kept, regardless of “Keep”. Use “Existing backups” to go back.')}
+          </p>
+          {f.protectUpdates && folderErr && <p className="text-xs font-medium text-red-600 dark:text-red-400">{t('Wähle dafür oben einen Speicherort.', 'Choose a storage location above first.')}</p>}
         </div>
       </Card>
 
@@ -272,18 +308,6 @@ function ScheduleForm({ initial, apps, onSaved, t }: { initial: Settings; apps: 
           </Button>
         </div>
       </div>
-
-      {pick && (
-        <FolderPicker
-          value={f.folder || undefined}
-          title={t('Zielordner für Sicherungen', 'Target folder for backups')}
-          onPick={(p) => {
-            set({ folder: p })
-            setPick(false)
-          }}
-          onClose={() => setPick(false)}
-        />
-      )}
     </form>
   )
 }
@@ -352,24 +376,50 @@ function Status({ s, t, lang }: { s: Settings; t: T; lang: Lang }) {
 
 /* ---------------------------------------------------------------- Liste */
 
-function BackupList({ s, list, loading, error, reload, onChanged, t, lang }: { s: Settings; list?: Info[]; loading: boolean; error: string; reload: () => void; onChanged: () => void; t: T; lang: Lang }) {
-  const [restore, setRestore] = useState<Info | null>(null)
-  const [remove, setRemove] = useState<Info | null>(null)
+function BackupList({
+  s,
+  apps,
+  folder,
+  source,
+  list,
+  loading,
+  error,
+  reload,
+  onChanged,
+  t,
+  lang,
+}: {
+  s: Settings
+  apps: App[]
+  folder: string
+  source: ReactNode
+  list?: Info[]
+  loading: boolean
+  error: string
+  reload: () => void
+  onChanged: () => void
+  t: T
+  lang: Lang
+}) {
+  // Der Ordner gehört zur Auswahl: Ein offener Dialog darf nicht auf einen anderen umspringen.
+  const [restore, setRestore] = useState<Picked | null>(null)
+  const [remove, setRemove] = useState<Picked | null>(null)
   const sorted = [...(list ?? [])].sort((a, b) => a.name.localeCompare(b.name) || b.createdAt.localeCompare(a.createdAt))
 
   return (
-    <Card title={t('Vorhandene Sicherungen', 'Existing backups')} icon="download" actions={s.folder ? <IconButton icon="refresh" label={t('Neu laden', 'Reload')} onClick={reload} /> : undefined}>
-      {!s.folder ? (
-        <Empty icon="folder" title={t('Noch kein Zielordner', 'No target folder yet')}>
-          {t('Wähle oben einen Ordner und speichere – dann erscheinen hier die Sicherungen.', 'Choose a folder above and save – backups then show up here.')}
+    <Card title={t('Vorhandene Sicherungen', 'Existing backups')} icon="download">
+      <div className="mb-4">{source}</div>
+      {!folder ? (
+        <Empty icon="folder" title={t('Noch kein Speicherort', 'No storage location yet')}>
+          {t('Lege oben einen Speicherort fest und speichere, oder öffne hier vorhandene Sicherungen.', 'Set and save a storage location above, or open existing backups here.')}
         </Empty>
       ) : loading && !list ? (
         <Loading />
       ) : error ? (
         <Alert tone="crit">{error}</Alert>
       ) : sorted.length === 0 ? (
-        <Empty icon="backup" title={t('Noch keine Sicherungen', 'No backups yet')}>
-          {t('Mit „Jetzt sichern“ legst du sofort eine an.', 'Use “Back up now” to create one right away.')}
+        <Empty icon="backup" title={folder === s.folder ? t('Noch keine Sicherungen', 'No backups yet') : t('Keine App-Sicherungen gefunden', 'No app backups found')}>
+          {folder === s.folder && t('Mit „Jetzt sichern“ legst du sofort eine an.', 'Use “Back up now” to create one right away.')}
         </Empty>
       ) : (
         <ul className="divide-y divide-stone-200 dark:divide-ora-purple/15">
@@ -380,6 +430,12 @@ function BackupList({ s, list, loading, error, reload, onChanged, t, lang }: { s
                   <span className="truncate font-medium">{b.name}</span>
                   {b.version && <span className="text-xs text-stone-500 dark:text-stone-400">{b.version}</span>}
                   {!b.installed && <Badge tone="info">{t('nicht installiert', 'not installed')}</Badge>}
+                  {b.updateProtection && (
+                    <Badge tone="ok">
+                      <Icon name="shield" className="size-3.5" />
+                      {t('Vor Update', 'Before update')}
+                    </Badge>
+                  )}
                   {b.custom && <Badge>{t('eigene App', 'custom app')}</Badge>}
                 </p>
                 <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
@@ -388,10 +444,10 @@ function BackupList({ s, list, loading, error, reload, onChanged, t, lang }: { s
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button size="sm" icon="undo" disabled={s.running} onClick={() => setRestore(b)}>
+                <Button size="sm" icon="undo" disabled={s.running} onClick={() => setRestore({ b, folder })}>
                   {t('Wiederherstellen', 'Restore')}
                 </Button>
-                <IconButton icon="trash" label={t(`Sicherung von ${b.name} löschen`, `Delete backup of ${b.name}`)} className="hover:text-red-600! dark:hover:text-red-400!" onClick={() => setRemove(b)} />
+                <IconButton icon="trash" label={t(`Sicherung von ${b.name} löschen`, `Delete backup of ${b.name}`)} className="hover:text-red-600! dark:hover:text-red-400!" onClick={() => setRemove({ b, folder })} />
               </div>
             </li>
           ))}
@@ -400,8 +456,8 @@ function BackupList({ s, list, loading, error, reload, onChanged, t, lang }: { s
 
       {restore && (
         <RestoreModal
-          b={restore}
-          folder={s.folder}
+          {...restore}
+          autoUpdate={!!apps.find((a) => a.id === restore.b.app)?.autoUpdate}
           onClose={() => setRestore(null)}
           onDone={() => {
             reload()
@@ -413,8 +469,7 @@ function BackupList({ s, list, loading, error, reload, onChanged, t, lang }: { s
       )}
       {remove && (
         <DeleteModal
-          b={remove}
-          folder={s.folder}
+          {...remove}
           onClose={() => setRemove(null)}
           onDone={() => {
             setRemove(null)
@@ -428,7 +483,7 @@ function BackupList({ s, list, loading, error, reload, onChanged, t, lang }: { s
   )
 }
 
-function RestoreModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder: string; onClose: () => void; onDone: () => void; t: T; lang: Lang }) {
+function RestoreModal({ b, folder, autoUpdate, onClose, onDone, t, lang }: Picked & { autoUpdate: boolean; onClose: () => void; onDone: () => void; t: T; lang: Lang }) {
   const [job, setJob] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -478,6 +533,7 @@ function RestoreModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder
         />
       ) : (
         <>
+          {b.updateProtection && <p>{t('Diese Sicherung entstand direkt vor einem Update.', 'This backup was made right before an update.')}</p>}
           <p>
             {b.installed
               ? t(
@@ -487,6 +543,9 @@ function RestoreModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder
               : t(`${b.name} wird mit dem Stand vom ${dateTime(b.createdAt, lang)} neu eingerichtet.`, `${b.name} is set up again with the state from ${dateTime(b.createdAt, lang)}.`)}
           </p>
           {b.installed && <Alert tone="warn">{t('Die App wird dafür kurz angehalten. Schlägt etwas fehl, kommt der vorherige Stand automatisch zurück.', 'The app is paused for this. If anything fails, the previous state is restored automatically.')}</Alert>}
+          {b.updateProtection && autoUpdate && (
+            <Alert tone="warn">{t('Automatische Updates sind für diese App an. Schalte sie aus, sonst kann das Update gleich wieder installiert werden.', 'Automatic updates are on for this app. Turn them off, or the update may be installed again right away.')}</Alert>
+          )}
           <ErrorText error={err} />
         </>
       )}
@@ -494,7 +553,7 @@ function RestoreModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder
   )
 }
 
-function DeleteModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder: string; onClose: () => void; onDone: () => void; t: T; lang: Lang }) {
+function DeleteModal({ b, folder, onClose, onDone, t, lang }: Picked & { onClose: () => void; onDone: () => void; t: T; lang: Lang }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const del = async () => {

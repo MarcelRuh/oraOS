@@ -97,6 +97,17 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	add("tz list", ReadOnly, TimezoneList(), nil)
 	c, err = ComposePull(app)
 	add("pull", Change, c, err)
+	c, err = RestorePull(app)
+	add("restore pull", Change, c, err)
+	c, err = RestoreUp(app)
+	add("restore up", Change, c, err)
+	c, err = ContainerImage(strings.Repeat("a", 64))
+	add("image id", ReadOnly, c, err)
+	for _, bad := range []string{"", "--help", "abc", strings.Repeat("z", 64)} {
+		if _, err := ContainerImage(bad); err == nil {
+			t.Errorf("Container-ID %q angenommen", bad)
+		}
+	}
 	c, err = ComposeUp(app)
 	add("up", Change, c, err)
 	c, err = ComposeDown(app)

@@ -147,6 +147,34 @@ zwei Messungen.
 
 Die separate oraOS-Einstellungssicherung enthält keine VM-Platten.
 
+### Externe Sicherungsziele und Update-Schutz
+
+Unter **Sicherung → App-Daten** und **Sicherung → VMs** kannst du ein
+externes Ziel wählen. Hänge es zuerst auf dem Server unter `/mnt/` oder
+`/media/` ein, etwa eine Platte mit Dateisystem-UUID, eine SMB- oder
+NFS-Freigabe oder einen als root eingebundenen Cloud-Speicher mit rclone.
+Die Zugangsdaten verwaltest du auf dem Server. oraOS schreibt die Archive
+in `oraos-backups` auf dem jeweiligen Ziel. Fehlt das Ziel, bricht der
+Auftrag ab. Schütze den Speicher vor fremdem Zugriff. Die Archive sind
+unverschlüsselt und können Passwörter enthalten.
+
+Unter **Sicherung → App-Daten → Update-Schutz** kannst du den Schutz
+einschalten und den Zielordner speichern. Er ist zunächst aus. Er gilt für
+manuelle und automatische App-Updates sowie für Änderungen an den
+App-Einstellungen oder der Compose-Datei, unabhängig vom Zeitplan.
+oraOS hält die laufende App für die Sicherung an. Fehlt die Sicherung oder
+lässt sich ein installiertes Image nicht eindeutig bestimmen, entfällt das
+Update. Nach einem erfolgreichen Update bleiben je App drei Schutzsicherungen
+neben den regulären Archiven. Wenn möglich, bleibt dabei ein Stand mit
+anderen Image-Versionen erhalten.
+
+Wähle unter **Vorhandene Sicherungen** eine Schutzsicherung, um App-Daten,
+Konfiguration und Image-Versionen zurückzusetzen. Separat eingebundene
+gemeinsame Ordner bleiben unverändert. Das Archiv enthält die Kennungen
+der Images. Fehlen die Images lokal, müssen sie noch in der Registry
+verfügbar sein. Automatische Updates der wiederhergestellten
+App bleiben aus, bis du sie wieder einschaltest.
+
 ## Installation
 
 Das aktuelle Paket und das Installationsskript findest du im

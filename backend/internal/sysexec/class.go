@@ -186,6 +186,11 @@ func classifyDocker(args []string) Class {
 			return ReadOnly
 		}
 		return Destroy
+	case "container":
+		if len(args) == 5 && args[1] == "inspect" && args[2] == "--format" && args[3] == containerImageFormat && containerIDRe.MatchString(args[4]) {
+			return ReadOnly
+		}
+		return Destroy
 	case "image":
 		switch {
 		case len(args) == 5 && args[1] == "inspect" && args[2] == "--format" && args[3] == ImageInspectFormat && imageRefRe.MatchString(args[4]):

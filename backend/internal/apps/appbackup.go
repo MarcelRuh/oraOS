@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/backupdest"
 	"oraos/internal/plans"
 	"oraos/internal/store"
 	"oraos/internal/svc"
@@ -48,7 +50,7 @@ const (
 	maxWarnings     = 30
 )
 
-var backupNameRe = regexp.MustCompile(`^[a-z0-9-]+-\d{8}-\d{6}(-\d+)?\.tar\.gz$`)
+var backupNameRe = regexp.MustCompile(`^[a-z0-9-]+-\d{8}-\d{6}(-\d+)?(\.update)?\.tar\.gz$`)
 
 // backupProjectFiles sind die Dateien aus dem Projektordner, die in eine
 // Sicherung kommen. Andere Namen werden beim Wiederherstellen abgelehnt.
@@ -62,6 +64,8 @@ func noProgress(float64, string) {}
 
 // BackupManifest beschreibt eine Sicherung.
 type BackupManifest struct {
+	// Digests der tatsächlich installierten Images je Compose-Dienst.
+	Images    map[string]string `json:"images,omitempty"`
 	Format    int               `json:"format"`
 	App       string            `json:"app"`
 	Name      string            `json:"name"`
@@ -89,21 +93,23 @@ type BackupResult struct {
 
 // BackupInfo ist eine Sicherung in der Liste.
 type BackupInfo struct {
-	File      string    `json:"file"`
-	App       string    `json:"app"`
-	Name      string    `json:"name"`
-	Version   string    `json:"version"`
-	Custom    bool      `json:"custom"`
-	Pool      string    `json:"pool"`
-	HasData   bool      `json:"hasData"`
-	Size      int64     `json:"size"`
-	CreatedAt time.Time `json:"createdAt"`
-	Installed bool      `json:"installed"`
+	UpdateProtection bool      `json:"updateProtection,omitempty"`
+	File             string    `json:"file"`
+	App              string    `json:"app"`
+	Name             string    `json:"name"`
+	Version          string    `json:"version"`
+	Custom           bool      `json:"custom"`
+	Pool             string    `json:"pool"`
+	HasData          bool      `json:"hasData"`
+	Size             int64     `json:"size"`
+	CreatedAt        time.Time `json:"createdAt"`
+	Installed        bool      `json:"installed"`
 }
 
 type warnings struct {
-	list  []string
-	extra int
+	incomplete bool
+	list       []string
+	extra      int
 }
 
 func (w *warnings) add(format string, args ...any) {
@@ -138,6 +144,9 @@ func noSpace(err error) error {
 func (s *Service) BackupFolder(ctx context.Context, sel string, create bool) (string, error) {
 	if err := s.ready(); err != nil {
 		return "", err
+	}
+	if backupdest.External(sel) {
+		return backupdest.Check(sel, create)
 	}
 	if strings.TrimSpace(sel) == "" || !strings.HasPrefix(sel, "/") {
 		return "", svc.Bad("invalid_target", "Bitte einen Ordner aus „Dateien“ wählen.")
@@ -206,7 +215,7 @@ func (s *Service) BackupApp(ctx context.Context, a plans.Actor, id, dest string,
 	if !validID(id) {
 		return res, svc.NotFound("app_not_found", "Diese App ist nicht installiert.")
 	}
-	if !filepath.IsAbs(dest) {
+	if !backupdest.External(dest) && !filepath.IsAbs(dest) {
 		return res, svc.Bad("invalid_target", "Bitte einen Zielordner wählen.")
 	}
 	app, err := s.appByID(ctx, id)
@@ -226,7 +235,7 @@ func (s *Service) BackupApp(ctx context.Context, a plans.Actor, id, dest string,
 	defer s.release(id)
 
 	s.audit(ctx, a, JobBackup, "started", map[string]any{"id": id, "stop": stop})
-	res, err = s.backupLocked(ctx, app, dest, stop)
+	res, err = s.backupLocked(ctx, app, dest, stop, nil)
 	if err != nil {
 		s.audit(ctx, a, JobBackup, "failed", map[string]any{"id": id, "error": err.Error()})
 		return res, err
@@ -235,7 +244,7 @@ func (s *Service) BackupApp(ctx context.Context, a plans.Actor, id, dest string,
 	return res, nil
 }
 
-func (s *Service) backupLocked(ctx context.Context, app store.App, dest string, stop bool) (BackupResult, error) {
+func (s *Service) backupLocked(ctx context.Context, app store.App, dest string, stop bool, images map[string]string) (BackupResult, error) {
 	dir, hasData, err := s.existingDataDir(ctx, app)
 	if err != nil {
 		return BackupResult{}, err
@@ -263,7 +272,7 @@ func (s *Service) backupLocked(ctx context.Context, app store.App, dest string, 
 			return BackupResult{}, svc.Failed("Die App ließ sich für die Sicherung nicht anhalten.", err)
 		}
 	}
-	return s.writeBackup(ctx, app, dir, hasData, dest)
+	return s.writeBackup(ctx, app, dir, hasData, dest, images)
 }
 
 // restartAfterBackup startet eine für die Sicherung angehaltene App wieder.
@@ -331,10 +340,10 @@ func (s *Service) location(ctx context.Context) *time.Location {
 
 // writeBackup schreibt das Archiv zuerst als versteckte .part-Datei und
 // benennt es erst fertig um – halbe Sicherungen tauchen nie in der Liste auf.
-func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string, hasData bool, dest string) (BackupResult, error) {
+func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string, hasData bool, dest string, images map[string]string) (BackupResult, error) {
 	now := s.now()
 	man := BackupManifest{
-		Format: backupFormat, App: app.ID, Name: app.Name, CatalogID: app.CatalogID, Custom: app.Custom,
+		Images: images, Format: backupFormat, App: app.ID, Name: app.Name, CatalogID: app.CatalogID, Custom: app.Custom,
 		Pool: app.Pool, Dataset: app.Dataset, Version: app.Version, Ports: app.Ports, Settings: app.Settings,
 		State: app.State, OraOS: version.Version, CreatedAt: now.UTC(), HasData: hasData,
 	}
@@ -346,16 +355,20 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	}
 	var warn warnings
 	if !hasData {
+		warn.incomplete = true
 		warn.add("Die App hat keinen Datenordner – gesichert wurden nur die Einstellungen.")
 	}
 
-	root, err := os.OpenRoot(dest)
+	root, err := backupdest.Open(dest, true)
 	if err != nil {
 		return BackupResult{}, svc.Bad("invalid_target", "Den Zielordner gibt es nicht (mehr).")
 	}
 	defer root.Close()
 	if err := root.Mkdir(app.ID, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return BackupResult{}, noSpace(err)
+	}
+	if fi, err := root.Lstat(app.ID); err != nil || !fi.IsDir() {
+		return BackupResult{}, svc.Bad("invalid_target", "Der Sicherungsordner der App ist ungültig.")
 	}
 	sub, err := root.OpenRoot(app.ID)
 	if err != nil {
@@ -372,7 +385,14 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	}
 
 	stamp := now.In(s.location(ctx))
-	name := backupName(app.ID, stamp, 1)
+	makeName := func(n int) string {
+		name := backupName(app.ID, stamp, n)
+		if len(images) > 0 {
+			return strings.TrimSuffix(name, ".tar.gz") + ".update.tar.gz"
+		}
+		return name
+	}
+	name := makeName(1)
 	part := "." + name + ".part"
 	f, err := sub.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -396,6 +416,7 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	if err := writeTarFile(tw, backupManifest, raw, now); err != nil {
 		return BackupResult{}, noSpace(err)
 	}
+	project := fileSnap{}
 	for _, n := range backupProjectFiles {
 		p := filepath.Join(s.Dir, app.ID, n)
 		data, mod, err := readProjectFile(p)
@@ -405,14 +426,23 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 		if data == nil {
 			continue
 		}
+		project[n] = data
 		if err := writeTarFile(tw, "project/"+n, data, mod); err != nil {
 			return BackupResult{}, noSpace(err)
+		}
+	}
+	if len(images) > 0 && !app.Custom {
+		if err := s.Store.SetSetting(ctx, projectKey(man, dataDir, project), "1"); err != nil {
+			return BackupResult{}, err
 		}
 	}
 	if hasData {
 		if err := writeDataTree(ctx, tw, dataDir, &warn); err != nil {
 			return BackupResult{}, noSpace(err)
 		}
+	}
+	if len(images) > 0 && warn.incomplete {
+		return BackupResult{}, svc.Conflict("incomplete_backup", "Die Sicherung wäre unvollständig. "+warn.list[0])
 	}
 	if err := tw.Close(); err != nil {
 		return BackupResult{}, noSpace(err)
@@ -433,11 +463,13 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	dfd := int(d.Fd())
 	final := ""
 	for n := 1; n <= 100; n++ {
-		cand := backupName(app.ID, stamp, n)
+		cand := makeName(n)
 		err := unix.Renameat2(dfd, part, dfd, cand, unix.RENAME_NOREPLACE)
-		if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
+		if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) {
 			if _, lerr := sub.Lstat(cand); lerr == nil {
 				continue
+			} else if !errors.Is(lerr, os.ErrNotExist) {
+				return BackupResult{}, lerr
 			}
 			err = unix.Renameat(dfd, part, dfd, cand)
 		}
@@ -540,6 +572,7 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 	// und dem Öffnen verschwinden. Lese- und Schreibfehler bleiben fatal.
 	missing := func(p string, err error) error {
 		if p != "." && errors.Is(err, fs.ErrNotExist) {
+			warn.incomplete = true
 			warn.add("„%s“ wurde während der Sicherung entfernt und übersprungen.", p)
 			return nil
 		}
@@ -587,6 +620,9 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 			defer f.Close()
 			return writeDataFile(tw, f, name)
 		default:
+			if fi.Mode()&(fs.ModeSocket|fs.ModeNamedPipe) == 0 {
+				warn.incomplete = true
+			}
 			warn.add("„%s“ ist keine normale Datei (z. B. ein Socket) und wurde übersprungen.", p)
 			return nil
 		}
@@ -673,7 +709,7 @@ func OpenBackupFile(dir, file string) (*os.File, error) {
 	if !ok {
 		return nil, svc.Bad("invalid_backup", "Diese Sicherung gibt es nicht.")
 	}
-	root, err := os.OpenRoot(dir)
+	root, err := backupdest.Open(dir, false)
 	if err != nil {
 		return nil, svc.NotFound("backup_not_found", "Den Ordner mit den Sicherungen gibt es nicht (mehr).")
 	}
@@ -695,7 +731,7 @@ func OpenBackupFile(dir, file string) (*os.File, error) {
 // ListBackups liefert die Sicherungen im Ordner dir, neueste zuerst.
 func (s *Service) ListBackups(ctx context.Context, dir string) ([]BackupInfo, error) {
 	out := []BackupInfo{}
-	root, err := os.OpenRoot(dir)
+	root, err := backupdest.Open(dir, false)
 	if errors.Is(err, fs.ErrNotExist) {
 		return out, nil
 	}
@@ -773,7 +809,7 @@ func readBackupInfo(root *os.Root, file string) (BackupInfo, bool) {
 	}
 	_ = gz.Close()
 	return BackupInfo{
-		File: file, App: man.App, Name: man.Name, Version: man.Version, Custom: man.Custom,
+		UpdateProtection: len(man.Images) > 0, File: file, App: man.App, Name: man.Name, Version: man.Version, Custom: man.Custom,
 		Pool: man.Pool, HasData: man.HasData, Size: fi.Size(), CreatedAt: man.CreatedAt,
 	}, true
 }
@@ -781,10 +817,16 @@ func readBackupInfo(root *os.Root, file string) (BackupInfo, bool) {
 // PruneBackups behält im Ordner dir je App die neuesten keep Sicherungen und
 // räumt liegengebliebene .part-Dateien (älter als einen Tag) weg.
 func PruneBackups(dir, id string, keep int, now time.Time) (int, error) {
+	return pruneBackups(dir, id, keep, now, "")
+}
+
+// Schutzsicherungen und reguläre Sicherungen verdrängen einander nie.
+// Die frisch erstellte Schutzsicherung bleibt auch bei Uhrkorrekturen erhalten.
+func pruneBackups(dir, id string, keep int, now time.Time, latest string) (int, error) {
 	if !validID(id) || keep < 1 {
 		return 0, nil
 	}
-	root, err := os.OpenRoot(dir)
+	root, err := backupdest.Open(dir, false)
 	if err != nil {
 		return 0, nil
 	}
@@ -817,16 +859,37 @@ func PruneBackups(dir, id string, keep int, now time.Time) (int, error) {
 			}
 			continue
 		}
+		if strings.HasSuffix(n, ".update.tar.gz") != (latest != "") {
+			continue
+		}
 		if _, _, ok := splitBackupFile(id + "/" + n); ok {
 			items = append(items, item{n, fi.ModTime()})
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {
+		if id+"/"+items[i].name == latest || id+"/"+items[j].name == latest {
+			return i != j && id+"/"+items[i].name == latest
+		}
 		if !items[i].mod.Equal(items[j].mod) {
 			return items[i].mod.After(items[j].mod)
 		}
 		return items[i].name > items[j].name
 	})
+	// Wiederholte Aktualisierungen derselben Version dürfen die letzte
+	// Rückkehrmöglichkeit zu einer anderen Version nicht verdrängen.
+	if latest != "" && keep > 1 && len(items) > keep {
+		if current := protectedImages(root, latest); len(current) > 0 {
+			for i := 1; i < len(items); i++ {
+				other := protectedImages(root, id+"/"+items[i].name)
+				if len(other) > 0 && !maps.Equal(current, other) {
+					if i >= keep {
+						items[i], items[keep-1] = items[keep-1], items[i]
+					}
+					break
+				}
+			}
+		}
+	}
 	var firstErr error
 	for i := keep; i < len(items); i++ {
 		if err := root.Remove(id + "/" + items[i].name); err != nil {
@@ -838,6 +901,20 @@ func PruneBackups(dir, id string, keep int, now time.Time) (int, error) {
 		removed++
 	}
 	return removed, firstErr
+}
+
+func protectedImages(root *os.Root, file string) map[string]string {
+	f, err := root.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	gz, _, man, err := openBackup(f)
+	if err != nil {
+		return nil
+	}
+	_ = gz.Close()
+	return man.Images
 }
 
 // Location ist die Zeitzone von oraOS (für den Sicherungsplan).

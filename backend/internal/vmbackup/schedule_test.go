@@ -249,6 +249,20 @@ func TestRunNow(t *testing.T) {
 	wantCode(t, s.RunNow(ctx, boss), "no_folder")
 }
 
+func TestDisableWithOfflineTarget(t *testing.T) {
+	in := daily
+	in.Folder = "@backup:offline"
+	s, f, _, _ := setup(t, in)
+	f.folder = svc.Conflict("target_offline", "Ziel fehlt.")
+	in.Enabled = false
+	if v, err := s.Save(t.Context(), boss, in); err != nil || v.Enabled || v.Folder != in.Folder {
+		t.Fatalf("Zeitplan abschalten: %+v %v", v, err)
+	}
+	in.Enabled = true
+	_, err := s.Save(t.Context(), boss, in)
+	wantCode(t, err, "target_offline")
+}
+
 func TestSave(t *testing.T) {
 	s, f, _, _ := setup(t, daily)
 	ctx := t.Context()

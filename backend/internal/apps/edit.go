@@ -355,6 +355,10 @@ func (s *Service) EditCompose(ctx context.Context, a plans.Actor, id string, in 
 }
 
 func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, progress progressFn) error {
+	guard, err := s.prepareEdit(ctx, a, app, progress)
+	if err != nil {
+		return err
+	}
 	snap := s.snapshot(app.ID)
 	iconCreated := ""
 	if err := s.Store.SetAppState(ctx, app.ID, StateUpdating, ""); err != nil {
@@ -399,7 +403,7 @@ func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.A
 	if _, _, has := s.iconFile(app.ID); !has || IconURL(compose) != "" {
 		s.fetchIcon(ctx, app.ID, compose)
 	}
-	if err := s.deploy(ctx, app.ID, JobEdit, progress); err != nil {
+	if err := guard.deployEdit(ctx, s, app.ID, progress); err != nil {
 		var pe *pullError
 		if errors.As(err, &pe) {
 			// Die laufende App ist unverändert – alles zurück.
@@ -413,6 +417,8 @@ func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.A
 	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
 		return err
 	}
+	guard.completed(s, app.ID)
+	_ = os.Remove(s.recoveryFile(app.ID))
 	s.refreshLater(app.ID)
 	return nil
 }
@@ -541,6 +547,10 @@ func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App,
 
 // ov ersetzt die Änderungen aus dem Formular; nil lässt sie, wie sie sind.
 func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ports map[string]int, settings map[string]string, ov *override, progress progressFn) error {
+	guard, err := s.prepareEdit(ctx, a, app, progress)
+	if err != nil {
+		return err
+	}
 	snap := s.snapshot(app.ID)
 	if err := s.Store.SetAppState(ctx, app.ID, StateUpdating, ""); err != nil {
 		return err
@@ -576,7 +586,7 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 	if err != nil {
 		return rollback(err)
 	}
-	if err := s.deploy(ctx, app.ID, JobEdit, progress); err != nil {
+	if err := guard.deployEdit(ctx, s, app.ID, progress); err != nil {
 		var pe *pullError
 		if errors.As(err, &pe) {
 			return rollback(err)
@@ -590,6 +600,8 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
 		return err
 	}
+	guard.completed(s, app.ID)
+	_ = os.Remove(s.recoveryFile(app.ID))
 	s.refreshLater(app.ID)
 	return nil
 }

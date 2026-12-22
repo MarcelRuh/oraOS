@@ -6,6 +6,7 @@ import (
 
 	"oraos/internal/apps"
 	"oraos/internal/backup"
+	"oraos/internal/backupdest"
 	"oraos/internal/svc"
 )
 
@@ -43,6 +44,16 @@ func (s *Server) folderOr(r *http.Request, folder string) (string, error) {
 		return "", err
 	}
 	return v.Folder, nil
+}
+
+// GET /backup-targets
+func (s *Server) handleBackupTargets(w http.ResponseWriter, r *http.Request) {
+	targets, err := backupdest.List()
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": targets})
 }
 
 // GET /app-backups?folder=

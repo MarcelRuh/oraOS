@@ -68,6 +68,8 @@ type Service struct {
 	Storage *storage.Service
 	Log     *slog.Logger
 	Events  svc.Publisher
+	// UpdateFolder liefert den Zielordner für den Update-Schutz (leer = aus).
+	UpdateFolder func(context.Context) (string, error)
 	// OnJob wird nach jeder Änderung eines Auftrags aufgerufen (optional).
 	OnJob func(store.Job)
 	// Cat ist der Katalog (nil = eingebauter Katalog).
@@ -669,6 +671,7 @@ func (s *Service) containers(ctx context.Context, id string) ([]Container, error
 }
 
 type psEntry struct {
+	ID      string `json:"ID"`
 	Name    string `json:"Name"`
 	Service string `json:"Service"`
 	State   string `json:"State"`
@@ -679,6 +682,19 @@ type psEntry struct {
 // parsePs liest die Ausgabe von "docker compose ps --format json" (je
 // nach Version eine Liste oder eine Zeile je Container).
 func parsePs(out []byte) ([]Container, error) {
+	list, err := parsePsEntries(out)
+	if err != nil {
+		return nil, err
+	}
+	cs := make([]Container, 0, len(list))
+	for _, e := range list {
+		cs = append(cs, Container{Name: e.Name, State: strings.ToLower(e.State), Health: e.Health, Image: e.Image})
+	}
+	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
+	return cs, nil
+}
+
+func parsePsEntries(out []byte) ([]psEntry, error) {
 	out = bytes.TrimSpace(out)
 	var list []psEntry
 	if len(out) > 0 && out[0] == '[' {
@@ -698,12 +714,7 @@ func parsePs(out []byte) ([]Container, error) {
 			list = append(list, e)
 		}
 	}
-	cs := make([]Container, 0, len(list))
-	for _, e := range list {
-		cs = append(cs, Container{Name: e.Name, State: strings.ToLower(e.State), Health: e.Health, Image: e.Image})
-	}
-	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
-	return cs, nil
+	return list, nil
 }
 
 // deriveState leitet den Zustand aus den Containern ab.
@@ -1332,23 +1343,37 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 
 // deploy lädt die Images und startet die App.
 func (s *Service) deploy(ctx context.Context, id, op string, progress progressFn) error {
+	return s.deployImages(ctx, id, op, progress, nil)
+}
+
+func (s *Service) deployImages(ctx context.Context, id, op string, progress progressFn, images map[string]string) error {
 	p, err := s.project(id)
 	if err != nil {
 		return err
 	}
 	progress(0.25, "App wird heruntergeladen – das kann einige Minuten dauern …")
-	pull, err := sysexec.ComposePull(p)
+	pullCmd, upCmd := sysexec.ComposePull, sysexec.ComposeUp
+	if len(images) > 0 {
+		if err := s.pinImages(ctx, id, p, images); err != nil {
+			return err
+		}
+		defer os.Remove(p.PinFile())
+		pullCmd, upCmd = sysexec.RestorePull, sysexec.RestoreUp
+	}
+	pull, err := pullCmd(p)
 	if err != nil {
 		return err
 	}
-	if _, err := svc.Do(ctx, s.Run, op, pull); err != nil {
-		if errors.Is(err, sysexec.ErrProgramMissing) {
-			return err
+	if !s.localImages(ctx, images) {
+		if _, err := svc.Do(ctx, s.Run, op, pull); err != nil {
+			if errors.Is(err, sysexec.ErrProgramMissing) {
+				return err
+			}
+			return &pullError{err}
 		}
-		return &pullError{err}
 	}
 	progress(0.85, "App wird gestartet …")
-	up, err := sysexec.ComposeUp(p)
+	up, err := upCmd(p)
 	if err != nil {
 		return err
 	}
@@ -1876,13 +1901,21 @@ func (s *Service) runSimple(ctx context.Context, app store.App, action string, p
 		return svc.Conflict("app_files_missing", "Die Dateien der App fehlen. Bitte „Aktualisieren“ wählen.")
 	}
 	progress(0.2, map[string]string{"start": "App wird gestartet …", "stop": "App wird angehalten …", "restart": "App wird neu gestartet …"}[action])
-	var c sysexec.Cmd
-	if action == "start" && app.State == StateError {
-		// Nach einem Fehler fehlen evtl. die Container: up statt start.
-		c, err = sysexec.ComposeUp(p)
-	} else {
-		c, err = sysexec.ComposeAction(p, action)
+	if action == "start" && (app.State == StateError || app.State == StateStopped) {
+		// Nach einer unterbrochenen Wiederherstellung sind die Container
+		// möglicherweise entfernt. Ein einfaches "start" legt sie nicht an.
+		entries, checkErr := s.projectEntries(ctx, app.ID)
+		if checkErr != nil {
+			return checkErr
+		}
+		if len(entries) == 0 || app.State == StateError {
+			if err := s.localUp(ctx, app.ID); err != nil {
+				return err
+			}
+			return s.Store.SetAppState(ctx, app.ID, StateRunning, "")
+		}
 	}
+	c, err := sysexec.ComposeAction(p, action)
 	if err != nil {
 		return err
 	}
@@ -1897,6 +1930,12 @@ func (s *Service) runSimple(ctx context.Context, app store.App, action string, p
 }
 
 func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, progress progressFn) error {
+	// Die App-Sperre ist bereits belegt. Erst nach vollständiger Sicherung
+	// dürfen sich Status, Compose-Projekt und Images für das Update ändern.
+	var guard updateGuard
+	if err := s.protectUpdate(ctx, a, app, progress, &guard); err != nil {
+		return err
+	}
 	prev := app.State
 	if err := s.Store.SetAppState(ctx, app.ID, StateUpdating, ""); err != nil {
 		return err
@@ -1920,11 +1959,21 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		return restore(err)
 	}
 	progress(0.15, "Einstellungen werden geschrieben …")
+	snap := s.snapshot(app.ID)
+	revertProject := func() {
+		s.restore(app.ID, snap)
+		_ = s.Store.UpdateAppPorts(context.WithoutCancel(ctx), app.ID, app.Ports)
+	}
 	version, err := s.rebuild(ctx, a, app, dir)
 	if err != nil {
+		revertProject()
 		return restore(err)
 	}
 	if err := s.deploy(ctx, app.ID, "app.update", progress); err != nil {
+		var pe *pullError
+		if errors.As(err, &pe) {
+			revertProject()
+		}
 		return restore(err)
 	}
 	if err := s.Store.SetAppVersion(ctx, app.ID, version); err != nil {
@@ -1934,6 +1983,8 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		return err
 	}
 	progress(0.95, "Alte Images werden aufgeräumt …")
+	guard.completed(s, app.ID)
+	_ = os.Remove(s.recoveryFile(app.ID))
 	s.afterUpdate(ctx, app.ID)
 	return nil
 }

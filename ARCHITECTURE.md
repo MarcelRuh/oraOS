@@ -665,6 +665,27 @@ requirements: { memoryMB: 1024 }
   `apps.updates`), `PUT /apps/{id}/autoupdate` schaltet das automatische
   Update je App (nur Admins).
 
+**App- und VM-Sicherungen auf externen Zielen.** `GET /backup-targets`
+listet für Administratoren unterstützte Einhängungen unter `/mnt/` und
+`/media/` auf. `internal/backupdest` bindet die Zielkennung in `folder` an
+Pfad, Dateisystemtyp und UUID bzw. Quelle. Bei jedem Öffnen prüft es am
+Deskriptor die Mount-ID und öffnet `oraos-backups` ohne Links oder Wechsel
+des Dateisystems. Ein fehlendes Ziel hat keinen lokalen Ersatz.
+
+**Update-Schutz.** `protectUpdates` im App-Sicherungsplan ist optional
+und unabhängig vom Zeitplan. Vor dem Update ermittelt `internal/apps`
+unter der App-Sperre die Image-Digests der tatsächlich installierten
+Container. Fehlt ein Digest oder schlägt die Sicherung fehl, entfällt
+das Update. Für `*.update.tar.gz` gilt eine getrennte Aufbewahrung von
+drei Archiven je App und Ziel. Erst nach Erfolg wird gekürzt, wobei
+der jüngste abweichende Image-Stand erhalten bleibt. Ein lokal gespeicherter
+Prüfwert bindet die frühere Katalogvorlage an die App, ihre Einstellungen
+und ihren Speicherort. Auch bei einer Übereinstimmung gelten die aktuellen
+Freigaben für Geräte, Mounts und Netzwerk. Bei der Wiederherstellung setzt eine
+temporäre zweite Compose-Datei die gespeicherten Digests ausschließlich
+für die geprüften Dienste und Repositorys. Der Tag bleibt für spätere
+Updates erhalten. Automatische Updates der App werden deaktiviert.
+
 ### 10.2 Installation
 
 1. Prüfen: Pool vorhanden, genug RAM, Ports frei (eigene Apps aus der

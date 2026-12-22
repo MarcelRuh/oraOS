@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"oraos/internal/plans"
+	"oraos/internal/store"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
 )
@@ -416,6 +417,16 @@ func (s *Service) checkApp(ctx context.Context, id string, prev AppUpdate, versi
 	if err != nil {
 		return keep, 0, 0
 	}
+	// Nach einer Rücksetzung zeigt das lokale Tag noch auf das neue Image.
+	// Bei fest gestarteten Containern deshalb den Digest des Containers prüfen.
+	pinned := map[string]string{}
+	if entries, err := s.projectEntries(ctx, id); err == nil {
+		for _, e := range entries {
+			if matchesRepo(images[e.Service], e.Image) {
+				pinned[e.Service] = e.Image
+			}
+		}
+	}
 	var r AppUpdate
 	reg := s.registry()
 	refs := map[string]bool{}
@@ -431,7 +442,11 @@ func (s *Service) checkApp(ctx context.Context, id string, prev AppUpdate, versi
 		if !ok {
 			continue // fest per Digest oder unbekannt
 		}
-		li, err := s.inspectImage(ctx, ref)
+		localRef := ref
+		if pin := pinned[svcName]; pin != "" {
+			localRef = pin
+		}
+		li, err := s.inspectImage(ctx, localRef)
 		if err != nil {
 			continue // noch nicht geladen
 		}
@@ -803,6 +818,11 @@ func (u *UpdateChecker) runAuto(ctx context.Context, ids []string) {
 		if s.isBusy(id) {
 			continue
 		}
+		// Während frühere Updates liefen, kann diese App aus einer
+		// Schutzsicherung wiederhergestellt und die Automatik beendet worden sein.
+		if _, enabled := s.appUpdate(ctx, id); !enabled {
+			continue
+		}
 		job, err := s.Action(ctx, SystemActor, id, "update")
 		if err != nil {
 			s.log().Warn("Automatisches App-Update nicht gestartet", "app", id, "err", err)
@@ -813,7 +833,9 @@ func (u *UpdateChecker) runAuto(ctx context.Context, ids []string) {
 			continue
 		}
 		u.wait(ctx, id, job.ID)
-		if a, err := s.Store.AppByID(ctx, id); err == nil && a.State == StateError && u.Notify != nil {
+		if j, err := s.Store.JobByID(ctx, job.ID); err == nil && j.State == store.JobFailed && u.Notify != nil {
+			u.Notify.Notify(context.WithoutCancel(ctx), "warning", "Automatisches App-Update fehlgeschlagen", "Das automatische Update von "+id+" hat nicht geklappt. "+j.Error, "apps")
+		} else if a, err := s.Store.AppByID(ctx, id); err == nil && a.State == StateError && u.Notify != nil {
 			u.Notify.Notify(context.WithoutCancel(ctx), "warning", "Automatisches App-Update fehlgeschlagen",
 				"Das automatische Update von "+a.Name+" hat nicht geklappt. Details stehen bei der App.", "apps")
 		}

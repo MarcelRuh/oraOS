@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/backupdest"
 	"oraos/internal/plans"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
@@ -62,6 +63,9 @@ func within(parent, path string) bool {
 
 // BackupFolder übersetzt einen Ordner aus „Dateien“ in den Pfad auf dem Rechner.
 func (s *Service) BackupFolder(ctx context.Context, folder string, create bool) (string, error) {
+	if backupdest.External(folder) {
+		return backupdest.Check(folder, create)
+	}
 	if !strings.HasPrefix(folder, "/") {
 		return "", svc.Bad("invalid_target", "Bitte einen Ordner aus „Dateien“ wählen.")
 	}
@@ -186,7 +190,7 @@ func (w *spaceWriter) Write(p []byte) (int, error) {
 
 func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, unchanged func() error) (BackupFile, error) {
 	var none BackupFile
-	root, err := os.OpenRoot(dest)
+	root, err := backupdest.Open(dest, true)
 	if err != nil {
 		return none, svc.Bad("invalid_target", "Den Zielordner gibt es nicht (mehr).")
 	}
@@ -280,7 +284,7 @@ func publish(sub *os.Root, dfd int, part, name string) (string, error) {
 		}
 		final += ".vm.tar.gz"
 		err := unix.Renameat2(dfd, part, dfd, final, unix.RENAME_NOREPLACE)
-		if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
+		if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) {
 			// Manche Dateisysteme (z. B. Netzlaufwerke) kennen NOREPLACE nicht.
 			if _, e := sub.Lstat(final); e == nil {
 				err = unix.EEXIST
@@ -360,7 +364,7 @@ func findBackups(root *os.Root, id string) ([]foundBackup, error) {
 // ListBackups liest aus jeder Sicherung nur das Manifest, neueste zuerst.
 func (s *Service) ListBackups(ctx context.Context, dir string) ([]BackupInfo, error) {
 	list := []BackupInfo{}
-	root, err := os.OpenRoot(dir)
+	root, err := backupdest.Open(dir, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return list, nil // entsteht mit der ersten Sicherung
 	} else if err != nil {
@@ -445,7 +449,7 @@ func pick(dir, file string) (root *os.Root, f *os.File, id, name string, err err
 	if m := backupName.FindStringSubmatch(name); m == nil || m[1] != id {
 		return nil, nil, "", "", svc.Bad("invalid_backup", "Diese Sicherung gibt es nicht.")
 	}
-	root, err = os.OpenRoot(dir)
+	root, err = backupdest.Open(dir, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, "", "", svc.NotFound("backup_not_found", "Den Ordner mit den Sicherungen gibt es nicht (mehr).")
 	}
@@ -490,7 +494,7 @@ func (s *Service) PruneBackups(dir, latest string, keep int) error {
 	if _, err := sysexec.VMUnit(id); err != nil || keep < 1 {
 		return svc.Bad("invalid_input", "Ungültige Aufbewahrung.")
 	}
-	root, err := os.OpenRoot(dir)
+	root, err := backupdest.Open(dir, false)
 	if err != nil {
 		return err
 	}
