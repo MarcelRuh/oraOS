@@ -1,7 +1,7 @@
 // Verfolgt einen Hintergrund-Auftrag (Live über WebSocket, sonst Abfrage).
 import { useEffect, useState } from 'react'
 import { api, enc, type S } from '../api/client'
-import { useEvents } from '../lib/events'
+import { onEvent, useEvents } from '../lib/events'
 import { useInterval } from '../lib/useApi'
 import { useT } from '../lib/prefs'
 import { Alert, cx, Spinner } from './ui'
@@ -11,33 +11,41 @@ type JobLite = Pick<S['Job'], 'id' | 'state' | 'progress' | 'message' | 'error'>
 
 export function useJob(jobId: string | undefined, initial?: JobLite) {
   const [job, setJob] = useState<JobLite | undefined>(initial)
-  useEvents(['job'], (m) => {
-    const j = m.data as JobLite | undefined
-    if (j && j.id === jobId) setJob(j)
-  })
-  const poll = async () => {
-    if (!jobId) return
-    try {
-      setJob(await api.get<S['Job']>('/jobs/' + enc(jobId)))
-    } catch {
-      // nächster Versuch beim nächsten Takt
-    }
-  }
-  useInterval(() => {
-    if (jobId && (!job || job.state === 'running')) void poll()
-  }, 2500)
+  const current = job?.id === jobId ? job : initial?.id === jobId ? initial : undefined
+  const finished = !!current && current.state !== 'running'
   useEffect(() => {
-    if (!jobId) return
-    let live = true
-    api
-      .get<S['Job']>('/jobs/' + enc(jobId))
-      .then((j) => live && setJob(j))
-      .catch(() => {})
-    return () => {
-      live = false
+    if (!jobId || finished) return
+    let request: AbortController | undefined
+    const poll = async () => {
+      if (request) return
+      const controller = new AbortController()
+      request = controller
+      try {
+        const update = await api.get<S['Job']>('/jobs/' + enc(jobId), controller.signal)
+        if (!controller.signal.aborted) setJob(update)
+      } catch {
+        // Nächster Versuch beim nächsten Takt.
+      } finally {
+        request = undefined
+      }
     }
-  }, [jobId])
-  return job
+    const unsubscribe = onEvent(['job'], (m) => {
+      const update = m.data as JobLite | undefined
+      if (update?.id !== jobId) return
+      request?.abort()
+      setJob(update)
+    })
+    void poll()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void poll()
+    }, 2500)
+    return () => {
+      window.clearInterval(timer)
+      unsubscribe()
+      request?.abort()
+    }
+  }, [jobId, finished])
+  return current
 }
 
 // Verständlicher Name für einen Befehl aus der Vorschau (wie progressText im Backend).

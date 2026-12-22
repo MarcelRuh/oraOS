@@ -63,11 +63,12 @@ export function SetupPage({ onDone }: { onDone: (s: S['Session']) => void }) {
   const [error, setError] = useState('')
 
   const mismatch = pw2 !== '' && pw !== pw2
-  const short = pw !== '' && pw.length < 10
+  const tooShort = [...pw].length < 10
+  const short = pw !== '' && tooShort
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (pw !== pw2 || pw.length < 10) return
+    if (pw !== pw2 || tooShort) return
     setBusy(true)
     setError('')
     try {
@@ -120,7 +121,7 @@ export function SetupPage({ onDone }: { onDone: (s: S['Session']) => void }) {
           required
         />
         <ErrorText error={error} />
-        <Button type="submit" variant="primary" className="w-full" busy={busy} disabled={!code || !name || pw.length < 10 || pw !== pw2}>
+        <Button type="submit" variant="primary" className="w-full" busy={busy} disabled={!code || !name || tooShort || pw !== pw2}>
           {t('Konto anlegen', 'Create account')}
         </Button>
       </form>

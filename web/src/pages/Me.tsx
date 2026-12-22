@@ -15,9 +15,11 @@ export function MePage() {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState(false)
 
+  const tooShort = [...pw].length < 10
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (pw.length < 10 || pw !== pw2) return
+    if (tooShort || pw !== pw2) return
     setBusy(true)
     setErr('')
     setOk(false)
@@ -51,7 +53,7 @@ export function MePage() {
               autoComplete="new-password"
               required
               hint={t('Mindestens 10 Zeichen. Gilt auch für den Zugriff auf Freigaben.', 'At least 10 characters. Also used for accessing shares.')}
-              error={pw && pw.length < 10 ? t('Noch zu kurz.', 'Too short.') : undefined}
+              error={pw && tooShort ? t('Noch zu kurz.', 'Too short.') : undefined}
               value={pw}
               onChange={(e) => setPw(e.target.value)}
             />
@@ -66,7 +68,7 @@ export function MePage() {
             />
             {ok && <Alert tone="ok">{t('Passwort geändert. Andere Anmeldungen wurden abgemeldet.', 'Password changed. Other sessions were signed out.')}</Alert>}
             <ErrorText error={err} />
-            <Button type="submit" variant="primary" busy={busy} disabled={!cur || pw.length < 10 || pw !== pw2}>
+            <Button type="submit" variant="primary" busy={busy} disabled={!cur || tooShort || pw !== pw2}>
               {t('Passwort ändern', 'Change password')}
             </Button>
           </form>

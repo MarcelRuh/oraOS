@@ -37,6 +37,8 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
       // Auswahl verwerfen, wenn die Platte fehlt oder nicht mehr geeignet ist.
       setDisk((cur) => (cur ? (l.disks.find((d) => d.byId === cur.byId && d.eligible) ?? null) : null))
     } catch (e) {
+      setList(null)
+      setDisk(null)
       setListErr(e)
     } finally {
       setScanning(false)
@@ -45,7 +47,10 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
 
   function go(n: number) {
     if (n === 1 && !list && !scanning) void scan()
-    if (n !== 3) setStartErr(null)
+    if (n !== 3) {
+      setStartErr(null)
+      setConfirm('')
+    }
     setStep(n)
   }
 
@@ -180,7 +185,7 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
               <Button icon="refresh" onClick={() => void scan()} busy={scanning}>
                 {t('Neu suchen', 'Rescan')}
               </Button>
-              <Button variant="primary" icon="chevron" disabled={!disk} onClick={() => go(2)}>
+              <Button variant="primary" icon="chevron" disabled={!disk || scanning} onClick={() => go(2)}>
                 {t('Weiter', 'Next')}
               </Button>
             </div>
@@ -477,7 +482,7 @@ function DiskChooser({
                     : 'bg-stone-900/[0.03] ring-stone-900/10 hover:ring-stone-900/25 dark:bg-white/[0.03] dark:ring-white/[0.08] dark:hover:ring-white/20',
                 )}
               >
-                <input type="radio" name="disk" className="sr-only" checked={on} disabled={!d.eligible} onChange={() => onSelect(d)} />
+                <input type="radio" name="disk" className="sr-only" checked={on} disabled={!d.eligible || scanning} onChange={() => onSelect(d)} />
                 <span
                   className={cx(
                     'mt-0.5 grid size-10 shrink-0 place-items-center rounded-md ring-1',

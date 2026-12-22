@@ -145,8 +145,15 @@ func TestShareLifecycle(t *testing.T) {
 			t.Errorf("Konfiguration ohne %q:\n%s", want, conf)
 		}
 	}
-	if strings.Count(conf, "valid users") != 1 {
-		t.Errorf("„Alle“ und Gast dürfen keine valid users haben:\n%s", conf)
+	// „Alle“ bekommt eine feste Liste (nur aktive oraOS-Konten), Gast keine.
+	if strings.Count(conf, "valid users") != 2 {
+		t.Errorf("valid users falsch:\n%s", conf)
+	}
+	if tmSec := section(conf, "Time Machine"); !strings.Contains(tmSec, "valid users = anna ben carl\n") {
+		t.Errorf("„Alle“ ohne feste Liste:\n%s", tmSec)
+	}
+	if gastSec := section(conf, "Gast"); gastSec == "" || strings.Contains(gastSec, "valid users") {
+		t.Errorf("Gast-Freigabe mit valid users:\n%s", gastSec)
 	}
 	reloads := 0
 	for _, c := range e.fs.Calls() {
@@ -198,11 +205,31 @@ func TestShareLifecycle(t *testing.T) {
 func TestRenderSkipsDisabled(t *testing.T) {
 	users := []store.User{{ID: 1, Name: "anna", Role: store.RoleAdmin}, {ID: 2, Name: "ben", Role: store.RoleUser, Disabled: true}}
 	out := string(render([]store.Share{{Name: "A", Dataset: "tank/a", Access: []store.ShareAccess{{Kind: "user", ID: 2, Level: "write"}}},
-		{Name: "B", Dataset: "tank/b"}}, users, nil, map[string]string{"tank/a": "/tank/a"}))
+		{Name: "B", Dataset: "tank/b"},
+		{Name: "C", Dataset: "tank/c", Access: []store.ShareAccess{{Kind: "everyone", Level: "read"}}}},
+		users, nil, map[string]string{"tank/a": "/tank/a", "tank/c": "/tank/c"}))
 	if strings.Contains(out, "ben") {
 		t.Errorf("gesperrtes Konto in der Konfiguration:\n%s", out)
+	}
+	// „Alle“ darf ein gesperrtes Konto nicht über fehlendes valid users
+	// hereinlassen (falls smbpasswd -d gescheitert ist).
+	if c := section(out, "C"); !strings.Contains(c, "valid users = anna\n") {
+		t.Errorf("„Alle“ ohne feste Liste:\n%s", c)
 	}
 	if !strings.Contains(out, "# B: Ordner tank/b ist nicht verfügbar") {
 		t.Errorf("nicht eingehängter Ordner nicht übersprungen:\n%s", out)
 	}
+}
+
+// section liefert den Abschnitt [name] einer Samba-Konfiguration (oder "").
+func section(conf, name string) string {
+	i := strings.Index(conf, "\n["+name+"]\n")
+	if i < 0 {
+		return ""
+	}
+	rest := conf[i+1:]
+	if j := strings.Index(rest[1:], "\n["); j >= 0 {
+		return rest[:j+1]
+	}
+	return rest
 }

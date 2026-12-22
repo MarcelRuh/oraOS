@@ -17,6 +17,9 @@ export function InstallerApp() {
   const [error, setError] = useState<unknown>(null)
   const [needLogin, setNeedLogin] = useState(false)
 
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState<unknown>(null)
+
   const load = useCallback(async () => {
     setError(null)
     try {
@@ -66,9 +69,16 @@ export function InstallerApp() {
       <Button
         variant="ghost"
         icon="logout"
+        aria-label={t('Abmelden', 'Sign out')}
         className="glass h-10"
+        busy={loggingOut}
         onClick={() => {
-          void install.logout().finally(() => setNeedLogin(true))
+          setLoggingOut(true)
+          setLogoutError(null)
+          void install.logout().then(() => {
+            setStatus(null)
+            setNeedLogin(true)
+          }).catch(setLogoutError).finally(() => setLoggingOut(false))
         }}
       >
         <span className="hidden sm:inline">{t('Abmelden', 'Sign out')}</span>
@@ -77,6 +87,7 @@ export function InstallerApp() {
 
   return (
     <Frame version={info.version} actions={logout}>
+      {logoutError != null && !needLogin && <Alert tone="crit">{installErrorText(logoutError, t)}</Alert>}
       {needLogin ? (
         <CodeLogin onDone={() => void load()} />
       ) : errorText ? (

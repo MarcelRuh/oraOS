@@ -119,6 +119,8 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
   const [access, setAccess] = useState<Access[]>(share?.access ?? [{ kind: 'everyone', level: 'write' }])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const loadError = ds.error || users.error || groups.error
+  const ready = ds.data && users.data && groups.data && !loadError
   const chosen = dataset || datasets[0]?.name || ''
   const nameOk = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,47}$/.test(name)
 
@@ -158,17 +160,25 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
       open
       wide
       onClose={onClose}
+      closeDisabled={busy}
       title={share ? t(`„${share.name}“ bearbeiten`, `Edit “${share.name}”`) : t('Netzlaufwerk anlegen', 'Create network drive')}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-          <Button variant="primary" busy={busy} disabled={!nameOk || !chosen} onClick={() => void save()}>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button variant="primary" busy={busy} disabled={!ready || !nameOk || !datasets.some((d) => d.name === chosen)} onClick={() => void save()}>
             {t('Speichern', 'Save')}
           </Button>
         </>
       }
     >
-      {ds.loading ? (
+      {loadError ? (
+        <Alert tone="crit">
+          <p>{loadError}</p>
+          <Button icon="refresh" onClick={() => { void ds.reload(); void users.reload(); void groups.reload() }}>
+            {t('Erneut versuchen', 'Try again')}
+          </Button>
+        </Alert>
+      ) : !ready ? (
         <Loading />
       ) : datasets.length === 0 ? (
         <Alert tone="info">{t('Es gibt noch keinen Ordner. Lege zuerst unter „Speicher → Ordner“ einen an.', 'There is no folder yet. Create one under “Storage → Folders” first.')}</Alert>
@@ -192,6 +202,7 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
                   if (!name) setName(e.target.value.split('/').pop() ?? '')
                 }}
               >
+                {chosen && !datasets.some((d) => d.name === chosen) && <option value={chosen} disabled>{t(`${chosen} (nicht verfügbar)`, `${chosen} (unavailable)`)}</option>}
                 {datasets.map((d) => (
                   <option key={d.name} value={d.name}>
                     {d.name}
@@ -275,10 +286,11 @@ function DeleteShare({ share, onClose, onDone }: { share: S['Share']; onClose: (
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={t(`„${share.name}“ entfernen?`, `Remove “${share.name}”?`)}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="danger" busy={busy} onClick={() => void run()}>
             {t('Entfernen', 'Remove')}
           </Button>

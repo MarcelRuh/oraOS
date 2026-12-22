@@ -123,7 +123,7 @@ function UserModal({ user, groups, self, onClose, onSaved }: { user: S['Account'
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const nameOk = user !== null || nameRe.test(name)
-  const pwOk = user ? password === '' || password.length >= 10 : password.length >= 10
+  const pwOk = (user && password === '') || [...password].length >= 10
 
   const save = async () => {
     setBusy(true)
@@ -148,10 +148,11 @@ function UserModal({ user, groups, self, onClose, onSaved }: { user: S['Account'
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={user ? t(`„${user.name}“ bearbeiten`, `Edit “${user.name}”`) : t('Benutzer anlegen', 'Add user')}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="primary" busy={busy} disabled={!nameOk || !pwOk} onClick={() => void save()}>
             {t('Speichern', 'Save')}
           </Button>
@@ -263,10 +264,11 @@ function GroupModal({ group, users, onClose, onSaved }: { group: S['Group'] | nu
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={group ? t(`Gruppe „${group.name}“`, `Group “${group.name}”`) : t('Gruppe anlegen', 'Add group')}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="primary" busy={busy} disabled={!ok} onClick={() => void save()}>
             {t('Speichern', 'Save')}
           </Button>
@@ -323,10 +325,11 @@ export function ConfirmDelete({ title, text, path, onClose, onDone }: { title: s
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={title}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="danger" busy={busy} onClick={() => void run()}>
             {t('Löschen', 'Delete')}
           </Button>

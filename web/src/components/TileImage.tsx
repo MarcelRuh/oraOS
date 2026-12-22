@@ -16,25 +16,31 @@ export function TileImageModal({ target, onClose }: { target: TileImageTarget | 
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const selection = useRef(0)
   const current = target ? icons[target.key] : undefined
   const shown = preview ?? current ?? target?.fallback
   const close = () => {
     if (busy) return
+    selection.current++
     setPreview(null)
     setErr('')
     onClose()
   }
   const pick = async (f: File | undefined) => {
     if (!f) return
+    const id = ++selection.current
+    setPreview(null)
     setErr('')
     try {
-      setPreview(await prepareIcon(f))
+      const img = await prepareIcon(f)
+      if (id === selection.current) setPreview(img)
     } catch (e) {
-      setErr(errorText(e))
+      if (id === selection.current) setErr(errorText(e))
     }
   }
   const save = async (img: string | null) => {
     if (!target) return
+    selection.current++
     setBusy(true)
     setErr('')
     try {
@@ -51,6 +57,7 @@ export function TileImageModal({ target, onClose }: { target: TileImageTarget | 
   return (
     <Modal
       open={!!target}
+      closeDisabled={busy}
       onClose={close}
       title={t(`Bild für „${target?.name ?? ''}“`, `Image for “${target?.name ?? ''}”`)}
       footer={

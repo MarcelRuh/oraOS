@@ -61,7 +61,7 @@ export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => voi
           }}
           t={t}
         />
-        <BackupList s={s} list={list.data?.backups} loading={list.loading} error={list.error} reload={() => void list.reload()} onChanged={onChanged} t={t} lang={lang} />
+        <BackupList key={s.folder} s={s} list={list.data?.backups} loading={list.loading} error={list.error} reload={() => void list.reload()} onChanged={onChanged} t={t} lang={lang} />
       </div>
       <div className="min-w-0 space-y-6">
         <Status s={s} t={t} lang={lang} />
@@ -449,6 +449,7 @@ function RestoreModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={t(`${b.name} wiederherstellen`, `Restore ${b.name}`)}
       footer={
         job ? (
@@ -457,7 +458,7 @@ function RestoreModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder
           </Button>
         ) : (
           <>
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" disabled={busy} onClick={onClose}>
               {t('Abbrechen', 'Cancel')}
             </Button>
             <Button variant="primary" icon="undo" busy={busy} onClick={() => void start()}>
@@ -511,10 +512,11 @@ function DeleteModal({ b, folder, onClose, onDone, t, lang }: { b: Info; folder:
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={t('Sicherung löschen?', 'Delete backup?')}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             {t('Abbrechen', 'Cancel')}
           </Button>
           <Button variant="danger" icon="trash" busy={busy} onClick={() => void del()}>

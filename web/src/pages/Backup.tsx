@@ -7,7 +7,7 @@ import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
-import { Alert, Button, Card, ErrorText, Field, Input, Loading, PageHeader, Tabs, TextField } from '../components/ui'
+import { Alert, Button, Card, ErrorText, Field, Input, Loading, Modal, PageHeader, Tabs, TextField } from '../components/ui'
 import { Backups } from './apps/Backups'
 
 type Tab = 'apps' | 'settings'
@@ -56,9 +56,10 @@ function SettingsBackup() {
 
   const [file, setFile] = useState<File | null>(null)
   const [rpass, setRpass] = useState('')
+  const [confirmRestore, setConfirmRestore] = useState(false)
   const [rbusy, setRbusy] = useState(false)
   const [rerr, setRerr] = useState('')
-  const [restored, setRestored] = useState<{ createdAt: string; hostname: string; version: string; apps: string[] } | null>(null)
+  const [restored, setRestored] = useState<{ createdAt: string; hostname: string; version: string; apps: string[] | null } | null>(null)
 
   const download = async () => {
     setBusy(true)
@@ -96,12 +97,13 @@ function SettingsBackup() {
       fd.append('file', file)
       fd.append('passphrase', rpass)
       const r = await api.raw('POST', '/system/restore', fd)
-      setRestored((await r.json()) as { createdAt: string; hostname: string; version: string; apps: string[] })
+      setRestored((await r.json()) as { createdAt: string; hostname: string; version: string; apps: string[] | null })
       setRpass('')
     } catch (e) {
       setRerr(errorText(e))
     } finally {
       setRbusy(false)
+      setConfirmRestore(false)
     }
   }
 
@@ -127,7 +129,7 @@ function SettingsBackup() {
             <p>
               {t(`Gerät „${restored.hostname}“, Version ${restored.version}, erstellt ${dateTime(restored.createdAt, lang)}.`, `Device “${restored.hostname}”, version ${restored.version}, created ${dateTime(restored.createdAt, lang)}.`)}
             </p>
-            {restored.apps.length > 0 && <p>{t('Apps:', 'Apps:')} {restored.apps.join(', ')}</p>}
+            {restored.apps && restored.apps.length > 0 && <p>{t('Apps:', 'Apps:')} {restored.apps.join(', ')}</p>}
             <p className="mt-2">{t('oraOS startet jetzt neu und übernimmt die Einstellungen. Melde dich danach mit den Zugangsdaten aus der Sicherung an.', 'oraOS now restarts and applies the settings. Afterwards sign in with the credentials from the backup.')}</p>
           </Alert>
         ) : (
@@ -138,12 +140,21 @@ function SettingsBackup() {
             </Field>
             <TextField label={t('Passwort der Sicherung', 'Backup password')} type="password" autoComplete="off" value={rpass} onChange={(e) => setRpass(e.target.value)} />
             <ErrorText error={rerr} />
-            <Button variant="danger" icon="upload" busy={rbusy} disabled={!file || rpass === ''} onClick={() => void restore()}>
+            <Button variant="danger" icon="upload" busy={rbusy} disabled={!file || rpass === ''} onClick={() => setConfirmRestore(true)}>
               {t('Wiederherstellen', 'Restore')}
             </Button>
           </div>
         )}
       </Card>
+      {file && (
+        <Modal open={confirmRestore} closeDisabled={rbusy} onClose={() => setConfirmRestore(false)} title={t('Einstellungen ersetzen?', 'Replace settings?')}
+          footer={<>
+            <Button disabled={rbusy} onClick={() => setConfirmRestore(false)}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button variant="danger" busy={rbusy} onClick={() => void restore()}>{t('Einstellungen ersetzen', 'Replace settings')}</Button>
+          </>}>
+          <p>{t(`„${file.name}“ ersetzt die aktuellen Konten, Freigaben und Einstellungen. Danach startet der oraOS-Dienst neu.`, `“${file.name}” replaces the current accounts, shares and settings. The oraOS service then restarts.`)}</p>
+        </Modal>
+      )}
     </div>
   )
 }

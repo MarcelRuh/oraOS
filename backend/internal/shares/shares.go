@@ -469,13 +469,11 @@ func render(all []store.Share, users []store.User, groups []store.Group, mounts 
 			continue
 		}
 		readers, writers := set(admins), set(admins)
-		open := false
 		for _, ac := range sh.Access {
 			var names []string
 			switch ac.Kind {
 			case "everyone":
 				names = everyone
-				open = true
 			case "user":
 				if u, ok := byID[ac.ID]; ok && !u.Disabled {
 					names = []string{u.Name}
@@ -498,9 +496,12 @@ func render(all []store.Share, users []store.User, groups []store.Group, mounts 
 		b.WriteString("   browseable = yes\n   read only = yes\n")
 		fmt.Fprintf(&b, "   force user = %s\n   force group = %s\n", ShareUser, ShareUser)
 		b.WriteString("   create mask = 0660\n   force create mode = 0660\n   directory mask = 2770\n   force directory mode = 2770\n")
+		// Auch „Alle“ bekommt eine feste Liste: Sonst käme jedes Samba-Konto
+		// hinein – auch ein gesperrtes oder gelöschtes, falls smbpasswd -d/-x
+		// gescheitert ist, oder eines, das nicht von oraOS stammt.
 		if sh.Guest {
 			b.WriteString("   guest ok = yes\n")
-		} else if !open {
+		} else {
 			fmt.Fprintf(&b, "   valid users = %s\n", list(readers))
 		}
 		if len(writers) > 0 {

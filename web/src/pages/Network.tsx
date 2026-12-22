@@ -2,7 +2,7 @@
 // Frist bestätigt werden – sonst stellt oraOS die alte Einstellung wieder her.
 // NetworkConfirmPage ist die öffentliche Seite /network-confirm#<Code>, die unter
 // der neuen Adresse geöffnet wird (dort gibt es noch keine Anmeldung).
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
@@ -597,10 +597,19 @@ function PendingCard({ view, lost }: { view: View; lost: boolean }) {
 
 export function NetworkConfirmPage() {
   const { t } = usePrefs()
-  const [token] = useState(() => decodeURIComponent(location.hash.slice(1)))
+  const [token] = useState(() => {
+    try {
+      return decodeURIComponent(location.hash.slice(1))
+    } catch {
+      return ''
+    }
+  })
+  const pending = useRef(false)
   const [state, setState] = useState<'busy' | 'ok' | 'err'>(token ? 'busy' : 'err')
-  const [msg, setMsg] = useState(token ? '' : t('Im Link fehlt der Bestätigungscode.', 'The link is missing the confirmation code.'))
+  const [msg, setMsg] = useState(token ? '' : t('Der Link enthält keinen gültigen Bestätigungscode.', 'The link has no valid confirmation code.'))
   const run = async () => {
+    if (pending.current) return
+    pending.current = true
     setState('busy')
     try {
       await confirmNetwork(token)
@@ -608,6 +617,8 @@ export function NetworkConfirmPage() {
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e))
       setState('err')
+    } finally {
+      pending.current = false
     }
   }
   useEffect(() => {

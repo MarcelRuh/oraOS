@@ -86,7 +86,7 @@ function Channels() {
                 <p className="text-sm break-all text-stone-500">{c.kind === 'email' ? c.config.to : c.kind === 'ntfy' ? `${c.config.server}/${c.config.topic}` : c.config.chatId}</p>
                 {c.lastError && <Alert tone="warn">{c.lastError}</Alert>}
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" icon="play" busy={testing === c.id} onClick={() => void test(c)}>
+                  <Button size="sm" icon="play" busy={testing === c.id} disabled={testing !== 0} onClick={() => void test(c)}>
                     {t('Test senden', 'Send test')}
                   </Button>
                   <Button size="sm" icon="edit" onClick={() => setEdit(c)}>
