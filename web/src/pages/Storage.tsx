@@ -1,13 +1,16 @@
 // Speicher: Pools anlegen/prüfen/erweitern, Ordner, Schnappschüsse, Zeitpläne.
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { poolLayouts } from '../lib/poolLayouts'
 import { useApi } from '../lib/useApi'
+import type { RootsResponse } from '../lib/fileRoots'
+import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
+import { Capacity, FolderLink, StorageOverview, SystemStorage, TrashStorage } from '../components/StorageOverview'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, bytesToGb, dateTime, duration, gbToBytes, percent, rate } from '../lib/format'
 import { poolHealth, poolSpace } from '../lib/labels'
-import { Alert, Badge, Bar, Button, Card, cx, Details, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextField, Toggle } from '../components/ui'
+import { Alert, Badge, Bar, Button, Card, cx, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextField, Toggle } from '../components/ui'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
 import { DiskReview, PoolDiagram } from '../components/PoolWizard'
 import { RunningJobs } from '../components/JobProgress'
@@ -24,15 +27,12 @@ export function StoragePage() {
   const [tab, setTab] = useState<Tab>('pools')
   return (
     <>
-      <PageHeader
-        title={t('Speicher', 'Storage')}
-        subtitle={t('Hier fasst du Festplatten zu einem Speicher zusammen und legst Ordner und Sicherungspunkte an.', 'Combine disks into storage and manage folders and restore points.')}
-      />
+      <PageHeader title={t('Speicher', 'Storage')} />
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: 'pools', label: t('Speicher', 'Storage') },
+          { id: 'pools', label: t('Übersicht', 'Overview') },
           { id: 'folders', label: t('Ordner', 'Folders') },
           { id: 'snapshots', label: t('Sicherungspunkte', 'Restore points') },
           { id: 'schedules', label: t('Automatik', 'Automation') },
@@ -56,11 +56,14 @@ function PoolsTab() {
   const { t } = usePrefs()
   const pools = useApi<{ pools: S['Pool'][]; zfsAvailable: boolean }>('/pools')
   const inv = useApi<S['Inventory']>('/disks')
-  useEvents(['pool.changed', 'disks.changed', 'job'], (m) => {
+  const roots = useApi<RootsResponse>('/files/roots')
+  const system = roots.data?.roots.find((root) => root.kind === 'system')
+  useEvents(['pool.changed', 'disks.changed', 'job', 'ws.reconnected'], (m) => {
     if (m.type === 'job') {
       const j = m.data as { state?: string } | undefined
       if (j?.state === 'running') return
     }
+    if (m.type !== 'job') void roots.reload()
     void pools.reload()
     void inv.reload()
   })
@@ -94,45 +97,37 @@ function PoolsTab() {
   const reload = () => {
     void pools.reload()
     void inv.reload()
+    void roots.reload()
   }
 
-  if (pools.loading) return <Loading />
-  if (pools.error && !pools.data) return (
-    <Alert tone="crit">
-      <p>{pools.error}</p>
-      <Button size="sm" onClick={reload}>{t('Erneut versuchen', 'Try again')}</Button>
-    </Alert>
-  )
-  if (pools.data && !pools.data.zfsAvailable && inv.loading) return <Loading />
-  if (pools.data && !pools.data.zfsAvailable && inv.data?.container)
-    return (
-      <Alert tone="info" title={t('Speicherverwaltung im Container nicht möglich', 'Storage management is not possible in a container')}>
-        {t(
-          'oraOS läuft in einem Container und kann dort kein ZFS nutzen. Speicher, Ordner, Freigaben und Apps brauchen aber einen ZFS-Speicher. Für den vollen Umfang installiere oraOS direkt auf dem Gerät oder in einer virtuellen Maschine (VM) mit durchgereichten Festplatten.',
-          'oraOS is running in a container and cannot use ZFS there. Storage, folders, shares and apps need ZFS storage, though. For the full feature set, install oraOS directly on the device or in a virtual machine (VM) with passed-through disks.',
-        )}
-      </Alert>
-    )
-  if (pools.data && !pools.data.zfsAvailable)
-    return (
-      <Alert tone="warn" title={t('Speicherverwaltung nicht verfügbar', 'Storage management unavailable')}>
-        {t('Das Dateisystem ZFS ist auf diesem Gerät nicht installiert oder nicht geladen. Details stehen im Protokoll.', 'The ZFS file system is not installed or not loaded on this device. Details are in the log.')}
-      </Alert>
-    )
+  const unavailable = !pools.data?.zfsAvailable
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-stone-600 dark:text-stone-400">
-          {inv.error ? t('Freie Festplatten unbekannt.', 'Available disks unknown.') : inv.loading ? t('Festplatten werden geladen …', 'Loading disks …') : free.length === 1
-            ? t('1 freie Festplatte verfügbar.', '1 free disk available.')
-            : t(`${free.length} freie Festplatten verfügbar.`, `${free.length} free disks available.`)}
-        </p>
-        <Button variant="primary" icon="plus" onClick={() => { plan.setError(''); setCreationDisks(diskKey) }} disabled={!!inv.error || free.length === 0}>
-          {t('Speicher anlegen', 'Create storage')}
-        </Button>
-      </div>
+    <div className="space-y-3">
+      <StorageOverview disks={inv.error ? undefined : inv.data?.disks} freeCount={free.length} pools={list} />
+      {inv.loading && <Loading label={t('Laufwerke werden geladen …', 'Loading drives …')} />}
+      {system && <SystemStorage root={system} />}
+      {roots.error && (
+        <Alert tone="warn" title={t('Systemplatte und Ordner konnten nicht geladen werden.', 'Could not load the system disk and folders.')}>
+          <Button size="sm" onClick={() => void roots.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      )}
+      {pools.loading && <Loading label={t('Speicher werden geladen …', 'Loading pools …')} />}
+      {pools.data && unavailable && !inv.loading && (inv.data?.container ? (
+        <Alert tone="info" title={t('Speicherverwaltung im Container nicht möglich', 'Storage management is not possible in a container')}>
+          {t(
+            'oraOS läuft in einem Container und kann dort kein ZFS nutzen. Speicher, Ordner, Freigaben und Apps brauchen aber einen ZFS-Speicher. Für den vollen Umfang installiere oraOS direkt auf dem Gerät oder in einer virtuellen Maschine (VM) mit durchgereichten Festplatten.',
+            'oraOS is running in a container and cannot use ZFS there. Storage, folders, shares and apps need ZFS storage, though. For the full feature set, install oraOS directly on the device or in a virtual machine (VM) with passed-through disks.',
+          )}
+        </Alert>
+      ) : (
+        <Alert tone="warn" title={t('Speicherverwaltung nicht verfügbar', 'Storage management unavailable')}>
+          {t('Das Dateisystem ZFS ist auf diesem Gerät nicht installiert oder nicht geladen. Details stehen im Protokoll.', 'The ZFS file system is not installed or not loaded on this device. Details are in the log.')}
+        </Alert>
+      ))}
       <ErrorText error={plan.error} />
-      {pools.error && <Alert tone="warn" title={t('Die Speicherübersicht ist möglicherweise veraltet.', 'Storage information may be out of date.')}>
+      {pools.error && <Alert tone={pools.data ? 'warn' : 'crit'} title={pools.data
+        ? t('Die Speicherübersicht ist möglicherweise veraltet.', 'Storage information may be out of date.')
+        : t('Speicher konnten nicht geladen werden.', 'Could not load pools.')}>
         <p>{pools.error}</p>
         <Button size="sm" onClick={() => void reloadPools()}>{t('Erneut versuchen', 'Try again')}</Button>
       </Alert>}
@@ -141,24 +136,36 @@ function PoolsTab() {
         <Button size="sm" onClick={() => void inv.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
       </Alert>}
       <RunningJobs prefix="pool." />
-      {list.length === 0 && !inv.error && !inv.loading && (
+      {!unavailable && <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <h2 className="font-semibold">{t('Datenspeicher', 'Data pools')}</h2>
+        <Button size="sm" variant="primary" icon="plus" onClick={() => { plan.setError(''); setCreationDisks(diskKey) }} disabled={!!inv.error || free.length === 0}>
+          {t('Speicher anlegen', 'Create storage')}
+        </Button>
+      </div>}
+      {!unavailable && list.length === 0 && !inv.error && !inv.loading && (
         <Empty icon="storage" title={t('Noch kein Speicher angelegt', 'No storage yet')}>
           {free.length > 0
             ? t('Klicke auf „Speicher anlegen“ und wähle die Festplatten aus, die du nutzen möchtest.', 'Click “Create storage” and choose the disks you want to use.')
             : t('Baue eine freie Festplatte ein. Die Systemplatte kann nicht verwendet werden.', 'Install a free disk. The system disk cannot be used.')}
         </Empty>
       )}
-      {list.map((p) => (
-        <PoolCard
-          key={p.name}
-          pool={p}
-          freeCount={inv.error ? 0 : free.length}
-          onChanged={reload}
-          onExpand={() => { plan.setError(''); setExpandPool(p) }}
-          onReplace={() => { plan.setError(''); setReplacement({ name: p.name, key: replacementKey(p) }) }}
-          onDestroy={() => void plan.start(t(`Speicher „${p.name}“ löschen`, `Delete storage “${p.name}”`), { action: 'pool.destroy', poolDestroy: { pool: p.name } })}
-        />
-      ))}
+      {list.length > 0 && (
+        <div className="ora-panel @container divide-y divide-stone-200 rounded-lg dark:divide-ora-purple/20">
+          {list.map((p) => (
+            <PoolRow
+              key={p.name}
+              pool={p}
+              root={roots.data?.roots.find((r) => r.kind === 'pool' && r.name === p.name)}
+              freeCount={inv.error ? 0 : free.length}
+              onChanged={reload}
+              onExpand={() => { plan.setError(''); setExpandPool(p) }}
+              onReplace={() => { plan.setError(''); setReplacement({ name: p.name, key: replacementKey(p) }) }}
+              onDestroy={() => void plan.start(t(`Speicher „${p.name}“ löschen`, `Delete storage “${p.name}”`), { action: 'pool.destroy', poolDestroy: { pool: p.name } })}
+            />
+          ))}
+        </div>
+      )}
+      <TrashStorage />
       {creationDisks !== null && (
         <CreatePoolModal
           key={diskKey}
@@ -224,8 +231,9 @@ function scanText(s: S['PoolScan'], t: T, lang: 'de' | 'en'): string {
   return `${t('Letzte', 'Last')} ${what}: ${s.endedAt ? dateTime(s.endedAt, lang) : '–'} · ${err}`
 }
 
-function PoolCard({
+function PoolRow({
   pool,
+  root,
   freeCount,
   onChanged,
   onExpand,
@@ -233,6 +241,7 @@ function PoolCard({
   onDestroy,
 }: {
   pool: S['Pool']
+  root?: S['FileRoot']
   freeCount: number
   onChanged: () => void
   onExpand: () => void
@@ -241,7 +250,12 @@ function PoolCard({
 }) {
   const { t, lang } = usePrefs()
   const h = poolHealth(pool.health, t)
-  const space = poolSpace(pool)
+  const accessible = poolAccessible(pool)
+  const raw = !hasUsableSpace(pool)
+  const space = poolSpace(raw ? { ...pool, usableBytes: 0 } : pool)
+  const [open, setOpen] = useState(false)
+  const detailsId = useId()
+  const degraded = pool.health.toUpperCase() === 'DEGRADED'
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const scanning = pool.scan?.state === 'scanning'
@@ -261,84 +275,108 @@ function PoolCard({
     }
   }
 
+  const groups: [string, S['Vdev'][] | undefined][] = [
+    [t('Reserve', 'Spares'), pool.spares],
+    [t('Zwischenspeicher', 'Cache'), pool.cache],
+    [t('Protokoll', 'Log'), pool.logs],
+    [t('Spezial', 'Special'), pool.special],
+    [t('Deduplizierung', 'Deduplication'), pool.dedup],
+  ]
+  const detailsLabel = t(`Details zu „${pool.name}“`, `Details for “${pool.name}”`)
   return (
-    <Card
-      icon="storage"
-      title={
-        <span className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
-          {pool.name} <Badge tone={h.tone}>{h.text}</Badge>
-        </span>
-      }
-      actions={
-        <div className="flex flex-wrap gap-2">
-          {scrubbing ? (
-            <Button size="sm" icon="stop" busy={busy} onClick={() => void scrub(false)}>
-              {t('Prüfung stoppen', 'Stop check')}
-            </Button>
-          ) : (
-            <Button size="sm" icon="shield" busy={busy} disabled={scanning} onClick={() => void scrub(true)}>
-              {t('Jetzt prüfen', 'Check now')}
-            </Button>
-          )}
-          <Button size="sm" icon="plus" disabled={freeCount === 0} onClick={onExpand}>
-            {t('Erweitern', 'Expand')}
-          </Button>
-          <Button size="sm" icon="refresh" disabled={scanning && !scrubbing} onClick={onReplace}>
-            {pool.health.toUpperCase() === 'DEGRADED' ? t('Reparieren', 'Repair') : t('Platte tauschen', 'Replace disk')}
-          </Button>
-          <Button size="sm" variant="danger" icon="trash" onClick={onDestroy}>
-            {t('Löschen', 'Delete')}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-4">
-        <div>
-          <div className="mb-1 flex justify-between text-sm">
-            <span>
-              {bytes(space.used, lang)} {t('belegt', 'used')}
-            </span>
-            <span className="text-stone-500">
-              {bytes(space.free, lang)} {t('frei von', 'free of')} {bytes(space.size, lang)}
-            </span>
+    <article className="flex flex-col gap-3 px-4 py-3">
+      <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 @xl:grid-cols-[35%_minmax(0,1fr)_auto] @2xl:gap-x-5">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">{pool.name}</h3>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Badge tone={h.tone}>{h.text}</Badge>
+            <span className="text-xs text-stone-600 dark:text-stone-400">{poolLayoutLabel(pool.vdevs, t)}</span>
           </div>
-          <Bar value={pool.capacityPercent} label={t('Belegung', 'Usage')} />
         </div>
-        {pool.capacityPercent >= 80 && (
-          <Alert tone={pool.capacityPercent >= 90 ? 'crit' : 'warn'}>
-            {t('Der Speicher wird voll. Lösche alte Daten oder erweitere ihn, damit er schnell und sicher bleibt.', 'The storage is getting full. Delete old data or expand it to keep it fast and safe.')}
-          </Alert>
-        )}
-        {pool.health.toUpperCase() !== 'ONLINE' && (pool.status || pool.action) && (
-          <Alert tone={h.tone === 'crit' ? 'crit' : 'warn'} title={t('Was ist los?', 'What is wrong?')}>
-            {pool.status}
-            {pool.action && <span className="block">{pool.action}</span>}
-          </Alert>
-        )}
-        {pool.scan && (
-          <div className="space-y-1">
-            <p className="text-sm text-stone-600 dark:text-stone-400">{scanText(pool.scan, t, lang)}</p>
-            {pool.scan.state === 'scanning' && <progress className="bar" value={pool.scan.progress} max={1} aria-label={t('Fortschritt', 'Progress')} />}
+        <div className="col-span-2 row-start-2 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1">
+          {accessible
+            ? <Capacity space={space} raw={raw} />
+            : <span className="text-sm text-stone-600 dark:text-stone-400">{t('Nicht verfügbar', 'Unavailable')}</span>}
+        </div>
+        <div className="contents @xl:flex @xl:items-center @xl:justify-end @xl:gap-1">
+          {(degraded || (accessible && freeCount > 0)) && (
+            <div className="relative z-10 col-span-2 row-start-3 w-fit @2xl:mr-2">
+              {degraded ? (
+                <Button size="sm" icon="refresh" disabled={scanning && !scrubbing} onClick={onReplace}>
+                  {t('Reparieren', 'Repair')}
+                </Button>
+              ) : (
+                <Button size="sm" icon="plus" onClick={onExpand}>{t('Erweitern', 'Expand')}</Button>
+              )}
+            </div>
+          )}
+          <div className="col-start-2 row-start-1 flex items-center">
+            {accessible && root && <div className="relative z-10"><FolderLink root={root} /></div>}
+            <button type="button" className="flex size-11 cursor-pointer items-center justify-center rounded-md text-stone-600 before:absolute before:inset-0 hover:bg-ora-purple/10 dark:text-stone-300"
+              onClick={() => setOpen(!open)} title={detailsLabel} aria-label={detailsLabel} aria-expanded={open} aria-controls={detailsId}>
+              <Icon name="chevron" className={cx('size-5', open && 'rotate-90')} />
+            </button>
           </div>
-        )}
-        <ErrorText error={err} />
-        <Details summary={t('Aufbau und Festplatten', 'Layout and disks')}>
-          <VdevTree vdevs={pool.vdevs} />
-          {(pool.spares ?? []).length > 0 && (
-            <>
-              <p className="mt-3 text-xs font-semibold text-stone-500 uppercase">{t('Reserve', 'Spares')}</p>
-              <VdevTree vdevs={pool.spares ?? []} />
-            </>
-          )}
-          {(pool.cache ?? []).length > 0 && (
-            <>
-              <p className="mt-3 text-xs font-semibold text-stone-500 uppercase">{t('Zwischenspeicher', 'Cache')}</p>
-              <VdevTree vdevs={pool.cache ?? []} />
-            </>
-          )}
-        </Details>
+        </div>
       </div>
-    </Card>
+      {accessible && pool.capacityPercent >= 80 && (
+        <Alert tone={pool.capacityPercent >= 90 ? 'crit' : 'warn'}>
+          {t('Der Speicher wird voll. Lösche alte Daten oder erweitere ihn, damit er schnell und sicher bleibt.', 'The storage is getting full. Delete old data or expand it to keep it fast and safe.')}
+        </Alert>
+      )}
+      {pool.health.toUpperCase() !== 'ONLINE' && (pool.status || pool.action) && (
+        <Alert tone={h.tone === 'crit' ? 'crit' : 'warn'} title={t('Was ist los?', 'What is wrong?')}>
+          {pool.status}
+          {pool.action && <span className="block">{pool.action}</span>}
+        </Alert>
+      )}
+      {pool.scan && (open || scanning || pool.scan.errors > 0 || pool.scan.state === 'canceled') && (
+        <div className="space-y-1">
+          <p className="text-sm text-stone-600 dark:text-stone-400">{scanText(pool.scan, t, lang)}</p>
+          {pool.scan.state === 'scanning' && <progress className="bar" value={pool.scan.progress} max={1} aria-label={t('Fortschritt', 'Progress')} />}
+        </div>
+      )}
+      <ErrorText error={err} />
+      <div id={detailsId} hidden={!open}>
+        {open && <div className="space-y-3 border-t border-stone-200 pt-3 dark:border-ora-purple/20">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <h4 className="font-semibold">{t('Aufbau und Festplatten', 'Layout and disks')}</h4>
+            {accessible && space.size > 0 && <span>{raw && t('Brutto ', 'Raw ')}{bytes(space.used, lang)} {t('belegt', 'used')}</span>}
+          </div>
+          <div>
+            <VdevTree vdevs={pool.vdevs} />
+            {groups.map(([label, devices]) => !!devices?.length && (
+              <div key={label}>
+                <p className="mt-3 text-xs font-semibold text-stone-500 uppercase">{label}</p>
+                <VdevTree vdevs={devices} />
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {scrubbing ? (
+              <Button size="sm" icon="stop" busy={busy} onClick={() => void scrub(false)}>
+                {t('Prüfung stoppen', 'Stop check')}
+              </Button>
+            ) : (
+              <Button size="sm" icon="shield" busy={busy} disabled={scanning} onClick={() => void scrub(true)}>
+                {t('Jetzt prüfen', 'Check now')}
+              </Button>
+            )}
+            {degraded && freeCount > 0 && (
+              <Button size="sm" icon="plus" onClick={onExpand}>{t('Erweitern', 'Expand')}</Button>
+            )}
+            {!degraded && (
+              <Button size="sm" icon="refresh" disabled={scanning && !scrubbing} onClick={onReplace}>
+                {t('Platte tauschen', 'Replace disk')}
+              </Button>
+            )}
+            <Button size="sm" variant="danger" icon="trash" onClick={onDestroy}>
+              {t('Löschen', 'Delete')}
+            </Button>
+          </div>
+        </div>}
+      </div>
+    </article>
   )
 }
 
