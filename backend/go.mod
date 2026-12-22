@@ -2,7 +2,12 @@
 // wird er auf dessen Adresse umgestellt (z. B. github.com/<org>/oraos/backend).
 module oraos
 
-go 1.24.0
+// Mindestens 1.24.4: Ältere stürzen in os.Root bei Links auf „..“ ab.
+go 1.24.4
+
+// Damit baut die CI die ausgelieferten Pakete. Aktuell halten: Sicherheits-
+// korrekturen der Standardbibliothek kommen nur so auf die Geräte.
+toolchain go1.26.12
 
 require (
 	github.com/coder/websocket v1.8.13

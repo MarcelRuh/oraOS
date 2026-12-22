@@ -130,7 +130,7 @@ Speicherpools und `/var/lib/oraos` bleiben erhalten.
 
 ## Schnellstart für Entwickler
 
-Voraussetzungen: Go ≥ 1.24, Node.js ≥ 20 mit npm, `make`, optional `shellcheck`.
+Voraussetzungen: Go ≥ 1.24.4, Node.js ≥ 20 mit npm, `make`, optional `shellcheck`.
 
 ```sh
 make help      # alle Befehle anzeigen

@@ -155,7 +155,7 @@ EOF
 cmd_run() {
 	need qemu-system-x86_64 "apt install qemu-system-x86"
 	need qemu-img "apt install qemu-utils"
-	need go "Go ≥ 1.24"
+	need go "Go ≥ 1.24.4"
 	[ -f "$WORK/guest.raw" ] || die "kein Gast-Image – erst: $0 image"
 
 	local run="$WORK/last-run"
