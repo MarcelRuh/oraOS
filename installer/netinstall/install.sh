@@ -6,7 +6,7 @@
 # Was das Skript tut:
 #   1. prüft: root, Debian 13, amd64
 #   2. lädt das neueste oraos-Paket und die Prüfsummen aus den GitHub-Releases
-#      und vergleicht die SHA-256-Prüfsumme
+#      und prüft Ed25519-Signatur und SHA-256-Prüfsumme
 #   3. schaltet den Debian-Bereich „contrib“ frei und installiert ZFS
 #      (zfs-dkms baut das Kernelmodul passend zum laufenden Kernel)
 #   4. installiert oraOS mit Samba, Avahi, Docker und automatischen
@@ -211,9 +211,21 @@ main() {
 	# apt lädt lokale Pakete als Benutzer _apt – der muss sie lesen dürfen.
 	chmod 0755 "$tmp"
 
-	say "1/5 Lade oraOS und prüfe die Prüfsumme …"
+	say "1/5 Lade oraOS und prüfe Signatur und Prüfsumme …"
 	fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" ||
 		die "Konnte $base/SHA256SUMS nicht laden. Internetverbindung prüfen."
+
+	command -v openssl >/dev/null || die "Bitte installiere openssl zur Signaturprüfung."
+	fetch "$base/SHA256SUMS.sig" "$tmp/SHA256SUMS.sig" ||
+		die "Die Signatur des Updates fehlt."
+	cat >"$tmp/release.pub" <<'KEY'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAv6r9IG5IC22ljWVcRr/88o1Dr99UZWsgV4uAqIa0FDI=
+-----END PUBLIC KEY-----
+KEY
+	openssl pkeyutl -verify -pubin -inkey "$tmp/release.pub" -rawin \
+		-in "$tmp/SHA256SUMS" -sigfile "$tmp/SHA256SUMS.sig" >/dev/null ||
+		die "Ungültige Signatur der Prüfsummen. Abbruch, nichts installiert."
 
 	# Genau ein Paket mit erwartbarem Namen – keine Pfade, keine Sonderzeichen.
 	local line deb expected actual

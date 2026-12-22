@@ -1,8 +1,9 @@
 # installer – Installation
 
 - `netinstall/` – Installationsskript für ein vorhandenes Debian 13 „Trixie“ (amd64)
-  - `install.sh` – lädt `SHA256SUMS` und `oraos_*_amd64.deb` aus dem neuesten
-    GitHub-Release, prüft die Prüfsumme und installiert das Paket mit `apt`.
+  - `install.sh` – lädt `SHA256SUMS` und `SHA256SUMS.sig` aus dem neuesten
+    GitHub-Release, prüft die Ed25519-Signatur mit OpenSSL und lädt
+    `oraos_*_amd64.deb`. Nach der SHA-256-Prüfung installiert es das Paket mit `apt`.
     Der Platzhalter `@ORAOS_REPO@` wird beim Release durch `owner/name` ersetzt.
     Installiert außerdem ZFS (`contrib`, `zfs-dkms`), Samba, Avahi, Docker und
     automatische Sicherheitsupdates – alles aus Debian – und zeigt am Ende

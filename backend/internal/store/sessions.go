@@ -26,22 +26,43 @@ const touchEvery = 60
 
 // CreateSession legt eine Sitzung an. idleSecs = Ablauf bei Inaktivität,
 // maxSecs = Höchstdauer ab Anmeldung.
-func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, userID int64,
-	csrf, ip, userAgent string, idleSecs, maxSecs int64) (Session, error) {
+func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, user User,
+	csrf, ip, userAgent string, idleSecs, maxSecs int64, use ...PasskeyUse) (Session, error) {
 	if len(tokenHash) != 32 || csrf == "" || idleSecs <= 0 || maxSecs <= 0 {
 		return Session{}, errors.New("store: ungültige Sitzungsdaten")
 	}
 	if len(userAgent) > 512 {
 		userAgent = userAgent[:512]
 	}
+	userID := user.ID
 	var sess Session
-	err := s.db.QueryRowContext(ctx, `INSERT INTO sessions
-		(token_hash, user_id, csrf_token, ip, user_agent, idle_secs, created_at, last_seen, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, unixepoch(), unixepoch(), unixepoch() + ?)
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var keyID any
+		if len(use) > 0 {
+			k := use[0]
+			keyID = k.ID
+			res, err := tx.ExecContext(ctx, `UPDATE passkeys SET data=? WHERE id=? AND user_id=? AND data=?
+ AND EXISTS(SELECT 1 FROM users WHERE id=? AND disabled=0)`, k.After, k.ID, userID, k.Before, userID)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return ErrNotFound
+			}
+		}
+		// Passwort und Sperre können sich seit der Prüfung geändert haben.
+		return tx.QueryRowContext(ctx, `INSERT INTO sessions
+		(token_hash, user_id, csrf_token, ip, user_agent, idle_secs, created_at, last_seen, expires_at, passkey_id)
+		SELECT ?, id, ?, ?, ?, ?, unixepoch(), unixepoch(), unixepoch() + ?, ?
+		FROM users WHERE id=? AND disabled=0 AND password_hash=?
 		RETURNING id, created_at, last_seen, expires_at`,
-		tokenHash, userID, csrf, ip, userAgent, idleSecs, maxSecs).
-		Scan(&sess.ID, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt)
+			tokenHash, csrf, ip, userAgent, idleSecs, maxSecs, keyID, userID, user.PasswordHash).
+			Scan(&sess.ID, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt)
+	})
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Session{}, ErrNotFound
+		}
 		if isUnique(err) {
 			return Session{}, ErrExists
 		}

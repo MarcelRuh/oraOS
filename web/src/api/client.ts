@@ -71,6 +71,9 @@ function errorFrom(status: number, text: string): ApiError {
 
 type Body = object | FormData | undefined
 
+// Hier heißt 401 „Anmeldung abgelehnt“ und nicht „Sitzung abgelaufen“.
+const SIGN_IN_PATHS = ['/auth/session', '/auth/login', '/auth/passkeys/login/begin', '/auth/passkeys/login/finish']
+
 async function send(method: string, path: string, body?: Body, retry = true, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   let payload: BodyInit | undefined
@@ -94,7 +97,7 @@ async function send(method: string, path: string, body?: Body, retry = true, sig
     csrf = ''
     return send(method, path, body, false, signal)
   }
-  if (r.status === 401 && path !== '/auth/login' && path !== '/auth/session') onUnauthorized?.()
+  if (r.status === 401 && !SIGN_IN_PATHS.includes(path)) onUnauthorized?.()
   throw err
 }
 

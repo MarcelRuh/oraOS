@@ -349,16 +349,12 @@ func (s *Service) Update(ctx context.Context, a plans.Actor, id int64, in Update
 		if err := s.ensureSystem(ctx, cur.Name, *in.Password); err != nil {
 			return Account{}, err
 		}
-		if err := s.Store.SetPasswordHash(ctx, id, hash); err != nil {
-			return Account{}, svc.Internal("", err)
-		}
+		var keepID int64
 		if id == a.UserID {
-			err = s.Store.DeleteOtherSessions(ctx, id, a.SessionID)
-		} else {
-			err = s.Store.DeleteUserSessions(ctx, id)
+			keepID = a.SessionID
 		}
-		if err != nil {
-			s.log().Warn("Sitzungen nicht beendet", "user", cur.Name, "err", err)
+		if err := s.Store.SetPasswordHash(ctx, id, hash, keepID); err != nil {
+			return Account{}, svc.Internal("", err)
 		}
 		changes["password"] = true
 	}
@@ -419,16 +415,16 @@ func (s *Service) Delete(ctx context.Context, a plans.Actor, id int64) error {
 
 // ChangeOwnPassword ändert das eigene Passwort (bisheriges nötig). Andere
 // Sitzungen des Kontos werden beendet.
-func (s *Service) ChangeOwnPassword(ctx context.Context, a plans.Actor, current, next string) error {
+func (s *Service) ChangeOwnPassword(ctx context.Context, a plans.Actor, current, next string, m *auth.Manager) error {
 	u, err := s.Store.UserByID(ctx, a.UserID)
 	if err != nil {
 		return svc.Internal("", err)
 	}
-	ok, _, err := auth.VerifyPassword(u.PasswordHash, current)
-	if err != nil {
-		return svc.Internal("", err)
-	}
-	if !ok {
+	if err := m.ConfirmPassword(ctx, u, current, auth.Client{IP: a.IP}); err != nil {
+		var ae *auth.Error
+		if !errors.As(err, &ae) || ae.Code != "wrong_password" {
+			return err
+		}
 		_ = svc.Audit(ctx, s.Store, s.log(), a, "auth.password", "failed", map[string]string{"user": u.Name})
 		return svc.Forbidden("wrong_password", "Das bisherige Passwort stimmt nicht.")
 	}
@@ -442,11 +438,8 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, a plans.Actor, current,
 	if err := s.ensureSystem(ctx, u.Name, next); err != nil {
 		return err
 	}
-	if err := s.Store.SetPasswordHash(ctx, u.ID, hash); err != nil {
+	if err := s.Store.SetPasswordHash(ctx, u.ID, hash, a.SessionID); err != nil {
 		return svc.Internal("", err)
-	}
-	if err := s.Store.DeleteOtherSessions(ctx, u.ID, a.SessionID); err != nil {
-		s.log().Warn("Sitzungen nicht beendet", "user", u.Name, "err", err)
 	}
 	_ = svc.Audit(ctx, s.Store, s.log(), a, "auth.password", "done", map[string]string{"user": u.Name})
 	return nil

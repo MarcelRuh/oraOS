@@ -327,7 +327,11 @@ func (e *env) session(a Actor) Actor {
 	e.t.Helper()
 	tok := make([]byte, 32)
 	_, _ = rand.Read(tok)
-	s, err := e.st.CreateSession(context.Background(), tok, a.UserID, "csrf", a.IP, "test", 3600, 86400)
+	u, err := e.st.UserByID(context.Background(), a.UserID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	s, err := e.st.CreateSession(context.Background(), tok, u, "csrf", a.IP, "test", 3600, 86400)
 	if err != nil {
 		e.t.Fatal(err)
 	}

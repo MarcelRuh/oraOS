@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -71,6 +72,8 @@ func (c *clock) set(t time.Time) {
 func releaseServer(t *testing.T, fail *atomic.Bool) *httptest.Server {
 	deb := []byte("!<arch>\nfake deb")
 	sum := sha256.Sum256(deb)
+	sums := []byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_amd64.deb\n")
+	sig := ed25519.Sign(testSigningKey, sums)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if fail != nil && fail.Load() {
@@ -84,11 +87,14 @@ func releaseServer(t *testing.T, fail *atomic.Bool) *httptest.Server {
 				"assets": []map[string]any{
 					{"name": "oraos_0.2.0_amd64.deb", "browser_download_url": srv.URL + "/dl/oraos_0.2.0_amd64.deb"},
 					{"name": "SHA256SUMS", "browser_download_url": srv.URL + "/dl/SHA256SUMS"},
+					{"name": "SHA256SUMS.sig", "browser_download_url": srv.URL + "/dl/SHA256SUMS.sig"},
 				}})
 		case "/dl/oraos_0.2.0_amd64.deb":
 			_, _ = w.Write(deb)
 		case "/dl/SHA256SUMS":
-			_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_amd64.deb\n"))
+			_, _ = w.Write(sums)
+		case "/dl/SHA256SUMS.sig":
+			_, _ = w.Write(sig)
 		default:
 			http.NotFound(w, r)
 		}
@@ -101,6 +107,7 @@ func newAuto(t *testing.T, fail *atomic.Bool) (*AutoUpdater, *clock, *fakeNotifi
 	s, _, _, dir := newService(t)
 	srv := releaseServer(t, fail)
 	u := NewUpdater(s, filepath.Join(dir, "updates"))
+	u.verificationKey = testSigningKey.Public().(ed25519.PublicKey)
 	u.API, u.DownloadPrefix, u.Client = srv.URL+"/latest", srv.URL+"/dl/", srv.Client()
 	c := &clock{t: time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)}
 	n := &fakeNotifier{}

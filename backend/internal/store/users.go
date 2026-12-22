@@ -86,18 +86,29 @@ func insertUser(ctx context.Context, tx *sql.Tx, name, hash, role string) (User,
 	return u, err
 }
 
-// SetPasswordHash ersetzt den Hash (z. B. Neuberechnung mit stärkeren
-// Argon2id-Parametern beim Login).
-func (s *Store) SetPasswordHash(ctx context.Context, userID int64, hash string) error {
-	res, err := s.db.ExecContext(ctx,
-		"UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ?", hash, userID)
-	if err != nil {
+// RehashPassword aktualisiert nur die Hash-Parameter einer unveränderten Anmeldung.
+func (s *Store) RehashPassword(ctx context.Context, userID int64, old, hash string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE users SET password_hash=? WHERE id=? AND password_hash=?", hash, userID, old)
+	return err
+}
+
+// SetPasswordHash widerruft zugleich alle Passkeys und die übrigen Sitzungen.
+func (s *Store) SetPasswordHash(ctx context.Context, userID int64, hash string, keepID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			"UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ?", hash, userID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return ErrNotFound
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id=? AND id<>?", userID, keepID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM passkeys WHERE user_id=?", userID)
 		return err
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrNotFound
-	}
-	return nil
+	})
 }
 
 // SetUserDisabled sperrt ein Konto (oder hebt die Sperre auf). Beim Sperren

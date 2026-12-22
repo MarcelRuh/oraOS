@@ -341,8 +341,8 @@ func (b *Backups) Restore(ctx context.Context, a plans.Actor, data []byte, passp
 			return Manifest{}, svc.Internal("", err)
 		}
 	}
-	// Die Datenbank muss sich öffnen und migrieren lassen.
-	if err := checkDB(ctx, filepath.Join(stage, store.FileName)); err != nil {
+	// Die Sicherung prüfen und alte Anmeldungen bereits in der Kopie verwerfen.
+	if err := prepareRestoreDB(ctx, filepath.Join(stage, store.FileName)); err != nil {
 		b.S.log().Warn("Sicherung: Datenbank unbrauchbar", "err", err)
 		return Manifest{}, badBackup()
 	}
@@ -365,8 +365,8 @@ func (b *Backups) Restore(ctx context.Context, a plans.Actor, data []byte, passp
 	return man, nil
 }
 
-func checkDB(ctx context.Context, p string) error {
-	db, err := sql.Open("sqlite", "file:"+p+"?mode=ro&_pragma=busy_timeout(2000)")
+func prepareRestoreDB(ctx context.Context, p string) error {
+	db, err := sql.Open("sqlite", "file:"+p+"?mode=rw&_pragma=busy_timeout(2000)&_pragma=foreign_keys(1)&_pragma=journal_mode(DELETE)")
 	if err != nil {
 		return err
 	}
@@ -385,7 +385,18 @@ func checkDB(ctx context.Context, p string) error {
 	if n == 0 {
 		return errors.New("keine konten")
 	}
-	return nil
+	// Eine alte Sicherung darf widerrufene Passkeys und abgemeldete
+	// Sitzungen nicht reaktivieren. Vor 0.39 gab es die Tabelle noch nicht.
+	if _, err = db.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
+		return err
+	}
+	if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='passkeys'").Scan(&n); err != nil {
+		return err
+	}
+	if n != 0 {
+		_, err = db.ExecContext(ctx, "DELETE FROM passkeys")
+	}
+	return err
 }
 
 // ApplyPendingRestore übernimmt eine bereitgelegte Sicherung, bevor die

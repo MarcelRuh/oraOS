@@ -1,12 +1,13 @@
 // Erste Einrichtung und Anmeldung (Sperrbildschirm).
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { usePrefs } from '../lib/prefs'
-import { Alert, Button, ErrorText, TextField, Toggle } from '../components/ui'
+import { Alert, Button, Details, ErrorText, TextField, Toggle } from '../components/ui'
 import { Icon } from '../components/icons'
 import { AppTile } from '../components/AppIcon'
 import { Logo, Wallpaper } from '../components/Screen'
 import { clock, longDate, useNow } from '../lib/useNow'
+import { loginWithPasskey, passkeyError, passkeySupport, supportText } from './passkeys'
 
 // Sperrbildschirm-Rahmen: Hintergrundbild, große Uhr und eine Glas-Karte für das Formular.
 function AuthFrame({ title, subtitle, children, showClock }: { title: string; subtitle: string; children: ReactNode; showClock?: boolean }) {
@@ -134,12 +135,15 @@ export function LoginPage({ onDone }: { onDone: (s: S['Session']) => void }) {
   const [name, setName] = useState('')
   const [pw, setPw] = useState('')
   const [remember, setRemember] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'' | 'password' | 'passkey'>('')
   const [error, setError] = useState('')
+  const support = passkeySupport()
+  const prompt = useRef<AbortController | null>(null)
+  useEffect(() => () => prompt.current?.abort(), [])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    setBusy(true)
+    setBusy('password')
     setError('')
     try {
       onDone(await api.post<S['Session']>('/auth/login', { name: name.trim(), password: pw, remember }))
@@ -147,7 +151,21 @@ export function LoginPage({ onDone }: { onDone: (s: S['Session']) => void }) {
       setError(errorText(err))
       setPw('')
     } finally {
-      setBusy(false)
+      setBusy('')
+    }
+  }
+
+  const passkey = async () => {
+    const abort = new AbortController()
+    prompt.current = abort
+    setBusy('passkey')
+    setError('')
+    try {
+      onDone(await loginWithPasskey(remember, abort.signal))
+    } catch (err) {
+      setError(passkeyError(err, 'login', t))
+    } finally {
+      setBusy('')
     }
   }
 
@@ -158,9 +176,25 @@ export function LoginPage({ onDone }: { onDone: (s: S['Session']) => void }) {
         <TextField label={t('Passwort', 'Password')} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required />
         <Toggle checked={remember} onChange={setRemember} label={t('Angemeldet bleiben', 'Stay signed in')} hint={t('Nur auf eigenen Geräten verwenden.', 'Only use on your own devices.')} />
         <ErrorText error={error} />
-        <Button type="submit" variant="primary" className="w-full" busy={busy} disabled={!name || !pw}>
+        <Button type="submit" variant="primary" className="w-full" busy={busy === 'password'} disabled={!name || !pw || !!busy}>
           {t('Anmelden', 'Sign in')}
         </Button>
+        {support === 'ok' ? (
+          <>
+            <p className="flex items-center gap-3 text-sm text-stone-600 before:h-px before:flex-1 before:bg-stone-300 after:h-px after:flex-1 after:bg-stone-300 dark:text-stone-400 dark:before:bg-ora-purple/30 dark:after:bg-ora-purple/30">
+              {t('oder', 'or')}
+            </p>
+            <Button icon="key" className="w-full" busy={busy === 'passkey'} disabled={!!busy} onClick={() => void passkey()}>
+              {t('Mit Passkey anmelden', 'Sign in with a passkey')}
+            </Button>
+          </>
+        ) : (
+          <Details summary={t('Passkeys sind hier nicht möglich', 'Passkeys are not available here')}>
+            <p>
+              {supportText(support, t)} {t('Mit dem Passwort kannst du dich weiterhin anmelden.', 'You can still sign in with your password.')}
+            </p>
+          </Details>
+        )}
       </form>
     </AuthFrame>
   )

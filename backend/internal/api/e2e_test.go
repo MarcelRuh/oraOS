@@ -569,7 +569,7 @@ func TestSecurityChecks(t *testing.T) {
 		}
 		h, _ := auth.TokenHash(tok)
 		csrf, _ := auth.RandomToken()
-		if _, err := e.st.CreateSession(ctx, h, u.ID, csrf, "127.0.0.1", "test", 3600, 86400); err != nil {
+		if _, err := e.st.CreateSession(ctx, h, u, csrf, "127.0.0.1", "test", 3600, 86400); err != nil {
 			t.Fatal(err)
 		}
 		do := func(method, path, body string) *http.Response {

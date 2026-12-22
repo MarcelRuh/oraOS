@@ -3,6 +3,7 @@ package system
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -88,8 +89,9 @@ type Updater struct {
 	// API ist die Adresse der Release-Abfrage (Tests: httptest).
 	API string
 	// DownloadPrefix begrenzt, woher Pakete geladen werden dürfen.
-	DownloadPrefix string
-	Client         *http.Client
+	DownloadPrefix  string
+	Client          *http.Client
+	verificationKey ed25519.PublicKey
 
 	mu  sync.Mutex
 	st  UpdateStatus
@@ -99,7 +101,7 @@ type Updater struct {
 // NewUpdater legt den Updater an und übernimmt das Ergebnis eines
 // vorherigen Updates (orad wurde dabei neu gestartet).
 func NewUpdater(s *Service, dir string) *Updater {
-	u := &Updater{S: s, Dir: dir, API: DefaultReleaseAPI, DownloadPrefix: releaseDownload,
+	u := &Updater{S: s, Dir: dir, API: DefaultReleaseAPI, DownloadPrefix: releaseDownload, verificationKey: releaseKey(),
 		Client: &http.Client{Timeout: 10 * time.Minute}}
 	u.st = UpdateStatus{Current: s.Version, State: UpdateIdle}
 	u.loadResult()
@@ -473,13 +475,15 @@ func (u *Updater) install(rel *release) {
 	defer cancel()
 	version := strings.TrimPrefix(rel.Tag, "v")
 	debName := "oraos_" + version + "_amd64.deb"
-	var deb, sums *releaseAsset
+	var deb, sums, sig *releaseAsset
 	for i := range rel.Assets {
 		switch rel.Assets[i].Name {
 		case debName:
 			deb = &rel.Assets[i]
 		case "SHA256SUMS":
 			sums = &rel.Assets[i]
+		case "SHA256SUMS.sig":
+			sig = &rel.Assets[i]
 		}
 	}
 	if deb == nil || sums == nil {
@@ -490,9 +494,22 @@ func (u *Updater) install(rel *release) {
 		u.fail("Das Update konnte nicht gespeichert werden.", err)
 		return
 	}
+	if sig == nil {
+		u.fail("Die Signatur des Updates fehlt. Es wurde nichts installiert.", errors.New("SHA256SUMS.sig fehlt"))
+		return
+	}
 	sumsBody, err := u.download(ctx, sums.URL, maxSumsSize, nil)
 	if err != nil {
 		u.fail("Das Update konnte nicht geladen werden. Bitte später noch einmal versuchen.", err)
+		return
+	}
+	signature, err := u.download(ctx, sig.URL, ed25519.SignatureSize, nil)
+	if err != nil {
+		u.fail("Die Signatur des Updates konnte nicht geladen werden.", err)
+		return
+	}
+	if len(u.verificationKey) != ed25519.PublicKeySize || !ed25519.Verify(u.verificationKey, sumsBody, signature) {
+		u.fail("Die Signatur des Updates ist ungültig. Es wurde nichts installiert.", errors.New("Signaturprüfung fehlgeschlagen"))
 		return
 	}
 	want, err := sumFor(sumsBody, debName)

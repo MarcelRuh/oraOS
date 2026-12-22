@@ -45,7 +45,7 @@ func mkUser(t *testing.T, s *Store, name, role string) User {
 
 func mkSession(t *testing.T, s *Store, u User, token string) Session {
 	t.Helper()
-	sess, err := s.CreateSession(context.Background(), hash(token), u.ID, "csrf-"+token, "192.0.2.1", "test", 3600, 86400)
+	sess, err := s.CreateSession(context.Background(), hash(token), u, "csrf-"+token, "192.0.2.1", "test", 3600, 86400)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestOpenAndMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := s.SchemaVersion(ctx)
-	if err != nil || v != 2 {
+	if err != nil || v != 3 {
 		t.Fatalf("Schemaversion = %d, %v", v, err)
 	}
 	var mode string
@@ -89,7 +89,7 @@ func TestOpenAndMigrate(t *testing.T) {
 	}
 	var n int
 	s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&n)
-	if n != 2 {
+	if n != 3 {
 		t.Errorf("schema_migrations = %d Zeilen", n)
 	}
 }
@@ -159,14 +159,14 @@ func TestUsers(t *testing.T) {
 	if ok, _ := s.HasAdmin(ctx); !ok {
 		t.Error("HasAdmin = false")
 	}
-	if err := s.SetPasswordHash(ctx, u.ID, "neu"); err != nil {
+	if err := s.SetPasswordHash(ctx, u.ID, "neu", 0); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.UserByID(ctx, u.ID)
 	if err != nil || got.PasswordHash != "neu" {
 		t.Errorf("Hash nach Änderung: %+v %v", got, err)
 	}
-	if err := s.SetPasswordHash(ctx, 999, "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.SetPasswordHash(ctx, 999, "x", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unbekanntes Konto: %v", err)
 	}
 	if _, err := s.UserByName(ctx, "niemand"); !errors.Is(err, ErrNotFound) {
@@ -309,10 +309,10 @@ func TestSessions(t *testing.T) {
 	if _, err := s.SessionByToken(ctx, hash("falsch")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("falsches Token: %v", err)
 	}
-	if _, err := s.CreateSession(ctx, hash("tok1"), u.ID, "c", "ip", "ua", 1, 1); !errors.Is(err, ErrExists) {
+	if _, err := s.CreateSession(ctx, hash("tok1"), u, "c", "ip", "ua", 1, 1); !errors.Is(err, ErrExists) {
 		t.Errorf("doppeltes Token: %v", err)
 	}
-	if _, err := s.CreateSession(ctx, []byte("kurz"), u.ID, "c", "ip", "ua", 1, 1); err == nil {
+	if _, err := s.CreateSession(ctx, []byte("kurz"), u, "c", "ip", "ua", 1, 1); err == nil {
 		t.Error("ungültiger Hash angenommen")
 	}
 

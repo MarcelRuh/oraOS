@@ -126,6 +126,100 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/passkeys:
+    get:
+      tags: [auth]
+      operationId: listPasskeys
+      summary: Eigene Passkeys
+      responses:
+        "200":
+          description: Eigene Passkeys
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyList" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/passkeys/register/begin:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyRegistration
+      summary: Einrichtung mit Passwort bestätigen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyRegister" }
+      responses:
+        "200":
+          description: Einrichtung mit Passwort bestätigen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyOptions" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/passkeys/register/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeyRegistration
+      summary: Passkey speichern
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyFinish" }
+      responses:
+        "204": { description: Erfolgreich }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/passkeys/remove:
+    post:
+      tags: [auth]
+      operationId: removePasskey
+      summary: Passkey entfernen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyRemove" }
+      responses:
+        "204": { description: Erfolgreich }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/passkeys/login/begin:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyLogin
+      summary: Anmeldung mit Passkey vorbereiten
+      security: [{ preloginCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyStart" }
+      responses:
+        "200":
+          description: Anmeldung mit Passkey vorbereiten
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyOptions" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/passkeys/login/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeyLogin
+      summary: Mit Passkey anmelden
+      security: [{ preloginCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyLogin" }
+      responses:
+        "200":
+          description: Mit Passkey anmelden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        default: { $ref: "#/components/responses/Error" }
   /auth/session:
     get:
       tags: [auth]
@@ -2439,6 +2533,55 @@ components:
       required: [csrfToken]
       properties:
         csrfToken: { type: string }
+    PasskeyList:
+      type: object
+      required: [passkeys]
+      properties:
+        passkeys:
+          type: array
+          items:
+            type: object
+            required: [id, name, createdAt, rpId, origin]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              createdAt: { type: string, format: date-time }
+              rpId: { type: string }
+              origin: { type: string, description: "Adresse mit Schema, Host und ggf. Port, an die dieser Passkey gebunden ist." }
+    PasskeyStart:
+      type: object
+      additionalProperties: false
+    PasskeyOptions:
+      type: object
+      required: [id, publicKey]
+      properties:
+        id: { type: string }
+        publicKey: { type: object, additionalProperties: true }
+    PasskeyRegister:
+      type: object
+      required: [password, name]
+      properties:
+        password: { type: string, format: password }
+        name: { type: string, minLength: 1, maxLength: 64 }
+    PasskeyRemove:
+      type: object
+      required: [password, id]
+      properties:
+        password: { type: string, format: password }
+        id: { type: string }
+    PasskeyFinish:
+      type: object
+      required: [id, credential]
+      properties:
+        id: { type: string }
+        credential: { type: object, additionalProperties: true }
+    PasskeyLogin:
+      type: object
+      required: [id, credential, remember]
+      properties:
+        id: { type: string }
+        credential: { type: object, additionalProperties: true }
+        remember: { type: boolean }
     LoginRequest:
       type: object
       required: [name, password]

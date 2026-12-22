@@ -35,12 +35,19 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Auslastung des Geräts und die aktuellen Netzwerkraten. In den Listen
   entsprechen 100 % CPU einem Kern. Datenmengen für Datenträger und
   App-Netzwerk sind Zählerstände, fehlende Werte erscheinen als Strich.
+- **Passkeys** – Melde dich auf der Weboberfläche mit deinem Gerät an.
+  Unter **Mein Konto** kannst du bis zu zehn Passkeys verwalten. Verwende
+  dafür denselben Hostnamen und Port über HTTPS mit einem vertrauenswürdigen
+  Zertifikat. Nach einem Portwechsel richte den Passkey erneut ein.
+  Bei einer IP-Adresse bleibt die Passwortanmeldung verfügbar. Ein neues
+  Passwort oder eine Wiederherstellung der Einstellungen entfernt alle
+  betroffenen Passkeys. Die Anmeldung an Samba nutzt weiter das Passwort.
 - **Terminal** – mit einem Linux-Konto am Server im Browser anmelden.
 - **Virtuelle Maschinen** – x86-64-Gäste von einer ISO installieren und
   im Browser bedienen. QEMU nutzt KVM, wenn es verfügbar ist.
 - **Benachrichtigungen** – E-Mail, ntfy oder Telegram, z. B. wenn eine Platte
   ausfällt oder der Speicher voll wird.
-- **Updates & Sicherung** – oraOS-Updates per Knopf (mit Prüfsumme),
+- **Updates & Sicherung** – oraOS-Updates per Knopf (mit Signatur und Prüfsumme),
   Debian-Sicherheitsupdates automatisch, Sicherung der Einstellungen zum
   Herunterladen. Apps laufen auf `latest` bzw. dem Tag des Herstellers;
   oraOS prüft täglich, ob es eine neue Version gibt, und aktualisiert per
@@ -211,17 +218,26 @@ wget -qO- https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh
 ```
 
 Das Skript prüft System und Architektur, lädt das Paket aus dem neuesten
-Release, vergleicht die SHA-256-Prüfsumme, installiert es mit `apt` (samt
+Release, prüft die Ed25519-Signatur und die SHA-256-Prüfsumme, installiert es mit `apt` (samt
 ZFS, Samba, Avahi und Docker aus Debian) und zeigt am Ende Adresse und
 Einrichtungs-Code. Wer das Skript vorher lesen möchte: erst herunterladen,
 ansehen, dann mit `sudo bash install.sh` starten. Optionen (z. B. ohne Docker)
 stehen in [installer/README.md](installer/README.md).
 
-**Manuell** (ohne Skript): `oraos_X.Y.Z_amd64.deb` und `SHA256SUMS` laden, dann
+**Signierte Updates ab 0.39.0.** Bei der ersten Installation musst du dem
+Installationsskript vertrauen. Bereits installierte Versionen bis 0.38.0 prüfen
+beim Umstieg nur die Prüfsumme. Ab 0.39.0 bricht oraOS auch bei fehlender
+oder ungültiger Signatur ab.
+
+**Manuelle Prüfung.** Besorge `release.pub` aus einer bereits vertrauenswürdigen
+Kopie von [oraOS](backend/internal/system/release.pub). Lege die Dateien eines
+Releases (`SHA256SUMS`, `SHA256SUMS.sig`, `install.sh` und das Paket) in einen
+leeren Ordner. Prüfe dort mit OpenSSL und ersetze X.Y.Z durch die Version.
 
 ```sh
-sha256sum -c --ignore-missing SHA256SUMS
-sudo apt install ./oraos_X.Y.Z_amd64.deb
+openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig && \
+  sha256sum --strict -c SHA256SUMS && \
+  sudo apt install ./oraos_X.Y.Z_amd64.deb
 ```
 
 ### In einem Container (LXC)?
@@ -267,7 +283,7 @@ Speicherpools und `/var/lib/oraos` bleiben erhalten.
 
 ## Schnellstart für Entwickler
 
-Voraussetzungen: Go ≥ 1.24.4, Node.js ≥ 20 mit npm, `make`, optional `shellcheck`.
+Voraussetzungen: Go ≥ 1.26.0, Node.js ≥ 20 mit npm, `make`, optional `shellcheck`.
 
 ```sh
 make help      # alle Befehle anzeigen

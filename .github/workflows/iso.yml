@@ -69,8 +69,15 @@ jobs:
         if: inputs.tag != ''
         run: |
           set -euo pipefail
-          gh release download "$TAG" --repo "$REPO" -p 'oraos_*_amd64.deb' -p SHA256SUMS -D dist
-          (cd dist && sha256sum -c --ignore-missing SHA256SUMS)
+          pkg="oraos_${TAG#v}_amd64.deb"
+          gh release download "$TAG" --repo "$REPO" -p "$pkg" -p SHA256SUMS -D dist
+          # Erst ab v0.39.0 enthält der ausgecheckte Tag den öffentlichen Schlüssel.
+          if [ -f backend/internal/system/release.pub ]; then
+            gh release download "$TAG" --repo "$REPO" -p SHA256SUMS.sig -D dist
+            openssl pkeyutl -verify -pubin -inkey backend/internal/system/release.pub -rawin \
+              -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig
+          fi
+          (cd dist && sha256sum "$pkg" | grep -Fx -f - SHA256SUMS)
 
       - name: Go einrichten
         if: inputs.tag == ''

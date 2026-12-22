@@ -173,7 +173,11 @@ function UserModal({ user, groups, self, onClose, onSaved }: { user: S['Account'
       )}
       <TextField
         label={user ? t('Neues Passwort (optional)', 'New password (optional)') : t('Passwort', 'Password')}
-        hint={t('Mindestens 10 Zeichen. Gilt auch für die Netzlaufwerke.', 'At least 10 characters. Also used for network drives.')}
+        hint={
+          user
+            ? t('Mindestens 10 Zeichen. Das neue Passwort gilt auch für Netzlaufwerke und entfernt alle Passkeys dieses Kontos.', 'At least 10 characters. Setting a new password also updates network drives and removes all passkeys for this account.')
+            : t('Mindestens 10 Zeichen. Gilt auch für die Netzlaufwerke.', 'At least 10 characters. Also used for network drives.')
+        }
         type="password"
         autoComplete="new-password"
         value={password}

@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -222,6 +223,8 @@ func TestUpdater(t *testing.T) {
 	s, fs, admin, dir := newService(t)
 	deb := []byte("!<arch>\nfake deb")
 	sum := sha256.Sum256(deb)
+	sums := []byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_amd64.deb\nabc  install.sh\n")
+	sig := ed25519.Sign(testSigningKey, sums)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -231,17 +234,21 @@ func TestUpdater(t *testing.T) {
 				"assets": []map[string]any{
 					{"name": "oraos_0.2.0_amd64.deb", "browser_download_url": srv.URL + "/dl/oraos_0.2.0_amd64.deb"},
 					{"name": "SHA256SUMS", "browser_download_url": srv.URL + "/dl/SHA256SUMS"},
+					{"name": "SHA256SUMS.sig", "browser_download_url": srv.URL + "/dl/SHA256SUMS.sig"},
 				}})
 		case "/dl/oraos_0.2.0_amd64.deb":
 			_, _ = w.Write(deb)
 		case "/dl/SHA256SUMS":
-			_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_amd64.deb\nabc  install.sh\n"))
+			_, _ = w.Write(sums)
+		case "/dl/SHA256SUMS.sig":
+			_, _ = w.Write(sig)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
 	u := NewUpdater(s, filepath.Join(dir, "updates"))
+	u.verificationKey = testSigningKey.Public().(ed25519.PublicKey)
 	u.API, u.DownloadPrefix, u.Client = srv.URL+"/latest", srv.URL+"/dl/", srv.Client()
 	ctx := context.Background()
 
@@ -339,6 +346,19 @@ func TestBackupRestore(t *testing.T) {
 	if _, _, err := b.Create(ctx, admin, "kurz"); status(err) != 400 {
 		t.Fatalf("kurzes Passwort: %v", err)
 	}
+	token := make([]byte, 32)
+	account, err := s.Store.UserByID(ctx, admin.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := s.Store.CreateSession(ctx, token, account, "csrf", "127.0.0.1", "Test", 60, 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Passkey{ID: "test", Name: "Handy", RPID: "nas.local", UserID: admin.UserID, Data: []byte("test"), Handle: []byte("test")}
+	if err = s.Store.AddPasskey(ctx, key, sess.ID, sess.User.PasswordHash); err != nil {
+		t.Fatal(err)
+	}
 	data, name, err := b.Create(ctx, admin, "sicherung-123")
 	if err != nil {
 		t.Fatal(err)
@@ -409,6 +429,12 @@ func TestBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Store = st
+	if _, err = st.SessionByToken(ctx, token); err != store.ErrNotFound {
+		t.Fatalf("Sitzung wiederhergestellt: %v", err)
+	}
+	if keys, err := st.Passkeys(ctx, admin.UserID); err != nil || len(keys) != 0 {
+		t.Fatalf("Passkeys wiederhergestellt: %v", err)
+	}
 	if v, _, _ := st.Setting(ctx, "marker"); v != "vorher" {
 		t.Fatalf("marker = %q", v)
 	}

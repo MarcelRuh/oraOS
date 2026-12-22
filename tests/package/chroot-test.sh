@@ -35,6 +35,13 @@ mkdir -p "$src"
 cp "$deb" "$src/"
 (cd "$src" && sha256sum ./*.deb | sed 's|  \./|  |' >SHA256SUMS)
 cp "$repo/installer/netinstall/install.sh" "$src/install.sh"
+# Flüchtiger Testschlüssel außerhalb des Chroots. Nur die Testkopie ändern.
+testkey=$(mktemp "$work/test-key.XXXXXXXX")
+trap 'rm -f -- "$testkey"' EXIT
+openssl genpkey -algorithm ED25519 -out "$testkey"
+pub=$(openssl pkey -in "$testkey" -pubout | sed -n '2p')
+sed -i "/^-----BEGIN PUBLIC KEY-----$/ {n;s|.*|$pub|;}" "$src/install.sh"
+openssl pkeyutl -sign -inkey "$testkey" -rawin -in "$src/SHA256SUMS" -out "$src/SHA256SUMS.sig"
 cp "$here/inner.sh" "$src/inner.sh"
 chmod -R a+rX "$src"
 

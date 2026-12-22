@@ -101,7 +101,7 @@ func (s *Server) handleOwnPassword(w http.ResponseWriter, r *http.Request) {
 	if !s.accountsReady(w) || !decodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.Accounts.ChangeOwnPassword(r.Context(), actorOf(r), req.Current, req.New); err != nil {
+	if err := s.Accounts.ChangeOwnPassword(r.Context(), actorOf(r), req.Current, req.New, s.Auth); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

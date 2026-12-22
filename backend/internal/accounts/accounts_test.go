@@ -264,18 +264,43 @@ func TestGroupsAndPassword(t *testing.T) {
 	}
 	checkChanges(t, *changes, 3)
 
-	if err := s.ChangeOwnPassword(ctx, admin, "falsch-falsch", "neues-passwort-9"); status(err) != http.StatusForbidden {
+	m := auth.New(s.Store, nil, 1)
+	if err := s.ChangeOwnPassword(ctx, admin, "falsch-falsch", "neues-passwort-9", m); status(err) != http.StatusForbidden {
 		t.Fatalf("falsches Passwort: %v", err)
 	}
-	if err := s.ChangeOwnPassword(ctx, admin, "geheim-geheim-1", "kurz"); status(err) != http.StatusBadRequest {
+	if err := s.ChangeOwnPassword(ctx, admin, "geheim-geheim-1", "kurz", m); status(err) != http.StatusBadRequest {
 		t.Fatalf("schwaches Passwort: %v", err)
 	}
-	if err := s.ChangeOwnPassword(ctx, admin, "geheim-geheim-1", "neues-passwort-9"); err != nil {
+	if err := s.ChangeOwnPassword(ctx, admin, "geheim-geheim-1", "neues-passwort-9", m); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := s.Store.UserByID(ctx, admin.UserID)
 	if ok, _, _ := auth.VerifyPassword(u.PasswordHash, "neues-passwort-9"); !ok {
 		t.Fatal("neues Passwort nicht gespeichert")
+	}
+}
+
+func TestPasswordChangeLimit(t *testing.T) {
+	s, _, admin, _ := newService(t)
+	m := auth.New(s.Store, nil, 1)
+	check := func(pw string) error {
+		return s.ChangeOwnPassword(t.Context(), admin, pw, "kurz", m)
+	}
+	for _, attempts := range []int{4, 5} {
+		for range attempts {
+			if err := check("falsch"); status(err) != http.StatusForbidden {
+				t.Fatalf("Fehlversuch: %v", err)
+			}
+		}
+		err := check("geheim-geheim-1")
+		if attempts == 4 {
+			// Richtige Bestätigung setzt die Fehlversuche zurück.
+			if status(err) != http.StatusBadRequest {
+				t.Fatalf("schwaches neues Passwort: %v", err)
+			}
+		} else if ae := new(auth.Error); !errors.As(err, &ae) || ae.Status != http.StatusTooManyRequests {
+			t.Fatalf("Sperre fehlt: %v", err)
+		}
 	}
 }
 

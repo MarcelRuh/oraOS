@@ -176,4 +176,4 @@ clean: ## Build-Ergebnisse löschen
 
 .PHONY: check-go
 check-go:
-	@command -v $(GO) >/dev/null || { echo "Go fehlt. Debian: sudo apt-get install golang-go (≥ 1.24.4)"; exit 1; }
+	@command -v $(GO) >/dev/null || { echo "Go fehlt. Debian: sudo apt-get install golang-go (≥ 1.26.0)"; exit 1; }

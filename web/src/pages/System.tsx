@@ -308,7 +308,10 @@ function UpdateStatus() {
         </div>
         {u.available && !working && (
           <p className="text-sm text-stone-600 dark:text-stone-400">
-            {t('Beim Installieren ist die Oberfläche kurz nicht erreichbar.', 'The interface is briefly unavailable during installation.')}
+            {t(
+              'oraOS prüft vor dem Installieren Prüfsumme und Signatur des Pakets. Passt etwas nicht, bleibt die bisherige Version. Beim Installieren ist die Oberfläche kurz nicht erreichbar.',
+              'oraOS verifies the checksum and signature of the package before installing. If something does not match, the current version stays. The interface is briefly unavailable during installation.',
+            )}
           </p>
         )}
       </div>

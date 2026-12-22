@@ -1,5 +1,5 @@
 # oraOS – Release bauen und veröffentlichen, sobald ein Tag vX.Y.Z gepusht wird.
-# Ergebnis: GitHub-Release mit oraos_X.Y.Z_amd64.deb, install.sh und SHA256SUMS;
+# Ergebnis: GitHub-Release mit Paket, install.sh, SHA256SUMS und SHA256SUMS.sig
 # danach baut und testet der Job „iso“ die Installations-ISO und hängt sie an.
 # Mit „[ohne ISO]“ im getaggten Commit entfällt die ISO. Sie lässt sich später
 # über den Workflow „ISO“ mit demselben Tag bauen.
@@ -17,12 +17,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Release veröffentlichen
+  build:
+    name: Paket bauen und prüfen
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: write
     outputs:
       iso: ${{ steps.iso.outputs.iso }}
     steps:
@@ -87,6 +85,59 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           ls -l dist
 
+      - name: Paket weitergeben
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            dist/oraos_*_amd64.deb
+            dist/install.sh
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Release veröffentlichen
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: oraos-release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Öffentlichen Schlüssel und Release-Text holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /backend/internal/system/release.pub
+            /docs/releases/
+          sparse-checkout-cone-mode: false
+
+      - name: Dateien aus diesem Build holen und prüfen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n release-files -D dist
+          cd dist
+          sha256sum "oraos_${GITHUB_REF_NAME#v}_amd64.deb" install.sh | cmp - SHA256SUMS
+
+      - name: Prüfsummen signieren und gegen den eingebetteten Schlüssel prüfen
+        env:
+          ORAOS_RELEASE_KEY: ${{ secrets.ORAOS_RELEASE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$ORAOS_RELEASE_KEY" >"$key"
+          unset ORAOS_RELEASE_KEY
+          openssl pkeyutl -sign -inkey "$key" -rawin -in dist/SHA256SUMS -out dist/SHA256SUMS.sig
+          openssl pkeyutl -verify -pubin -inkey backend/internal/system/release.pub -rawin \
+            -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig
+
       - name: GitHub-Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,12 +177,12 @@ jobs:
             --repo "$REPO" \
             --title "oraOS $TAG (Testversion)" \
             --notes-file release-notes.md \
-            dist/oraos_*_amd64.deb dist/install.sh dist/SHA256SUMS
+            "dist/oraos_${TAG#v}_amd64.deb" dist/install.sh dist/SHA256SUMS dist/SHA256SUMS.sig
 
   iso:
     name: Installations-ISO
-    needs: release
-    if: needs.release.outputs.iso == 'true'
+    needs: [build, release]
+    if: needs.build.outputs.iso == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/iso.yml

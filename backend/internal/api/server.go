@@ -100,6 +100,7 @@ type Server struct {
 	started time.Time
 	routes  []string // "GET /api/v1/…" – für den Abgleich mit der Spezifikation
 
+	passkeys   passkeyChallenges
 	loginLimit *limiter // Login und Einrichtung je IP
 	writeLimit *limiter // verändernde Anfragen je Sitzung
 	planLimit  *limiter // Trockenläufe (volle Inventur) je Sitzung
@@ -139,6 +140,12 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/openapi.yaml", s.handleSpec)
 	s.handle("GET /api/v1/auth/csrf", s.handleCSRF)
 	s.handle("POST /api/v1/auth/login", s.preLogin(s.handleLogin))
+	s.handle("GET /api/v1/auth/passkeys", s.authed(s.handlePasskeys))
+	s.handle("POST /api/v1/auth/passkeys/register/begin", s.authed(s.limited(s.loginLimit, s.beginRegistration)))
+	s.handle("POST /api/v1/auth/passkeys/register/finish", s.authed(s.finishRegistration))
+	s.handle("POST /api/v1/auth/passkeys/remove", s.authed(s.limited(s.loginLimit, s.removePasskey)))
+	s.handle("POST /api/v1/auth/passkeys/login/begin", s.preLogin(s.beginPasskeyLogin))
+	s.handle("POST /api/v1/auth/passkeys/login/finish", s.preLogin(s.finishPasskeyLogin))
 	s.handle("GET /api/v1/setup", s.handleSetupStatus)
 	s.handle("POST /api/v1/setup", s.preLogin(s.handleSetup))
 	// Bestätigt eine Netzwerk-Umstellung über die neue Adresse – dort gibt es

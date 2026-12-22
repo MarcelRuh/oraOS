@@ -253,7 +253,7 @@ func (m *Manager) Login(ctx context.Context, name, password string, remember boo
 				ok = false
 			}
 			if err == nil && ok && rehash {
-				m.rehash(ctx, u.ID, password)
+				u.PasswordHash = m.rehash(ctx, u.ID, u.PasswordHash, password)
 			}
 		}
 		if err != nil {
@@ -286,14 +286,16 @@ func (m *Manager) Login(ctx context.Context, name, password string, remember boo
 	return l, nil
 }
 
-func (m *Manager) rehash(ctx context.Context, userID int64, pw string) {
+func (m *Manager) rehash(ctx context.Context, userID int64, old, pw string) string {
 	h, err := m.hashPassword(ctx, pw)
 	if err == nil {
-		err = m.Store.SetPasswordHash(ctx, userID, h)
+		err = m.Store.RehashPassword(ctx, userID, old, h)
 	}
 	if err != nil {
 		m.log().Warn("Passwort-Hash nicht erneuert", "userId", userID, "err", err)
+		return old
 	}
+	return h
 }
 
 func randomToken() (string, []byte, error) {
@@ -325,7 +327,45 @@ func RandomToken() (string, error) {
 	return t, err
 }
 
-func (m *Manager) newSession(ctx context.Context, u store.User, remember bool, c Client) (*Login, error) {
+// ConfirmPassword schützt das Ändern von Passwort und Passkeys auch bei offener Sitzung.
+func (m *Manager) ConfirmPassword(ctx context.Context, u store.User, pw string, c Client) error {
+	keys := rateKeys(c.IP, u.Name)
+	if err := m.blocked(ctx, "", keys...); err != nil {
+		return err
+	}
+	var ok bool
+	if !u.Disabled && len(pw) <= MaxPasswordBytes {
+		if err := m.withSlot(ctx, func() { ok, _, _ = VerifyPassword(u.PasswordHash, pw) }); err != nil {
+			return err
+		}
+	}
+	if !ok {
+		if _, err := m.failed(ctx, keys...); err != nil {
+			return errInternal(err)
+		}
+		return &Error{Code: "wrong_password", Status: http.StatusForbidden, Message: "Das aktuelle Passwort ist falsch."}
+	}
+	for _, k := range keys {
+		if err := m.Store.LoginSucceeded(ctx, k); err != nil {
+			return errInternal(err)
+		}
+	}
+	return nil
+}
+
+// LoginPasskey wird erst nach der WebAuthn-Prüfung aufgerufen.
+func (m *Manager) LoginPasskey(ctx context.Context, u store.User, remember bool, c Client, use store.PasskeyUse) (*Login, error) {
+	if u.Disabled {
+		return nil, ErrUnauthorized
+	}
+	l, err := m.newSession(ctx, u, remember, c, use)
+	if err == nil {
+		m.log().Info("Mit Passkey angemeldet", "user", u.Name, "ip", c.IP, "remember", remember)
+	}
+	return l, err
+}
+
+func (m *Manager) newSession(ctx context.Context, u store.User, remember bool, c Client, use ...store.PasskeyUse) (*Login, error) {
 	token, raw, err := randomToken()
 	if err != nil {
 		return nil, errInternal(err)
@@ -339,8 +379,11 @@ func (m *Manager) newSession(ctx context.Context, u store.User, remember bool, c
 		idle, maxAge, cookieAge = RememberTTL, RememberTTL, RememberTTL
 	}
 	h := sha256.Sum256(raw)
-	sess, err := m.Store.CreateSession(ctx, h[:], u.ID, csrf, c.IP, c.UserAgent,
-		int64(idle/time.Second), int64(maxAge/time.Second))
+	sess, err := m.Store.CreateSession(ctx, h[:], u, csrf, c.IP, c.UserAgent,
+		int64(idle/time.Second), int64(maxAge/time.Second), use...)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrUnauthorized
+	}
 	if err != nil {
 		return nil, errInternal(err)
 	}

@@ -318,6 +318,16 @@ func ZpoolCreate(p PoolName, layout Layout, opts PoolOptions) (Cmd, error)
   (`$argon2id$v=19$m=65536,t=3,p=2$…`). Parameter stehen im Hash und können
   später erhöht werden (Neuberechnung beim nächsten Login). Mindestlänge
   10 Zeichen, keine Zusammensetzungsregeln.
+- **Passkeys** ergänzen die Anmeldung per Passwort. WebAuthn verlangt
+  Benutzerverifizierung und einen auffindbaren Schlüssel. Die RP-ID ist der
+  genaue Hostname, der Origin muss inklusive Port übereinstimmen. HTTP ist
+  nur für localhost erlaubt. Einmalige Challenges sind zwei Minuten gültig
+  und an CSRF-Token, Origin sowie bei Registrierung an Konto und Sitzung
+  gebunden. Zum Anlegen und Entfernen ist das Passwort nötig. Beim Entfernen
+  enden die anderen mit diesem Schlüssel geöffneten Sitzungen. Ein
+  Passwortwechsel widerruft zugleich alle Passkeys und beendet die übrigen
+  Sitzungen des Kontos. Eine Wiederherstellung
+  übernimmt weder Sitzungen noch Passkeys aus der Sicherung.
 - **Sitzungen:** 256-Bit-Zufallstoken im Cookie `__Host-oraos_session`
   (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`). In der Datenbank liegt
   nur der SHA-256 des Tokens. Ablauf nach 12 h Inaktivität bzw. 30 Tagen
@@ -855,15 +865,16 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
   `docker-compose`, `unattended-upgrades`, `libnss-mdns` (Einzelheiten:
   `packaging/README.md`).
 - **Bezugsquelle**: GitHub-Releases (`oraos_X.Y.Z_amd64.deb`, `install.sh`,
-  `SHA256SUMS`, ISO + `.sha256`), gebaut von `.github/workflows/release.yml`
+  `SHA256SUMS`, `SHA256SUMS.sig`, optional ISO + `.sha256`), gebaut von `.github/workflows/release.yml`
   bei jedem Tag `vX.Y.Z`. Ein eigenes APT-Repository gibt es (noch) nicht.
 - **oraOS-Updates**: `orad` fragt 10 Minuten nach dem Start und danach
   täglich die GitHub-API nach dem neuesten Release (es werden keine
   Gerätedaten gesendet) und meldet eine neue Version per Benachrichtigung; in
   der Oberfläche unter *System* auch per Knopf. Installieren (nur
   Administratoren, mit Audit-Eintrag):
-  1. `orad` lädt `SHA256SUMS` und das Paket aus dem offiziellen Release,
-     vergleicht die SHA-256-Prüfsumme und legt es als
+  1. `orad` prüft zuerst die Ed25519-Signatur von `SHA256SUMS`, lädt
+     das Paket mit dem zur Version passenden Namen, vergleicht die
+     SHA-256-Prüfsumme und legt es als
      `/var/lib/oraos/updates/pending.deb` ab.
   2. `orad` startet `oraos-update.service` (eigener Dienst, weil apt beim
      Update auch `orad` beendet).
@@ -905,8 +916,17 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
   dkms-Schlüssel werden beim Bauen entfernt und auf jedem Rechner neu erzeugt.
   `.github/workflows/iso.yml` baut die ISO im Release und startet sie in QEMU
   (Gesundheitsprüfung der Weboberfläche, Prüfung des Startmenüs).
-- **Echtheit**: stützt sich vorerst auf HTTPS, GitHub und die Prüfsummen;
-  signierte Releases (minisign/GPG) sind offen (Abschnitt 18, Punkt 11).
+- **Echtheit ab 0.39.0.** Die Release-Pipeline signiert die unveränderten
+  Bytes von `SHA256SUMS` für Paket und Installationsskript. Das Secret
+  `ORAOS_RELEASE_KEY` liegt im GitHub-Environment `oraos-release` für
+  Versions-Tags (`v*`). Nur der Signaturschritt auf einem eigenen Runner
+  erhält es. Er führt keine Programme aus dem Build aus. Der öffentliche
+  Schlüssel `backend/internal/system/release.pub` ist in `orad` und
+  `installer/netinstall/install.sh` hinterlegt. Bei einem Wechsel des
+  Schlüssels muss zuerst ein mit dem alten Schlüssel signiertes Update den
+  neuen Vertrauensanker ausliefern. Das zuerst geladene Skript muss aus
+  einer vertrauenswürdigen Quelle stammen. ISO und Release-Text sind von
+  der Paketsignatur ausgenommen.
 - **Secure Boot**: Debian-DKMS signiert selbst gebaute Module mit einem
   eigenen Maschinen-Schlüssel (`/var/lib/dkms/mok.key`, `/var/lib/dkms/mok.pub`;
   erzeugen mit `dkms generate_mok`, falls nicht vorhanden). Damit der Kernel ihn
@@ -1009,7 +1029,7 @@ läuft in der Test-VM (1 Systemplatte + 5 Datenplatten, siehe
 ## 17. Phasenplan und Stand
 
 Alle Phasen sind in **0.1 (Testversion)** umgesetzt. Offen bzw. als Nächstes:
-Ende-zu-Ende-Tests der Oberfläche, signierte Releases, Secure-Boot-Schritt im
+Ende-zu-Ende-Tests der Oberfläche, Secure-Boot-Schritt im
 Installer, mdadm als Alternative zu ZFS, eigenes Katalog-Repository.
 
 | Phase | Inhalt | Ergebnis |
@@ -1040,4 +1060,4 @@ ohne OK des Projektinhabers umgesetzt.**
 | 7 | Katalog-Ort | **0.1:** in `orad` eingebettet (`backend/internal/apps/catalog/`), später eigenes Git-Repository (signierte Tags) | Programm und Katalog passen immer zusammen; Trennung, sobald Apps unabhängig aktualisiert werden sollen |
 | 8 | Go-Modulpfad | `oraos` als Platzhalter, später z. B. `github.com/<org>/oraos` | Hängt davon ab, wo das Repository öffentlich liegt |
 | 9 | Privilegien-Trennung | Phase 1–4: `orad` als root mit Whitelist + systemd-Härtung; danach prüfen, ob ein separater privilegierter Helfer lohnt | Gleiches Sicherheitsziel, weniger Komplexität am Anfang |
-| 11 | Frühe Veröffentlichung | Vorschau-Releases auf GitHub seit 0.0.1 (15.12.2026); **0.1 als Testversion** mit ISO (16.12.2026) | Früh installierbar und testbar; deutlich als Testversion markiert. Offen: Signatur der Releases (minisign/GPG) |
+| 11 | Frühe Veröffentlichung | Vorschau-Releases auf GitHub seit 0.0.1 (15.12.2026); **0.1 als Testversion** mit ISO (16.12.2026) | Früh installierbar und testbar; deutlich als Testversion markiert. Signierte Paketprüfsummen seit 0.39.0 |

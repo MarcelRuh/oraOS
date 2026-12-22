@@ -10,6 +10,15 @@ count() { grep -c -- "$1" "$2" || true; }
 cd /tmp/oraos
 deb=$(ls oraos_*_amd64.deb)
 
+step "Installationsskript verweigert manipulierte Prüfsummen"
+cp SHA256SUMS SHA256SUMS.orig
+echo '# verändert' >>SHA256SUMS
+if ORAOS_BASE_URL=file:///tmp/oraos ORAOS_NO_ZFS=1 bash install.sh >test-signatur.log 2>&1; then
+	fail "Ungültige Signatur akzeptiert"
+fi
+grep -q 'Ungültige Signatur' test-signatur.log || { cat test-signatur.log; fail "Signatur nicht geprüft"; }
+mv SHA256SUMS.orig SHA256SUMS
+
 step "install.sh (lokale Quelle, ohne ZFS)"
 ORAOS_BASE_URL=file:///tmp/oraos ORAOS_NO_ZFS=1 bash install.sh
 
