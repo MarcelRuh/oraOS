@@ -595,6 +595,7 @@ func TestSecurityChecks(t *testing.T) {
 			{"GET", "/api/v1/audit", ""},
 			{"GET", "/api/v1/terminal", ""},
 			{"GET", "/api/v1/terminal/status", ""},
+			{"GET", "/api/v1/apps/metrics/usage", ""},
 			{"GET", "/api/v1/vms", ""},
 			{"GET", "/api/v1/vms/0123456789abcdef/console", ""},
 			{"POST", "/api/v1/vms", "{}"},

@@ -131,6 +131,19 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"apps": list, "updates": s.Apps.UpdatesStatus(r.Context())})
 }
 
+// GET /apps/metrics/usage – aktueller Verbrauch aller installierten Apps.
+func (s *Server) handleAppsUsage(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	items, err := s.Apps.Usage(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 // GET /apps/{id}
 func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
 	if !s.appsReady(w) {

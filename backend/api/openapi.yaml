@@ -1176,6 +1176,23 @@ paths:
       responses:
         "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /apps/metrics/usage:
+    get:
+      tags: [apps]
+      operationId: appUsage
+      summary: CPU- und RAM-Verbrauch aller installierten Apps (Verwalter)
+      description: Pro App werden alle zugehörigen laufenden Container zusammengefasst. Fehlende Messwerte sind keine Nullen.
+      responses:
+        "200":
+          description: Verbrauch je App
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AppUsage" } }
+        default: { $ref: "#/components/responses/Error" }
   /apps/custom:
     post:
       tags: [apps]
@@ -2015,6 +2032,20 @@ components:
             bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und
             temporäre Microsoft-Downloadlinks für x64. Bei Downloads enthält
             die Antwort nur den Dateinamen. Nach dem Auswerfen leer.
+    ResourceUsage:
+      type: object
+      properties:
+        cpuPercent: { type: number, minimum: 0, description: "100 % entsprechen einem voll ausgelasteten logischen CPU-Kern." }
+        memoryBytes: { type: integer, format: int64, minimum: 0, description: Aktuell belegter Arbeitsspeicher auf dem Host }
+    AppUsage:
+      allOf:
+        - $ref: "#/components/schemas/ResourceUsage"
+        - type: object
+          required: [id, name, state]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            state: { $ref: "#/components/schemas/App/properties/state" }
     VM:
       allOf:
         - $ref: "#/components/schemas/VMConfig"
@@ -2023,6 +2054,13 @@ components:
           properties:
             id: { type: string }
             state: { type: string, enum: [stopped, running, unknown, starting, stopping, failed, broken] }
+            usage:
+              description: Nur in der Liste laufender VMs. RAM umfasst den anonymen Speicher des VM-Dienstes einschließlich QEMU.
+              allOf:
+                - $ref: "#/components/schemas/ResourceUsage"
+                - type: object
+                  properties:
+                    cpuPending: { type: boolean, description: Für die CPU-Last fehlt noch der zweite Messpunkt. }
     FileRoot:
       type: object
       required: [path, name, kind, totalBytes, availableBytes]

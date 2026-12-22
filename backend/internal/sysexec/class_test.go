@@ -3,6 +3,7 @@ package sysexec
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -107,6 +108,9 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	c, err = ComposeLogs(app, 100)
 	add("logs", ReadOnly, c, err)
 	add("docker version", ReadOnly, DockerVersion(), nil)
+	add("container list", ReadOnly, ContainerList(), nil)
+	c, err = ContainerStats([]string{strings.Repeat("a1", 32), strings.Repeat("b2", 32)})
+	add("container stats", ReadOnly, c, err)
 	c, err = ImageInspect("ghcr.io/immich-app/immich-server:release")
 	add("image inspect", ReadOnly, c, err)
 	add("image prune", Change, ImagePrune(), nil)
@@ -173,6 +177,31 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	}
 }
 
+func statsArgs(ids ...string) []string {
+	return append([]string{"stats", "--no-stream", "--no-trunc", "--format", ContainerStatsFormat}, ids...)
+}
+
+func TestContainerStatsIDs(t *testing.T) {
+	id := strings.Repeat("0f", 32)
+	if c, err := ContainerStats(slices.Repeat([]string{id}, MaxStatsContainers)); err != nil || c.Class() != ReadOnly {
+		t.Errorf("höchste Anzahl abgelehnt: %v", err)
+	}
+	for name, ids := range map[string][]string{
+		"keine":          nil,
+		"zu viele":       slices.Repeat([]string{id}, MaxStatsContainers+1),
+		"Name":           {"oraos-a-app-1"},
+		"Schalter":       {id, "--all"},
+		"gekürzt":        {id[:12]},
+		"Großbuchstaben": {strings.ToUpper(id)},
+		"Zeilenumbruch":  {id + "\n"},
+		"leer":           {id, ""},
+	} {
+		if _, err := ContainerStats(ids); err == nil {
+			t.Errorf("%s: angenommen", name)
+		}
+	}
+}
+
 func TestClassifyFailsClosed(t *testing.T) {
 	cases := []struct {
 		p    Program
@@ -208,6 +237,18 @@ func TestClassifyFailsClosed(t *testing.T) {
 		{Docker, []string{"image", "inspect", "--format", "{{.Id}}", "x"}},
 		{Docker, []string{"image", "inspect", "--format", "{{json .}}", "-f"}},
 		{Docker, []string{"volume", "rm", "x"}},
+		{Docker, []string{"ps"}},
+		{Docker, []string{"ps", "--all", "--no-trunc", "--filter", "label=com.docker.compose.project", "--format", "{{json .}}"}},
+		{Docker, append(ContainerList().Args(), "--size")},
+		{Docker, []string{"stats"}},
+		{Docker, statsArgs()},
+		{Docker, statsArgs("oraos-a-app-1")},
+		{Docker, statsArgs("--all")},
+		{Docker, statsArgs(strings.Repeat("a", 12))},
+		{Docker, statsArgs(strings.Repeat("a", 64), "--all")},
+		{Docker, statsArgs(slices.Repeat([]string{strings.Repeat("a", 64)}, MaxStatsContainers+1)...)},
+		{Docker, []string{"stats", "--no-stream", "--no-trunc", "--format", "{{json .}}", strings.Repeat("a", 64)}},
+		{Docker, []string{"stats", "--no-trunc", "--format", ContainerStatsFormat, strings.Repeat("a", 64)}},
 		{Udevadm, []string{"trigger"}},
 		{Program("perl"), []string{"-e", "1"}},
 		{Hostnamectl, []string{"hostname", "neu"}},

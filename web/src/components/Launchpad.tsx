@@ -9,8 +9,7 @@
 //  • „Anordnen“ (Menü oder Tastatur) erlaubt Pfeiltasten, A–Z und Zurücksetzen.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
-import { useApi } from '../lib/useApi'
-import { useEvents } from '../lib/events'
+import { useApi, type Loaded } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
 import { Link, navigate } from '../lib/router'
@@ -119,11 +118,9 @@ const iconBox = 'size-16 @3xl:size-18'
 // Zeitstempel für das Verweilen am Kachelrand (nur in Ereignissen genutzt, nie beim Rendern).
 const nowMs = () => performance.now()
 
-export function Launchpad() {
+export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const { t, lang } = usePrefs()
   const { isAdmin } = useSession()
-  const apps = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
-  useEvents(['apps.changed'], () => void apps.reload())
   const saved = useApi<S['HomeOrder']>('/home/order')
   const links = useApi<S['HomeLinks']>('/home/links')
   const folders = useApi<S['HomeFolders']>('/home/folders')

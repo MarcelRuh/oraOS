@@ -1,0 +1,101 @@
+package vms
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"oraos/internal/sysexec"
+)
+
+// Die VM-Unit setzt Slice=system.slice. Die Zähler umfassen den gesamten
+// Dienst (auch QEMU und ggf. TPM), ohne Einblick in das Gastbetriebssystem.
+const systemSlice = "/sys/fs/cgroup/system.slice"
+
+type Usage struct {
+	CPUPercent  *float64 `json:"cpuPercent,omitempty"` // 100 % pro logischem Kern
+	CPUPending  bool     `json:"cpuPending,omitempty"`
+	MemoryBytes *uint64  `json:"memoryBytes,omitempty"` // anonymer Speicher ohne Dateicache
+}
+
+type cpuSample struct {
+	invocation string
+	at         time.Time
+	micros     uint64
+	percent    *float64
+}
+
+type usageSampler struct {
+	mu   sync.Mutex
+	last map[string]cpuSample
+	root string
+	now  func() time.Time
+}
+
+func cgroupValue(root, unit, file, key string) (uint64, bool) {
+	data, err := os.ReadFile(filepath.Join(root, unit, file))
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if value, ok := strings.CutPrefix(line, key+" "); ok {
+			n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+			return n, err == nil
+		}
+	}
+	return 0, false
+}
+
+// Nur bei Abfrage der VM-Liste messen. Gleichzeitige Tabs teilen sich den
+// letzten Messpunkt, ohne die Sperre für Start/Stopp zu belegen.
+func (s *usageSampler) measure(list []VM) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	root := s.root
+	if root == "" {
+		root = systemSlice
+	}
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
+	next := make(map[string]cpuSample, len(list))
+	for i := range list {
+		v := &list[i]
+		v.Usage = nil
+		if v.State != "running" {
+			continue
+		}
+		unit, err := sysexec.VMUnit(v.ID)
+		if err != nil {
+			continue
+		}
+		u := &Usage{}
+		if n, ok := cgroupValue(root, unit, "memory.stat", "anon"); ok {
+			u.MemoryBytes = &n
+		}
+		if n, ok := cgroupValue(root, unit, "cpu.stat", "usage_usec"); ok && v.invocation != "" {
+			sample := cpuSample{invocation: v.invocation, at: now, micros: n}
+			old := s.last[v.ID]
+			elapsed := now.Sub(old.at)
+			// Nach Neustart, Zählerrücklauf oder längerer Pause von vorn
+			// beginnen. Sehr kurze Intervalle verfälschen die Anzeige.
+			if old.invocation == v.invocation && n >= old.micros && elapsed <= 30*time.Second {
+				if elapsed < time.Second {
+					sample = old
+				} else {
+					p := 100 * float64(n-old.micros) / float64(elapsed.Microseconds())
+					sample.percent = &p
+				}
+			}
+			next[v.ID] = sample
+			u.CPUPercent = sample.percent
+			u.CPUPending = sample.percent == nil
+		}
+		v.Usage = u
+	}
+	s.last = next
+}

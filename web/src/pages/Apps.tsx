@@ -9,6 +9,7 @@ import { usePrefs } from '../lib/prefs'
 import { navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
+import { AppLogo } from '../components/AppLogo'
 import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Tabs, TextArea, TextField, Toggle } from '../components/ui'
 import { useSession } from '../lib/session'
 import { dateTime } from '../lib/format'
@@ -312,25 +313,6 @@ function StoreSidebar({
 
 /* ---------------------------------------------------------------- Entdecken */
 
-const iconSizes = {
-  sm: { box: 'size-10', text: 'text-base' },
-  md: { box: 'size-14', text: 'text-xl' },
-  lg: { box: 'size-16', text: 'text-2xl' },
-  xl: { box: 'size-20 @xl:size-28', text: 'text-3xl @xl:text-4xl' },
-}
-
-function AppIcon({ src, name, size = 'md' }: { src?: string; name: string; size?: keyof typeof iconSizes }) {
-  const [broken, setBroken] = useState<string>()
-  const s = iconSizes[size]
-  if (!src || broken === src)
-    return (
-      <span className={cx('flex shrink-0 items-center justify-center rounded-xl bg-brand-100 font-display font-bold text-brand-700 ring-1 ring-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300', s.box, s.text)} aria-hidden="true">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-    )
-  return <img src={src} alt="" loading="lazy" decoding="async" className={cx('app-tile shrink-0 object-contain', s.box)} onError={() => setBroken(src)} />
-}
-
 // Aktion zu einer Katalog-App: öffnen (installiert), Hinweis oder Installieren.
 function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?: App | null; onInstall: () => void; t: T; hero?: boolean }) {
   if (inst === null) return <Badge>{t('Installationsstatus unbekannt', 'Installation status unknown')}</Badge>
@@ -397,7 +379,7 @@ function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: C
         </div>
         <div className="relative grid shrink-0 place-items-center self-start @xl:mr-4 @xl:self-auto">
           <div aria-hidden="true" className="absolute size-24 rounded-full bg-ora-purple/50 blur-2xl @xl:size-36" />
-          <AppIcon src={catalogIcon(a.id)} name={a.name} size="xl" />
+          <AppLogo src={catalogIcon(a.id)} name={a.name} size="xl" />
         </div>
       </div>
       {list.length > 1 && (
@@ -422,7 +404,7 @@ function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: 
   return (
     <article className={cx(cardClass, 'hover:shadow-[0_10px_30px_-18px_rgb(131_56_236/0.6)] hover:ring-ora-purple/40 dark:hover:bg-white/[0.055] dark:hover:ring-ora-purple/40')}>
       <div className="flex items-center gap-3">
-        <AppIcon src={catalogIcon(app.id)} name={app.name} />
+        <AppLogo src={catalogIcon(app.id)} name={app.name} />
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-semibold">{app.name}</h3>
           <p className="truncate text-xs text-stone-500 dark:text-stone-400">{catLine(app, t)}</p>
@@ -557,7 +539,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
               <li key={a.id} className="flex">
                 <article className={cardClass}>
                   <div className="flex items-start gap-3">
-                    <AppIcon src={appIconUrl(a)} name={a.name} />
+                    <AppLogo src={appIconUrl(a)} name={a.name} />
                     <div className="min-w-0 flex-1 space-y-1">
                       <h3 className="truncate font-semibold">{a.name}</h3>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -829,7 +811,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
       ) : (
         <>
           <div className="flex items-center gap-3">
-            <AppIcon src={appIconUrl(app)} name={app.name} />
+            <AppLogo src={appIconUrl(app)} name={app.name} />
             <div className="min-w-0">
               <p className="truncate font-semibold">{app.name}</p>
               <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -1127,7 +1109,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
       ) : (
         <>
           <div className="flex items-center gap-4 rounded-xl bg-linear-to-br from-brand-500/10 via-ora-purple/10 to-transparent p-4 ring-1 ring-ora-purple/20">
-            <AppIcon src={catalogIcon(app.id)} name={app.name} size="lg" />
+            <AppLogo src={catalogIcon(app.id)} name={app.name} size="lg" />
             <div className="min-w-0 flex-1 space-y-1">
               <p className="truncate text-lg font-semibold">{app.name}</p>
               <p className="text-xs text-stone-500 dark:text-stone-400">

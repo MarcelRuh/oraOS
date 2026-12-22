@@ -1,17 +1,34 @@
 import type { Lang } from './prefs'
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+const RAM_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
 
-export function bytes(n: number | undefined, lang: Lang = 'de'): string {
+function formatBytes(n: number | undefined, lang: Lang, base: number, units: string[]): string {
   if (n === undefined || !Number.isFinite(n)) return '–'
   let v = n
   let i = 0
-  while (v >= 1000 && i < UNITS.length - 1) {
-    v /= 1000
+  while (v >= base && i < units.length - 1) {
+    v /= base
     i++
   }
   const digits = v >= 100 || i === 0 ? 0 : 1
-  return v.toLocaleString(lang === 'en' ? 'en-US' : 'de-DE', { maximumFractionDigits: digits }) + ' ' + UNITS[i]
+  return v.toLocaleString(lang === 'en' ? 'en-US' : 'de-DE', { maximumFractionDigits: digits }) + ' ' + units[i]
+}
+
+export function bytes(n: number | undefined, lang: Lang = 'de'): string {
+  return formatBytes(n, lang, 1000, UNITS)
+}
+
+// Gleiche Einheiten wie bei der RAM-Zuteilung einer VM.
+export function ramUsage(n: number | undefined, lang: Lang): string {
+  return formatBytes(n, lang, 1024, RAM_UNITS)
+}
+
+// 100 % pro Kern. Auch eine sehr kleine Last von echtem Leerlauf unterscheiden.
+export function cpuUsage(n: number | undefined, lang: Lang): string {
+  if (n === undefined || !Number.isFinite(n)) return '–'
+  if (n > 0 && n < 0.1) return lang === 'de' ? '< 0,1 %' : '< 0.1 %'
+  return n.toLocaleString(lang, { maximumFractionDigits: 1 }) + ' %'
 }
 
 export function rate(n: number, lang: Lang = 'de'): string {

@@ -136,3 +136,33 @@ func TestDatasetsAndSnapshots(t *testing.T) {
 		t.Fatalf("nach destroy: %v %v", got, s.Snapshots())
 	}
 }
+
+func TestContainerUsage(t *testing.T) {
+	s := New()
+	s.projects["oraos-b"], s.projects["oraos-a"] = "exited", "running"
+	res, err := s.Run(context.Background(), sysexec.ContainerList())
+	a, b := containerID("oraos-a"), containerID("oraos-b")
+	if want := `{"id":"` + a + `","project":"oraos-a","state":"running"}` + "\n" +
+		`{"id":"` + b + `","project":"oraos-b","state":"exited"}` + "\n"; err != nil || string(res.Stdout) != want {
+		t.Fatalf("docker ps = %s, %v", res.Stdout, err)
+	}
+	stats := func(ids ...string) (string, error) {
+		c, err := sysexec.ContainerStats(ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.Run(context.Background(), c)
+		return string(res.Stdout), err
+	}
+	out, err := stats(a, b)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if err != nil || len(lines) != 2 || !strings.Contains(lines[0], `MiB / 15.5GiB"`) || strings.Contains(lines[0], `"pids":"0"`) {
+		t.Fatalf("docker stats = %s, %v", out, err)
+	}
+	if want := `{"cpu":"0.00%","id":"` + b + `","mem":"0B / 0B","pids":"0"}`; lines[1] != want {
+		t.Fatalf("beendeter Container = %s", lines[1])
+	}
+	if _, err := stats(a, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("unbekannter Container wurde gemessen")
+	}
+}

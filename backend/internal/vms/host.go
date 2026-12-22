@@ -3,10 +3,7 @@ package vms
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"oraos/internal/svc"
@@ -20,19 +17,8 @@ func guestAnon(id string) int {
 	if err != nil {
 		return 0
 	}
-	b, err := os.ReadFile(filepath.Join("/sys/fs/cgroup/system.slice", unit, "memory.stat"))
-	if err != nil {
-		return 0
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, "anon ") {
-			var n uint64
-			if _, err := fmt.Sscanf(line, "anon %d", &n); err == nil {
-				return int(n >> 20)
-			}
-		}
-	}
-	return 0
+	n, _ := cgroupValue(systemSlice, unit, "memory.stat", "anon")
+	return int(n >> 20)
 }
 
 // QEMU belegt den Gast-RAM erst beim Zugriff. MemAvailable enthält somit

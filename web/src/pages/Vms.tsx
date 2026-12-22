@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 import { api, ApiError, enc, errorText } from '../api/client'
 import { useApi, useInterval } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
-import { bytes } from '../lib/format'
+import { bytes, cpuUsage, ramUsage } from '../lib/format'
 import { baseName } from '../lib/fileRoots'
 import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, PageHeader, Spinner } from '../components/ui'
 import { VmBackupDialog } from './vms/Backups'
@@ -44,7 +44,8 @@ export function VmsPage() {
   const data = list.data
   const items = data?.items ?? []
   const busy = items.some((v) => inTransit(v.state) || pending[v.id] || (asked[v.id] && v.state === 'running'))
-  useInterval(() => void list.reload(), busy ? FAST : SLOW)
+  const sampling = !list.error && items.some((v) => v.usage?.cpuPending)
+  useInterval(() => void list.reload(), busy || sampling ? FAST : SLOW)
 
   // Nach einer Aktion verschwindet oft der gedrückte Knopf. Damit die Tastatur
   // nicht am Seitenanfang landet, bekommt die Karte den Fokus.
@@ -212,7 +213,7 @@ export function VmsPage() {
             {items.map((vm) => (
               <li key={vm.id} id={'vm-card-' + vm.id} tabIndex={-1} aria-label={vm.name} className="min-w-0 rounded-lg">
                 <VmCard
-                  vm={vm}
+                  vm={list.error ? { ...vm, usage: undefined } : vm}
                   pending={pending[vm.id]}
                   error={failed[vm.id] ?? ''}
                   asked={Boolean(asked[vm.id])}
@@ -234,6 +235,7 @@ export function VmsPage() {
                 ]}
               />
               <ul className="list-disc space-y-1 pl-5 text-stone-600 dark:text-stone-400">
+                <li>{t('100 % CPU entsprechen einem ausgelasteten Kern. Der RAM-Wert zeigt den Speicherbedarf auf dem Server einschließlich QEMU. Die Balken beziehen sich auf die zugeteilte Ausstattung.', '100% CPU equals one fully used core. RAM shows memory used on the host including QEMU. Bars are relative to the allocated resources.')}</li>
                 <li>{t('VMs erreichen das Netzwerk und das Internet, sind von außen aber nicht erreichbar.', 'VMs can reach the network and the internet but cannot be reached from outside.')}</li>
                 <li>{t('Dateien und Freigaben des Geräts sind in der VM nicht eingebunden.', 'Files and shares of this device are not mounted in the VM.')}</li>
                 <li>{t('Sichere ausgeschaltete VMs hier oder nach Zeitplan unter „Sicherung → VMs“. Dort kannst du sie auch wiederherstellen.', 'Back up powered-off VMs here or schedule and restore backups under “Backup → VMs”.')}</li>
@@ -255,6 +257,32 @@ export function VmsPage() {
       )}
       {shownConsole && <VmConsole key={shownConsole.id} vm={shownConsole} onClose={closeConsole} />}
     </div>
+  )
+}
+
+function VmUsage({ vm }: { vm: Vm }) {
+  const { t, lang } = usePrefs()
+  const { cpuPercent, cpuPending, memoryBytes } = vm.usage ?? {}
+  if (!cpuPending && cpuPercent === undefined && memoryBytes === undefined) {
+    return <p className="text-xs text-stone-600 dark:text-stone-400">{t('Verbrauch derzeit nicht verfügbar.', 'Usage currently unavailable.')}</p>
+  }
+  return (
+    <dl aria-label={t('Aktueller Verbrauch', 'Current usage')} className="grid grid-cols-2 gap-4 text-sm tabular-nums">
+      <div>
+        <dt className="text-xs text-stone-600 dark:text-stone-400">CPU</dt>
+        <dd className="font-semibold">
+          {cpuPending ? t('Messung läuft …', 'Measuring …') : cpuUsage(cpuPercent, lang)}
+          {cpuPercent !== undefined && <progress aria-hidden="true" className="bar mt-1.5 block" max={vm.cpus * 100} value={cpuPercent} />}
+        </dd>
+      </div>
+      <div>
+        <dt className="text-xs text-stone-600 dark:text-stone-400">{t('RAM (Server)', 'Host RAM')}</dt>
+        <dd className="font-semibold">
+          {ramUsage(memoryBytes, lang)}
+          {memoryBytes !== undefined && <progress aria-hidden="true" className="bar mt-1.5 block" max={vm.memoryMiB * 1024 ** 2} value={memoryBytes} />}
+        </dd>
+      </div>
+    </dl>
   )
 }
 
@@ -323,6 +351,7 @@ function VmCard({
             )}
           </p>
         )}
+        {running && <VmUsage vm={vm} />}
         {vm.state === 'failed' && !error && (
           <Alert tone="crit">{t('Die VM ist unerwartet ausgegangen. Sie lässt sich erneut starten.', 'The VM stopped unexpectedly. You can start it again.')}</Alert>
         )}

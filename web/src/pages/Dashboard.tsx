@@ -1,17 +1,20 @@
 // Startseite: oben der Hero über die volle Breite, darunter links Speicher und Netzwerk,
 // rechts die Apps (anordnbar; Programme liegen im Dock) bzw. für Benutzer ihre Freigaben.
-import type { ReactNode } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
-import { useApi } from '../lib/useApi'
+import { useApi, useInterval } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
-import { Link } from '../lib/router'
-import { bytes, duration, percent, rate } from '../lib/format'
-import { poolHealth, poolSpace } from '../lib/labels'
+import { Link, usePath } from '../lib/router'
+import { bytes, cpuUsage, duration, percent, ramUsage, rate } from '../lib/format'
+import { appState, poolHealth, poolSpace } from '../lib/labels'
 import { clock, longDate, useNow } from '../lib/useNow'
-import { Alert, Badge, Bar, cx } from '../components/ui'
+import { Alert, Badge, Bar, Button, Loading, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
+import { AppLogo } from '../components/AppLogo'
+import { appIconUrl } from '../lib/appIcon'
+import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
 import { HISTORY, health as sysHealth, hottest, memPercent, nics, useLiveStats, type Live, type Sample } from '../lib/liveStats'
@@ -288,6 +291,102 @@ function NetworkWidget({ live }: { live: Live }) {
 
 /* ---------------------------------------------------------------- Rechte Spalte unten */
 
+// Auch eingeklappte und in Ordnern abgelegte Apps zählen. Fehlende Werte
+// laufender Apps dürfen die Summe nicht unbemerkt zu klein machen.
+function appTotal(items: S['AppUsage'][], key: keyof S['ResourceUsage']) {
+  let total = 0
+  for (const app of items) {
+    const value = app[key]
+    if (value !== undefined) total += value
+    else if (app.state !== 'stopped') return undefined
+  }
+  return total
+}
+
+const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][] | undefined }) {
+  const customIcons = useHomeIcons()
+  const icons = useMemo(() => new Map(apps?.map((app) => [app.id, appIconUrl(app)] as const)), [apps])
+  const { t, lang } = usePrefs()
+  // Der Schreibtisch bleibt hinter geöffneten Fenstern gemountet.
+  const home = usePath() === '/'
+  const usage = useApi<{ items: S['AppUsage'][] }>(home ? '/apps/metrics/usage' : null)
+  const [expanded, setExpanded] = useState(false)
+  useInterval(() => void usage.reload(), 8000)
+  useEvents(['apps.changed'], () => void usage.reload())
+  if (!home) return null
+
+  const items = usage.data?.items ?? []
+  if (!usage.error && !usage.loading && !items.length) return null
+  const collator = new Intl.Collator(lang, { numeric: true, sensitivity: 'base' })
+  const ordered = [...items].sort((a, b) => Number(a.state === 'stopped') - Number(b.state === 'stopped') || collator.compare(a.name, b.name))
+  const cpu = appTotal(items, 'cpuPercent')
+  const ram = appTotal(items, 'memoryBytes')
+  const title = t('App-Verbrauch', 'App usage')
+  return (
+    <Widget title={title} icon="cpu">
+      {usage.error ? (
+        <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
+          <p>{usage.error}</p>
+          <Button className="mt-2" size="sm" icon="refresh" onClick={() => void usage.reload()}>
+            {t('Erneut versuchen', 'Try again')}
+          </Button>
+        </Alert>
+      ) : usage.loading ? <Loading /> : (
+        <>
+          <table aria-label={title} className="w-full text-right text-xs tabular-nums @md:text-sm">
+            <thead className="text-stone-600 dark:text-stone-400">
+              <tr>
+                <th scope="col" className="pb-2 pl-2 text-left font-medium">App</th>
+                <th scope="col" className="pb-2 pl-2 font-medium">CPU</th>
+                <th scope="col" className="pb-2 pr-2 pl-2 font-medium">RAM</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-900/10 dark:divide-white/10">
+              <tr className="bg-ora-purple/[0.08] font-semibold dark:bg-ora-purple/15">
+                <th scope="row" className="rounded-l-md py-2 pl-2 text-left">{t('Gesamt', 'Total')}</th>
+                <td className="pl-2 whitespace-nowrap">{cpuUsage(cpu, lang)}</td>
+                <td className="rounded-r-md pr-2 pl-2 whitespace-nowrap">{ramUsage(ram, lang)}</td>
+              </tr>
+              {(expanded ? ordered : ordered.slice(0, 6)).map((app) => (
+                <tr key={app.id}>
+                  <th scope="row" className="py-2 pl-2 text-left font-medium">
+                    <div className="flex items-center gap-2 @md:gap-3">
+                      <AppLogo src={customIcons['app:' + app.id] ?? icons.get(app.id)} name={app.name} size="xs" />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {app.name}
+                        {app.state !== 'running' && app.state !== 'stopped' && (
+                          <span className="block text-xs text-stone-600 dark:text-stone-400">{appState(app.state, t).text}</span>
+                        )}
+                      </span>
+                    </div>
+                  </th>
+                  {app.state === 'stopped' && app.cpuPercent === undefined && app.memoryBytes === undefined ? (
+                    <td colSpan={2} className="pr-2 text-stone-600 dark:text-stone-400">{appState(app.state, t).text}</td>
+                  ) : (
+                    <>
+                      <td className="pl-2 whitespace-nowrap">{cpuUsage(app.cpuPercent, lang)}</td>
+                      <td className="pr-2 pl-2 whitespace-nowrap">{ramUsage(app.memoryBytes, lang)}</td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {items.length > 6 && (
+            <Button className="mt-2 w-full" size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? t('Weniger anzeigen', 'Show fewer') : t(`Alle ${items.length} Apps anzeigen`, `Show all ${items.length} apps`)}
+            </Button>
+          )}
+          <p className="mt-3 text-xs text-stone-600 dark:text-stone-400">
+            {t('100 % CPU entsprechen einem ausgelasteten Kern.', '100% CPU equals one fully used core.')}
+            {(cpu === undefined || ram === undefined) && ' ' + t('Ein Strich bedeutet, dass Messwerte fehlen.', 'A dash means some readings are missing.')}
+          </p>
+        </>
+      )}
+    </Widget>
+  )
+})
+
 function MyShares() {
   const { t } = usePrefs()
   const shares = useApi<{ shares: S['Share'][] }>('/shares')
@@ -327,14 +426,16 @@ function UpdateBanner() {
 export function DashboardPage() {
   const { isAdmin } = useSession()
   const live = useLiveStats()
+  const apps = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
+  useEvents(['apps.changed'], () => void apps.reload())
   return (
     <div className="space-y-5">
       <Hero live={live} />
       <div className="grid items-start gap-5 md:grid-cols-[17rem_minmax(0,1fr)] lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]">
         <div className="@container min-w-0 space-y-5 md:col-start-2 md:row-start-1">
           {isAdmin && <UpdateBanner />}
-          <Launchpad />
-          {!isAdmin && <MyShares />}
+          <Launchpad apps={apps} />
+          {isAdmin ? <AppUsageWidget apps={apps.data?.apps} /> : <MyShares />}
         </div>
         <div className="min-w-0 space-y-5 md:col-start-1 md:row-start-1">
           {isAdmin && <StorageWidget />}

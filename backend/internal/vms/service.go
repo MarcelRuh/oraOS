@@ -48,6 +48,7 @@ type VM struct {
 	Config
 	ID         string `json:"id"`
 	State      string `json:"state"`
+	Usage      *Usage `json:"usage,omitempty"` // nur in List, nie in einer Aktionsvorschau
 	invocation string
 	broken     bool
 }
@@ -74,6 +75,7 @@ type Service struct {
 	previews   map[string]preview
 	powerUntil time.Time // kein Start zwischen Ein/Aus-Bestätigung und systemctl
 	dev        bool
+	usage      usageSampler
 }
 
 // Busy meldet für automatische Updates auch eine laufende VM-Erstellung.
@@ -293,6 +295,7 @@ func (s *Service) List(ctx context.Context) (Overview, error) {
 			list[i].State = "broken"
 		}
 	}
+	s.usage.measure(list)
 	h.Items = list
 	return h, nil
 }

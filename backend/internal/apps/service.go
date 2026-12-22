@@ -128,7 +128,8 @@ type Service struct {
 	wg      sync.WaitGroup
 	closing bool
 
-	upd updates
+	upd   updates
+	usage usageCache
 }
 
 // --- Ausgaben für die API ---------------------------------------------------
@@ -299,6 +300,7 @@ func (s *Service) ready() error {
 }
 
 func (s *Service) publish(id string) {
+	s.usage.invalidate()
 	svc.Publish(s.Events, EventChanged, map[string]string{"id": id})
 }
 

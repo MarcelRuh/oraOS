@@ -1,9 +1,11 @@
 package fakesys
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -577,6 +579,12 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 			return okText("Total reclaimed space: 0B\n")
 		}
 	}
+	if len(args) > 0 && args[0] == "ps" {
+		return s.containerList()
+	}
+	if len(args) > 5 && args[0] == "stats" {
+		return s.containerStats(args[5:])
+	}
 	if len(args) < 8 || args[0] != "compose" {
 		return fail(1, "docker: unbekannter Befehl")
 	}
@@ -615,6 +623,49 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 		return okText("app-1  | " + ts + " Container gestartet (Simulation)\napp-1  | " + ts + " Bereit.\n")
 	}
 	return fail(1, "docker compose: unbekannter Befehl "+sub[0])
+}
+
+// containerID liefert die feste ID des simulierten Containers eines Projekts.
+func containerID(project string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(project+"-app-1")))
+}
+
+// containerList ahmt docker ps im Format sysexec.ContainerListFormat nach.
+func (s *System) containerList() (sysexec.Result, error) {
+	var out []byte
+	for _, name := range slices.Sorted(maps.Keys(s.projects)) {
+		b, _ := json.Marshal(map[string]string{"id": containerID(name), "state": s.projects[name], "project": name})
+		out = append(append(out, b...), '\n')
+	}
+	return sysexec.Result{Stdout: out}, nil
+}
+
+// containerStats ahmt docker stats im Format sysexec.ContainerStatsFormat
+// nach: je Container feste Werte, beendete melden wie bei Docker Nullen.
+func (s *System) containerStats(ids []string) (sysexec.Result, error) {
+	states := map[string]string{}
+	for name, st := range s.projects {
+		states[containerID(name)] = st
+	}
+	var out []byte
+	for _, id := range ids {
+		st, ok := states[id]
+		if !ok {
+			return fail(1, "Error response from daemon: No such container: "+id)
+		}
+		e := map[string]string{"id": id, "cpu": "0.00%", "mem": "0B / 0B", "pids": "0"}
+		if st == "running" {
+			h := fnv.New32a()
+			_, _ = h.Write([]byte(id))
+			n := h.Sum32()
+			e["cpu"] = fmt.Sprintf("%.2f%%", float64(n%1500)/100)
+			e["mem"] = fmt.Sprintf("%dMiB / 15.5GiB", 40+n%700)
+			e["pids"] = strconv.Itoa(int(5 + n%40))
+		}
+		b, _ := json.Marshal(e)
+		out = append(append(out, b...), '\n')
+	}
+	return sysexec.Result{Stdout: out}, nil
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)

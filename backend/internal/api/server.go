@@ -223,6 +223,7 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/apps/catalog", s.admin(s.handleAppCatalog))
 	s.handle("GET /api/v1/apps/catalog/{id}/icon", s.admin(s.handleAppIcon))
 	s.handle("GET /api/v1/apps", s.admin(s.handleApps))
+	s.handle("GET /api/v1/apps/metrics/usage", s.admin(s.handleAppsUsage))
 	s.handle("POST /api/v1/apps", s.admin(s.limited(s.execLimit, s.handleInstallApp)))
 	s.handle("POST /api/v1/apps/custom", s.admin(s.limited(s.execLimit, s.handleInstallCustom)))
 	s.handle("GET /api/v1/apps/{id}", s.admin(s.handleApp))

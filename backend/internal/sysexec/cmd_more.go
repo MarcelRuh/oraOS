@@ -415,3 +415,40 @@ func ImagePrune() Cmd {
 func DockerVersion() Cmd {
 	return mustCmd(Docker, defaultTimout, "version", "--format", "{{.Server.Version}}")
 }
+
+// Feste Ausgaben für die Verbrauchsanzeige der Apps (JSON je Zeile). Befehl,
+// Umgebung und übrige Labels der Container werden bewusst nicht gelesen.
+const (
+	ContainerListFormat  = `{"id":{{json .ID}},"state":{{json .State}},"project":{{json (.Label "com.docker.compose.project")}}}`
+	ContainerStatsFormat = `{"id":{{json .ID}},"cpu":{{json .CPUPerc}},"mem":{{json .MemUsage}},"pids":{{json .PIDs}}}`
+)
+
+// MaxStatsContainers begrenzt die Container je ContainerStats (maxArgs).
+const MaxStatsContainers = 200
+
+// containerIDRe: nur vollständige IDs, keine Namen und keine Schalter.
+var containerIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+var (
+	containerListArgs  = []string{"ps", "--all", "--no-trunc", "--filter", "label=com.docker.compose.project", "--format", ContainerListFormat}
+	containerStatsArgs = []string{"stats", "--no-stream", "--no-trunc", "--format", ContainerStatsFormat}
+)
+
+// ContainerList listet die Container aller Compose-Projekte (nur lesend).
+func ContainerList() Cmd {
+	return mustCmd(Docker, 10*time.Second, slices.Clone(containerListArgs)...)
+}
+
+// ContainerStats misst CPU und Arbeitsspeicher der genannten Container einmal
+// (nur lesend). Ohne IDs würde Docker alle Container messen – daher ein Fehler.
+func ContainerStats(ids []string) (Cmd, error) {
+	if !validStatsIDs(ids) {
+		return Cmd{}, invalid("ungültige Container-IDs")
+	}
+	return newCmd(Docker, 10*time.Second, slices.Concat(containerStatsArgs, ids)...)
+}
+
+func validStatsIDs(ids []string) bool {
+	return len(ids) > 0 && len(ids) <= MaxStatsContainers &&
+		!slices.ContainsFunc(ids, func(id string) bool { return !containerIDRe.MatchString(id) })
+}

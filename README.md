@@ -24,7 +24,9 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Nextcloud, Immich, Vaultwarden, Home Assistant, AdGuard Home, Paperless-ngx,
   Syncthing, die *arr-Familie, qBittorrent, Gitea, Uptime Kuma, Stirling-PDF,
   Nginx Proxy Manager, frp (Server und Client), Outline, Penpot, Vikunja und
-  viele mehr.
+  viele mehr. Unter **Start → App-Verbrauch** siehst du als Verwalter die
+  CPU-Last und den RAM-Verbrauch insgesamt und je App mit Symbol und Namen.
+  Mehrere Container derselben App werden zusammengezählt.
 - **Terminal** – mit einem Linux-Konto am Server im Browser anmelden.
 - **Virtuelle Maschinen** – x86-64-Gäste von einer ISO installieren und
   im Browser bedienen. QEMU nutzt KVM, wenn es verfügbar ist.
@@ -89,6 +91,12 @@ geschlossener Browserkonsole weiter. Fahre Gäste vor einem Neustart oder dem
 Ausschalten des Servers herunter. Reagiert ein Gast nicht auf das ACPI-Signal,
 fahre ihn in seiner Konsole herunter. Sofortiges Ausschalten kann Daten kosten.
 Nach dem Einschalten des Servers startest du Gäste von Hand.
+
+Die Karte einer laufenden VM zeigt die CPU-Last und den tatsächlich belegten
+Arbeitsspeicher auf dem Server einschließlich QEMU. Die Balken beziehen sich
+auf die zugeteilten Kerne und den zugeteilten RAM. Wie bei den Apps entsprechen
+100 % CPU einem voll ausgelasteten Kern. Der erste CPU-Wert erscheint nach
+zwei Messungen.
 
 ### Virtuelle Maschinen sichern und wiederherstellen
 

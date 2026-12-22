@@ -1104,6 +1104,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apps/metrics/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * CPU- und RAM-Verbrauch aller installierten Apps (Verwalter)
+         * @description Pro App werden alle zugehörigen laufenden Container zusammengefasst. Fehlende Messwerte sind keine Nullen.
+         */
+        get: operations["appUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/custom": {
         parameters: {
             query?: never;
@@ -1919,10 +1939,29 @@ export interface components {
             /** @description Pfad aus Dateien oder beim Anlegen mit Vorlage „auto“ für Debian 13 bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und temporäre Microsoft-Downloadlinks für x64. Bei Downloads enthält die Antwort nur den Dateinamen. Nach dem Auswerfen leer. */
             iso: string;
         };
+        ResourceUsage: {
+            /** @description 100 % entsprechen einem voll ausgelasteten logischen CPU-Kern. */
+            cpuPercent?: number;
+            /**
+             * Format: int64
+             * @description Aktuell belegter Arbeitsspeicher auf dem Host
+             */
+            memoryBytes?: number;
+        };
+        AppUsage: components["schemas"]["ResourceUsage"] & {
+            id: string;
+            name: string;
+            state: components["schemas"]["App"]["state"];
+        };
         VM: components["schemas"]["VMConfig"] & {
             id: string;
             /** @enum {string} */
             state: "stopped" | "running" | "unknown" | "starting" | "stopping" | "failed" | "broken";
+            /** @description Nur in der Liste laufender VMs. RAM umfasst den anonymen Speicher des VM-Dienstes einschließlich QEMU. */
+            usage?: components["schemas"]["ResourceUsage"] & {
+                /** @description Für die CPU-Last fehlt noch der zweite Messpunkt. */
+                cpuPending?: boolean;
+            };
         };
         FileRoot: {
             path: string;
@@ -5223,6 +5262,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    appUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verbrauch je App */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AppUsage"][];
+                    };
                 };
             };
             default: components["responses"]["Error"];
