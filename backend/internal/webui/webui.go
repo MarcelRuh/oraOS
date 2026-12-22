@@ -17,9 +17,9 @@ import (
 var embedded embed.FS
 
 func init() {
-	// Schriften der Oberfläche; fehlt in Gos eingebauter Liste und nicht
-	// auf jedem System in /etc/mime.types.
+	// Schriften und Web-App-Manifest auch ohne /etc/mime.types korrekt ausliefern.
 	_ = mime.AddExtensionType(".woff2", "font/woff2")
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
 
 // FS liefert die eingebetteten Dateien (Wurzel = dist).

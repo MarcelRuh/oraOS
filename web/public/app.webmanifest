@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "oraOS",
+  "short_name": "oraOS",
+  "description": "Dein oraOS-Server mit Dateien, Freigaben und Apps.",
+  "lang": "de",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0f",
+  "theme_color": "#0a0a0f",
+  "icons": [
+    { "src": "/oraos-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/oraos-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "shortcuts": [
+    { "name": "Freigaben", "url": "/shares" },
+    { "name": "Mein Konto", "url": "/me" }
+  ]
+}

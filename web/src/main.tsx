@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { App } from './App'
 import { PrefsProvider } from './lib/prefs'
+import { initWebApp } from './lib/webApp'
+
+initWebApp()
 
 // Fehlt nach einem Update ein Code-Teil der alten Version (andere Hashes),
 // die Seite einmal neu laden – höchstens einmal pro Minute, damit keine Schleife entsteht.

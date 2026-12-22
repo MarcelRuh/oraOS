@@ -17,6 +17,28 @@ type Entry = S['FileEntry']
 type TrashItem = S['TrashItem']
 type T = (de: string, en: string) => string
 type ViewMode = 'grid' | 'list'
+type SortMode = 'name' | 'modified' | 'size'
+
+function readOrder(): SortMode {
+  try {
+    const value = localStorage.getItem('oraos.files.order')
+    if (value === 'size' || value === 'modified') return value
+  } catch {
+    // privater Modus
+  }
+  return 'name'
+}
+
+// Die API liefert Ordner zuerst und innerhalb der Gruppen alphabetisch.
+// Bei gleichem Wert bleibt diese Reihenfolge erhalten. Zeiten sind UTC (RFC 3339).
+function ordered(entries: Entry[], order: SortMode) {
+  if (order === 'name') return entries
+  return [...entries].sort((a, b) => {
+    if ((a.kind === 'dir') !== (b.kind === 'dir')) return a.kind === 'dir' ? -1 : 1
+    if (order === 'size') return a.kind === 'dir' ? 0 : b.size - a.size
+    return b.modifiedAt.localeCompare(a.modifiedAt)
+  })
+}
 
 const hrefFor = (p: string) => '/files?path=' + enc(p)
 const downloadUrl = (p: string) => '/api/v1/files/download?path=' + enc(p)
@@ -72,6 +94,7 @@ export function FilesPage() {
   const [drag, setDrag] = useState(false)
   const [note, setNote] = useState('')
   const [drawer, setDrawer] = useState(false)
+  const [order, setOrder] = useState<SortMode>(readOrder)
   const [view, setViewState] = useState<ViewMode>(readView)
   const [favBusy, setFavBusy] = useState('')
   const picker = useRef<HTMLInputElement>(null)
@@ -97,11 +120,11 @@ export function FilesPage() {
 
   const text = filter.path === cur ? filter.text : ''
   const data = listing.data && !listing.error && listing.data.path === cur ? listing.data : undefined
+  const entries = useMemo(() => ordered(data?.entries ?? [], order), [data, order])
   const shown = useMemo(() => {
-    const entries = data?.entries ?? []
     const query = text.toLocaleLowerCase()
     return query ? entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : entries
-  }, [data, text])
+  }, [entries, text])
   const home = root?.path ?? rootList[0]?.path
   const favByPath = new Map(favs.map((f) => [f.path, f]))
   const fav = favByPath.get(cur)
@@ -201,7 +224,7 @@ export function FilesPage() {
             <div className="flex w-full flex-wrap items-center justify-end gap-1 sm:w-auto">
               {cur && <StarButton on={!!fav} name={title} disabled={!data || !!favBusy} onClick={() => toggleFav(cur, !fav)} />}
               {search && data ? (
-                <div className="relative w-full sm:w-52">
+                <div className="relative w-full max-sm:order-first sm:w-52">
                   <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
                   <Input
                     type="search"
@@ -228,7 +251,7 @@ export function FilesPage() {
               <Button variant="primary" size="sm" icon="upload" className="ml-1" disabled={!canWrite} onClick={pick} aria-label={t('Dateien importieren', 'Import files')}>
                 <span className="hidden sm:inline">{t('Importieren', 'Import')}</span>
               </Button>
-              <ViewSwitch value={view} onChange={setView} t={t} />
+              <ViewOptions view={view} onView={setView} order={order} onOrder={setOrder} t={t} />
             </div>
           )}
         </header>
@@ -248,7 +271,7 @@ export function FilesPage() {
           }}
           onDrop={onDrop}
         >
-          <div className="scroll-thin h-full overflow-y-auto">
+          <div key={loc} className="scroll-thin h-full overflow-y-auto">
             {trashMode ? (
               <TrashView trash={trash} onChanged={reloadAll} onDialog={setDialog} />
             ) : (
@@ -271,6 +294,7 @@ export function FilesPage() {
                 {listing.error && (
                   <div className="space-y-3 p-4">
                     <Alert tone="crit">{listing.error}</Alert>
+                    <Button size="sm" icon="refresh" onClick={() => void listing.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
                     {home && cur !== home && (
                       <Button size="sm" icon="back" onClick={() => navigate(hrefFor(home))}>
                         {t('Zum Anfang', 'Back to start')}
@@ -511,6 +535,70 @@ function ThemeSwitch({ t }: { t: T }) {
 
 /* ---------------------------------------------------------------- Kopf- und Fußzeile */
 
+function ViewOptions({ view, onView, order, onOrder, t }: {
+  view: ViewMode
+  onView: (v: ViewMode) => void
+  order: SortMode
+  onOrder: (v: SortMode) => void
+  t: T
+}) {
+  const [open, setOpen] = useState(false)
+  const label = t('Ansicht und Sortierung', 'View and sort')
+  const options: [SortMode, string][] = [
+    ['name', t('Name (A–Z)', 'Name (A–Z)')],
+    ['modified', t('Zuletzt geändert', 'Recently modified')],
+    ['size', t('Größte Dateien zuerst', 'Largest files first')],
+  ]
+  const choose = (next: SortMode) => {
+    onOrder(next)
+    try {
+      localStorage.setItem('oraos.files.order', next)
+    } catch {
+      // Die Einstellung gilt dann nur für dieses Fenster.
+    }
+    setOpen(false)
+  }
+
+  return (
+    <>
+      <IconButton
+        icon="sort"
+        label={label}
+        aria-haspopup="dialog"
+        className={order !== 'name' ? 'bg-ora-purple/10 text-brand-700! dark:text-brand-300!' : undefined}
+        onClick={() => setOpen(true)}
+      />
+      <div className="hidden sm:flex">
+        <ViewSwitch value={view} onChange={onView} t={t} />
+      </div>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title={label}>
+          <div role="group" aria-label={t('Ansicht', 'View')} className="flex gap-2">
+            {(['grid', 'list'] as const).map((mode) => (
+              <Button key={mode} icon={mode} className="flex-1" aria-pressed={mode === view}
+                variant={mode === view ? 'primary' : 'secondary'} onClick={() => { onView(mode); setOpen(false) }}>
+                {mode === 'grid' ? t('Symbole', 'Icons') : t('Liste', 'List')}
+              </Button>
+            ))}
+          </div>
+          <div role="group" aria-label={t('Sortierung', 'Sort order')}>
+            {options.map(([value, name]) => (
+              <button key={value} type="button" aria-pressed={order === value} onClick={() => choose(value)}
+                className="flex min-h-12 w-full items-center justify-between gap-2 rounded-md px-3 text-left text-sm hover:bg-stone-100 aria-pressed:bg-ora-purple/10 aria-pressed:font-semibold dark:hover:bg-white/10">
+                {name}
+                {order === value && <Icon name="check" className="size-5 shrink-0" />}
+              </button>
+            ))}
+          </div>
+          <p className="text-sm text-stone-600 dark:text-stone-300">
+            {t('Ordner stehen immer oben. Die Sortierung gilt für alle Ordner in diesem Browser.', 'Folders always come first. The sort order applies to all folders in this browser.')}
+          </p>
+        </Modal>
+      )}
+    </>
+  )
+}
+
 function ViewSwitch({ value, onChange, t }: { value: ViewMode; onChange: (v: ViewMode) => void; t: T }) {
   const opts: [ViewMode, IconName, string][] = [
     ['list', 'list', t('Liste', 'List')],
@@ -527,7 +615,7 @@ function ViewSwitch({ value, onChange, t }: { value: ViewMode; onChange: (v: Vie
           title={label}
           onClick={() => onChange(v)}
           className={cx(
-            'grid size-8 place-items-center rounded-md transition-colors',
+            'grid size-8 place-items-center rounded-md transition-colors pointer-coarse:size-11',
             value === v ? 'bg-white text-brand-600 shadow-sm dark:bg-ora-purple/45 dark:text-white' : 'text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white',
           )}
         >
@@ -806,8 +894,8 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps)
               {/* Touch: ein ruhiger ⋯-Knopf statt zwei Dauer-Knöpfen; alles Weitere im Aktionsblatt. */}
               {(!e.protected || e.kind !== 'other') && (
                 <div className="hidden [@media(hover:none)]:block">
-                  <button type="button" className={smallBtn} aria-label={t(`Aktionen für „${e.name}“`, `Actions for “${e.name}”`)} aria-haspopup="dialog" onClick={() => onDialog({ kind: 'actions', entry: e })}>
-                    <Icon name="more" className="size-4" />
+                  <button type="button" className="-m-1.5 grid size-11 place-items-center" aria-label={t(`Aktionen für „${e.name}“`, `Actions for “${e.name}”`)} aria-haspopup="dialog" onClick={() => onDialog({ kind: 'actions', entry: e })}>
+                    <span className={smallBtn}><Icon name="more" className="size-4" /></span>
                   </button>
                 </div>
               )}
@@ -877,17 +965,17 @@ function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps
           const tone = e.kind === 'dir' ? (look?.tone ?? 'text-ora-purple dark:text-[#a98bff]') : e.kind === 'file' ? kindTone[kindOf(extOf(e.name))].icon : 'text-stone-400'
           return (
             <tr key={e.name} className="border-t border-stone-200/70 hover:bg-white/70 dark:border-ora-purple/10 dark:hover:bg-white/[0.04]">
-              <td className="w-full max-w-0 py-1.5 pr-3 pl-4">
+              <td className="relative w-full max-w-0 py-1.5 pr-3 pl-4">
                 <div className="flex min-w-0 items-center gap-3">
                   <Icon name={icon} aria-label={kindText(e, t)} role="img" aria-hidden={undefined} className={cx('size-5 shrink-0', tone)} />
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-2">
                       {e.kind === 'dir' ? (
-                        <Link to={hrefFor(p)} className="truncate font-medium hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                        <Link to={hrefFor(p)} className="truncate font-medium pointer-coarse:after:absolute pointer-coarse:after:inset-0 hover:text-brand-600 hover:underline dark:hover:text-brand-400">
                           {e.name}
                         </Link>
                       ) : e.kind === 'file' ? (
-                        <a href={downloadUrl(p)} download={e.name} className="truncate hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                        <a href={downloadUrl(p)} download={e.name} className="truncate pointer-coarse:after:absolute pointer-coarse:after:inset-0 hover:text-brand-600 hover:underline dark:hover:text-brand-400">
                           {e.name}
                         </a>
                       ) : (
@@ -915,7 +1003,11 @@ function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps
               <td className="hidden px-3 py-1.5 text-right whitespace-nowrap text-stone-600 tabular-nums sm:table-cell dark:text-stone-400">{size || '–'}</td>
               <td className="hidden px-3 py-1.5 whitespace-nowrap text-stone-600 md:table-cell dark:text-stone-400">{when}</td>
               <td className="py-1 pr-2 pl-3 text-right whitespace-nowrap">
-                <div className="inline-flex">
+                {(!e.protected || e.kind !== 'other') && (
+                  <IconButton icon="more" className="sm:hidden" label={t(`Aktionen für „${e.name}“`, `Actions for “${e.name}”`)}
+                    aria-haspopup="dialog" onClick={() => onDialog({ kind: 'actions', entry: e })} />
+                )}
+                <div className="hidden sm:inline-flex">
                   {e.kind === 'dir' && <StarButton on={!!fav} name={e.name} disabled={!!favBusy} onClick={() => onFav(p, !fav)} />}
                   {e.kind === 'file' && (
                     <a href={downloadUrl(p)} download={e.name} className={iconLink} aria-label={t(`„${e.name}“ herunterladen`, `Download “${e.name}”`)} title={t('Herunterladen', 'Download')}>
@@ -1082,7 +1174,8 @@ function ActionsDialog({ dir, entry, fav, favBusy, onFav, onDialog, onClose }: {
   const row =
     'ora-press flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-stone-800 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-brand-500 disabled:opacity-40 dark:text-stone-100 dark:hover:bg-white/[0.06]'
   return (
-    <Modal open onClose={onClose} title={entry.name}>
+    <Modal open onClose={onClose} title={t('Aktionen', 'Actions')}>
+      <p className="text-sm font-semibold [overflow-wrap:anywhere]">{entry.name}</p>
       <ul className="-mx-2 -my-2 space-y-0.5">
         {entry.kind === 'dir' && (
           <li>

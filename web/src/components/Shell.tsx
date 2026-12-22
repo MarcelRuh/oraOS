@@ -1,7 +1,7 @@
 // Die Desktop-Oberfläche von oraOS: obere Leiste, Dock, Fenster und Startmenü.
 // Jeder Bereich (Speicher, Freigaben, …) öffnet sich als eigenes Fenster;
 // geöffnete Fenster bleiben erhalten, bis man sie schließt.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type ToggleEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type ToggleEvent } from 'react'
 import type { S } from '../api/client'
 import { appForPath, type SystemApp } from '../lib/apps'
 import { dockMenu, sysKey, useDock, type Dock as DockModel, type DockEntry } from '../lib/dock'
@@ -16,9 +16,11 @@ import { clock, longDate, shortDate, useNow } from '../lib/useNow'
 import { dateTime } from '../lib/format'
 import { levelTone } from '../lib/labels'
 import { useHomePools, useLiveStats, type Level } from '../lib/liveStats'
+import { useWebApp } from '../lib/webApp'
 import { DashboardPage } from '../pages/Dashboard'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
+import { LauncherBar, QuickList, bestCls, fold, quickHits, rank, type QuickAction } from './LauncherSearch'
 import { PowerHost, openPower } from './Power'
 import { PulseDot, healthLabel } from './Pulse'
 import { Logo, Wallpaper } from './Screen'
@@ -61,7 +63,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
 
   const [wins, setWins] = useState<Win[]>([])
   const [maxed, setMaxed] = useState<Record<string, boolean>>({})
-  const [launcher, setLauncher] = useState(false)
+  const [launcher, setLauncher] = useState<false | 'tap' | 'key'>(false)
 
   // Fenster zum aktuellen Pfad öffnen bzw. dessen Unterseite merken
   // (bewusst während des Renderns – so erscheint das Fenster ohne Flackern).
@@ -84,7 +86,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return
       if (document.querySelector('dialog[open]:not(.launcher)')) return
       e.preventDefault()
-      setLauncher((v) => !v)
+      setLauncher((v) => (v ? false : 'key'))
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
@@ -134,7 +136,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
         {t('Zum Inhalt springen', 'Skip to content')}
       </a>
 
-      <TopBar title={title} pools={pools.data?.pools} onLauncher={() => setLauncher(true)} />
+      <TopBar title={title} pools={pools.data?.pools} onLauncher={() => setLauncher('tap')} />
       <UpdateBanner />
 
       <main className="relative min-h-0 flex-1">
@@ -173,10 +175,10 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
           </button>
         </div>
       )}
-      <Dock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} onMenu={setMenu} />
-      <MobileDock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher(true)} onMenu={setMenu} />
+      <Dock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher('tap')} onMenu={setMenu} />
+      <MobileDock dock={dock} current={current?.path} open={openPaths} onLauncher={() => setLauncher('tap')} onMenu={setMenu} />
       <PowerHost />
-      <Launcher open={launcher} onClose={() => setLauncher(false)} dock={dock} running={openPaths} onAction={runDock} />
+      <Launcher open={!!launcher} typing={launcher === 'key'} onClose={() => setLauncher(false)} dock={dock} running={openPaths} onAction={runDock} />
       {menu && sel && (
         <TileMenu
           x={menu.x}
@@ -272,6 +274,7 @@ function Window({
       ref={ref}
       aria-labelledby={titleId}
       tabIndex={-1}
+      data-app={app.path}
       hidden={!active}
       className={cx(
         'glass-strong absolute inset-0 flex animate-window-in flex-col overflow-hidden outline-none',
@@ -848,15 +851,44 @@ function MobileDock({ dock, current, open, onLauncher, onMenu }: { dock: DockMod
 
 /* ---------------------------------------------------------------- Startmenü */
 
-function Launcher({ open, onClose, dock, running, onAction }: { open: boolean; onClose: () => void; dock: DockModel; running: Map<string, string>; onAction: (e: DockEntry, id: string) => void }) {
+function Launcher({ open, typing, onClose, dock, running, onAction }: { open: boolean; typing: boolean; onClose: () => void; dock: DockModel; running: Map<string, string>; onAction: (e: DockEntry, id: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   // Klick daneben schließt erst das Kontextmenü – nicht gleich das ganze Startmenü.
   const swallow = useRef(0)
   useEffect(() => {
     const d = ref.current
     if (!d) return
-    if (open && !d.open) d.showModal()
+    if (open && !d.open) {
+      // Auf dem Handy bekommt die Suche beim Öffnen keinen Fokus, sonst verdeckt
+      // die Bildschirmtastatur sofort die Programme. Mit Strg/⌘ + K schon.
+      const input = d.querySelector('input')
+      const quiet = !typing && matchMedia('(pointer: coarse)').matches
+      if (input) input.disabled = quiet
+      d.showModal()
+      if (input) input.disabled = false
+    }
     if (!open && d.open) d.close()
+  }, [open, typing])
+
+  // Die Bildschirmtastatur verkleinert nur den sichtbaren Ausschnitt, nicht die
+  // Seite. Das Startmenü folgt ihm, damit Suche und Treffer darüber bleiben.
+  useEffect(() => {
+    const d = ref.current
+    const view = window.visualViewport
+    if (!open || !d || !view) return
+    const fit = () => {
+      const keys = view.scale < 1.01 && window.innerHeight - view.height > 80
+      d.style.height = keys ? `${view.height}px` : ''
+      d.style.top = keys ? `${view.offsetTop}px` : ''
+      d.toggleAttribute('data-keys', keys)
+    }
+    fit()
+    view.addEventListener('resize', fit)
+    view.addEventListener('scroll', fit)
+    return () => {
+      view.removeEventListener('resize', fit)
+      view.removeEventListener('scroll', fit)
+    }
   }, [open])
   const { t } = usePrefs()
 
@@ -865,7 +897,16 @@ function Launcher({ open, onClose, dock, running, onAction }: { open: boolean; o
       ref={ref}
       className="launcher"
       aria-label={t('Alle Programme', 'All programs')}
-      onClose={onClose}
+      // „close“ kommt erst mit dem nächsten Bild. Wer das Startmenü so schnell
+      // wieder öffnet, dem darf das späte Ereignis es nicht gleich schließen.
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return
+        e.preventDefault()
+        onClose()
+      }}
+      onClose={(e) => {
+        if (e.target === e.currentTarget && !e.currentTarget.open) onClose()
+      }}
       onClick={(e: MouseEvent<HTMLDialogElement>) => {
         if (Date.now() - swallow.current < 700) return
         const el = e.target as HTMLElement
@@ -903,34 +944,66 @@ function LauncherBody({
   onAction: (e: DockEntry, id: string) => void
   onMenuDismiss: () => void
 }) {
-  const { t } = usePrefs()
+  const { t, lang } = usePrefs()
   const { logout, isAdmin } = useSession()
+  const webApp = useWebApp()
   const [q, setQ] = useState('')
   const [menu, setMenu] = useState<DockMenuState | null>(null)
   const now = useNow()
-  const { lang } = usePrefs()
+  const input = useRef<HTMLInputElement>(null)
+  const area = useRef<HTMLDivElement>(null)
   const press = useLongPress({
     onLong: (key, x, y, el) => setMenu({ key, x, y, el }),
   })
-
-  const entries = [...dock.all.values()]
-  const needle = q.trim().toLowerCase()
-  const match = (h: DockEntry) => !needle || h.label.toLowerCase().includes(needle) || h.desc.toLowerCase().includes(needle)
-  const sysHits = entries.filter((e) => e.app && match(e))
-  const extHits = entries.filter((e) => !e.app && match(e))
 
   const done = () => {
     dialog.current?.close()
     onClose()
   }
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return
-    const first = sysHits[0] ?? extHits[0]
-    if (!first) return
-    e.preventDefault()
+  const signOut = () => {
+    done()
+    void logout()
+  }
+  const power = () => {
+    done()
+    openPower()
+  }
+
+  const needle = fold(q)
+  const ranked = [...dock.all.values()]
+    .map((e) => ({ e, score: needle ? rank(needle, e.label, e.desc) : 0 }))
+    .filter((x) => x.score < Infinity)
+    .sort((a, b) => a.score - b.score)
+  const sys = ranked.filter((x) => x.e.app)
+  const ext = ranked.filter((x) => !x.e.app)
+  const actions: QuickAction[] = [{ icon: 'logout', label: ['Abmelden', 'Sign out'], words: 'ausloggen logout log out', where: t('Dein Konto', 'Your account'), run: signOut }]
+  if (isAdmin) actions.push({ icon: 'power', label: ['Neu starten oder herunterfahren', 'Restart or shut down'], words: 'neustart neustarten reboot ausschalten power off', where: t('Ein/Aus', 'Power'), run: power })
+  const quick = quickHits(needle, t, dock.all, actions, webApp === 'installed')
+
+  // Oben steht, was am besten passt. Genau diesen Treffer öffnet die Eingabetaste.
+  const sections = [
+    { id: 'sys' as const, score: sys[0]?.score },
+    { id: 'ext' as const, score: ext[0]?.score },
+    { id: 'quick' as const, score: quick[0]?.score },
+  ].flatMap(({ id, score }) => (score === undefined ? [] : { id, score }))
+  sections.sort((a, b) => a.score - b.score)
+  const top = needle ? sections[0]?.id : undefined
+  const count = sys.length + ext.length + quick.length
+
+  const onEnter = () => {
+    if (top === 'quick') {
+      const hit = quick[0]
+      done()
+      hit.run()
+      if (hit.to) navigate(hit.to)
+      return true
+    }
+    const first = (top === 'ext' ? ext : top === 'sys' ? sys : ranked)[0]?.e
+    if (!first) return false
     if (first.href) window.open(first.href, '_blank', 'noopener')
     else if (first.to) navigate(first.to)
     done()
+    return true
   }
 
   const sel = menu ? dock.all.get(menu.key) : undefined
@@ -942,75 +1015,85 @@ function LauncherBody({
   }
 
   return (
-    <div data-close className="flex min-h-full flex-col items-center px-4 pt-8 pb-12 sm:pt-14">
-      <p data-close className="ora-kicker mb-2">
-        {longDate(now, lang)}
-      </p>
-      <p data-close className="ora-gradient-text mb-6 font-display text-5xl font-semibold tracking-wider tabular-nums">
-        {clock(now, lang)}
-      </p>
-      <label className="glass-strong flex h-14 w-full max-w-xl animate-window-in items-center gap-3 rounded-lg px-4 focus-within:shadow-[0_0_0_4px_rgb(255_0_110/0.15),0_0_30px_-6px_rgb(255_0_110/0.5)] focus-within:ring-2 focus-within:ring-brand-500">
-        <Icon name="search" className="size-5 shrink-0 text-brand-500 dark:text-brand-400" />
-        <span className="sr-only">{t('Programme durchsuchen', 'Search programs')}</span>
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={onKey}
-          placeholder={t('Suchen … z. B. „Freigaben“', 'Search … e.g. “Shares”')}
-          className="h-full min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-stone-500 dark:placeholder:text-stone-400"
-          autoComplete="off"
-          enterKeyHint="go"
-        />
-        <kbd className="hidden rounded-sm bg-stone-900/5 px-1.5 py-0.5 font-mono text-xs text-stone-500 ring-1 ring-stone-900/10 sm:inline dark:bg-white/[0.04] dark:text-stone-400 dark:ring-ora-purple/30">
-          Esc
-        </kbd>
-      </label>
-
-      <div data-close className="mt-8 w-full max-w-3xl animate-fade-in space-y-8">
-        {sysHits.length > 0 && <HitGrid title={t('Programme', 'Programs')} hits={sysHits} onPick={done} dock={dock} bind={press.bind} />}
-        {extHits.length > 0 && <HitGrid title={t('Deine Apps', 'Your apps')} hits={extHits} onPick={done} dock={dock} bind={press.bind} />}
-        {sysHits.length === 0 && extHits.length === 0 && (
-          <p className="py-10 text-center text-stone-600 dark:text-stone-300">{t('Nichts gefunden. Versuch es mit einem anderen Wort.', 'Nothing found. Try another word.')}</p>
-        )}
-        <p data-close className="text-center text-xs text-stone-600 dark:text-stone-400">
-          {t('Tipp: Rechtsklick oder lange drücken – zum Anheften im Dock.', 'Tip: right-click or long-press to keep a program in the Dock.')}
+    <div
+      data-close
+      className="flex h-full flex-col items-center pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] in-data-keys:pb-2 md:h-auto md:min-h-full md:pt-14 md:pb-12 md:[@media(max-height:500px)]:pt-4"
+    >
+      <div data-close className={cx('flex w-full shrink-0 items-baseline justify-between gap-3 px-3 pb-2 md:flex-col md:items-center md:gap-2 md:pb-6 [@media(max-height:500px)]:hidden', needle && 'max-md:hidden')}>
+        <p data-close className="ora-kicker">
+          {longDate(now, lang)}
         </p>
-        <div data-close className="flex flex-wrap justify-center gap-2 pt-2">
-          <Link to="/" onClick={done} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold hover:ring-ora-purple/60">
-            <Icon name="home" className="size-4" />
-            {t('Schreibtisch zeigen', 'Show desktop')}
-          </Link>
-          {dock.custom && (
-            <button type="button" onClick={() => dock.reset()} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold">
-              <Icon name="undo" className="size-4" />
-              {t('Dock zurücksetzen', 'Reset Dock')}
-            </button>
+        <p data-close className="ora-gradient-text font-display text-2xl font-semibold tracking-wider tabular-nums md:text-5xl">
+          {clock(now, lang)}
+        </p>
+      </div>
+      <LauncherBar
+        input={input}
+        value={q}
+        onChange={(v) => {
+          setQ(v)
+          area.current?.scrollTo(0, 0)
+        }}
+        onEnter={onEnter}
+        onClose={done}
+      />
+      <p role="status" className="sr-only">
+        {needle && (count === 1 ? t('1 Treffer', '1 result') : t(`${count} Treffer`, `${count} results`))}
+      </p>
+
+      {/* Auf dem Handy rollt nur dieser Teil; kurze Trefferlisten liegen unten beim Daumen. */}
+      <div ref={area} data-close className="scroll-thin flex min-h-0 w-full max-w-3xl flex-1 animate-fade-in flex-col overflow-y-auto overscroll-contain pb-3 md:mt-8 md:flex-none md:overflow-visible md:pb-0">
+        <div data-close className="mt-auto space-y-5 pt-1 md:mt-0 md:space-y-8 md:pt-0">
+          {sections.map(({ id }) =>
+            id === 'quick' ? (
+              <QuickList key={id} hits={quick} best={top === id ? quick[0] : undefined} onPick={done} />
+            ) : (
+              <HitGrid
+                key={id}
+                title={id === 'sys' ? t('Programme', 'Programs') : t('Deine Apps', 'Your apps')}
+                hits={(id === 'sys' ? sys : ext).map((x) => x.e)}
+                best={top === id ? (id === 'sys' ? sys : ext)[0].e.key : undefined}
+                onPick={done}
+                dock={dock}
+                bind={press.bind}
+              />
+            ),
           )}
-          <button
-            type="button"
-            onClick={() => {
-              done()
-              void logout()
-            }}
-            className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold text-brand-700 dark:text-brand-300"
-          >
-            <Icon name="logout" className="size-4" />
-            {t('Abmelden', 'Sign out')}
-          </button>
-          {isAdmin && (
+          {count === 0 && <p className="py-10 text-center text-stone-600 dark:text-stone-300">{t('Nichts gefunden. Versuch es mit einem anderen Wort.', 'Nothing found. Try another word.')}</p>}
+          <p data-close className={cx('text-center text-xs text-stone-600 dark:text-stone-400', needle && 'max-md:hidden')}>
+            <span className="pointer-coarse:hidden">{t('Tipp: Rechtsklick oder lange drücken – zum Anheften im Dock.', 'Tip: right-click or long-press to keep a program in the Dock.')}</span>
+            <span className="hidden pointer-coarse:inline">{t('Tipp: Programm lange drücken – zum Anheften im Dock.', 'Tip: long-press a program to keep it in the Dock.')}</span>
+          </p>
+          <div data-close className={cx('flex flex-wrap justify-center gap-2 pt-2', needle && 'max-md:hidden')}>
+            <Link to="/" onClick={done} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold hover:ring-ora-purple/60">
+              <Icon name="home" className="size-4" />
+              {t('Schreibtisch zeigen', 'Show desktop')}
+            </Link>
+            {dock.custom && (
+              <button type="button" onClick={() => dock.reset()} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold">
+                <Icon name="undo" className="size-4" />
+                {t('Dock zurücksetzen', 'Reset Dock')}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                done()
-                openPower()
-              }}
-              className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold"
+              onClick={signOut}
+              className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold text-brand-700 dark:text-brand-300"
             >
-              <Icon name="power" className="size-4" />
-              {t('Ein/Aus', 'Power')}
+              <Icon name="logout" className="size-4" />
+              {t('Abmelden', 'Sign out')}
             </button>
-          )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={power}
+                className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold"
+              >
+                <Icon name="power" className="size-4" />
+                {t('Ein/Aus', 'Power')}
+              </button>
+            )}
+          </div>
         </div>
       </div>
       {menu && sel && (
@@ -1037,10 +1120,10 @@ function LauncherBody({
   )
 }
 
-function HitGrid({ title, hits, onPick, dock, bind }: { title: string; hits: DockEntry[]; onPick: () => void; dock: DockModel; bind: (key: string) => LongPressBind }) {
+function HitGrid({ title, hits, best, onPick, dock, bind }: { title: string; hits: DockEntry[]; best?: string; onPick: () => void; dock: DockModel; bind: (key: string) => LongPressBind }) {
   const { t } = usePrefs()
   const tileCls =
-    'ora-press group relative flex flex-col items-center gap-2 rounded-lg p-3 text-center ring-1 ring-transparent select-none [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
+    'ora-press group relative flex flex-col items-center gap-2 rounded-lg px-1.5 py-2.5 text-center ring-1 select-none md:p-3 [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
   return (
     <section>
       <h2 className="ora-kicker mb-2 px-3">{title}</h2>
@@ -1052,23 +1135,24 @@ function HitGrid({ title, hits, onPick, dock, bind }: { title: string; hits: Doc
             <AppTile app={h.app ?? { icon: 'apps', tile: 'violet' }} size="lg" className="transition-transform motion-safe:group-hover:scale-105" />
           )
           const pinned = dock.isPinned(h.key)
+          const cls = cx(tileCls, h.key === best ? bestCls : 'ring-transparent')
           const body = (
             <>
               {icon}
               {pinned && <span aria-hidden="true" className="absolute top-2 right-2 size-1.5 rounded-full bg-stone-500 dark:bg-stone-400" />}
-              <span className="line-clamp-2 w-full text-sm leading-tight font-semibold wrap-break-word hyphens-auto">{h.label}</span>
+              <span className="line-clamp-3 w-full text-sm leading-tight font-semibold wrap-break-word hyphens-auto md:line-clamp-2">{h.label}</span>
               {pinned && <span className="sr-only"> ({t('im Dock', 'in the Dock')})</span>}
             </>
           )
           return (
             <li key={h.key}>
               {h.href ? (
-                <a href={h.href} target="_blank" rel="noopener noreferrer" onClick={onPick} title={h.desc} draggable={false} className={tileCls} {...bind(h.key)}>
+                <a href={h.href} target="_blank" rel="noopener noreferrer" onClick={onPick} title={h.desc} draggable={false} className={cls} {...bind(h.key)}>
                   {body}
                   <span className="sr-only"> ({h.desc})</span>
                 </a>
               ) : (
-                <Link to={h.to ?? '/'} onClick={onPick} title={h.desc} draggable={false} className={tileCls} {...bind(h.key)}>
+                <Link to={h.to ?? '/'} onClick={onPick} title={h.desc} draggable={false} className={cls} {...bind(h.key)}>
                   {body}
                 </Link>
               )}

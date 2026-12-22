@@ -30,6 +30,19 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 - **Home anpassen** – Karten pro Konto ausblenden, über die volle Breite
   oder in einer der beiden Spalten anzeigen und dort sortieren. Als Verwalter
   kannst du auch den VM-Verbrauch einblenden.
+- **Schnellsuche** – Öffne auf dem Handy **Mehr** und suche nach einem
+  Programm oder einer Einstellung. Bei einem Treffer wie „Updates“ kannst
+  du direkt zum passenden Reiter springen. Du siehst nur Ziele, die für
+  dein Konto verfügbar sind.
+- **oraOS als App** – Unter **Mein Konto** findest du die Installation für
+  deinen Browser. Verwende HTTPS mit einem vertrauenswürdigen Zertifikat.
+  Auf dem iPhone öffnest du oraOS in Safari und wählst **Teilen → Zu
+  Home-Bildschirm hinzufügen**. Der Server muss erreichbar bleiben. Bei
+  einem Netzausfall kannst du die Seite erneut laden. Der Service Worker
+  speichert keine Dateien oder Kontodaten.
+- **Dateien sortieren** – Über **Ansicht und Sortierung** wechselst du
+  zwischen Liste und Symbolen und sortierst nach Name, Änderungsdatum oder
+  Größe. Ordner stehen immer oben. Die Auswahl bleibt im Browser gespeichert.
 - **Aufgabenmanager** – als Verwalter nach Apps, virtuellen Maschinen und
   Prozessen suchen und sie nach Verbrauch sortieren. Oben siehst du die
   Auslastung des Geräts und die aktuellen Netzwerkraten. In den Listen

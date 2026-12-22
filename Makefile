@@ -163,8 +163,8 @@ web: web-deps ## Weboberfläche bauen und für orad einbetten (web/ → internal
 	cp -r web/dist/. $(WEB_DIST)/
 	@echo "→ Weboberfläche eingebettet ($(WEB_DIST))"
 
-web-lint: web-deps ## Weboberfläche prüfen (eslint + TypeScript)
-	cd web && npm run lint && npm run typecheck
+web-lint: web-deps ## Weboberfläche prüfen (ESLint, TypeScript und Tests)
+	cd web && npm run lint && npm run typecheck && npm test
 
 web-dev: web-deps ## Vite-Entwicklungsserver (Proxy auf orad unter 127.0.0.1:8080)
 	cd web && npm run dev

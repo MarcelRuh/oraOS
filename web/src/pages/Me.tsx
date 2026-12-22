@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { dateTime } from '../lib/format'
+import { Logo } from '../components/Screen'
 import { usePrefs, type Lang, type Theme } from '../lib/prefs'
+import { installWebApp, useWebApp } from '../lib/webApp'
 import { useSession } from '../lib/session'
 import { useApi, type Loaded } from '../lib/useApi'
 import { Alert, Badge, Button, Card, Details, ErrorText, Field, IconButton, Loading, Modal, PageHeader, Select, TextField } from '../components/ui'
@@ -105,9 +107,42 @@ export function MePage() {
               <p className="text-sm text-stone-500">{t('Wird nur in diesem Browser gespeichert.', 'Stored in this browser only.')}</p>
             </div>
           </Card>
+          <WebAppCard />
         </div>
       </div>
     </>
+  )
+}
+
+function WebAppCard() {
+  const { t } = usePrefs()
+  const state = useWebApp()
+  const [failed, setFailed] = useState(false)
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  if (state === 'installed') return null
+
+  return (
+    <Card title={t('oraOS als App', 'oraOS as an app')} icon="download">
+      <div className="flex items-start gap-3">
+        <Logo className="size-12" />
+        <div className="min-w-0 space-y-3 text-sm text-stone-600 dark:text-stone-300">
+          <p>
+            {state === 'ready'
+              ? t('Öffne oraOS direkt über das App-Symbol auf diesem Gerät.', 'Launch oraOS directly from its app icon on this device.')
+              : apple
+                ? t('Öffne oraOS in Safari. Tippe auf „Teilen“ und „Zu Home-Bildschirm hinzufügen“. Wähle „Als Web-App öffnen“, falls angeboten.', 'Open oraOS in Safari. Tap Share, then Add to Home Screen. Choose Open as Web App if offered.')
+                : t('Wähle im Browsermenü „App installieren“ oder „Zum Startbildschirm hinzufügen“, falls verfügbar.', 'Choose Install app or Add to Home screen from your browser menu if available.')}
+          </p>
+          {state === 'ready' && (
+            <Button icon="plus" onClick={() => void installWebApp().catch(() => setFailed(true))}>
+              {t('oraOS installieren', 'Install oraOS')}
+            </Button>
+          )}
+          {failed && <Alert tone="warn">{t('Der Installationsdialog ließ sich nicht öffnen. Nutze das Browsermenü.', 'The install dialog could not open. Use the browser menu.')}</Alert>}
+          <p>{t('Der Server muss erreichbar sein. Nutze HTTPS mit einem vertrauenswürdigen Zertifikat.', 'The server must be reachable. Use HTTPS with a trusted certificate.')}</p>
+        </div>
+      </div>
+    </Card>
   )
 }
 
