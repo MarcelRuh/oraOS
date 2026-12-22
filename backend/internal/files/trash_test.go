@@ -332,3 +332,42 @@ func TestTrash(t *testing.T) {
 		t.Fatalf("MoveToTrash(Dataset) = %v", err)
 	}
 }
+
+// Was sich beim Leeren nicht löschen lässt, bleibt im Papierkorb sichtbar.
+func TestEmptyTrashKeepsUndeletable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("braucht einen Nutzer ohne Root-Rechte")
+	}
+	e := newEnv(t)
+	ctx := context.Background()
+	write(t, filepath.Join(e.data, "a.txt"), "hallo")
+	if err := os.MkdirAll(filepath.Join(e.data, "Ordner", "fest"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(e.data, "Ordner", "fest", "b.txt"), "123")
+	for _, p := range []string{"/DATA/a.txt", "/DATA/Ordner"} {
+		if err := e.s.MoveToTrash(ctx, actor, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, _ := filepath.Glob(filepath.Join(e.data, TrashDir, "*", "*", "fest"))
+	if len(m) != 1 {
+		t.Fatalf("Ordner im Papierkorb: %v", m)
+	}
+	_ = os.Chmod(m[0], 0o555)
+	t.Cleanup(func() { _ = os.Chmod(m[0], 0o755) })
+	if err := e.s.EmptyTrash(ctx, actor); err == nil {
+		t.Fatal("Leeren meldet Erfolg")
+	}
+	tr, err := e.s.Trash(ctx)
+	if err != nil || len(tr.Items) != 1 || tr.Items[0].Path != "/DATA/Ordner" {
+		t.Fatalf("Papierkorb = %+v, %v", tr, err)
+	}
+	_ = os.Chmod(m[0], 0o755)
+	if err := e.s.EmptyTrash(ctx, actor); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(e.data, TrashDir)); len(left) != 0 {
+		t.Fatalf("Reste im Papierkorb: %v", left)
+	}
+}

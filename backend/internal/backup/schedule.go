@@ -324,7 +324,15 @@ func (s *Scheduler) run(ctx context.Context, st Settings, slotUnix int64, schedu
 	svc.Publish(s.Events, "backups", map[string]any{"running": true})
 	started := s.now()
 	res := Status{LastRun: started.Unix(), LastSlot: slotUnix, Scheduled: scheduled, Items: []Item{}}
+	var prevSlot int64
+	if last := s.status(ctx); last != nil {
+		prevSlot = last.LastSlot
+	}
 	defer func() {
+		// Beim Beenden von oraOS abgebrochen: Der nächste Start holt den Lauf nach.
+		if ctx.Err() != nil && (res.Failed > 0 || res.Error != "") {
+			res.LastSlot = prevSlot
+		}
 		raw, _ := json.Marshal(res)
 		if err := s.Store.SetSetting(context.WithoutCancel(ctx), keyStatus, string(raw)); err != nil {
 			s.log().Warn("Status der Sicherung nicht gespeichert", "err", err)

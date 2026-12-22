@@ -115,20 +115,22 @@ export function onUnauthorized(fn: (() => void) | null) {
   unauthorized = fn
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response
+  let text: string
   try {
     res = await fetch(`/api/install${path}`, {
       method,
+      signal,
       credentials: 'same-origin',
       cache: 'no-store',
       headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
+    text = await res.text()
   } catch {
     throw new InstallError(0, 'network', '')
   }
-  const text = await res.text()
   let data: unknown = undefined
   if (text) {
     try {
@@ -144,7 +146,16 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
     if (res.status === 401 && e.code === 'unauthenticated') unauthorized?.()
     throw e
   }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new InstallError(res.status, 'invalid_response', '')
   return data as T
+}
+
+async function readStatus(method: 'GET' | 'POST', path: string, settings?: Settings, signal?: AbortSignal) {
+  const s = await request<Status>(method, path, settings, signal)
+  if (!['idle', 'running', 'done', 'failed'].includes(s.phase) || !Array.isArray(s.steps)) {
+    throw new InstallError(0, 'invalid_response', '')
+  }
+  return s
 }
 
 export const install = {
@@ -152,9 +163,9 @@ export const install = {
   login: (code: string) => request<{ authenticated: boolean }>('POST', '/login', { code }),
   logout: () => request<unknown>('POST', '/logout', {}),
   disks: () => request<DiskList>('GET', '/disks'),
-  start: (s: Settings) => request<Status>('POST', '/start', s),
-  status: () => request<Status>('GET', '/status'),
-  log: (since: number) => request<LogPage>('GET', `/log?since=${since}`),
+  start: (s: Settings) => readStatus('POST', '/start', s),
+  status: (signal?: AbortSignal) => readStatus('GET', '/status', undefined, signal),
+  log: (since: number, signal?: AbortSignal) => request<LogPage>('GET', `/log?since=${since}`, undefined, signal),
   power: (action: 'reboot' | 'poweroff') => request<{ power: string }>('POST', '/power', { action }),
 }
 
@@ -162,6 +173,7 @@ export const install = {
 // Netzwerkfehler gibt es eine eigene Übersetzung.
 export function installErrorText(err: unknown, t: (de: string, en: string) => string): string {
   if (err instanceof InstallError) {
+    if (err.code === 'invalid_response') return t('Der Installer hat eine ungültige Antwort gesendet.', 'The installer sent an invalid response.')
     if (err.code === 'network') return t('Keine Verbindung zum Installer.', 'No connection to the installer.')
     if (err.message) return err.message
     return t(`Fehler ${err.status}`, `Error ${err.status}`)

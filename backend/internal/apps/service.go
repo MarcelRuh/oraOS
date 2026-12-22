@@ -947,6 +947,15 @@ func (s *Service) systemDataDir(id string) (string, error) {
 // dataDir legt den Datenordner einer App an (Dataset im Pool oder Ordner
 // auf der Systemplatte) und liefert ihn als Pfad auf dem Rechner.
 func (s *Service) dataDir(ctx context.Context, a plans.Actor, app store.App) (string, error) {
+	dir, err := s.prepareDataDir(ctx, a, app)
+	if err != nil {
+		return "", err
+	}
+	// Auch eine Neuinstallation kann einen alten Datenordner vorfinden.
+	return dir, checkJournal(dir)
+}
+
+func (s *Service) prepareDataDir(ctx context.Context, a plans.Actor, app store.App) (string, error) {
 	if app.Pool == SystemDisk {
 		dir, err := s.systemDataDir(app.ID)
 		if err != nil {
@@ -1828,7 +1837,7 @@ func (s *Service) Action(ctx context.Context, a plans.Actor, id, action string) 
 	if app.State == StateInstalling || app.State == StateRemoving {
 		return store.Job{}, svc.Conflict("app_busy", "Mit dieser App passiert gerade schon etwas. Bitte warte, bis es fertig ist.")
 	}
-	if err := s.acquire(id, action); err != nil {
+	if err := s.acquireChange(ctx, app, action); err != nil {
 		return store.Job{}, err
 	}
 	s.audit(ctx, a, JobAction, "started", map[string]any{"id": id, "action": action})
@@ -2000,7 +2009,7 @@ func (s *Service) Remove(ctx context.Context, a plans.Actor, id string) (store.J
 	if err != nil {
 		return store.Job{}, err
 	}
-	if err := s.acquire(id, "remove"); err != nil {
+	if err := s.acquireChange(ctx, app, "remove"); err != nil {
 		return store.Job{}, err
 	}
 	prev := app.State

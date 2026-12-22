@@ -56,6 +56,12 @@ ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update || fail "oraos-update fehlgesc
 cat $upd/result.json
 grep -q '"state":"done"' $upd/result.json || fail "Erfolg nicht gemeldet"
 test ! -e $upd/pending.deb || fail "pending.deb nicht entfernt"
+# Ein blockiertes Ziel darf nicht an apt weitergereicht werden.
+mkdir /run/oraos-update/oraos.deb
+cp "$deb" $upd/pending.deb
+if ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update; then fail "Kopierfehler übergangen"; fi
+grep -q 'Paket konnte nicht bereitgestellt werden' $upd/result.json || fail "Kopierfehler nicht erkannt"
+rmdir /run/oraos-update/oraos.deb
 printf 'kein deb' >$upd/pending.deb
 if ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update; then fail "Müll sollte abgelehnt werden"; fi
 grep -q 'kein oraOS-Paket' $upd/result.json || fail "Müll nicht erkannt"

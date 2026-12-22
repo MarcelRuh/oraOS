@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"oraos/internal/disks"
 	"oraos/internal/fakesys"
 	"oraos/internal/plans"
 	"oraos/internal/store"
@@ -208,6 +209,75 @@ func TestScrubAndSmart(t *testing.T) {
 	}
 	if scrubs != 1 {
 		t.Fatalf("geplanter Scrub: %d Aufrufe", scrubs)
+	}
+}
+
+// noZfsList lässt „zfs list“ scheitern, solange on gesetzt ist.
+type noZfsList struct {
+	*fakesys.System
+	on bool
+}
+
+func (r *noZfsList) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if args := c.Args(); r.on && c.Program() == sysexec.Zfs && len(args) > 0 && args[0] == "list" {
+		return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Cmd: "zfs", Code: 1, Stderr: "simulated failure"}
+	}
+	return r.System.Run(ctx, c)
+}
+
+// Sind die Pools zum Termin nicht lesbar, fällt die Datenprüfung nicht für
+// einen ganzen Monat aus, sondern läuft beim nächsten Takt.
+func TestScheduledScrubRetriesAfterReadError(t *testing.T) {
+	s, fs, now := newService(t)
+	ctx := context.Background()
+	run := &noZfsList{System: fs, on: true}
+	s.Run = run
+	if _, err := s.SetSchedules(ctx, admin, true, false); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Date(2026, 3, 1, 2, 30, 0, 0, time.Local)
+	scrubs := func() (n int) {
+		for _, c := range fs.Calls() {
+			if strings.Contains(c, "zpool scrub") {
+				n++
+			}
+		}
+		return n
+	}
+	s.Tick(ctx, &notes{})
+	if n := scrubs(); n != 0 {
+		t.Fatalf("Scrub trotz Lesefehler: %d", n)
+	}
+	run.on = false
+	*now = now.Add(time.Minute)
+	s.Tick(ctx, &notes{})
+	s.Tick(ctx, &notes{})
+	if n := scrubs(); n != 1 {
+		t.Fatalf("geplanter Scrub nach Lesefehler: %d Aufrufe", n)
+	}
+}
+
+type unreadableDisks struct{}
+
+func (unreadableDisks) Identify(context.Context) (*disks.Inventory, error) {
+	return nil, errors.New("Platten nicht lesbar")
+}
+
+func TestScheduledSmartRetriesAfterReadError(t *testing.T) {
+	s, _, now := newService(t)
+	ctx := context.Background()
+	*now = time.Date(2026, 3, 7, 3, 5, 0, 0, time.Local)
+	scanner := s.Disks
+	s.Disks = unreadableDisks{}
+	s.Tick(ctx, &notes{})
+	if s.unixSetting(ctx, keyLastSmart) != 0 {
+		t.Fatal("Plattentest trotz Lesefehler als erledigt markiert")
+	}
+	s.Disks = scanner
+	*now = now.Add(time.Minute)
+	s.Tick(ctx, &notes{})
+	if s.unixSetting(ctx, keyLastSmart) != now.Unix() {
+		t.Error("Plattentest nicht nachgeholt")
 	}
 }
 

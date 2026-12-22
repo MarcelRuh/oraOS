@@ -24,9 +24,11 @@ log() { echo "oraos-update: $*" >&2; }
 # Anführungszeichen; die Version ist vorher geprüft).
 result() {
 	tmp=$(mktemp "$dir/.result-XXXXXX") || return 1
-	printf '{"state":"%s","version":"%s","message":"%s"}\n' "$1" "$version" "$2" >"$tmp"
-	chmod 0600 "$tmp"
-	mv -f "$tmp" "$dir/result.json"
+	if ! printf '{"state":"%s","version":"%s","message":"%s"}\n' "$1" "$version" "$2" >"$tmp" ||
+		! chmod 0600 "$tmp" || ! mv -fT "$tmp" "$dir/result.json"; then
+		rm -f "$tmp"
+		return 1
+	fi
 }
 
 finish() {
@@ -61,17 +63,18 @@ fi
 version=$ver
 
 # apt lädt lokale Pakete als Nutzer _apt – daher eine lesbare Kopie in /run.
-mkdir -p "$work"
-chmod 0755 "$work"
-cp "$pending" "$work/oraos.deb"
-chmod 0644 "$work/oraos.deb"
+if ! mkdir -p "$work" || ! chmod 0755 "$work" ||
+	! cp -T "$pending" "$work/oraos.deb" || ! chmod 0644 "$work/oraos.deb"; then
+	log "Paket konnte nicht in /run bereitgestellt werden"
+	finish failed "Paket konnte nicht bereitgestellt werden"
+fi
 
 log "installiere oraOS $version"
 # ORAOS_NO_RESTART: postinst startet orad nicht selbst neu – das passiert
 # erst, wenn result.json geschrieben ist. Eigene Änderungen an
 # Konfigurationsdateien bleiben erhalten (confold).
 if ORAOS_NO_RESTART=1 DEBIAN_FRONTEND=noninteractive \
-	apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+	apt-get -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
 	install -y "$work/oraos.deb"; then
 	finish "done" "installiert"
 else

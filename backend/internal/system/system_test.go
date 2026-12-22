@@ -476,3 +476,37 @@ func (f *fakeNotifier) count() int {
 	defer f.mu.Unlock()
 	return len(f.msgs)
 }
+
+func TestAutoInstallOnlyCheckedVersion(t *testing.T) {
+	s, _, _, dir := newService(t)
+	for _, tc := range []struct{ state, latest string }{
+		{UpdateChecking, "0.2.0"},
+		{UpdateDownloading, "0.2.0"},
+		{UpdateIdle, "0.3.0"},
+	} {
+		u := NewUpdater(s, dir)
+		u.st.State, u.st.Latest, u.st.Available = tc.state, tc.latest, true
+		if _, err := u.startInstall(context.Background(), SystemActor, "0.2.0"); !errors.Is(err, errUpdaterBusy) {
+			t.Errorf("Automatischer Start bei %+v: %v", tc, err)
+		}
+	}
+}
+
+func TestUpdateResult(t *testing.T) {
+	s, _, _, dir := newService(t)
+	for _, tc := range []struct{ name, data, want string }{
+		{"unvollständig", "{", UpdateFailed},
+		{"unbekannt", `{"state":"unknown"}`, UpdateFailed},
+		{"fertig", `{"state":"done","version":"0.2.0"}`, UpdateDone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := NewUpdater(s, dir)
+			u.st.State, u.st.Available, u.st.Notes = UpdateInstalling, true, "Neu"
+			write(t, dir, ResultFile, tc.data)
+			u.loadResult()
+			if st := u.Status(); st.State != tc.want || st.Message == "" || st.State == UpdateDone && (st.Available || st.Notes != "") {
+				t.Fatalf("Ergebnis: %+v", st)
+			}
+		})
+	}
+}

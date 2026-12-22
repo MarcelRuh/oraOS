@@ -24,6 +24,7 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
   const [errors, setErrors] = useState<Errors>({})
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
+  const [verifyStart, setVerifyStart] = useState(false)
   const [startErr, setStartErr] = useState<unknown>(null)
 
   const steps = [t('Start', 'Start'), t('Platte', 'Disk'), t('Einstellungen', 'Settings'), t('Prüfen', 'Review')]
@@ -79,8 +80,27 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
   const want = (disk?.confirm ?? disk?.serial ?? '').trim().toUpperCase()
   const confirmed = want !== '' && confirm.trim().toUpperCase() === want
 
+  // Nach verlorener Antwort nur den Stand abfragen. Erst ein bestätigter
+  // Leerlauf und die erneute Bestätigung erlauben einen weiteren Versuch.
+  async function checkStart() {
+    setBusy(true)
+    try {
+      const current = await install.status()
+      if (current.phase !== 'idle') {
+        onStarted(current)
+        return
+      }
+      setVerifyStart(false)
+      setConfirm('')
+    } catch {
+      setVerifyStart(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function start() {
-    if (!disk || !confirmed) return
+    if (busy || verifyStart || !disk || !confirmed) return
     setBusy(true)
     setStartErr(null)
     try {
@@ -95,14 +115,10 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
       })
       onStarted(s)
     } catch (e) {
-      if (e instanceof InstallError && e.status === 409) {
-        // Läuft schon oder ist fertig – den echten Stand anzeigen.
-        try {
-          onStarted(await install.status())
-          return
-        } catch {
-          /* unten melden */
-        }
+      if (e instanceof InstallError && (e.status === 409 || e.status === 0 || e.status >= 500 || e.code === 'invalid_response')) {
+        setStartErr(e)
+        await checkStart()
+        return
       }
       if (e instanceof InstallError && e.field) {
         const f = e.field as SettingsField
@@ -122,7 +138,7 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
   }
 
   const back = (
-    <Button variant="ghost" icon="back" onClick={() => go(step - 1)} disabled={busy}>
+    <Button variant="ghost" icon="back" onClick={() => go(step - 1)} disabled={busy || verifyStart}>
       {t('Zurück', 'Back')}
     </Button>
   )
@@ -193,7 +209,17 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
         }
       >
         <Stepper steps={steps} current={1} />
-        <DiskChooser list={list} error={listErr} scanning={scanning} selected={disk} onSelect={setDisk} fieldError={errors.disk} />
+        <DiskChooser
+          list={list}
+          error={listErr}
+          scanning={scanning}
+          selected={disk}
+          onSelect={(d) => {
+            setDisk(d)
+            setErrors((e) => ({ ...e, disk: undefined }))
+          }}
+          fieldError={errors.disk}
+        />
       </Window>
     )
   }
@@ -270,9 +296,15 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
       footer={
         <>
           {back}
-          <Button variant="danger" icon="download" busy={busy} disabled={!confirmed} onClick={() => void start()}>
-            {t('Jetzt installieren', 'Install now')}
-          </Button>
+          {verifyStart ? (
+            <Button icon="refresh" busy={busy} onClick={() => void checkStart()}>
+              {t('Status prüfen', 'Check status')}
+            </Button>
+          ) : (
+            <Button variant="danger" icon="download" busy={busy} disabled={!confirmed} onClick={() => void start()}>
+              {t('Jetzt installieren', 'Install now')}
+            </Button>
+          )}
         </>
       }
     >
@@ -312,6 +344,7 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
               </>
             }
             value={confirm}
+            disabled={busy || verifyStart}
             onChange={(e) => {
               setConfirm(e.target.value)
               setErrors((x) => ({ ...x, confirm: undefined }))
@@ -323,7 +356,11 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
           />
         </>
       )}
-      {startErr != null && !(startErr instanceof InstallError && startErr.field && startErr.field !== 'confirm') && (
+      {verifyStart ? (
+        <Alert tone="warn" className="mt-5">
+          {t('Die Installation läuft möglicherweise schon. Lass das Gerät eingeschaltet und prüfe den Status.', 'Installation may already be running. Leave the device on and check the status.')}
+        </Alert>
+      ) : startErr != null && !(startErr instanceof InstallError && startErr.field && startErr.field !== 'confirm') && (
         <Alert tone="crit" className="mt-5">
           {installErrorText(startErr, t)}
         </Alert>

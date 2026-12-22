@@ -187,11 +187,37 @@ function PowerCard() {
 // ---------- Updates ----------
 
 function Update() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <UpdateStatus />
+      <AutoUpdate />
+    </div>
+  )
+}
+
+function UpdateStatus() {
   const { t, lang } = usePrefs()
   const up = useApi<S['UpdateStatus']>('/system/update')
-  const [err, setErr] = useState('')
+  const [err, setErr] = useState<{ message: string; status: S['UpdateStatus'] | undefined }>()
   const [busy, setBusy] = useState('')
-  useEvents(['update'], () => void up.reload())
+  useEvents(['update', 'ws.open'], () => void up.reload())
+  // Beim Neustart kann das letzte Ereignis ausbleiben. Auch ohne
+  // WebSocket bis zum Ergebnis nachsehen, jeweils erst nach der Antwort.
+  const working = up.data?.state === 'checking' || up.data?.state === 'downloading' || up.data?.state === 'installing'
+  const { reload } = up
+  useEffect(() => {
+    if (!working) return
+    let stopped = false
+    const poll = async () => {
+      if (document.visibilityState === 'visible') await reload()
+      if (!stopped) timer = window.setTimeout(poll, 5000)
+    }
+    let timer = window.setTimeout(poll, 5000)
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [working, reload])
   const stale = useUiStale()
   const done = up.data?.state === 'done'
   useEffect(() => {
@@ -199,20 +225,26 @@ function Update() {
   }, [done])
   const start = async (action: 'check' | 'install') => {
     setBusy(action)
-    setErr('')
+    setErr(undefined)
     try {
       await api.post('/system/update', { action })
-      await up.reload()
     } catch (e) {
-      setErr(errorText(e))
+      setErr({ message: errorText(e), status: up.data })
     } finally {
+      // Der Dienst kann den Auftrag trotz verlorener Antwort ausführen.
+      await up.reload()
       setBusy('')
     }
   }
   if (up.loading) return <Loading />
-  if (up.error || !up.data) return <Alert tone="crit">{up.error}</Alert>
+  if (!up.data || (up.error && !working)) return (
+    <Alert tone="crit" title={t('Update-Status konnte nicht geladen werden.', 'Could not load update status.')}>
+      <p>{up.error}</p>
+      <Button size="sm" onClick={() => void up.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+    </Alert>
+  )
   const u = up.data
-  const working = u.state === 'checking' || u.state === 'downloading' || u.state === 'installing'
+  const changes = [...new Set((u.notes ?? '').split('\n').map((line) => line.trim().replace(/^[•-]\s+/, '')).filter(Boolean))]
   const stateText: Record<S['UpdateStatus']['state'], string> = {
     idle: '',
     checking: t('Suche nach Updates …', 'Checking for updates …'),
@@ -222,59 +254,65 @@ function Update() {
     done: t('Update installiert.', 'Update installed.'),
   }
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card title={t('oraOS aktualisieren', 'Update oraOS')} icon="download">
-        <div className="space-y-4">
-          <KV
-            items={[
-              [t('Installiert', 'Installed'), u.current],
-              [t('Neueste Version', 'Latest version'), u.latest || '–'],
-              [t('Zuletzt gesucht', 'Last checked'), u.checkedAt ? dateTime(u.checkedAt, lang) : t('noch nie', 'never')],
-            ]}
-          />
-          {working && (
-            <div className="flex items-center gap-3" role="status">
-              <Spinner /> <span>{u.message || stateText[u.state]}</span>
-            </div>
-          )}
-          {u.state === 'failed' && (
-            <Alert tone="crit" title={stateText.failed}>
-              {u.message || t('Details stehen im Protokoll. Die bisherige Version läuft weiter.', 'Details are in the log. The previous version keeps running.')}
-            </Alert>
-          )}
-          {u.state === 'done' && <Alert tone="ok">{u.message || stateText.done}</Alert>}
-          {!working && u.available && (
-            <Alert tone="info" title={t(`Version ${u.latest} ist verfügbar`, `Version ${u.latest} is available`)}>
-              {u.notes && <p className="whitespace-pre-line">{u.notes}</p>}
-              <p className="mt-2 text-sm">
-                {t(
-                  'Deine Daten bleiben unverändert. Die Oberfläche ist während der Installation kurz nicht erreichbar.',
-                  'Your data stays untouched. The interface is briefly unavailable during installation.',
-                )}
-              </p>
-            </Alert>
-          )}
-          {!working && !u.available && u.checkedAt && u.state !== 'failed' && <Alert tone="ok">{t('oraOS ist auf dem neuesten Stand.', 'oraOS is up to date.')}</Alert>}
-          <ErrorText error={err} />
-          <div className="flex flex-wrap gap-3">
-            <Button icon="refresh" busy={busy === 'check'} disabled={working} onClick={() => void start('check')}>
-              {t('Nach Updates suchen', 'Check for updates')}
-            </Button>
-            {u.available && (
-              <Button variant="primary" icon="download" busy={busy === 'install'} disabled={working} onClick={() => void start('install')}>
-                {t('Jetzt installieren', 'Install now')}
-              </Button>
-            )}
-            {stale && (
-              <Button variant="primary" icon="refresh" onClick={reloadUi}>
-                {t('Oberfläche neu laden', 'Reload interface')}
-              </Button>
-            )}
+    <Card title={t('oraOS aktualisieren', 'Update oraOS')} icon="download">
+      <div className="space-y-4">
+        <KV
+          items={[
+            [t('Installiert', 'Installed'), u.current],
+            [t('Neueste Version', 'Latest version'), u.latest || '–'],
+            [t('Zuletzt gesucht', 'Last checked'), u.checkedAt ? dateTime(u.checkedAt, lang) : t('noch nie', 'never')],
+          ]}
+        />
+        {working && (
+          <div className="flex items-center gap-3" role="status">
+            <Spinner />
+            <span>
+              {u.message || stateText[u.state]}
+              {up.error && <span className="block text-sm">{t('Verbindung unterbrochen. Der Status wird erneut abgefragt.', 'Connection interrupted. Retrying status check.')}</span>}
+            </span>
           </div>
+        )}
+        {u.state === 'failed' && (
+          <Alert tone="crit" title={stateText.failed}>
+            {u.message || t('Details stehen im Protokoll. Die bisherige Version läuft weiter.', 'Details are in the log. The previous version keeps running.')}
+          </Alert>
+        )}
+        {u.state === 'done' && <Alert tone="ok">{u.message || stateText.done}</Alert>}
+        {!working && u.available && (
+          <Alert tone="info" title={t(`Version ${u.latest} ist verfügbar`, `Version ${u.latest} is available`)}>
+            {changes.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+                {changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            )}
+          </Alert>
+        )}
+        {u.state === 'idle' && !u.available && u.checkedAt && <Alert tone="ok">{t('oraOS ist auf dem neuesten Stand.', 'oraOS is up to date.')}</Alert>}
+        {!busy && err?.status?.state === u.state && err.status.checkedAt === u.checkedAt && <ErrorText error={err.message} />}
+        <div className="flex flex-wrap gap-3">
+          <Button icon="refresh" busy={busy === 'check'} disabled={working || !!busy} onClick={() => void start('check')}>
+            {t('Nach Updates suchen', 'Check for updates')}
+          </Button>
+          {u.available && (
+            <Button variant="primary" icon="download" busy={busy === 'install'} disabled={working || !!busy} onClick={() => void start('install')}>
+              {t('Jetzt installieren', 'Install now')}
+            </Button>
+          )}
+          {stale && (
+            <Button variant="primary" icon="refresh" onClick={reloadUi}>
+              {t('Oberfläche neu laden', 'Reload interface')}
+            </Button>
+          )}
         </div>
-      </Card>
-      <AutoUpdate />
-    </div>
+        {u.available && !working && (
+          <p className="text-sm text-stone-600 dark:text-stone-400">
+            {t('Beim Installieren ist die Oberfläche kurz nicht erreichbar.', 'The interface is briefly unavailable during installation.')}
+          </p>
+        )}
+      </div>
+    </Card>
   )
 }
 
@@ -293,15 +331,18 @@ function slotText(unix: number, tz: string, lang: 'de' | 'en'): string {
 function AutoUpdate() {
   const { t } = usePrefs()
   const sch = useApi<Schedule>('/system/update/schedule')
-  useEvents(['updateSchedule'], () => void sch.reload())
+  useEvents(['updateSchedule', 'ws.open'], () => void sch.reload())
   return (
     <Card title={t('Automatische Updates', 'Automatic updates')} icon="shield">
-      {sch.loading ? (
-        <Loading />
-      ) : sch.error || !sch.data ? (
-        <Alert tone="crit">{sch.error}</Alert>
-      ) : (
-        <AutoUpdateForm key={`${sch.data.mode}|${sch.data.day}|${sch.data.time}`} data={sch.data} onSaved={() => void sch.reload()} />
+      {sch.loading && <Loading />}
+      {!sch.loading && (sch.error || !sch.data) && (
+        <Alert tone="crit" title={t('Zeitplan konnte nicht geladen werden.', 'Could not load schedule.')}>
+          <p>{sch.error}</p>
+          <Button size="sm" onClick={() => void sch.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      )}
+      {sch.data && (
+        <AutoUpdateForm key={`${sch.data.mode}|${sch.data.day}|${sch.data.time}`} data={sch.data} disabled={!!sch.error} onSaved={sch.reload} />
       )}
       <p className="mt-4 text-sm text-stone-600 dark:text-stone-400">
         {t(
@@ -313,7 +354,7 @@ function AutoUpdate() {
   )
 }
 
-function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void }) {
+function AutoUpdateForm({ data, disabled, onSaved }: { data: Schedule; disabled: boolean; onSaved: () => Promise<void> }) {
   const { t, lang } = usePrefs()
   const [mode, setMode] = useState<AutoMode>(data.mode)
   const [day, setDay] = useState(data.day)
@@ -336,8 +377,8 @@ function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void
     setBusy(true)
     setErr('')
     try {
-      await api.put('/system/update/schedule', { mode, day, time })
-      onSaved()
+      await api.put('/system/update/schedule', { mode, day, time: mode === 'off' && !validTime ? data.time : time })
+      await onSaved()
     } catch (e) {
       setErr(errorText(e))
     } finally {
@@ -370,7 +411,7 @@ function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void
         </Alert>
       )}
       <Field label={t('Neue oraOS-Versionen', 'New oraOS versions')} htmlFor="auto-mode">
-        <Select id="auto-mode" value={mode} onChange={(e) => setMode(e.target.value as AutoMode)}>
+        <Select id="auto-mode" disabled={busy} value={mode} onChange={(e) => setMode(e.target.value as AutoMode)}>
           <option value="off">{t('Nicht automatisch suchen', 'Do not check automatically')}</option>
           <option value="notify">{t('Suchen und nur melden', 'Check and notify only')}</option>
           <option value="install">{t('Automatisch installieren', 'Install automatically')}</option>
@@ -379,7 +420,7 @@ function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void
       {mode !== 'off' && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('Wann', 'When')} htmlFor="auto-day">
-            <Select id="auto-day" value={day} onChange={(e) => setDay(Number(e.target.value))}>
+            <Select id="auto-day" disabled={busy} value={day} onChange={(e) => setDay(Number(e.target.value))}>
               {days.map((d, i) => (
                 <option key={i} value={i}>
                   {d}
@@ -391,6 +432,7 @@ function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void
             label={t(`Uhrzeit (${data.timezone})`, `Time (${data.timezone})`)}
             type="time"
             step={60}
+            disabled={busy}
             required
             value={time}
             error={time && !validTime ? t('Bitte als HH:MM angeben.', 'Please use HH:MM.') : undefined}
@@ -401,8 +443,8 @@ function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void
       {mode === 'install' && (
         <p className="text-sm text-stone-600 dark:text-stone-400">
           {t(
-            'Läuft gerade eine Sicherung oder ein Auftrag (z. B. eine App-Installation), wartet oraOS bis zu 6 Stunden. War das Gerät zum Termin aus oder ist es danach noch beschäftigt, wird die neue Version nur gemeldet. Die Oberfläche ist während der Installation kurz nicht erreichbar.',
-            'If a backup or a job (e.g. an app installation) is running, oraOS waits up to 6 hours. If the device was off at the scheduled time or is still busy afterwards, the new version is only announced. The interface is briefly unavailable during installation.',
+            'Ist dein Gerät aus oder beschäftigt, holt oraOS das Update bis zu 6 Stunden nach dem Termin nach. Danach bekommst du nur eine Meldung. Während der Installation ist die Oberfläche kurz nicht erreichbar.',
+            'If your device is off or busy, oraOS can install the update up to 6 hours after the scheduled time. After that, you only get a notification. The interface is briefly unavailable during installation.',
           )}
         </p>
       )}
@@ -414,7 +456,7 @@ function AutoUpdateForm({ data, onSaved }: { data: Schedule; onSaved: () => void
       />
       {last && <Alert tone={resultTone[last.result]}>{last.message}</Alert>}
       <ErrorText error={err} />
-      <Button variant="primary" busy={busy} disabled={!changed || (mode !== 'off' && !validTime)} onClick={() => void save()}>
+      <Button variant="primary" busy={busy} disabled={disabled || !changed || (mode !== 'off' && !validTime)} onClick={() => void save()}>
         {t('Speichern', 'Save')}
       </Button>
     </div>

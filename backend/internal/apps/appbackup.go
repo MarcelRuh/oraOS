@@ -240,6 +240,15 @@ func (s *Service) backupLocked(ctx context.Context, app store.App, dest string, 
 	if err != nil {
 		return BackupResult{}, err
 	}
+	// Eine unvollständige Sicherung würde gelten und ältere verdrängen.
+	if !hasData && (app.Dataset != "" || app.Pool == SystemDisk) {
+		return BackupResult{}, svc.Conflict("app_data_missing", "Der Datenordner der App fehlt oder sein Speicher ist nicht eingebunden. Es wurde nichts gesichert.")
+	}
+	if hasData {
+		if err := checkJournal(dir); err != nil {
+			return BackupResult{}, err
+		}
+	}
 	if Overlaps(dest, []string{s.Dir}) || (hasData && Overlaps(dest, []string{dir})) || Overlaps(dest, s.denyDirs(ctx)) {
 		return BackupResult{}, svc.Bad("invalid_target", "Der Zielordner liegt in den Daten einer App. Bitte einen anderen Ordner wählen.")
 	}
@@ -294,6 +303,13 @@ func (s *Service) recoverBackupStops(ctx context.Context) {
 				return
 			}
 			defer s.release(app.ID)
+			if err := s.checkRestore(ctx, app); err != nil {
+				s.log().Warn("App nach unterbrochener Sicherung nicht gestartet", "app", app.ID, "err", err)
+				s.failApp(app.ID, "Nach der Sicherung ließ sich der Datenordner nicht prüfen. Bitte den Speicher prüfen und „Starten“ wählen.")
+				_ = os.Remove(filepath.Join(s.Dir, app.ID, backupStopMarker))
+				s.publish(app.ID)
+				return
+			}
 			s.restartAfterBackup(app)
 		}(app)
 	}
@@ -382,15 +398,14 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	}
 	for _, n := range backupProjectFiles {
 		p := filepath.Join(s.Dir, app.ID, n)
-		fi, err := os.Lstat(p)
-		if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxProjectFile {
-			continue
-		}
-		data, err := os.ReadFile(p)
+		data, mod, err := readProjectFile(p)
 		if err != nil {
 			return BackupResult{}, err
 		}
-		if err := writeTarFile(tw, "project/"+n, data, fi.ModTime()); err != nil {
+		if data == nil {
+			continue
+		}
+		if err := writeTarFile(tw, "project/"+n, data, mod); err != nil {
 			return BackupResult{}, noSpace(err)
 		}
 	}
@@ -447,6 +462,31 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	return res, nil
 }
 
+// Nur tatsächlich fehlende, optionale Projektdateien dürfen fehlen.
+// Eine nicht lesbare Datei als fehlend zu merken würde sie beim Zurückholen löschen.
+func readProjectFile(p string) ([]byte, time.Time, error) {
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, time.Time{}, nil
+	}
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxProjectFile {
+		return nil, time.Time{}, fmt.Errorf("ungültige Projektdatei %s", filepath.Base(p))
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxProjectFile+1))
+	if err == nil && int64(len(b)) != fi.Size() {
+		err = fmt.Errorf("Projektdatei %s hat sich beim Lesen geändert", filepath.Base(p))
+	}
+	return b, fi.ModTime(), err
+}
+
 func writeTarFile(tw *tar.Writer, name string, data []byte, mod time.Time) error {
 	h := &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o600, Size: int64(len(data)), ModTime: mod, Format: tar.FormatPAX}
 	if err := tw.WriteHeader(h); err != nil {
@@ -496,19 +536,21 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 		return err
 	}
 	defer root.Close()
+	// Bei laufenden Apps können temporäre Dateien zwischen dem Auflisten
+	// und dem Öffnen verschwinden. Lese- und Schreibfehler bleiben fatal.
+	missing := func(p string, err error) error {
+		if p != "." && errors.Is(err, fs.ErrNotExist) {
+			warn.add("„%s“ wurde während der Sicherung entfernt und übersprungen.", p)
+			return nil
+		}
+		return err
+	}
 	return fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, werr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if werr != nil {
-			if p == "." {
-				return werr
-			}
-			warn.add("„%s“ ließ sich nicht lesen und fehlt in der Sicherung.", p)
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
+			return missing(p, werr)
 		}
 		if p != "." && !strings.Contains(p, "/") && skipTop(p) {
 			if d.IsDir() {
@@ -518,8 +560,7 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 		}
 		fi, err := root.Lstat(p)
 		if err != nil {
-			warn.add("„%s“ ließ sich nicht lesen und fehlt in der Sicherung.", p)
-			return nil
+			return missing(p, err)
 		}
 		name := "data/" + p
 		if p == "." {
@@ -533,14 +574,18 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 		case fi.Mode()&fs.ModeSymlink != 0:
 			target, err := os.Readlink(filepath.Join(dir, p))
 			if err != nil {
-				warn.add("Der Link „%s“ ließ sich nicht lesen und fehlt in der Sicherung.", p)
-				return nil
+				return missing(p, err)
 			}
 			h := dataHeader(name, fi)
 			h.Typeflag, h.Linkname = tar.TypeSymlink, target
 			return tw.WriteHeader(h)
 		case fi.Mode().IsRegular():
-			return writeDataFile(tw, root, p, name, warn)
+			f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				return missing(p, err)
+			}
+			defer f.Close()
+			return writeDataFile(tw, f, name)
 		default:
 			warn.add("„%s“ ist keine normale Datei (z. B. ein Socket) und wurde übersprungen.", p)
 			return nil
@@ -548,46 +593,28 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 	})
 }
 
-func writeDataFile(tw *tar.Writer, root *os.Root, p, name string, warn *warnings) error {
-	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		warn.add("„%s“ ließ sich nicht lesen und fehlt in der Sicherung.", p)
-		return nil
-	}
-	defer f.Close()
+func writeDataFile(tw *tar.Writer, f *os.File, name string) error {
 	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		warn.add("„%s“ hat sich während der Sicherung verändert und wurde übersprungen.", p)
-		return nil
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("Dateityp während der Sicherung verändert: %s", name)
 	}
 	h := dataHeader(name, fi)
 	h.Typeflag, h.Size = tar.TypeReg, fi.Size()
 	if err := tw.WriteHeader(h); err != nil {
 		return err
 	}
-	n, err := io.CopyN(tw, f, fi.Size())
-	if err != nil && !errors.Is(err, io.EOF) {
-		var pe *fs.PathError
-		if !errors.As(err, &pe) {
-			return err
+	// Ein Abbruch verwirft die .part-Datei. Niemals fehlende Daten mit
+	// Nullen auffüllen und damit eine vollständige Sicherung verdrängen.
+	if _, err := io.CopyN(tw, f, fi.Size()); err != nil {
+		if errors.Is(err, io.EOF) {
+			return svc.Conflict("app_data_changed", "Eine Datei ist während der Sicherung geschrumpft. Bitte die App zum Sichern anhalten.")
 		}
-	}
-	if n < fi.Size() {
-		// Die Datei ist während der Sicherung geschrumpft: Der Eintrag muss
-		// trotzdem vollständig sein.
-		if _, err := io.CopyN(tw, zeroReader{}, fi.Size()-n); err != nil {
-			return err
-		}
-		warn.add("„%s“ hat sich während der Sicherung verändert – am besten die App beim Sichern anhalten.", p)
+		return err
 	}
 	return nil
-}
-
-type zeroReader struct{}
-
-func (zeroReader) Read(p []byte) (int, error) {
-	clear(p)
-	return len(p), nil
 }
 
 // openBackup öffnet eine Sicherung und liest das Manifest (immer der erste

@@ -67,6 +67,7 @@ type fakeApps struct {
 	dir     string
 	fail    map[string]bool
 	backups []string
+	hook    func(id string) // läuft vor jeder Sicherung
 }
 
 func (f *fakeApps) BackupFolder(_ context.Context, sel string, _ bool) (string, error) {
@@ -84,6 +85,9 @@ func (f *fakeApps) BackupApp(_ context.Context, a plans.Actor, id, dest string, 
 	}
 	if f.fail[id] {
 		return apps.BackupResult{}, svc.Bad("disk_full", "Der Zielordner ist voll.")
+	}
+	if f.hook != nil {
+		f.hook(id)
 	}
 	f.backups = append(f.backups, id)
 	return apps.BackupResult{App: id, Name: id, File: id + "/x.tar.gz", Size: 2048}, nil
@@ -206,6 +210,32 @@ func TestSaveValidation(t *testing.T) {
 	u.Webhook = &empty
 	if v, _ := s.Save(ctx, admin, u); v.HasWebhook {
 		t.Error("Webhook nicht entfernt")
+	}
+}
+
+// Wird oraOS während der Sicherung beendet, holt der nächste Start sie nach.
+func TestTickRepeatsInterruptedRun(t *testing.T) {
+	s, fa, _, now := setup(t)
+	if _, err := s.Save(context.Background(), admin, Update{Enabled: true, Folder: "/tank/sicherung", Time: "03:00", Keep: 3, Stop: true,
+		Apps: []string{"jellyfin", "nextcloud"}, Discord: DiscordOff}); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Date(2026, 12, 20, 3, 0, 30, 0, berlin)
+	ctx, cancel := context.WithCancel(context.Background())
+	fa.hook = func(string) { cancel() }
+	s.Tick(ctx)
+	if len(fa.backups) != 1 {
+		t.Fatalf("gesichert: %v", fa.backups)
+	}
+	fa.hook = nil
+	*now = now.Add(5 * time.Minute)
+	s.Tick(context.Background())
+	if len(fa.backups) != 3 {
+		t.Fatalf("abgebrochene Sicherung nicht nachgeholt: %v", fa.backups)
+	}
+	s.Tick(context.Background())
+	if len(fa.backups) != 3 {
+		t.Fatalf("doppelt gesichert: %v", fa.backups)
 	}
 }
 

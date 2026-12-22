@@ -310,3 +310,122 @@ func TestAutoInstallMissed(t *testing.T) {
 		t.Fatalf("Meldungen = %v", n.msgs)
 	}
 }
+
+// Der Server antwortet erst, nachdem sich die Voraussetzung für den Start
+// geändert hat. Keine echten Pakete laden oder installieren.
+func TestAutoRecheckAfterSearch(t *testing.T) {
+	for _, name := range []string{"ausgeschaltet", "Sicherung gestartet", "Fenster abgelaufen"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			a, c, n, _ := newAuto(t, nil)
+			if _, err := a.Save(ctx, SystemActor, AutoInput{Mode: AutoInstall, Time: "04:00"}); err != nil {
+				t.Fatal(err)
+			}
+			c.set(c.now().Add(18 * time.Hour))
+			var busy atomic.Bool
+			a.Busy = func(context.Context) string {
+				if busy.Load() {
+					return "Sicherung läuft."
+				}
+				return ""
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				switch name {
+				case "ausgeschaltet":
+					if _, err := a.Save(ctx, SystemActor, AutoInput{Mode: AutoOff, Time: "04:00"}); err != nil {
+						t.Error(err)
+					}
+				case "Sicherung gestartet":
+					busy.Store(true)
+				case "Fenster abgelaufen":
+					c.set(c.now().Add(AutoInstallWindow + time.Second))
+				}
+				_ = json.NewEncoder(w).Encode(map[string]string{"tag_name": "v0.2.0"})
+			}))
+			defer srv.Close()
+			a.U.API = srv.URL
+			a.Tick(ctx)
+			if st := a.U.Status(); st.State != UpdateIdle || !st.Available {
+				t.Fatalf("Unerwarteter Update-Stand: %+v", st)
+			}
+			last := a.status(ctx)
+			if name == "Fenster abgelaufen" {
+				if last == nil || last.Result != AutoSkipped {
+					t.Fatalf("Termin nicht übersprungen: %+v", last)
+				}
+			} else if last != nil || n.count() != 0 {
+				t.Fatalf("Termin als erledigt gemeldet: %+v", last)
+			}
+		})
+	}
+}
+
+func TestAutoCheckRestoresStatusEvent(t *testing.T) {
+	var fail atomic.Bool
+	fail.Store(true)
+	a, _, _, _ := newAuto(t, &fail)
+	if _, err := a.U.autoCheck(context.Background()); err == nil {
+		t.Fatal("Fehler erwartet")
+	}
+	p := a.U.S.Events.(*pub)
+	if a.U.Status().State != UpdateIdle || len(p.kinds) == 0 || p.kinds[len(p.kinds)-1] != "update" {
+		t.Fatalf("Zurückgesetzter Status fehlt: %+v, %v", a.U.Status(), p.kinds)
+	}
+}
+
+// Der manuelle Abruf kann bereits einen neuen Stand liefern, während das
+// Ereignis der vorigen Suche an die Oberfläche geht.
+type nextRelease struct{ u *Updater }
+
+func (p nextRelease) Publish(kind string, _ any) {
+	if kind == "update" {
+		p.u.mu.Lock()
+		p.u.st.Latest = "0.3.0"
+		p.u.mu.Unlock()
+	}
+}
+
+func TestAutoCheckUsesOwnResult(t *testing.T) {
+	a, _, _, _ := newAuto(t, nil)
+	a.U.S.Events = nextRelease{a.U}
+	if v, err := a.U.autoCheck(context.Background()); err != nil || v != "0.2.0" {
+		t.Fatalf("Version aus der automatischen Abfrage: %q, %v", v, err)
+	}
+}
+
+func TestAutoRetrySearch(t *testing.T) {
+	var fail atomic.Bool
+	a, c, n, _ := newAuto(t, &fail)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)
+	c.set(start)
+	fail.Store(true)
+	a.Tick(ctx)
+	fail.Store(false)
+	c.set(start.Add(time.Minute))
+	a.Tick(ctx)
+	if got := a.status(ctx); got.Result != AutoError || got.LastRun != start.Unix() {
+		t.Fatalf("zu früh wiederholt: %+v", got)
+	}
+	if v, err := a.Get(ctx); err != nil || v.NextRun != start.Add(15*time.Minute).Unix() {
+		t.Errorf("nächste Prüfung %v, %v", time.Unix(v.NextRun, 0), err)
+	}
+	c.set(start.Add(15 * time.Minute))
+	a.Tick(ctx)
+	if got := a.status(ctx); got.Result != AutoAvailable || got.LastSlot != start.Unix() || n.count() != 1 {
+		t.Fatalf("nicht nachgeholt: %+v", got)
+	}
+	c.set(start.Add(30 * time.Minute))
+	a.Tick(ctx)
+	if got := a.status(ctx); got.LastRun != start.Add(15*time.Minute).Unix() {
+		t.Errorf("erfolgreichen Lauf wiederholt: %+v", got)
+	}
+	c.set(start.Add(24 * time.Hour))
+	fail.Store(true)
+	a.Tick(ctx)
+	c.set(c.now().Add(AutoInstallWindow + time.Minute))
+	a.Tick(ctx)
+	if got := a.status(ctx); got.LastRun != start.Add(24*time.Hour).Unix() {
+		t.Errorf("außerhalb des Zeitfensters wiederholt: %+v", got)
+	}
+}

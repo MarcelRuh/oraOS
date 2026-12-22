@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,17 +134,25 @@ func (u *Updater) busy() bool {
 func (u *Updater) loadResult() {
 	p := filepath.Join(u.Dir, ResultFile)
 	b, err := os.ReadFile(p)
-	if err != nil {
-		return
+	if errors.Is(err, os.ErrNotExist) && u.st.State != UpdateInstalling {
+		return // Beim normalen Start gibt es kein Ergebnis.
 	}
-	_ = os.Remove(p)
 	var r scriptResult
-	if json.Unmarshal(b, &r) != nil {
+	if err == nil {
+		_ = os.Remove(p)
+		err = json.Unmarshal(b, &r)
+	}
+	if err != nil || (r.State != UpdateDone && r.State != UpdateFailed) {
+		u.S.log().Error("Update-Ergebnis unlesbar", "err", err, "state", r.State)
+		u.st.State = UpdateFailed
+		u.st.Message = "Das Installationsergebnis konnte nicht gelesen werden. Prüfe die installierte Version und das Systemprotokoll."
+		u.st.Available, u.st.Notes = false, ""
 		return
 	}
 	switch r.State {
 	case UpdateDone:
 		u.st.State = UpdateDone
+		u.st.Available, u.st.Notes = false, ""
 		u.st.Message = "Das Update auf Version " + r.Version + " wurde installiert."
 	case UpdateFailed:
 		u.st.State = UpdateFailed
@@ -176,12 +185,13 @@ func (u *Updater) StartCheck(a plans.Actor) (UpdateStatus, error) {
 
 // Check fragt die neueste Version ab (blockierend).
 func (u *Updater) Check(ctx context.Context) error {
-	return u.check(ctx, nil)
+	_, err := u.check(ctx, nil)
+	return err
 }
 
 // check fragt die neueste Version ab. Mit prev (automatische Suche) bleibt
 // ein Fehlschlag still: nur ein Log-Eintrag, der vorherige Stand bleibt.
-func (u *Updater) check(ctx context.Context, prev *UpdateStatus) error {
+func (u *Updater) check(ctx context.Context, prev *UpdateStatus) (string, error) {
 	rel, err := u.fetchRelease(ctx)
 	now := time.Now().UTC()
 	if u.S.nowFn != nil {
@@ -190,31 +200,31 @@ func (u *Updater) check(ctx context.Context, prev *UpdateStatus) error {
 	if err != nil {
 		if prev != nil {
 			u.S.log().Info("automatische Update-Suche fehlgeschlagen", "err", err)
-			u.mu.Lock()
-			if u.st.State == UpdateChecking {
-				u.st.State, u.st.Message = prev.State, prev.Message
-			}
-			u.mu.Unlock()
-			return err
+			u.set(func(st *UpdateStatus) {
+				st.State, st.Message = prev.State, prev.Message
+			})
+			return "", err
 		}
 		u.S.log().Warn("Update-Suche fehlgeschlagen", "err", err)
 		u.set(func(st *UpdateStatus) {
 			st.State = UpdateFailed
 			st.Message = "Die Suche nach Updates hat nicht geklappt. Bitte prüfe die Internetverbindung und versuche es später noch einmal."
 		})
-		return err
+		return "", err
 	}
 	latest := strings.TrimPrefix(rel.Tag, "v")
 	avail := newerVersion(latest, u.S.Version)
-	u.mu.Lock()
-	u.rel = rel
-	u.mu.Unlock()
+	var notes string
+	if avail {
+		notes = releaseNotes(rel.Body, latest)
+	}
 	u.set(func(st *UpdateStatus) {
+		u.rel = rel
 		st.State = UpdateIdle
 		st.Latest = latest
 		st.Available = avail
 		st.CheckedAt = &now
-		st.Notes = shorten(rel.Body, 4000)
+		st.Notes = notes
 		switch {
 		case avail:
 			st.Message = "Version " + latest + " ist verfügbar."
@@ -225,7 +235,12 @@ func (u *Updater) check(ctx context.Context, prev *UpdateStatus) error {
 			st.Message = "oraOS ist auf dem neuesten Stand."
 		}
 	})
-	return nil
+	// Beim Veröffentlichen des Ereignisses kann schon die nächste Suche
+	// beginnen. Nur die Version aus dieser Antwort zurückgeben.
+	if avail {
+		return latest, nil
+	}
+	return "", nil
 }
 
 // Notifier meldet eine neue Version (notify.Service erfüllt das).
@@ -253,13 +268,7 @@ func (u *Updater) autoCheck(ctx context.Context) (string, error) {
 	u.mu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if err := u.check(cctx, &prev); err != nil {
-		return "", err
-	}
-	if st := u.Status(); st.Available {
-		return st.Latest, nil
-	}
-	return "", nil
+	return u.check(cctx, &prev)
 }
 
 func (u *Updater) notified() string {
@@ -280,22 +289,116 @@ func (u *Updater) setNotified(v string) {
 	}
 }
 
-func shorten(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= n {
+// Änderungen eines Releases: höchstens maxNotes Zeilen mit je maxNoteLen Zeichen.
+const (
+	maxNotes   = 5
+	maxNoteLen = 200
+)
+
+var (
+	notesHeading = regexp.MustCompile(`^#{1,6}\s+Neu in v?(\S+)$`)
+	notesEnd     = regexp.MustCompile(`^#{1,6}\s+(Neu in|Getestet|Für Entwickler|Variante 1|Installation)(\s|:|$)`)
+	mdLink       = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	mdMarks      = strings.NewReplacer("**", "", "`", "")
+)
+
+// releaseNotes macht aus dem Text eines Releases die Änderungen für die
+// Oberfläche: reiner Text, je Zeile ein Punkt mit „• “. Neue Releases bestehen
+// nur aus einer kurzen Liste. Bis v0.32.3 standen die Änderungen unter „Neu in
+// vX.Y.Z“ vor der Installationsanleitung; davon bleibt der einleitende Absatz
+// (oder, wenn er fehlt, die ersten Punkte). Einfacher Text bleibt erhalten,
+// eine Anleitung ohne Änderungen ergibt "".
+func releaseNotes(body, version string) string {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	news, first := -1, -1 // Überschrift „Neu in …“, erste Überschrift/Code
+	for i, l := range lines {
+		l = strings.TrimSpace(l)
+		if first < 0 && (strings.HasPrefix(l, "#") || strings.HasPrefix(l, "```")) {
+			first = i
+		}
+		if m := notesHeading.FindStringSubmatch(l); m != nil && m[1] == version {
+			news = i
+			break
+		}
+	}
+	switch {
+	case news >= 0:
+		lines = lines[news+1:]
+	case first >= 0:
+		lines = lines[:first]
+	}
+
+	var lead, items []string
+	leadDone, open := false, false // open: Folgezeilen gehören zum letzten Punkt
+	for _, l := range lines {
+		text := strings.TrimSpace(l)
+		if notesEnd.MatchString(text) || strings.HasPrefix(text, "oraOS macht aus einem PC") {
+			break // nächste Version, Testbericht oder Anleitung
+		}
+		item, isItem := bullet(text)
+		nested := strings.HasPrefix(l, "  ") || strings.HasPrefix(l, "\t")
+		switch {
+		case text == "" || text[0] == '>' || text[0] == '#':
+			leadDone, open = leadDone || len(lead) > 0, false
+		case isItem:
+			if open = !nested; open {
+				items = append(items, item)
+			}
+		case open:
+			// Überlange Fortsetzungen nicht immer wieder zusammenkopieren.
+			if len(items[len(items)-1]) <= 4*maxNoteLen {
+				items[len(items)-1] += " " + text
+			}
+		case news >= 0 && !leadDone && len(items) == 0:
+			lead = append(lead, text)
+		case first < 0:
+			lead = append(lead, text)
+		}
+	}
+
+	prefix := "• "
+	switch {
+	case news >= 0 && len(lead) > 0:
+		items = []string{strings.Join(lead, " ")}
+	case len(items) == 0:
+		items, prefix = lead, ""
+	}
+	var out []string
+	for _, it := range items {
+		if len(out) == maxNotes {
+			break
+		}
+		if it = plainNote(it); it != "" {
+			out = append(out, prefix+it)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// bullet liefert den Text eines Listenpunkts.
+func bullet(s string) (string, bool) {
+	for _, p := range []string{"- ", "* ", "• "} {
+		if t, ok := strings.CutPrefix(s, p); ok {
+			return t, true
+		}
+	}
+	return "", false
+}
+
+// plainNote entfernt Markdown und kürzt lange Texte an einer Wortgrenze.
+func plainNote(s string) string {
+	s = mdMarks.Replace(mdLink.ReplaceAllString(s, "$1"))
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= maxNoteLen {
 		return s
 	}
-	cut := s[:n]
-	for len(cut) > 0 && !utf8Start(cut[len(cut)-1]) {
-		cut = cut[:len(cut)-1]
-	}
-	if len(cut) > 0 {
-		cut = cut[:len(cut)-1]
+	cut := string(r[:maxNoteLen-2])
+	if i := strings.LastIndexByte(cut, ' '); i > 0 {
+		cut = cut[:i]
 	}
 	return cut + " …"
 }
-
-func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
 func (u *Updater) fetchRelease(ctx context.Context) (*release, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.API, nil)
@@ -325,6 +428,12 @@ func (u *Updater) fetchRelease(ctx context.Context) (*release, error) {
 // StartInstall lädt das Paket, prüft die Prüfsumme und startet die
 // Installation (eigene systemd-Unit, orad wird dabei neu gestartet).
 func (u *Updater) StartInstall(ctx context.Context, a plans.Actor) (UpdateStatus, error) {
+	return u.startInstall(ctx, a, "")
+}
+
+// Der Zeitplan darf nur die gerade geprüfte Version selbst starten.
+// Manuelle Anfragen erhalten wie bisher den laufenden Stand.
+func (u *Updater) startInstall(ctx context.Context, a plans.Actor, expected string) (UpdateStatus, error) {
 	if !a.Admin {
 		return UpdateStatus{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
 	}
@@ -332,6 +441,10 @@ func (u *Updater) StartInstall(ctx context.Context, a plans.Actor) (UpdateStatus
 		return UpdateStatus{}, svc.Forbidden("dev_mode", "Im Entwicklungsmodus werden keine Updates installiert.")
 	}
 	u.mu.Lock()
+	if expected != "" && (u.busy() || u.st.Latest != expected || !u.st.Available) {
+		u.mu.Unlock()
+		return UpdateStatus{}, errUpdaterBusy
+	}
 	if u.busy() {
 		st := u.st
 		u.mu.Unlock()

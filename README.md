@@ -43,8 +43,11 @@ Wie das alles gebaut ist, steht in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Installation
 
-Alle Dateien liegen auf der
-[Release-Seite](https://github.com/MarcelRuh/oraOS/releases/latest).
+Das aktuelle Paket und das Installationsskript findest du im
+[neuesten Release](https://github.com/MarcelRuh/oraOS/releases/latest).
+Fehlt dort die ISO, nimm die letzte ISO aus der
+[Release-Liste](https://github.com/MarcelRuh/oraOS/releases) und aktualisiere
+oraOS nach der Installation unter **System → Updates**.
 
 ### Variante 1: Neuinstallation mit der ISO (empfohlen für einen eigenen Rechner)
 
@@ -109,7 +112,7 @@ Maschine mit durchgereichten Festplatten** installieren.
 3. Konto anlegen, dann unter **Speicher** die Datenplatten einrichten,
    unter **Freigaben** Netzlaufwerke anlegen und unter **Apps** loslegen.
 
-**Aktualisieren:** in der Oberfläche unter *System → Update* (oder das
+**Aktualisieren:** in der Oberfläche unter *System → Updates* (oder das
 Installationsskript erneut ausführen).
 **Entfernen:** `sudo apt remove oraos` (bzw. `purge` inkl. `/etc/default/orad`).
 Speicherpools und `/var/lib/oraos` bleiben erhalten.
@@ -146,10 +149,18 @@ make install-script REPO=konto/oraos   # dist/install.sh für ein Release
 make iso VERSION=0.1.0                 # Installations-ISO (sudo, live-build, ~8 GB frei)
 ```
 
-**Release veröffentlichen:** Tag setzen und pushen (`git tag v0.1.0 && git push
-origin v0.1.0`). Der Workflow `release.yml` testet, baut Paket und
-Installationsskript und legt das GitHub-Release an; danach baut `iso.yml` die
-ISO, startet sie in QEMU, prüft die Weboberfläche und hängt sie an das Release.
+### Release veröffentlichen
+
+Schreibe in `docs/releases/vX.Y.Z.md` zuerst nur die Änderungen dieser Version.
+Verwende ein bis fünf Zeilen mit je `- ` und höchstens 120 Zeichen Klartext
+pro Änderung. Diese Liste erscheint auf GitHub und unter **System → Updates**.
+Nach einer Leerzeile können im Dokument weitere Details folgen.
+
+Setze den Tag und pushe ihn (`git tag v0.1.0 && git push origin v0.1.0`).
+Der Workflow `release.yml` testet, baut Paket und Installationsskript und legt
+das GitHub-Release an. Danach baut `iso.yml` die ISO, startet sie in QEMU,
+prüft die Weboberfläche und hängt sie an das Release. Mit `[ohne ISO]` in
+der Commit-Nachricht entfällt dieser Schritt.
 
 ### Test-VM
 

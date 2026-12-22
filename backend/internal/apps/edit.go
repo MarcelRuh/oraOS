@@ -344,7 +344,7 @@ func (s *Service) EditCompose(ctx context.Context, a plans.Actor, id string, in 
 	if err != nil {
 		return store.Job{}, userErr(err)
 	}
-	if err := s.acquire(id, "edit"); err != nil {
+	if err := s.acquireChange(ctx, app, "edit"); err != nil {
 		return store.Job{}, err
 	}
 	s.audit(ctx, a, JobEdit, "started", map[string]any{"id": id, "compose": true, "convert": !app.Custom})
@@ -461,7 +461,7 @@ func (s *Service) EditSettings(ctx context.Context, a plans.Actor, id string, in
 	if !ok {
 		return store.Job{}, svc.Conflict("app_not_in_catalog", "Diese App gibt es nicht mehr im Katalog.")
 	}
-	if err := s.acquire(id, "edit"); err != nil {
+	if err := s.acquireChange(ctx, app, "edit"); err != nil {
 		return store.Job{}, err
 	}
 	extra := extraPorts(app.Ports)

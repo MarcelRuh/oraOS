@@ -491,11 +491,21 @@ func (s *Service) EmptyTrash(ctx context.Context, a plans.Actor) error {
 		}
 		tfd, dev := int(trash.Fd()), devOf(trash)
 		names, _ := trash.Readdirnames(-1)
+		// Angaben (<id>.json) zuletzt und nur, wenn der Eintrag weg ist: Sonst
+		// verschwände, was sich nicht löschen lässt, aus dem Papierkorb.
+		sort.SliceStable(names, func(i, j int) bool {
+			return !strings.HasSuffix(names[i], ".json") && strings.HasSuffix(names[j], ".json")
+		})
+		kept := map[string]bool{}
 		for _, n := range names {
+			if id, ok := strings.CutSuffix(n, ".json"); ok && kept[id] {
+				continue
+			}
 			if err := removeTree(tfd, n, dev); err != nil && !errors.Is(err, unix.ENOENT) {
 				if first == nil {
 					first = err
 				}
+				kept[n] = true
 				continue
 			}
 			if trashID.MatchString(n) {

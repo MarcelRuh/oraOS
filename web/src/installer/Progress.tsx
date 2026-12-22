@@ -25,50 +25,65 @@ export function Progress({ info, initial }: { info: Info; initial: Status }) {
   const [status, setStatus] = useState<Status>(initial)
   const [log, setLog] = useState<LogEntry[]>([])
   const [pollErr, setPollErr] = useState<unknown>(null)
+  const [logFailed, setLogFailed] = useState(false)
   const [power, setPower] = useState<Power | null>(null)
-  const [powerBusy, setPowerBusy] = useState(false)
+  const [powerBusy, setPowerBusy] = useState<Power | null>(null)
   const [powerErr, setPowerErr] = useState<unknown>(null)
-  const powerRef = useRef(false)
 
-  // Abfrage-Schleife: Status + neue Protokollzeilen; nach dem Ende langsamer.
+  // Ein langsames oder ausgefallenes Protokoll darf den Abschluss der
+  // Installation und die Neustart-Schaltfläche nicht verdecken.
   useEffect(() => {
-    let alive = true
-    let timer = 0
+    if (power) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let statusTimer = 0
+    let logTimer = 0
     let seq = 0
     let finished = false
-    const tick = async () => {
+    const pollStatus = async () => {
       try {
-        const [s, page] = await Promise.all([install.status(), install.log(seq)])
-        if (!alive) return
-        seq = page.seq
+        const s = await install.status(signal)
+        if (signal.aborted) return
         finished = s.phase === 'done' || s.phase === 'failed'
         setStatus(s)
         setPollErr(null)
-        if (page.entries.length) setLog((l) => [...l, ...page.entries].slice(-maxLog))
       } catch (e) {
-        // Nach Neustart/Ausschalten ist der Server weg – das ist gewollt.
-        if (alive && !powerRef.current) setPollErr(e)
+        if (!signal.aborted) setPollErr(e)
       }
-      if (alive) timer = window.setTimeout(() => void tick(), finished ? 5000 : 1000)
+      if (!signal.aborted) statusTimer = window.setTimeout(pollStatus, finished ? 5000 : 1000)
     }
-    void tick()
+    const pollLog = async () => {
+      try {
+        const page = await install.log(seq, signal)
+        if (signal.aborted) return
+        if (page.entries.length) setLog((l) => [...l, ...page.entries].slice(-maxLog))
+        seq = page.seq
+        setLogFailed(false)
+      } catch {
+        if (!signal.aborted) setLogFailed(true)
+      }
+      if (!signal.aborted) logTimer = window.setTimeout(pollLog, finished ? 5000 : 1000)
+    }
+    void pollStatus()
+    void pollLog()
     return () => {
-      alive = false
-      window.clearTimeout(timer)
+      controller.abort()
+      window.clearTimeout(statusTimer)
+      window.clearTimeout(logTimer)
     }
-  }, [])
+  }, [power])
 
   async function doPower(action: Power) {
-    setPowerBusy(true)
+    if (powerBusy) return
+    setPowerBusy(action)
     setPowerErr(null)
     try {
       await install.power(action)
-      powerRef.current = true
       setPower(action)
     } catch (e) {
       setPowerErr(e)
     } finally {
-      setPowerBusy(false)
+      setPowerBusy(null)
     }
   }
 
@@ -98,10 +113,10 @@ export function Progress({ info, initial }: { info: Info; initial: Status }) {
 
   const powerButtons = (
     <div className="flex flex-wrap gap-2">
-      <Button icon="power" onClick={() => void doPower('poweroff')} disabled={powerBusy}>
+      <Button icon="power" onClick={() => void doPower('poweroff')} busy={powerBusy === 'poweroff'} disabled={!!powerBusy}>
         {t('Ausschalten', 'Shut down')}
       </Button>
-      <Button variant="primary" icon="refresh" busy={powerBusy} onClick={() => void doPower('reboot')}>
+      <Button variant="primary" icon="refresh" busy={powerBusy === 'reboot'} disabled={!!powerBusy} onClick={() => void doPower('reboot')}>
         {t('Neu starten', 'Restart')}
       </Button>
     </div>
@@ -202,6 +217,9 @@ export function Progress({ info, initial }: { info: Info; initial: Status }) {
             </Alert>
           )}
           {powerErr != null && <Alert tone="crit">{installErrorText(powerErr, t)}</Alert>}
+          {logFailed && pollErr == null && (
+            <Alert tone="warn">{t('Protokoll vorübergehend nicht verfügbar. Wird erneut abgerufen.', 'Log temporarily unavailable. Retrying.')}</Alert>
+          )}
           <LogView entries={log} lang={lang} />
         </div>
       </div>

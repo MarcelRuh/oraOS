@@ -4,6 +4,8 @@ package itest
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"oraos/internal/tlsutil"
 )
 
 const password = "Korrekt-Pferd-Batterie-9"
@@ -129,7 +133,7 @@ type orad struct {
 	cmd     *exec.Cmd
 }
 
-func (o *orad) start() {
+func (o *orad) start() *client {
 	o.t.Helper()
 	logf, err := os.OpenFile(o.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -142,17 +146,34 @@ func (o *orad) start() {
 	}
 	logf.Close()
 	deadline := time.Now().Add(60 * time.Second)
+	// Nur dem Zertifikat dieser Testinstanz vertrauen. Beim ersten Start
+	// legt orad es selbst an, bevor die API erreichbar ist.
+	roots := x509.NewCertPool()
+	var c *client
 	for time.Now().Before(deadline) {
-		res, err := http.Get("http://" + o.addr + "/api/v1/health")
+		if c == nil {
+			pem, err := os.ReadFile(filepath.Join(o.dataDir, "tls", tlsutil.CertFile))
+			if err != nil && !os.IsNotExist(err) {
+				o.t.Fatal(err)
+			}
+			if !roots.AppendCertsFromPEM(pem) {
+				time.Sleep(200 * time.Millisecond)
+				continue
+			}
+			c = newClient(o.t, o.addr, roots)
+		}
+		probe := http.Client{Transport: c.c.Transport, Timeout: 3 * time.Second}
+		res, err := probe.Get(c.base + "/api/v1/health")
 		if err == nil {
 			res.Body.Close()
 			if res.StatusCode == http.StatusOK {
-				return
+				return c
 			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 	o.t.Fatalf("orad antwortet nicht\n%s", o.log())
+	return nil
 }
 
 func (o *orad) stop() {
@@ -188,9 +209,11 @@ type client struct {
 	csrf string
 }
 
-func newClient(t *testing.T, addr string) *client {
+func newClient(t *testing.T, addr string, roots *x509.CertPool) *client {
 	jar, _ := cookiejar.New(nil)
-	return &client{t: t, base: "http://" + addr, c: &http.Client{Jar: jar, Timeout: 5 * time.Minute}}
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &client{t: t, base: "https://" + addr, c: &http.Client{Jar: jar, Transport: tr, Timeout: 5 * time.Minute}}
 }
 
 func (c *client) do(method, path string, body any, csrf string) (int, []byte) {
@@ -454,7 +477,7 @@ func TestVMPoolCreate(t *testing.T) {
 
 	dir := t.TempDir()
 	o := &orad{t: t, bin: bin, dataDir: filepath.Join(dir, "data"), addr: freePort(t), logPath: filepath.Join(dir, "orad.log")}
-	o.start()
+	c := o.start()
 	t.Cleanup(func() {
 		o.stop()
 		if t.Failed() || testing.Verbose() {
@@ -471,7 +494,6 @@ func TestVMPoolCreate(t *testing.T) {
 		t.Errorf("setup-code hat Rechte %v", fi.Mode().Perm())
 	}
 	code := strings.SplitN(string(raw), "\n", 2)[0]
-	c := newClient(t, o.addr)
 	c.setup(code)
 	if _, err := os.Stat(filepath.Join(o.dataDir, "setup-code")); !os.IsNotExist(err) {
 		t.Error("setup-code-Datei nach der Einrichtung nicht gelöscht")
@@ -706,11 +728,10 @@ func TestVMPoolCreate(t *testing.T) {
 
 	// Neustart: Konto und Pools bleiben, keine erneute Einrichtung.
 	o.stop()
-	o.start()
+	c2 := o.start()
 	var need struct {
 		Needed bool `json:"needed"`
 	}
-	c2 := newClient(t, o.addr)
 	c2.call("GET", "/api/v1/setup", nil, http.StatusOK, &need)
 	if need.Needed {
 		t.Fatal("nach Neustart wird wieder eine Einrichtung verlangt")

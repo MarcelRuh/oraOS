@@ -22,6 +22,7 @@ export function InstallerApp() {
 
   const load = useCallback(async () => {
     setError(null)
+    setStatus(null)
     try {
       const i = await install.info()
       setInfo(i)
@@ -89,7 +90,7 @@ export function InstallerApp() {
     <Frame version={info.version} actions={logout}>
       {logoutError != null && !needLogin && <Alert tone="crit">{installErrorText(logoutError, t)}</Alert>}
       {needLogin ? (
-        <CodeLogin onDone={() => void load()} />
+        <CodeLogin onDone={load} />
       ) : errorText ? (
         <Window icon="alert" tile="amber" kicker={t('Installation', 'Setup')} title={t('Verbindung unterbrochen', 'Connection lost')}>
           <Alert tone="crit">{errorText}</Alert>
@@ -119,7 +120,7 @@ function BootPanel() {
 }
 
 // Anmeldung per Zugangscode, wenn der Installer aus dem Netz geöffnet wird.
-function CodeLogin({ onDone }: { onDone: () => void }) {
+function CodeLogin({ onDone }: { onDone: () => Promise<void> }) {
   const { t } = usePrefs()
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -127,12 +128,12 @@ function CodeLogin({ onDone }: { onDone: () => void }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!code.trim()) return
+    if (busy || !code.trim()) return
     setBusy(true)
     setError('')
     try {
       await install.login(code)
-      onDone()
+      await onDone()
     } catch (err) {
       if (err instanceof InstallError && err.code === 'bad_code') {
         setError(t('Der Zugangscode stimmt nicht.', 'The access code is wrong.'))

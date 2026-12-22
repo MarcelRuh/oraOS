@@ -221,6 +221,19 @@ func (a *AutoUpdater) Run(ctx context.Context, first time.Duration) {
 	}
 }
 
+// Nach einem Suchfehler eine Viertelstunde warten. Nur im ursprünglichen
+// Zeitfenster erneut suchen, eine gestartete Installation nie wiederholen.
+func dueCheck(now, slot time.Time, last *AutoStatus) (time.Time, bool) {
+	if last == nil || last.LastSlot < slot.Unix() {
+		return slot, true
+	}
+	if last.LastSlot == slot.Unix() && last.Result == AutoError && !now.After(slot.Add(AutoInstallWindow)) {
+		retry := time.Unix(last.LastRun, 0).Add(15 * time.Minute)
+		return retry, !retry.After(slot.Add(AutoInstallWindow))
+	}
+	return time.Time{}, false
+}
+
 // Tick verarbeitet ein Ergebnis einer laufenden Installation und startet den
 // fälligen Lauf.
 func (a *AutoUpdater) Tick(ctx context.Context) {
@@ -237,28 +250,43 @@ func (a *AutoUpdater) Tick(ctx context.Context) {
 	}
 	now := a.now()
 	slot := PrevSlot(now, st.Day, st.Time, a.loc(ctx))
-	if slot.Unix() < st.Since || (last != nil && last.LastSlot >= slot.Unix()) {
+	due, ok := dueCheck(now, slot, last)
+	if slot.Unix() < st.Since || !ok || now.Before(due) {
 		return
 	}
-	inWindow := now.Sub(slot) <= AutoInstallWindow
-	install := st.Mode == AutoInstall && inWindow
-	why := ""
-	if st.Mode == AutoInstall && a.Busy != nil {
-		if why = a.Busy(ctx); why != "" {
-			if now.Sub(slot) < AutoInstallWindow {
-				return // später noch einmal versuchen
-			}
-			install = false
-		}
-	}
-	if a.U.Status().State == UpdateChecking || a.U.Status().State == UpdateDownloading || a.U.Status().State == UpdateInstalling {
-		return // jemand sucht oder installiert gerade von Hand
+	if st.Mode == AutoInstall && now.Sub(slot) < AutoInstallWindow && a.Busy != nil && a.Busy(ctx) != "" {
+		return // später noch einmal versuchen
 	}
 	res := AutoStatus{LastRun: now.Unix(), LastSlot: slot.Unix()}
 	v, err := a.U.autoCheck(ctx)
-	switch {
-	case errors.Is(err, errUpdaterBusy):
+	if errors.Is(err, errUpdaterBusy) || ctx.Err() != nil {
 		return
+	}
+	// Während der Netzabfrage können Aufträge beginnen und der Zeitplan
+	// kann sich ändern. Nur den letzten Abgleich und Start mit Save sperren.
+	why := ""
+	if st.Mode == AutoInstall && v != "" && a.Busy != nil {
+		why = a.Busy(ctx)
+	}
+	a.cfgMu.Lock()
+	current, readErr := a.settings(ctx)
+	now = a.now()
+	if readErr != nil || current != st || ctx.Err() != nil ||
+		!PrevSlot(now, st.Day, st.Time, a.loc(ctx)).Equal(slot) ||
+		(why != "" && now.Sub(slot) < AutoInstallWindow) {
+		a.cfgMu.Unlock()
+		return // Termin offenlassen
+	}
+	var startErr error
+	install := st.Mode == AutoInstall && v != "" && why == "" && now.Sub(slot) <= AutoInstallWindow
+	if install {
+		_, startErr = a.U.startInstall(ctx, SystemActor, v)
+	}
+	a.cfgMu.Unlock()
+	if errors.Is(startErr, errUpdaterBusy) {
+		return // Inzwischen wurde von Hand gesucht oder installiert.
+	}
+	switch {
 	case err != nil:
 		res.Result, res.Message = AutoError, "Die Suche nach Updates hat nicht geklappt (keine Verbindung zum Update-Server)."
 	case v == "":
@@ -273,15 +301,15 @@ func (a *AutoUpdater) Tick(ctx context.Context) {
 			a.notify(ctx, "warning", "Automatisches Update verschoben", res.Message)
 		case st.Mode == AutoInstall:
 			res.Result = AutoSkipped
-			res.Message = "Version " + v + " wurde nicht installiert, weil der Termin verpasst wurde (oraOS war aus). Nächster Versuch beim nächsten Termin."
+			res.Message = "Version " + v + " wurde nicht installiert, weil der Termin verpasst wurde. Nächster Versuch beim nächsten Termin."
 			a.notifyNew(ctx, v)
 		default:
 			a.notifyNew(ctx, v)
 		}
 	default:
 		res.Version = v
-		if _, err := a.U.StartInstall(ctx, SystemActor); err != nil {
-			res.Result, res.Message = AutoFailed, "Das Update auf Version "+v+" konnte nicht gestartet werden: "+errText(err)
+		if startErr != nil {
+			res.Result, res.Message = AutoFailed, "Das Update auf Version "+v+" konnte nicht gestartet werden: "+errText(startErr)
 			a.notify(ctx, "warning", "Automatisches Update fehlgeschlagen", res.Message)
 		} else {
 			res.Result, res.Message = AutoInstalling, "Version "+v+" wird installiert."
@@ -322,7 +350,7 @@ func (a *AutoUpdater) notifyNew(ctx context.Context, v string) {
 	if v == a.U.notified() {
 		return
 	}
-	a.notify(ctx, "info", "Neue oraOS-Version", "Version "+v+" ist verfügbar. Installieren unter System → Update.")
+	a.notify(ctx, "info", "Neue oraOS-Version", "Version "+v+" ist verfügbar. Installieren unter System → Updates.")
 	a.U.setNotified(v)
 }
 
@@ -346,8 +374,12 @@ func (a *AutoUpdater) Get(ctx context.Context) (AutoView, error) {
 		now := a.now()
 		next := NextSlot(now, st.Day, st.Time, loc)
 		// Ein verpasster Termin wird beim nächsten Durchlauf nachgeholt.
-		if prev := PrevSlot(now, st.Day, st.Time, loc); prev.Unix() >= st.Since && (v.Last == nil || v.Last.LastSlot < prev.Unix()) {
-			next = now
+		prev := PrevSlot(now, st.Day, st.Time, loc)
+		if due, ok := dueCheck(now, prev, v.Last); ok && prev.Unix() >= st.Since {
+			next = due
+			if next.Before(now) {
+				next = now
+			}
 		}
 		v.NextRun = next.Unix()
 	}

@@ -1,9 +1,8 @@
 # oraOS – Release bauen und veröffentlichen, sobald ein Tag vX.Y.Z gepusht wird.
 # Ergebnis: GitHub-Release mit oraos_X.Y.Z_amd64.deb, install.sh und SHA256SUMS;
 # danach baut und testet der Job „iso“ die Installations-ISO und hängt sie an.
-# Steht „[ohne ISO]“ in der Nachricht des getaggten Commits, entfällt die ISO;
-# die Release-Notes verweisen dann auf die letzte ISO (nachholen: Workflow „ISO“
-# von Hand mit dem Tag starten).
+# Mit „[ohne ISO]“ im getaggten Commit entfällt die ISO. Sie lässt sich später
+# über den Workflow „ISO“ mit demselben Tag bauen.
 name: Release
 
 on:
@@ -93,77 +92,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-          WITH_ISO: ${{ steps.iso.outputs.iso }}
         run: |
           set -euo pipefail
-          base="https://github.com/${REPO}"
-          news=""
-          if [ -f "docs/releases/${TAG}.md" ]; then
-            news="### Neu in ${TAG}"$'\n\n'"$(cat "docs/releases/${TAG}.md")"$'\n'
+          # Auch ältere Geräte zeigen den gesamten Release-Text an. Nur die
+          # kurze Liste vom Anfang der Versionsdatei veröffentlichen.
+          python3 - "$TAG" > release-notes.md <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path("docs/releases") / (sys.argv[1] + ".md")
+          changes = []
+          if path.is_file():
+              for line in path.read_text(encoding="utf-8").splitlines():
+                  if line.startswith("- ") and line[2:].strip():
+                      changes.append(line[2:].strip())
+                  elif changes and line.startswith(("  ", "\t")) and line.strip():
+                      changes[-1] += " " + line.strip()
+                  elif changes or line.strip():
+                      break
+
+          if len(changes) > 5:
+              print("::warning::Nur die ersten fünf Änderungen erscheinen im Release.", file=sys.stderr)
+          for change in changes[:5]:
+              if len(change) > 120:
+                  cut = change.rfind(" ", 0, 120)
+                  change = change[:cut if cut > 0 else 119] + "…"
+              print("- " + change)
+          PY
+          if [[ ! -s release-notes.md ]]; then
+            echo "::warning::In docs/releases/${TAG}.md fehlt die kurze Änderungsliste."
           fi
-          if [ "$WITH_ISO" = "true" ]; then
-            iso_steps="1. \`oraos-${VERSION}-amd64.iso\` und \`oraos-${VERSION}-amd64.iso.sha256\` laden
-             und prüfen: \`sha256sum -c oraos-${VERSION}-amd64.iso.sha256\`"
-            iso_note="Die ISO wird etwa eine Stunde nach diesem Release automatisch ergänzt."
-          else
-            last_iso="$(gh api "repos/${REPO}/releases" --jq '[.[] | select(any(.assets[]; .name | endswith(".iso")))][0].tag_name // empty')"
-            if [ -n "$last_iso" ]; then
-              iso_steps="1. Diese Version hat keine eigene ISO. Die ISO von
-             [${last_iso}](${base}/releases/tag/${last_iso}) laden, prüfen und installieren –
-             danach in der Weboberfläche unter **System → Update** auf ${TAG} aktualisieren."
-            else
-              iso_steps="1. Diese Version hat keine eigene ISO – bitte Variante 2 nutzen."
-            fi
-            iso_note="Vorhandene oraOS-Installationen melden das Update selbst unter **System → Update**."
-          fi
-          cat > release-notes.md <<NOTES
-          **Testversion – bitte noch nicht für wichtige Daten ohne Sicherung verwenden.**
-
-          ${news}
-
-          oraOS macht aus einem PC einen Heimserver: Festplatten sicher einrichten,
-          Ordner im Netzwerk freigeben, Apps mit einem Klick installieren, Updates und
-          Sicherung der Einstellungen – alles über die Weboberfläche im Browser.
-          Keine Telemetrie, keine Cloud-Pflicht.
-
-          ### Variante 1: Neuinstallation mit der ISO
-
-          ${iso_steps}
-          2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher).
-          3. Vom Stick starten – **„oraOS installieren“** ist vorausgewählt. Der
-             oraOS-Installer erscheint auf dem Bildschirm (oder im Browser eines anderen
-             Rechners unter \`https://<IP>\` mit dem angezeigten Zugangscode). Gefragt
-             werden Rechnername, Benutzerkonto und Zielplatte – **die Zielplatte wird
-             komplett gelöscht.**
-
-          ${iso_note}
-          Secure Boot bitte ausschalten (oder den Schlüssel freigeben, siehe
-          [Anleitung](${base}/blob/${TAG}/installer/live-build/README.md)).
-
-          ### Variante 2: Auf einem vorhandenen Debian 13 (Trixie, amd64)
-
-          \`\`\`
-          curl -fsSL ${base}/releases/latest/download/install.sh | sudo bash
-          \`\`\`
-
-          Oder manuell: \`oraos_${VERSION}_amd64.deb\` und \`SHA256SUMS\` laden,
-          \`sha256sum -c --ignore-missing SHA256SUMS\` prüfen, dann
-          \`sudo apt install ./oraos_${VERSION}_amd64.deb\`.
-
-          ### Erste Schritte
-
-          1. Im Browser **https://oraos.local** öffnen (oder https://IP-Adresse-des-Servers).
-             Die Zertifikatswarnung einmal bestätigen – der Server nutzt ein eigenes Zertifikat.
-          2. Den **Einrichtungs-Code** eingeben. Er steht am Ende der Installation und
-             auf dem Bildschirm des Servers (oder: \`sudo cat /var/lib/oraos/setup-code\`).
-          3. Konto anlegen, dann unter „Speicher“ die Datenplatten einrichten.
-
-          ### Entfernen
-
-          \`sudo apt remove oraos\` – Daten auf den Speicherpools bleiben erhalten.
-
-          Fehler und Wünsche bitte als [Issue](${base}/issues) melden.
-          NOTES
           gh release create "$TAG" \
             --repo "$REPO" \
             --title "oraOS $TAG (Testversion)" \

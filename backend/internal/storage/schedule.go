@@ -151,10 +151,10 @@ func (s *Service) autoSnapshots(ctx context.Context, now time.Time, n Notifier) 
 	}
 }
 
-func (s *Service) poolNames(ctx context.Context) []string {
+func (s *Service) poolNames(ctx context.Context) ([]string, error) {
 	raw, err := s.rawDatasets(ctx)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []string
 	for _, d := range raw {
@@ -162,12 +162,18 @@ func (s *Service) poolNames(ctx context.Context) []string {
 			out = append(out, d.Name)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s *Service) scheduledScrub(ctx context.Context, now time.Time, n Notifier) {
+	pools, err := s.poolNames(ctx)
+	if err != nil {
+		// Termin nicht abhaken: Der nächste Takt versucht es erneut.
+		s.log().Warn("Geplante Datenprüfung: Pools nicht lesbar", "err", err)
+		return
+	}
 	_ = s.Store.SetSetting(ctx, keyLastScrub, strconv.FormatInt(now.Unix(), 10))
-	for _, p := range s.poolNames(ctx) {
+	for _, p := range pools {
 		if err := s.StartScrub(ctx, svc.System, p); err != nil {
 			s.log().Warn("Geplante Datenprüfung nicht gestartet", "pool", p, "err", err)
 			continue
@@ -177,7 +183,6 @@ func (s *Service) scheduledScrub(ctx context.Context, now time.Time, n Notifier)
 }
 
 func (s *Service) scheduledSmart(ctx context.Context, now time.Time, n Notifier) {
-	_ = s.Store.SetSetting(ctx, keyLastSmart, strconv.FormatInt(now.Unix(), 10))
 	if s.Disks == nil {
 		return
 	}
@@ -186,6 +191,7 @@ func (s *Service) scheduledSmart(ctx context.Context, now time.Time, n Notifier)
 		s.log().Warn("Geplanter Plattentest: Platten nicht lesbar", "err", err)
 		return
 	}
+	_ = s.Store.SetSetting(ctx, keyLastSmart, strconv.FormatInt(now.Unix(), 10))
 	for _, d := range inv.Disks {
 		if d.ByID == "" || d.Removable || d.Role == disks.RoleSystem {
 			continue
