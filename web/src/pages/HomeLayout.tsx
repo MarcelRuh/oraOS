@@ -1,11 +1,9 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { Alert, Button, IconButton, Loading, Modal, Select, cx } from '../components/ui'
-import { Icon } from '../components/icons'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
-import { Link } from '../lib/router'
-import { useSession } from '../lib/session'
+import { navigate, useHref } from '../lib/router'
 
 type Layout = S['HomeLayout']
 type Widget = Layout['widgets'][number]
@@ -143,10 +141,10 @@ function Editor({ current, cards, close, saved }: { current: Widget[]; cards: Ca
 
 export function HomeLayout({ cards, banner }: { cards: Cards; banner?: ReactNode }) {
   const { t } = usePrefs()
-  const { isAdmin } = useSession()
   const layout = useApi<Layout>('/home/layout')
   const [saved, setSaved] = useState<Layout>()
-  const [editing, setEditing] = useState(false)
+  const editing = useHref() === '/?edit=home'
+  const closeEditor = () => navigate('/', true)
   const current = complete((saved ?? layout.data)?.widgets ?? [])
   const column = (pos: Position) => current.filter((w) => w.position === pos && cards[w.id]).map((w) => <Fragment key={w.id}>{cards[w.id]}</Fragment>)
   // Erst nach der persönlichen Auswahl laden, damit ausgeblendete
@@ -157,20 +155,6 @@ export function HomeLayout({ cards, banner }: { cards: Cards; banner?: ReactNode
   const right = column('right')
   return (
     <div className="@container space-y-5">
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-        {isAdmin && (
-          <Link
-            to="/tasks"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded text-sm font-medium text-stone-700 hover:underline pointer-coarse:min-h-11 dark:text-stone-300"
-          >
-            <Icon name="cpu" className="size-4" />
-            {t('Aufgabenmanager', 'Task manager')}
-          </Link>
-        )}
-        <Button size="sm" icon="edit" variant="ghost" disabled={layout.loading || !!layout.error} onClick={() => setEditing(true)}>
-          {t('Home anpassen', 'Customize Home')}
-        </Button>
-      </div>
       {layout.error && (
         <Alert tone="warn" title={t('Anordnung nicht geladen', 'Layout unavailable')}>
           <Button size="sm" icon="refresh" onClick={() => void layout.reload()}>
@@ -192,21 +176,21 @@ export function HomeLayout({ cards, banner }: { cards: Cards; banner?: ReactNode
         </div>
       )}
       {!full.length && !left.length && !right.length && (
-        <p className="text-center text-sm">
-          {t(
-            'Alle Karten sind ausgeblendet. Über „Home anpassen“ kannst du sie wieder einblenden.',
-            'All cards are hidden. Use “Customize Home” to show them again.',
-          )}
-        </p>
+        <div className="space-y-2 text-center">
+          <p className="text-sm">{t('Alle Karten sind ausgeblendet.', 'All cards are hidden.')}</p>
+          <Button size="sm" icon="edit" aria-haspopup="dialog" onClick={() => navigate('/?edit=home', true)}>
+            {t('Home anpassen', 'Customize Home')}
+          </Button>
+        </div>
       )}
-      {editing && (
+      {editing && !layout.error && (
         <Editor
           current={current}
           cards={cards}
-          close={() => setEditing(false)}
+          close={closeEditor}
           saved={(value) => {
             setSaved(value)
-            setEditing(false)
+            closeEditor()
           }}
         />
       )}

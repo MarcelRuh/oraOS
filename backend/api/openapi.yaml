@@ -1534,13 +1534,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [available, reason, kvm, maxCpus, maxMemoryMiB, freeBytes, items]
+                required: [available, reason, kvm, maxCpus, maxMemoryMiB, freeBytes, lanInterfaces, items]
                 properties:
                   available: { type: boolean }
                   reason: { type: string }
                   kvm: { type: boolean }
                   maxCpus: { type: integer }
                   maxMemoryMiB: { type: integer }
+                  lanInterfaces: { type: array, items: { type: string } }
                   freeBytes: { type: integer }
                   items:
                     type: array
@@ -1562,6 +1563,62 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VM" }
         "409": { description: Name vergeben, Platz fehlt oder Anlage läuft }
+  /vms/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    put:
+      operationId: editVM
+      tags: [vms]
+      summary: Ausgeschaltete VM bearbeiten und bei Bedarf die Platte vergrößern
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VMEdit" }
+      responses:
+        "200":
+          description: Gespeicherte VM
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VM" }
+        "409": { description: VM aktiv oder nicht genügend Platz }
+  /vms/{id}/snapshots:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      operationId: listVMSnapshots
+      tags: [vms]
+      summary: Lokale VM-Snapshots auflisten
+      responses:
+        "200":
+          description: Snapshots der VM
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/VMSnapshot" } }
+    post:
+      operationId: createVMSnapshot
+      tags: [vms]
+      summary: Lokalen Snapshot der ausgeschalteten VM anlegen
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        "201":
+          description: Snapshot angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VMSnapshot" }
+        "409": { description: VM aktiv oder nicht genügend Platz }
   /vms/{id}/backup:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     post:
@@ -1674,7 +1731,7 @@ paths:
     post:
       operationId: previewVM
       tags: [vms]
-      summary: Sofortiges Ausschalten oder Löschen vorbereiten
+      summary: Destruktive VM-Aktion vorbereiten
       security: [{sessionCookie: [], csrfHeader: []}]
       requestBody:
         required: true
@@ -1684,7 +1741,8 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [stop, delete] }
+                action: { type: string, enum: [stop, delete, snapshot-restore, snapshot-delete] }
+                snapshotId: { type: string, description: Pflicht für Aktionen an einem Snapshot }
       responses:
         "200":
           description: Vorschau, fünf Minuten gültig, einmal pro Sitzung verwendbar
@@ -1711,9 +1769,10 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [start, shutdown, stop, eject, delete] }
-                token: { type: string, description: Vorschau-Token für stop und delete }
-                confirm: { type: string, description: VM-Name für stop und delete }
+                action: { type: string, enum: [start, shutdown, stop, eject, delete, snapshot-restore, snapshot-delete] }
+                snapshotId: { type: string, description: Pflicht für Aktionen an einem Snapshot }
+                token: { type: string, description: Vorschau-Token für destruktive Aktionen }
+                confirm: { type: string, description: VM-Name für destruktive Aktionen }
       responses:
         "204": { description: Aktion ausgeführt oder ACPI-Signal gesendet }
         "409": { description: Zustand verändert oder Bestätigung ungültig }
@@ -2048,11 +2107,38 @@ components:
             lastRun: { type: integer, format: int64, description: Unix-Zeit in Sekunden }
             lastError: { type: string }
             running: { type: boolean }
+    VMSnapshot:
+      type: object
+      required: [id, name, createdAt, sizeBytes, diskGiB]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        sizeBytes: { type: integer, format: int64 }
+        diskGiB:
+          type: integer
+          description: Bei unlesbaren Metadaten 0. Dann ist nur Löschen möglich.
+    VMEdit:
+      type: object
+      required: [name, cpus, memoryMiB, diskGiB, autostart, startOrder, startDelay, lanInterface]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        cpus: { type: integer, minimum: 1, maximum: 64 }
+        memoryMiB: { type: integer, minimum: 256 }
+        diskGiB: { type: integer, minimum: 1, maximum: 2048 }
+        autostart: { type: boolean }
+        startOrder: { type: integer, minimum: 0, maximum: 99 }
+        startDelay: { type: integer, minimum: 0, maximum: 600, description: Wartezeit in Sekunden vor dem automatischen Start }
+        lanInterface: { type: string, description: Leerer Name für NAT oder kabelgebundene Schnittstelle für direkten LAN-Zugriff }
     VMConfig:
       type: object
       required: [name, cpus, memoryMiB, diskGiB, iso]
       properties:
         name: { type: string, minLength: 1, maxLength: 40 }
+        autostart: { type: boolean }
+        startOrder: { type: integer, minimum: 0, maximum: 99 }
+        startDelay: { type: integer, minimum: 0, maximum: 600, description: Wartezeit in Sekunden vor dem automatischen Start }
+        lanInterface: { type: string, description: Leerer Name für NAT oder kabelgebundene Schnittstelle für direkten LAN-Zugriff }
         template:
           type: string
           enum: [custom, debian13, windows11]
@@ -2101,6 +2187,7 @@ components:
           required: [id, state]
           properties:
             id: { type: string }
+            mac: { type: string }
             state: { type: string, enum: [stopped, running, unknown, starting, stopping, failed, broken] }
             usage:
               description: Nur in der Liste laufender VMs. RAM umfasst den anonymen Speicher des VM-Dienstes einschließlich QEMU.

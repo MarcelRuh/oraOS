@@ -93,10 +93,12 @@ cp "$deb" "$work/config/packages.chroot/"
 
 # --- Startmenü: „oraOS installieren“ ist der Standard ----------------------
 # Die Menüs liegen fertig in config/bootloaders/ (ersetzen die Vorlagen von
-# live-build). Hier nur die Version ins Startbild schreiben und prüfen, dass
-# der Installer der Standard ist.
+# live-build). Symbol und Version ins Startbild einbetten, damit live-build
+# beim Rendern keine externen Dateien benötigt.
 bl="$work/config/bootloaders"
-sed -i "s|@ORAOS_VERSION@|$version|g" "$bl/splash.svg"
+icon=$(base64 -w0 "$here/../../web/public/oraos-icon.png")
+[[ -n $icon ]] || die "Startbild: oraOS-Symbol fehlt"
+printf 's|@ORAOS_ICON@|%s|g\n' "$icon" | sed -i -e "s|@ORAOS_VERSION@|$version|g" -f - "$bl/splash.svg"
 need() { # need DATEI TEXT
 	grep -qF -- "$2" "$1" || die "Startmenü: $1 enthält nicht: $2"
 }
@@ -107,7 +109,8 @@ need "$bl/syslinux_common/live.cfg.in" "oraos.install"
 need "$bl/syslinux_common/live.cfg.in" "menu default"
 need "$bl/isolinux/isolinux.cfg" "include menu.cfg"
 need "$bl/splash.svg" "$version"
-if grep -q "@ORAOS_VERSION@" "$bl/splash.svg"; then die "Startbild: Version nicht eingesetzt"; fi
+need "$bl/splash.svg" "data:image/png;base64,iVBORw0KGgo"
+if grep -q "@ORAOS_" "$bl/splash.svg"; then die "Startbild: Platzhalter nicht ersetzt"; fi
 
 # --- Bauen -------------------------------------------------------------------
 if [[ -n ${ORAOS_ISO_CONFIG_ONLY:-} ]]; then

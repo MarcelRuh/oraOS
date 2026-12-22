@@ -118,6 +118,8 @@ func TestBackupRoundtrip(t *testing.T) {
 	s, runner, c := setup(t)
 	ctx := t.Context()
 	runner.On(stopped(t), status("inactive", ""))
+	original := c
+	c.Autostart, c.StartOrder, c.StartDelay, c.LAN = true, 1, 25, "enp2s0"
 	src, want := guest(t, s, c)
 	target, err := s.BackupFolder(ctx, "/DATA/Sicherung", true)
 	if err != nil {
@@ -158,7 +160,8 @@ func TestBackupRoundtrip(t *testing.T) {
 	wantCode(t, err, "vm_size")
 	s.probe = func() Overview { h := probe(); h.Free = 4 * gib; return h }
 
-	// Auch nach dem Löschen des Originals entsteht eine neue VM.
+	// Die neue VM startet weder automatisch noch direkt im Heimnetz.
+	c = original
 	if err := os.RemoveAll(src); err != nil {
 		t.Fatal(err)
 	}

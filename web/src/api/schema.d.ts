@@ -1535,6 +1535,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Ausgeschaltete VM bearbeiten und bei Bedarf die Platte vergrößern */
+        put: operations["editVM"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Lokale VM-Snapshots auflisten */
+        get: operations["listVMSnapshots"];
+        put?: never;
+        /** Lokalen Snapshot der ausgeschalteten VM anlegen */
+        post: operations["createVMSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vms/{id}/backup": {
         parameters: {
             query?: never;
@@ -1637,7 +1676,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sofortiges Ausschalten oder Löschen vorbereiten */
+        /** Destruktive VM-Aktion vorbereiten */
         post: operations["previewVM"];
         delete?: never;
         options?: never;
@@ -1961,8 +2000,36 @@ export interface components {
             lastError?: string;
             running?: boolean;
         };
+        VMSnapshot: {
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description Bei unlesbaren Metadaten 0. Dann ist nur Löschen möglich. */
+            diskGiB: number;
+        };
+        VMEdit: {
+            name: string;
+            cpus: number;
+            memoryMiB: number;
+            diskGiB: number;
+            autostart: boolean;
+            startOrder: number;
+            /** @description Wartezeit in Sekunden vor dem automatischen Start */
+            startDelay: number;
+            /** @description Leerer Name für NAT oder kabelgebundene Schnittstelle für direkten LAN-Zugriff */
+            lanInterface: string;
+        };
         VMConfig: {
             name: string;
+            autostart?: boolean;
+            startOrder?: number;
+            /** @description Wartezeit in Sekunden vor dem automatischen Start */
+            startDelay?: number;
+            /** @description Leerer Name für NAT oder kabelgebundene Schnittstelle für direkten LAN-Zugriff */
+            lanInterface?: string;
             /**
              * @description Hardwareprofil und mögliche ISO-Quellen. Ohne Angabe gilt custom.
              * @enum {string}
@@ -2015,6 +2082,7 @@ export interface components {
         };
         VM: components["schemas"]["VMConfig"] & {
             id: string;
+            mac?: string;
             /** @enum {string} */
             state: "stopped" | "running" | "unknown" | "starting" | "stopping" | "failed" | "broken";
             /** @description Nur in der Liste laufender VMs. RAM umfasst den anonymen Speicher des VM-Dienstes einschließlich QEMU. */
@@ -5996,6 +6064,7 @@ export interface operations {
                         kvm: boolean;
                         maxCpus: number;
                         maxMemoryMiB: number;
+                        lanInterfaces: string[];
                         freeBytes: number;
                         items: components["schemas"]["VM"][];
                     };
@@ -6026,6 +6095,98 @@ export interface operations {
                 };
             };
             /** @description Name vergeben */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VMEdit"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherte VM */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VM"];
+                };
+            };
+            /** @description VM aktiv oder nicht genügend Platz */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listVMSnapshots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Snapshots der VM */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["VMSnapshot"][];
+                    };
+                };
+            };
+        };
+    };
+    createVMSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Snapshot angelegt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMSnapshot"];
+                };
+            };
+            /** @description VM aktiv oder nicht genügend Platz */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6212,7 +6373,9 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    action: "stop" | "delete";
+                    action: "stop" | "delete" | "snapshot-restore" | "snapshot-delete";
+                    /** @description Pflicht für Aktionen an einem Snapshot */
+                    snapshotId?: string;
                 };
             };
         };
@@ -6244,10 +6407,12 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    action: "start" | "shutdown" | "stop" | "eject" | "delete";
-                    /** @description Vorschau-Token für stop und delete */
+                    action: "start" | "shutdown" | "stop" | "eject" | "delete" | "snapshot-restore" | "snapshot-delete";
+                    /** @description Pflicht für Aktionen an einem Snapshot */
+                    snapshotId?: string;
+                    /** @description Vorschau-Token für destruktive Aktionen */
                     token?: string;
-                    /** @description VM-Name für stop und delete */
+                    /** @description VM-Name für destruktive Aktionen */
                     confirm?: string;
                 };
             };

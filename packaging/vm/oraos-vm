@@ -6,6 +6,14 @@ set -eu
 if [ "$PROFILE" = windows11 ]; then
 	/usr/bin/swtpm socket --tpm2 --terminate --daemon \
 		--tpmstate "backend-uri=file://$RUNTIME_DIRECTORY/tpm.bin" \
-		--ctrl "type=unixio,path=$RUNTIME_DIRECTORY/tpm.sock"
+		--ctrl "type=unixio,path=$RUNTIME_DIRECTORY/tpm.sock" 3>&-
 fi
-exec /usr/bin/qemu-system-x86_64 "$@"
+if [ -n "${LAN:-}" ]; then
+	# Bei fehlendem Deskriptor niemals unbemerkt auf NAT zurückfallen.
+	if [ "${LISTEN_PID:-}" != "$$" ] || [ "${LISTEN_FDS:-}" != 1 ] || [ "${LISTEN_FDNAMES:-}" != lan ]; then
+		echo "Macvtap-Gerät nicht verfügbar" >&2
+		exit 1
+	fi
+	exec /usr/bin/qemu-system-x86_64 "$@" -nic "tap,fd=3,model=$NIC,mac=$MAC"
+fi
+exec /usr/bin/qemu-system-x86_64 "$@" -nic "user,model=$NIC,mac=$MAC" 3>&-

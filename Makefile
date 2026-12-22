@@ -97,7 +97,7 @@ lint-shell: ## Shell-Skripte mit shellcheck prüfen
 	@if ! command -v shellcheck >/dev/null; then \
 		echo "Hinweis: shellcheck fehlt (sudo apt-get install shellcheck) – Prüfung übersprungen."; exit 0; fi; \
 	files="$$(find scripts installer packaging tests -type f -name '*.sh' 2>/dev/null) \
-		packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/update/oraos-update packaging/network/oraos-network packaging/vm/oraos-vm \
+		packaging/deb/postinst packaging/deb/prerm packaging/deb/postrm packaging/update/oraos-update packaging/network/oraos-network packaging/vm/oraos-vm packaging/vm/oraos-vm-net \
 		$$(find installer/live-build/config/hooks -type f -name '*.hook.*' 2>/dev/null)"; \
 	if [ -n "$$files" ]; then echo "shellcheck: $$(echo $$files | wc -w) Datei(en)"; shellcheck -x $$files; fi
 

@@ -12,7 +12,7 @@ func TestHandler(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":         {Data: []byte("<html>app</html>")},
 		"assets/app-1a2b.js": {Data: []byte("console.log(1)")},
-		"favicon.svg":        {Data: []byte("<svg/>")},
+		"favicon.png":        {Data: []byte("\x89PNG\r\n\x1a\n")},
 		".gitkeep":           {Data: nil},
 	}
 	h := Handler(files)
@@ -30,8 +30,8 @@ func TestHandler(t *testing.T) {
 	if rec := get("GET", "/assets/app-1a2b.js"); rec.Code != 200 || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
 		t.Errorf("asset: %d %v", rec.Code, rec.Header())
 	}
-	if rec := get("GET", "/favicon.svg"); rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-cache" {
-		t.Errorf("favicon: %d", rec.Code)
+	if rec := get("GET", "/favicon.png"); rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("favicon: %d %v", rec.Code, rec.Header())
 	}
 	for _, p := range []string{"/assets/alt-9999.js", "/.gitkeep", "/../../etc/passwd.txt"} {
 		if rec := get("GET", p); rec.Code != http.StatusNotFound {

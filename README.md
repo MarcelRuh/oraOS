@@ -76,7 +76,7 @@ Eingabe trennt oraOS die Verbindung auch bei laufender Ausgabe.
    Dazu kommen die ISO (bis 16 GiB) und mindestens 2 GiB freier Platz für
    oraOS. Lass den Browser-Tab bis zum Ende des Downloads geöffnet.
 3. Starte die VM und öffne die Konsole. Installiere auf der virtuellen
-   Platte. Der Gast kann über NAT ins Netz. Es gibt keine Portweiterleitung.
+   Platte. Standardmäßig nutzt die VM NAT ohne Portweiterleitung.
 4. Fahre den Gast nach der Installation herunter. Wirf die ISO aus und starte
    von der virtuellen Platte. Eigene ISOs in **Dateien** bleiben erhalten.
 
@@ -98,7 +98,29 @@ Ohne KVM läuft die VM in langsamer Software-Emulation. Die VM läuft auch bei
 geschlossener Browserkonsole weiter. Fahre Gäste vor einem Neustart oder dem
 Ausschalten des Servers herunter. Reagiert ein Gast nicht auf das ACPI-Signal,
 fahre ihn in seiner Konsole herunter. Sofortiges Ausschalten kann Daten kosten.
-Nach dem Einschalten des Servers startest du Gäste von Hand.
+
+#### Virtuelle Maschinen verwalten
+
+- **Autostart** schaltest du je VM ein. Beim Hochfahren des Servers starten die
+  Gäste in aufsteigender Reihenfolge (0–99). Vor jedem Start wartet oraOS die
+  eingestellte Zeit (0–600 Sekunden). Ein Neustart von orad löst das nicht erneut aus.
+- **Heimnetz** verbindet den Gast über eine eigene MAC-Adresse mit einem
+  Ethernet-Anschluss. Ist im Gast DHCP aktiviert, kann der Router ihm eine
+  eigene IP geben. Der Switch muss mehrere MAC-Adressen zulassen. Dienste der
+  VM sind im Heimnetz erreichbar. Mit Macvtap können Gast und Host über
+  denselben Anschluss üblicherweise nicht direkt miteinander kommunizieren.
+- **Bearbeiten** erlaubt bei ausgeschalteter VM einen neuen Namen, eine
+  andere Kernzahl, mehr oder weniger RAM und eine größere Platte. Erweitere
+  danach die Partition und das Dateisystem im Gast.
+- **Snapshots** speichern bei ausgeschalteter VM die Platte, CPU, RAM-Größe
+  und gegebenenfalls TPM und UEFI. Beim Zurücksetzen gehen spätere Änderungen
+  auf der virtuellen Platte verloren. Name, Netzwerk, Autostart und eingelegte
+  ISO bleiben erhalten. Für die Wiederherstellung muss die Platte aus dem
+  Snapshot vorübergehend zusätzlich auf die Systemplatte passen.
+
+Snapshots liegen lokal bei der VM und werden mit ihr gelöscht. Sichere
+wichtige Gäste zusätzlich auf einem anderen Datenträger. Beim Wiederherstellen
+eines Backups erhält die neue VM NAT und startet zunächst nur von Hand.
 
 Die Karte einer laufenden VM zeigt die CPU-Last und den tatsächlich belegten
 Arbeitsspeicher auf dem Server einschließlich QEMU. Die Balken beziehen sich

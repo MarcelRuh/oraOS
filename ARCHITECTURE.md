@@ -746,7 +746,11 @@ einer erfolgreichen Sicherung im Zielordner auf.
 systemd bindet Platte und schreibgeschützte ISO in den privaten Mount-Namensraum
 ein. Die Instanzkennung besteht aus 16 zufälligen Hex-Zeichen. Die Startparameter
 enthalten weder den Anzeigenamen noch den ISO-Quellpfad. Die Netzwerkkarte
-nutzt User-Mode-NAT ohne Portweiterleitung. VNC und QMP verwenden Unix-Sockets
+nutzt standardmäßig User-Mode-NAT ohne Portweiterleitung. Für das Heimnetz
+erstellt ein kurzer privilegierter Helfer ein Macvtap-Gerät an einem geprüften
+Ethernet-Anschluss. Er übergibt den offenen Deskriptor über den systemd-FD-Store
+an QEMU. Nach dem Stopp entfernt er nur das Gerät mit passender Instanzkennung.
+VNC und QMP verwenden Unix-Sockets
 im privaten Laufzeitverzeichnis. Der WebSocket für noVNC verlangt denselben
 Origin und prüft während der Verbindung regelmäßig die Admin-Sitzung.
 
@@ -756,6 +760,25 @@ e1000e und ein emuliertes TPM 2.0. Der Starter führt swtpm und QEMU im
 selben Dienst aus. UEFI-Variablen und TPM-Zustand gehören zur jeweiligen VM.
 Sie bleiben beim ISO-Auswurf und über den Neustart hinweg erhalten und
 werden mit der VM gelöscht. Das Profil bleibt Teil der Konfiguration.
+
+Der Autostart läuft einmal je Systemstart. Eine Markierung in /run bleibt bei
+einem Neustart von orad erhalten. Die Warteschlange berücksichtigt Reihenfolge
+und Verzögerung je Gast. Der reguläre Start prüft den RAM erneut. Manuelle
+Änderungen an einem wartenden Gast verwerfen dessen geplanten Start.
+
+Bearbeiten und lokale Snapshots erfordern eine ausgeschaltete VM. Vor der
+Plattenvergrößerung wird die Zielkonfiguration in `grow.json` gespeichert.
+Die Reservierung mit `FALLOC_FL_KEEP_SIZE` lässt die bisherige Größe zunächst
+unverändert. Erst danach wird die größere Platte freigegeben. Bei einem Abbruch
+zählt die tatsächliche Dateigröße. Nur die vollständige Zielgröße übernimmt
+die neue Konfiguration. Eine unvollständige Erweiterung wird zurückgenommen.
+Größen außerhalb dieses Bereichs sperren weitere Änderungen.
+Snapshots sind komprimierte Archive ohne ISO. Die Wiederherstellung entpackt
+und prüft zuerst alle Dateien, übernimmt die aktuelle ISO und die Snapshots als
+Hardlinks und tauscht die Verzeichnisse atomar mit `RENAME_EXCHANGE`.
+Wiederherstellen und Löschen eines Snapshots erfordern eine Vorschau, die
+zusätzlich die Snapshot-Kennung bindet. Beim Import eines VM-Backups sind
+Heimnetz und Autostart für die neue Instanz ausgeschaltet.
 
 Maßgeblich ist der aktuelle systemd-Zustand. Bei unbekanntem Zustand bleibt
 jede Aktion gesperrt. `shutdown` sendet ein ACPI-Signal über QMP. Vor `stop`

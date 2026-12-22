@@ -365,6 +365,7 @@ func run(args []string) int {
 	go purgeLoop(ctx, st, log, 10*time.Minute)
 	go storageSvc.RunScheduler(ctx, notifySvc)
 	go backupSched.Run(ctx)
+	vmSvc.Autostart(ctx)
 	go vmBackupSched.Run(ctx)
 	go shareSvc.RunRetry(ctx, time.Minute)
 	go sampler.Run(ctx, 2*time.Second, hub.Count)

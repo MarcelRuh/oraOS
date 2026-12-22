@@ -47,18 +47,70 @@ func (s *Server) handleVMCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, v)
 }
 
+func (s *Server) handleVMEdit(w http.ResponseWriter, r *http.Request) {
+	if s.VMs == nil {
+		unavailable(w)
+		return
+	}
+	var input vms.Edit
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	vmCopyDeadline(w)
+	v, err := s.VMs.Edit(r.Context(), actorOf(r), r.PathValue("id"), input)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) handleVMSnapshots(w http.ResponseWriter, r *http.Request) {
+	if s.VMs == nil {
+		unavailable(w)
+		return
+	}
+	items, err := s.VMs.Snapshots(r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleVMSnapshotCreate(w http.ResponseWriter, r *http.Request) {
+	if s.VMs == nil {
+		unavailable(w)
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	vmCopyDeadline(w)
+	item, err := s.VMs.CreateSnapshot(r.Context(), actorOf(r), r.PathValue("id"), input.Name)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
+}
+
 func (s *Server) handleVMPreview(w http.ResponseWriter, r *http.Request) {
 	if s.VMs == nil {
 		unavailable(w)
 		return
 	}
 	var req struct {
-		Action string `json:"action"`
+		Action     string `json:"action"`
+		SnapshotID string `json:"snapshotId"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	p, err := s.VMs.Preview(r.Context(), actorOf(r), r.PathValue("id"), req.Action)
+	p, err := s.VMs.PreviewAction(r.Context(), actorOf(r), r.PathValue("id"), vms.Request{Action: req.Action, SnapshotID: req.SnapshotID})
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -74,6 +126,9 @@ func (s *Server) handleVMAction(w http.ResponseWriter, r *http.Request) {
 	var req vms.Request
 	if !decodeJSON(w, r, &req) {
 		return
+	}
+	if req.Action == "snapshot-restore" {
+		vmCopyDeadline(w)
 	}
 	if err := s.VMs.Action(r.Context(), actorOf(r), r.PathValue("id"), req); err != nil {
 		s.writeErr(w, r, err)

@@ -1,6 +1,8 @@
 [Unit]
 Description=oraOS – Virtuelle Maschine %i
-After=network.target
+# Die Gerätenummer für DeviceAllow muss schon vor ExecStartPre feststehen.
+Wants=modprobe@macvtap.service
+After=network.target modprobe@macvtap.service
 RequiresMountsFor=/var/lib/oraos-vms/%i
 
 [Service]
@@ -25,11 +27,18 @@ SupplementaryGroups=kvm
 RuntimeDirectory=oraos-vm-%i
 RuntimeDirectoryMode=0700
 UMask=0077
+# Nur der kurze Helfer legt das Macvtap-Gerät an und räumt es wieder
+# auf. QEMU bekommt genau seinen offenen Deskriptor und keine Netzrechte.
+ExecStartPre=+/usr/lib/oraos/oraos-vm-net up %i
+FileDescriptorStoreMax=1
+FileDescriptorStorePreserve=no
+NotifyAccess=exec
+ExecStopPost=+/usr/lib/oraos/oraos-vm-net down %i
 ExecStart=/usr/lib/oraos/oraos-vm \
     -nodefaults -no-user-config -display none -vga std -usb -device usb-tablet \
     -accel ${ACCEL} -cpu ${CPU} -smp sockets=1,cores=${CORES},threads=1 -m ${RAM} \
     $MACHINE -drive file=/run/oraos-vm-%i/disk.raw,if=${DRIVE},format=raw \
-    $CDROM -nic user,model=${NIC},mac=${MAC} \
+    $CDROM \
     -vnc unix:/run/oraos-vm-%i/vnc -qmp unix:/run/oraos-vm-%i/qmp,server=on,wait=off \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny
 Restart=no
@@ -37,6 +46,7 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 DevicePolicy=closed
 DeviceAllow=/dev/kvm rw
+DeviceAllow=char-macvtap rw
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

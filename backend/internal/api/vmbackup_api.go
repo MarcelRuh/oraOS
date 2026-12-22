@@ -21,7 +21,10 @@ func (s *Server) vmBackupReady(w http.ResponseWriter) bool {
 
 // Platten dürfen bis 2 TiB groß sein und werden vor der Antwort kopiert.
 func vmCopyDeadline(w http.ResponseWriter) {
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(24 * time.Hour))
+	rc := http.NewResponseController(w)
+	// Der kleine JSON-Body ist bereits gelesen. Für die Kopie gilt das längere Zeitfenster.
+	_ = rc.SetReadDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Now().Add(24 * time.Hour))
 }
 
 // vmBackupDir nimmt den angegebenen Ordner oder den aus dem Zeitplan.

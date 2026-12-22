@@ -36,31 +36,37 @@ const (
 )
 
 type Config struct {
-	Template string `json:"template,omitempty"`
-	Name     string `json:"name"`
-	CPUs     int    `json:"cpus"`
-	Memory   int    `json:"memoryMiB"`
-	Disk     int    `json:"diskGiB"`
-	ISO      string `json:"iso"`
+	Template   string `json:"template,omitempty"`
+	Name       string `json:"name"`
+	CPUs       int    `json:"cpus"`
+	Memory     int    `json:"memoryMiB"`
+	Disk       int    `json:"diskGiB"`
+	ISO        string `json:"iso"`
+	Autostart  bool   `json:"autostart,omitempty"`
+	StartOrder int    `json:"startOrder,omitempty"`
+	StartDelay int    `json:"startDelay,omitempty"`
+	LAN        string `json:"lanInterface,omitempty"`
 }
 
 type VM struct {
 	Config
 	ID         string `json:"id"`
 	State      string `json:"state"`
+	MAC        string `json:"mac,omitempty"`
 	Usage      *Usage `json:"usage,omitempty"` // nur in List, nie in einer Aktionsvorschau
 	invocation string
 	broken     bool
 }
 
 type Overview struct {
-	Available bool   `json:"available"`
-	Reason    string `json:"reason"`
-	KVM       bool   `json:"kvm"`
-	MaxCPUs   int    `json:"maxCpus"`
-	MaxMemory int    `json:"maxMemoryMiB"`
-	Free      uint64 `json:"freeBytes"`
-	Items     []VM   `json:"items"`
+	Available     bool     `json:"available"`
+	Reason        string   `json:"reason"`
+	KVM           bool     `json:"kvm"`
+	MaxCPUs       int      `json:"maxCpus"`
+	MaxMemory     int      `json:"maxMemoryMiB"`
+	Free          uint64   `json:"freeBytes"`
+	LANInterfaces []string `json:"lanInterfaces"`
+	Items         []VM     `json:"items"`
 }
 
 type Service struct {
@@ -70,12 +76,13 @@ type Service struct {
 	files      *files.Service
 	probe      func() Overview
 	mu         sync.Mutex // Status prüfen und Änderung bzw. Bestätigung übernehmen
-	create     sync.Mutex // nur eine ISO-Kopie gleichzeitig, blockiert keinen Stopp
-	saving     string     // ID der VM, die gerade gesichert oder wiederhergestellt wird, unter mu
+	create     sync.Mutex // nur eine Speicheraktion gleichzeitig, blockiert keinen Stopp
+	saving     string     // ID der für eine Speicheraktion gesperrten VM, unter mu
 	previews   map[string]preview
 	powerUntil time.Time // kein Start zwischen Ein/Aus-Bestätigung und systemctl
 	dev        bool
 	usage      usageSampler
+	pending    map[string]Config // noch ausstehende automatische Starts, unter mu
 }
 
 // Busy meldet für automatische Updates auch eine laufende VM-Erstellung.
@@ -164,6 +171,10 @@ func (c Config) validate(h Overview) error {
 		return svc.Unavailable("vm_unavailable", h.Reason, nil)
 	case !validName.MatchString(c.Name) || strings.TrimSpace(c.Name) != c.Name:
 		return svc.Bad("vm_name", "Wähle einen Namen mit bis zu 40 Zeichen. Beginne mit einem Buchstaben oder einer Ziffer.")
+	case c.StartOrder < 0 || c.StartOrder > 99 || c.StartDelay < 0 || c.StartDelay > 600:
+		return svc.Bad("vm_autostart", "Wähle eine Startreihenfolge von 0 bis 99 und eine Wartezeit von 0 bis 600 Sekunden.")
+	case c.LAN != "" && !wired(c.LAN):
+		return svc.Bad("vm_lan", "Wähle eine verfügbare kabelgebundene Schnittstelle oder NAT.")
 	case c.CPUs < 1 || c.CPUs > h.MaxCPUs || c.Memory < 256 || c.Memory > h.MaxMemory || c.Disk < 1 || c.Disk > 2048:
 		return svc.Bad("vm_size", "Prüfe die Anzahl der Kerne, den Arbeitsspeicher und die Plattengröße.")
 	}
@@ -198,7 +209,7 @@ func (s *Service) load(id string) (VM, error) {
 	if err != nil || !validName.MatchString(c.Name) {
 		return VM{}, svc.Internal("Die VM-Einstellungen sind nicht lesbar.", err)
 	}
-	return VM{Config: c, ID: id, State: "unknown"}, nil
+	return VM{Config: c, ID: id, MAC: macAddress(id), State: "unknown"}, nil
 }
 
 func (s *Service) inventory() ([]VM, error) {
@@ -280,6 +291,7 @@ func (s *Service) states(ctx context.Context, list []VM) {
 func (s *Service) List(ctx context.Context) (Overview, error) {
 	h := s.probe()
 	h.Items = []VM{}
+	h.LANInterfaces = lanInterfaces()
 	if !h.Available {
 		return h, nil
 	}
@@ -307,6 +319,10 @@ func (s *Service) current(ctx context.Context, id string) (VM, error) {
 	v, err := s.load(id)
 	if err != nil {
 		return VM{}, err
+	}
+	// Eine fehlgeschlagene Übernahme darf keine spätere Änderung überschreiben.
+	if _, err := os.Lstat(filepath.Join(s.dir, id, "grow.json")); !errors.Is(err, os.ErrNotExist) {
+		return VM{}, svc.Conflict("vm_disk", "Die Plattenvergrößerung ist noch nicht abgeschlossen. Warte kurz oder prüfe das Dienstprotokoll.")
 	}
 	list := []VM{v}
 	s.states(ctx, list)
@@ -353,6 +369,10 @@ func (v VM) hardware(kvm bool) string {
 	if v.ISO != "" {
 		cd = "-drive file=" + socket(v.ID, "boot.iso") + ",media=cdrom,format=raw,readonly=on -boot order=c,once=d"
 	}
-	// Nie Namen, Pfade oder freien Text aus dem Formular an systemd geben.
-	return fmt.Sprintf("PROFILE=%s\nMACHINE=%q\nDRIVE=%s\nNIC=%s\n", profile, machine, drive, nic) + fmt.Sprintf("ACCEL=%s\nCPU=%s\nCORES=%d\nRAM=%d\nMAC=52:54:00:%s:%s:%s\nCDROM=%q\n", accel, cpu, v.CPUs, v.Memory, v.ID[:2], v.ID[2:4], v.ID[4:6], cd)
+	// Nur geprüfte Schnittstellennamen, nie freie Texte an systemd geben.
+	lan := ""
+	if interfaceName.MatchString(v.LAN) {
+		lan = v.LAN
+	}
+	return fmt.Sprintf("PROFILE=%s\nMACHINE=%q\nDRIVE=%s\nNIC=%s\n", profile, machine, drive, nic) + fmt.Sprintf("ACCEL=%s\nCPU=%s\nCORES=%d\nRAM=%d\nMAC=%s\nLAN=%s\nCDROM=%q\n", accel, cpu, v.CPUs, v.Memory, macAddress(v.ID), lan, cd)
 }

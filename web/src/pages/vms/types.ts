@@ -11,6 +11,9 @@ export type Vm = components['schemas']['VM']
 export type VmState = Vm['state']
 export type VmList = operations['listVMs']['responses'][200]['content']['application/json']
 export type VmPreview = operations['previewVM']['responses'][200]['content']['application/json']
+export type VmEdit = components['schemas']['VMEdit']
+export type VmSnapshot = components['schemas']['VMSnapshot']
+export type VmSnapshots = operations['listVMSnapshots']['responses'][200]['content']['application/json']
 export type VmAction = operations['controlVM']['requestBody']['content']['application/json']['action']
 export type T = (de: string, en: string) => string
 
@@ -20,6 +23,8 @@ const GIB = 1024 ** 3
 const ISO_ROOM = 8 // GiB, die eine Vorlage für die Kopie der ISO frei lässt
 const RESERVE = 2 * GIB // bleibt auf der Systemplatte immer frei
 const MAX_ISO = 16 * GIB
+export const MAX_ORDER = 99
+export const MAX_DELAY = 600 // Sekunden
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u
 
 type Tone = 'ok' | 'warn' | 'crit' | 'info' | 'neutral'
@@ -53,7 +58,7 @@ export function memory(mib: number, lang: Lang): string {
   return `${mib.toLocaleString(locale)} MiB`
 }
 
-type Size = { cpus: number; memoryMiB: number; diskGiB: number }
+export type Size = { cpus: number; memoryMiB: number; diskGiB: number }
 
 // Vorlagen: Vorschlag und Untergrenze für die Ausstattung. Die Hardware dahinter
 // legt der Dienst fest; „machine“ beschreibt sie nur.
@@ -63,6 +68,9 @@ export const TEMPLATES: Record<VmTemplate, { min: Size; suggest?: Size; machine:
   windows11: { min: { cpus: 2, memoryMiB: 4096, diskGiB: 64 }, suggest: { cpus: 4, memoryMiB: 8192, diskGiB: 80 }, machine: 'UEFI, Secure Boot, TPM 2.0' },
 }
 export const TEMPLATE_ORDER: VmTemplate[] = ['custom', 'debian13', 'windows11']
+
+// profileOf: VMs ohne oder mit unbekannter Vorlage gelten als benutzerdefiniert.
+export const profileOf = (vm: Vm): VmTemplate => (vm.template && vm.template in TEMPLATES ? vm.template : 'custom')
 
 export function templateName(v: VmTemplate, t: T): string {
   return v === 'windows11' ? 'Windows 11' : v === 'debian13' ? 'Debian 13' : t('Benutzerdefiniert', 'Custom')
@@ -86,12 +94,16 @@ export function blocked(v: VmTemplate, l: VmList, t: T, lang: Lang): string {
   return ''
 }
 
-// Form hält die Eingaben als Text, damit Felder beim Tippen leer sein dürfen.
-export type FormField = 'name' | 'cpus' | 'memoryMiB' | 'diskGiB' | 'iso'
+// Settings und Form halten die Eingaben als Text, damit Felder beim Tippen leer
+// sein dürfen. Settings gilt für Anlegen und Bearbeiten, Form nur für Anlegen.
+export type SettingField = 'name' | keyof Size | 'startOrder' | 'startDelay'
+export type Settings = Record<SettingField, string> & { autostart: boolean; lanInterface: string }
 export type IsoSource = 'file' | 'auto' | 'auto:en' | 'link'
-export type Form = Record<FormField, string> & { template: VmTemplate; source: IsoSource; link: string }
+export type Form = Settings & { iso: string; template: VmTemplate; source: IsoSource; link: string }
+export type FormField = SettingField | 'iso' | 'lanInterface'
 export type FormErrors = Partial<Record<FormField, string>>
-export const FIELD_ORDER: FormField[] = ['name', 'iso', 'cpus', 'memoryMiB', 'diskGiB']
+const FIELD_ORDER: FormField[] = ['name', 'iso', 'cpus', 'diskGiB', 'memoryMiB', 'lanInterface', 'startOrder', 'startDelay']
+export const firstError = (e: FormErrors) => FIELD_ORDER.find((f) => e[f])
 
 // suggestion ist der Vorschlag der Vorlage, begrenzt auf das, was das Gerät hergibt.
 export function suggestion(v: VmTemplate, l: VmList): Size {
@@ -110,38 +122,94 @@ export function sizeFields(s: Size): Pick<Form, keyof Size> {
 }
 
 export function initialForm(l: VmList): Form {
-  return { template: 'custom', name: '', iso: '', source: 'file', link: '', ...sizeFields(suggestion('custom', l)) }
+  return { template: 'custom', name: '', iso: '', source: 'file', link: '', autostart: false, startOrder: '0', startDelay: '0', lanInterface: '', ...sizeFields(suggestion('custom', l)) }
+}
+
+export function settingsOf(vm: Vm): Settings {
+  return {
+    name: vm.name,
+    ...sizeFields(vm),
+    autostart: vm.autostart ?? false,
+    startOrder: String(vm.startOrder ?? 0),
+    startDelay: String(vm.startDelay ?? 0),
+    lanInterface: vm.lanInterface ?? '',
+  }
 }
 
 const whole = (s: string) => (/^\d{1,9}$/.test(s.trim()) ? Number(s) : NaN)
 
-export function toDraft(f: Form): VmDraft {
+// toEdit: Ohne Autostart sind Reihenfolge und Wartezeit ausgeblendet; dort
+// stehengebliebene ungültige Eingaben werden zu 0 statt zu einem Fehler.
+export function toEdit(f: Settings): VmEdit {
+  const start = (s: string, max: number) => (f.autostart || whole(s) <= max ? whole(s) : 0)
   return {
-    template: f.template,
     name: f.name.trim(),
     cpus: whole(f.cpus),
     memoryMiB: whole(f.memoryMiB),
     diskGiB: whole(f.diskGiB),
-    iso: f.source === 'file' ? f.iso.trim() : f.source === 'link' ? f.link.trim() : f.source,
+    autostart: f.autostart,
+    startOrder: start(f.startOrder, MAX_ORDER),
+    startDelay: start(f.startDelay, MAX_DELAY),
+    lanInterface: f.lanInterface,
   }
+}
+
+export function toDraft(f: Form): VmDraft {
+  return { template: f.template, ...toEdit(f), iso: f.source === 'file' ? f.iso.trim() : f.source === 'link' ? f.link.trim() : f.source }
 }
 
 // needed = Platz auf der Systemplatte: volle Platte, Kopie der ISO, Reserve.
 export const needed = (diskGiB: number, isoBytes: number) => diskGiB * GIB + isoBytes + RESERVE
 
-export function validate(f: Form, l: VmList, isoBytes: number, t: T, lang: Lang): FormErrors {
-  const d = toDraft(f)
-  const e: FormErrors = {}
-  const range = (n: number, min: number, max: number, unit: string) =>
-    n >= min && n <= max ? '' : t(`Bitte eine ganze Zahl von ${min} bis ${max}${unit} eingeben.`, `Enter a whole number from ${min} to ${max}${unit}.`)
-
-  if (!d.name) e.name = t('Bitte einen Namen eingeben.', 'Enter a name.')
-  else if (!NAME.test(d.name))
-    e.name = t(
+// nameError gilt für VMs und Snapshots; taken sind die vergebenen Namen.
+export function nameError(name: string, taken: string[], t: T): string {
+  if (!name) return t('Bitte einen Namen eingeben.', 'Enter a name.')
+  if (!NAME.test(name))
+    return t(
       'Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen, Punkt, Unterstrich und Bindestrich; am Anfang ein Buchstabe oder eine Ziffer.',
       'Up to 40 characters: letters, digits, spaces, dots, underscores and hyphens; starting with a letter or digit.',
     )
-  else if (l.items.some((v) => v.name.toLocaleLowerCase() === d.name.toLocaleLowerCase())) e.name = t('Diesen Namen gibt es schon.', 'This name is already in use.')
+  if (taken.some((v) => v.toLocaleLowerCase() === name.toLocaleLowerCase())) return t('Diesen Namen gibt es schon.', 'This name is already in use.')
+  return ''
+}
+
+// checkSettings prüft alles, was beim Anlegen und Bearbeiten gleich ist.
+function checkSettings(d: VmEdit, l: VmList, min: Size, t: T, own = ''): FormErrors {
+  const e: FormErrors = {}
+  const range = (f: SettingField, n: number, from: number, to: number, unit = '') => {
+    if (!(n >= from && n <= to)) e[f] = t(`Bitte eine ganze Zahl von ${from} bis ${to}${unit} eingeben.`, `Enter a whole number from ${from} to ${to}${unit}.`)
+  }
+  const name = nameError(
+    d.name,
+    l.items.filter((v) => v.id !== own).map((v) => v.name),
+    t,
+  )
+  if (name) e.name = name
+  range('cpus', d.cpus, min.cpus, l.maxCpus)
+  range('memoryMiB', d.memoryMiB, min.memoryMiB, l.maxMemoryMiB, ' MiB')
+  range('diskGiB', d.diskGiB, min.diskGiB, MAX_DISK, ' GiB')
+  range('startOrder', d.startOrder, 0, MAX_ORDER)
+  range('startDelay', d.startDelay, 0, MAX_DELAY, t(' Sekunden', ' seconds'))
+  if (d.lanInterface && !l.lanInterfaces.includes(d.lanInterface))
+    e.lanInterface = t(`„${d.lanInterface}“ ist nicht verfügbar. Wähle NAT oder eine andere Schnittstelle.`, `“${d.lanInterface}” is not available. Choose NAT or another interface.`)
+  return e
+}
+
+export function validateEdit(f: Settings, vm: Vm, l: VmList, t: T, lang: Lang): FormErrors {
+  const d = toEdit(f)
+  const e = checkSettings(d, l, { ...TEMPLATES[profileOf(vm)].min, diskGiB: vm.diskGiB }, t, vm.id)
+  const more = d.diskGiB - vm.diskGiB
+  if (!e.diskGiB && more > 0 && needed(more, 0) > l.freeBytes)
+    e.diskGiB = t(
+      `Zu wenig Platz: Mit 2 GiB Reserve werden weitere ${bytes(needed(more, 0), lang)} gebraucht, frei sind ${bytes(l.freeBytes, lang)}.`,
+      `Not enough space: with a 2 GiB reserve this needs another ${bytes(needed(more, 0), lang)}, ${bytes(l.freeBytes, lang)} are free.`,
+    )
+  return e
+}
+
+export function validate(f: Form, l: VmList, isoBytes: number, t: T, lang: Lang): FormErrors {
+  const d = toDraft(f)
+  const e = checkSettings(toEdit(f), l, TEMPLATES[f.template].min, t)
 
   if (f.source === 'link') {
     if (!/^https:\/\/[^/]+\.microsoft\.com\/[^?#]+\.iso(?:\?|$)/i.test(d.iso)) e.iso = t('Kopiere den direkten x64-Downloadlink von Microsoft.', 'Copy the direct x64 download link from Microsoft.')
@@ -152,14 +220,7 @@ export function validate(f: Form, l: VmList, isoBytes: number, t: T, lang: Lang)
     else if (isoBytes > MAX_ISO) e.iso = t('Die ISO-Datei ist größer als 16 GiB.', 'The ISO file is larger than 16 GiB.')
   }
 
-  const { min } = TEMPLATES[f.template]
-  const cpus = range(d.cpus, min.cpus, l.maxCpus, '')
-  const ram = range(d.memoryMiB, min.memoryMiB, l.maxMemoryMiB, ' MiB')
-  const disk = range(d.diskGiB, min.diskGiB, MAX_DISK, ' GiB')
-  if (cpus) e.cpus = cpus
-  if (ram) e.memoryMiB = ram
-  if (disk) e.diskGiB = disk
-  else if (needed(d.diskGiB, isoBytes) > l.freeBytes)
+  if (!e.diskGiB && needed(d.diskGiB, isoBytes) > l.freeBytes)
     e.diskGiB = t(
       `Zu wenig Platz: Mit ISO-Kopie und 2 GiB Reserve werden ${bytes(needed(d.diskGiB, isoBytes), lang)} gebraucht, frei sind ${bytes(l.freeBytes, lang)}.`,
       `Not enough space: with the ISO copy and a 2 GiB reserve this needs ${bytes(needed(d.diskGiB, isoBytes), lang)}, ${bytes(l.freeBytes, lang)} are free.`,
@@ -167,4 +228,4 @@ export function validate(f: Form, l: VmList, isoBytes: number, t: T, lang: Lang)
   return e
 }
 
-export const ACTION_ICON: Record<VmAction, IconName> = { start: 'play', shutdown: 'power', eject: 'eject', stop: 'stop', delete: 'trash' }
+export const ACTION_ICON: Record<VmAction, IconName> = { start: 'play', shutdown: 'power', eject: 'eject', stop: 'stop', delete: 'trash', 'snapshot-restore': 'undo', 'snapshot-delete': 'trash' }

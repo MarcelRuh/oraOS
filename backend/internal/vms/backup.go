@@ -84,7 +84,7 @@ func (s *Service) Saving() bool {
 
 func (s *Service) checkSaving(id string) error {
 	if s.saving == id {
-		return svc.Conflict("vm_saving", "Diese VM wird gerade gesichert. Warte, bis die Sicherung fertig ist.")
+		return svc.Conflict("vm_saving", "Die VM wird gerade bearbeitet. Warte, bis der Vorgang abgeschlossen ist.")
 	}
 	return nil
 }
@@ -119,7 +119,7 @@ func (s *Service) Backup(ctx context.Context, a plans.Actor, id, dir string) (Ba
 	defer s.endSaving()
 	var out BackupFile
 	err = s.audit(ctx, a, v, "backup", "", func() (err error) {
-		out, err = writeBackup(ctx, dir, filepath.Join(s.dir, id), v, func() error {
+		out, err = writeBackup(ctx, dir, filepath.Join(s.dir, id), v, keepFree, func() error {
 			// Ein Start außerhalb von oraOS umgeht die Sperre. Dann passen die
 			// gelesenen Dateien womöglich nicht zusammen.
 			now, err := s.current(ctx, id)
@@ -169,13 +169,14 @@ func backupErr(err error, msg string) error {
 // spaceWriter hört auf, bevor eine Sicherung das Dateisystem ganz füllt.
 type spaceWriter struct {
 	*os.File
-	left int
+	left    int
+	minimum uint64
 }
 
 func (w *spaceWriter) Write(p []byte) (int, error) {
 	if w.left -= len(p); w.left < 0 {
 		var fs unix.Statfs_t
-		if unix.Fstatfs(int(w.Fd()), &fs) == nil && fs.Blocks > 0 && fs.Bavail*uint64(fs.Bsize) < keepFree {
+		if unix.Fstatfs(int(w.Fd()), &fs) == nil && fs.Blocks > 0 && fs.Bavail*uint64(fs.Bsize) < w.minimum {
 			return 0, unix.ENOSPC
 		}
 		w.left = 64 << 20
@@ -183,7 +184,7 @@ func (w *spaceWriter) Write(p []byte) (int, error) {
 	return w.File.Write(p)
 }
 
-func writeBackup(ctx context.Context, dest, src string, v VM, unchanged func() error) (BackupFile, error) {
+func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, unchanged func() error) (BackupFile, error) {
 	var none BackupFile
 	root, err := os.OpenRoot(dest)
 	if err != nil {
@@ -219,7 +220,7 @@ func writeBackup(ctx context.Context, dest, src string, v VM, unchanged func() e
 			sub.Remove(part)
 		}
 	}()
-	w := bufio.NewWriterSize(struct{ io.Writer }{&spaceWriter{File: f}}, copyBlock)
+	w := bufio.NewWriterSize(struct{ io.Writer }{&spaceWriter{File: f, minimum: minimum}}, copyBlock)
 	m := manifest{Format: archiveFormat, Version: archiveVersion, ID: v.ID, Created: created.UTC(), Config: v.Config}
 	if err := writeArchive(ctx, w, src, m); err != nil {
 		return none, err
@@ -539,6 +540,8 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 		return VM{}, backupErr(err, "Die Sicherung ist nicht lesbar.")
 	}
 	c := ar.Config
+	// Eine importierte Kopie darf weder selbst starten noch im LAN erscheinen.
+	c.Autostart, c.StartOrder, c.StartDelay, c.LAN = false, 0, 0, ""
 	c.Name = name
 	if c.CPUs > h.MaxCPUs || c.Memory > h.MaxMemory {
 		return VM{}, svc.Bad("vm_size", fmt.Sprintf("Diese VM braucht %d Kerne und %d MiB RAM. Auf diesem Gerät sind höchstens %d Kerne und %d MiB möglich.", c.CPUs, c.Memory, h.MaxCPUs, h.MaxMemory))
@@ -551,6 +554,7 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 		required += uint64(f.Size)
 	}
 	v := VM{ID: randomID(8), Config: c, State: "stopped"}
+	v.MAC = macAddress(v.ID)
 	if err := s.beginRestore(v, h.Free, required); err != nil {
 		return VM{}, err
 	}
@@ -598,6 +602,10 @@ func (s *Service) beginRestore(v VM, free, required uint64) error {
 }
 
 func (s *Service) restore(ctx context.Context, ar *archive, v VM) error {
+	return s.restoreGuest(ctx, ar, v, nil)
+}
+
+func (s *Service) restoreGuest(ctx context.Context, ar *archive, v VM, original *VM) error {
 	dir, err := os.MkdirTemp(s.dir, ".create-")
 	if err != nil {
 		return err
@@ -608,6 +616,11 @@ func (s *Service) restore(ctx context.Context, ar *archive, v VM) error {
 	})
 	if err != nil {
 		return err
+	}
+	if original != nil {
+		if err := s.keepMedia(*original, dir); err != nil {
+			return err
+		}
 	}
 	if err := config(dir, v.Config); err != nil {
 		return err
@@ -620,7 +633,14 @@ func (s *Service) restore(ctx context.Context, ar *archive, v VM) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := unix.Renameat2(unix.AT_FDCWD, dir, unix.AT_FDCWD, filepath.Join(s.dir, v.ID), unix.RENAME_NOREPLACE); err != nil {
+	flags := uint(unix.RENAME_NOREPLACE)
+	if original != nil {
+		if err := s.unchanged(ctx, *original); err != nil {
+			return err
+		}
+		flags = unix.RENAME_EXCHANGE
+	}
+	if err := unix.Renameat2(unix.AT_FDCWD, dir, unix.AT_FDCWD, filepath.Join(s.dir, v.ID), flags); err != nil {
 		return err
 	}
 	return syncDir(s.dir)

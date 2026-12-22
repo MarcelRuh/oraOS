@@ -1,6 +1,6 @@
-// Virtuelle Maschinen: anlegen, starten, bedienen und löschen. Der Dienst meldet
+// Virtuelle Maschinen: anlegen, bearbeiten, starten, bedienen und löschen. Der Dienst meldet
 // den Zustand; die Seite fragt ihn regelmäßig ab, bei Übergängen häufiger.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { api, ApiError, enc, errorText } from '../api/client'
 import { useApi, useInterval } from '../lib/useApi'
@@ -11,10 +11,13 @@ import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, Pag
 import { VmBackupDialog } from './vms/Backups'
 import { CreateVm } from './vms/CreateVm'
 import { ConfirmVm } from './vms/ConfirmVm'
+import { EditVm } from './vms/EditVm'
+import { SnapshotsDialog } from './vms/Snapshots'
+import { useLeaveWarning } from './vms/useLeaveWarning'
 import { useVmConfirm, type AskAction } from './vms/useVmConfirm'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { VmConsole } from './vms/VmConsole'
-import { ACTION_ICON, inTransit, isOff, memory, stateView, TEMPLATES, templateName, type Vm, type VmDraft, type VmList } from './vms/types'
+import { ACTION_ICON, inTransit, isOff, memory, profileOf, stateView, TEMPLATES, templateName, type Vm, type VmDraft, type VmList } from './vms/types'
 
 const FAST = 2000
 const SLOW = 8000
@@ -58,12 +61,7 @@ export function VmsPage() {
 
   // Tab schließen bricht das Kopieren der ISO ab – vorher nachfragen
   const copying = creating !== null
-  useEffect(() => {
-    if (!copying) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [copying])
+  useLeaveWarning(copying)
 
   const done = (vm: Vm, action: AskAction) => {
     setFailed((f) => without(f, vm.id))
@@ -80,6 +78,12 @@ export function VmsPage() {
     void list.reload()
   }
   const confirm = useVmConfirm({ onDone: done, onFailed: () => void list.reload() })
+
+  const saved = (vm: Vm) => {
+    setFailed((f) => without(f, vm.id))
+    setNotice(t(`„${vm.name}“ wurde gespeichert.`, `“${vm.name}” was saved.`))
+    void list.reload()
+  }
 
   const run = async (vm: Vm, action: 'start' | 'shutdown') => {
     if (locked.current.has(vm.id)) return
@@ -208,18 +212,21 @@ export function VmsPage() {
             </p>
           </Empty>
         )}
-        {items.length > 0 && (
+        {data && items.length > 0 && (
           <ul className="grid gap-4 lg:grid-cols-2">
             {items.map((vm) => (
               <li key={vm.id} id={'vm-card-' + vm.id} tabIndex={-1} aria-label={vm.name} className="min-w-0 rounded-lg">
                 <VmCard
                   vm={list.error ? { ...vm, usage: undefined } : vm}
+                  list={data}
                   pending={pending[vm.id]}
                   error={failed[vm.id] ?? ''}
                   asked={Boolean(asked[vm.id])}
                   onRun={(a) => void run(vm, a)}
                   onAsk={(a) => confirm.ask(vm, a)}
                   onConsole={() => setConsoleVm(vm)}
+                  onSaved={saved}
+                  onChanged={() => void list.reload()}
                 />
               </li>
             ))}
@@ -236,10 +243,11 @@ export function VmsPage() {
               />
               <ul className="list-disc space-y-1 pl-5 text-stone-600 dark:text-stone-400">
                 <li>{t('100 % CPU entsprechen einem ausgelasteten Kern. Der RAM-Wert zeigt den Speicherbedarf auf dem Server einschließlich QEMU. Die Balken beziehen sich auf die zugeteilte Ausstattung.', '100% CPU equals one fully used core. RAM shows memory used on the host including QEMU. Bars are relative to the allocated resources.')}</li>
-                <li>{t('VMs erreichen das Netzwerk und das Internet, sind von außen aber nicht erreichbar.', 'VMs can reach the network and the internet but cannot be reached from outside.')}</li>
+                <li>{t('Mit NAT erreichen VMs das Netzwerk und das Internet, sind von außen aber nicht erreichbar. Mit LAN haben sie eine eigene IP-Adresse vom Router.', 'With NAT, VMs can reach the network and the internet but cannot be reached from outside. With LAN they get their own IP address from the router.')}</li>
                 <li>{t('Dateien und Freigaben des Geräts sind in der VM nicht eingebunden.', 'Files and shares of this device are not mounted in the VM.')}</li>
+                <li>{t('Bearbeiten und Snapshots gehen nur bei ausgeschalteten VMs. Snapshots liegen auf diesem Server, ersetzen keine Sicherung und werden mit der VM gelöscht.', 'Editing and snapshots require the VM to be off. Snapshots stay on this server, do not replace a backup and are deleted with the VM.')}</li>
                 <li>{t('Sichere ausgeschaltete VMs hier oder nach Zeitplan unter „Sicherung → VMs“. Dort kannst du sie auch wiederherstellen.', 'Back up powered-off VMs here or schedule and restore backups under “Backup → VMs”.')}</li>
-                <li>{t('Fahre alle VMs vor dem Ausschalten oder Neustart des Servers herunter. Danach startest du sie von Hand.', 'Shut down all VMs before powering off or restarting the server. Start them manually afterwards.')}</li>
+                <li>{t('Fahre alle VMs vor dem Ausschalten oder Neustart des Servers herunter. VMs mit Autostart starten danach von selbst, alle anderen startest du von Hand.', 'Shut down all VMs before powering off or restarting the server. VMs with autostart then start on their own, all others are started manually.')}</li>
               </ul>
             </div>
           </Details>
@@ -288,23 +296,30 @@ function VmUsage({ vm }: { vm: Vm }) {
 
 function VmCard({
   vm,
+  list,
   pending,
   error,
   asked,
   onRun,
   onAsk,
   onConsole,
+  onSaved,
+  onChanged,
 }: {
   vm: Vm
+  list: VmList
   pending?: 'start' | 'shutdown'
   error: string
   asked: boolean
   onRun: (a: 'start' | 'shutdown') => void
   onAsk: (a: AskAction) => void
   onConsole: () => void
+  onSaved: (vm: Vm) => void
+  onChanged: () => void
 }) {
   const { t, lang } = usePrefs()
-  const [backup, setBackup] = useState(false)
+  const [dialog, setDialog] = useState<'' | 'edit' | 'snapshots' | 'backup'>('')
+  const closeDialog = () => setDialog('')
   const view = stateView(vm.state, t)
   if (vm.state === 'broken') {
     return (
@@ -318,7 +333,7 @@ function VmCard({
   const off = isOff(vm.state)
   const running = vm.state === 'running'
   const locked = Boolean(pending)
-  const profile = vm.template && vm.template in TEMPLATES ? vm.template : 'custom'
+  const profile = profileOf(vm)
   return (
     <Card
       title={
@@ -341,6 +356,12 @@ function VmCard({
             [t('Profil', 'Profile'), `${templateName(profile, t)} · ${TEMPLATES[profile].machine}`],
             [t('Ausstattung', 'Hardware'), t(`${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} RAM · ${vm.diskGiB} GiB Platte`, `${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} memory · ${vm.diskGiB} GiB disk`)],
             ['ISO', vm.iso ? <span className="break-all">{baseName(vm.iso)}</span> : t('Keine eingelegt', 'None inserted')],
+            [t('Netzwerk', 'Network'), vm.lanInterface ? t(`LAN über ${vm.lanInterface}`, `LAN via ${vm.lanInterface}`) : 'NAT'],
+            ...(vm.mac ? [[t('MAC-Adresse', 'MAC address'), <span className="font-mono">{vm.mac}</span>] satisfies [string, ReactNode]] : []),
+            [
+              t('Autostart', 'Autostart'),
+              vm.autostart ? t(`An · Reihenfolge ${vm.startOrder ?? 0} · Wartezeit ${vm.startDelay ?? 0} s`, `On · order ${vm.startOrder ?? 0} · delay ${vm.startDelay ?? 0} s`) : t('Aus', 'Off'),
+            ],
           ]}
         />
         {vm.iso && (off || running) && (
@@ -377,7 +398,13 @@ function VmCard({
                   {t('ISO entfernen', 'Remove ISO')}
                 </Button>
               )}
-              <Button size="sm" icon="backup" disabled={locked} onClick={() => setBackup(true)}>
+              <Button size="sm" icon="edit" disabled={locked} onClick={() => setDialog('edit')}>
+                {t('Bearbeiten', 'Edit')}
+              </Button>
+              <Button size="sm" icon="camera" disabled={locked} onClick={() => setDialog('snapshots')}>
+                {t('Snapshots', 'Snapshots')}
+              </Button>
+              <Button size="sm" icon="backup" disabled={locked} onClick={() => setDialog('backup')}>
                 {t('Sichern', 'Back up')}
               </Button>
               <Button size="sm" icon={ACTION_ICON.delete} disabled={locked} onClick={() => onAsk('delete')}>
@@ -400,7 +427,19 @@ function VmCard({
           )}
         </div>
       )}
-      {backup && <VmBackupDialog vm={vm} onClose={() => setBackup(false)} />}
+      {dialog === 'edit' && (
+        <EditVm
+          vm={vm}
+          list={list}
+          onSaved={(v) => {
+            closeDialog()
+            onSaved(v)
+          }}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'snapshots' && <SnapshotsDialog vm={vm} onChanged={onChanged} onClose={closeDialog} />}
+      {dialog === 'backup' && <VmBackupDialog vm={vm} onClose={closeDialog} />}
     </Card>
   )
 }

@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- oraOS-Startbild für GRUB (800x600) und isolinux (640x480).
-     Wird von live-build mit rsvg-convert gerendert; nur Pfade und DejaVu-Schriften.
-     build-iso.sh ersetzt den oraOS-Platzhalter, live-build die Debian-Version. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+     build-iso.sh setzt das PNG-Symbol und die oraOS-Version ein.
+     live-build ergänzt die Debian-Version und rendert mit rsvg-convert. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600" viewBox="0 0 800 600">
   <defs>
-    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#ff006e"/><stop offset=".55" stop-color="#8338ec"/><stop offset="1" stop-color="#00b4d8"/>
-    </linearGradient>
+    <clipPath id="icon"><rect x="205" y="66" width="92" height="92" rx="20"/></clipPath>
     <linearGradient id="word" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="275.8" y2="0">
       <stop stop-color="#ff006e"/><stop offset=".5" stop-color="#8338ec"/><stop offset="1" stop-color="#00b4d8"/>
     </linearGradient>
@@ -27,9 +25,6 @@
     </radialGradient>
     <radialGradient id="glowCyan" cx="1" cy="1" r=".7">
       <stop stop-color="#00b4d8" stop-opacity=".14"/><stop offset="1" stop-color="#00b4d8" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="hexFill" cx=".5" cy=".45" r=".6">
-      <stop stop-color="#8338ec" stop-opacity=".35"/><stop offset="1" stop-color="#8338ec" stop-opacity="0"/>
     </radialGradient>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
       <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity=".035" stroke-width="1"/>
@@ -54,16 +49,7 @@
   <rect width="800" height="600" fill="url(#glowCyan)"/>
 
   <!-- Logo -->
-  <g transform="translate(205.10 66.00) scale(1.43750)">
-    <path d="M32 3.5 56.7 17.75v28.5L32 60.5 7.3 46.25v-28.5Z" fill="#0a0a0f"/>
-    <path d="M32 3.5 56.7 17.75v28.5L32 60.5 7.3 46.25v-28.5Z" fill="url(#hexFill)"/>
-    <g filter="url(#glow)" fill="none" stroke="url(#neon)" stroke-linejoin="round">
-      <path d="M32 3.5 56.7 17.75v28.5L32 60.5 7.3 46.25v-28.5Z" stroke-width="3.2"/>
-      <circle cx="32" cy="32" r="11.5" stroke-width="4.2"/>
-    </g>
-    <circle cx="32" cy="32" r="3.6" fill="#ff006e" filter="url(#glow)"/>
-    <circle cx="43.6" cy="23.6" r="2.4" fill="#00b4d8" filter="url(#glow)"/>
-  </g>
+  <image x="205" y="66" width="92" height="92" clip-path="url(#icon)" xlink:href="data:image/png;base64,@ORAOS_ICON@"/>
 
   <!-- Schriftzug oraOS (Orbitron 800) -->
   <path transform="translate(319.10 138.64)" d="M14.24 0Q11.4 0 9.03 -1.44Q6.66 -2.88 5.22 -5.25Q3.77 -7.62 3.77 -10.47V-32.45Q3.77 -35.3 5.22 -37.67Q6.66 -40.04 9.03 -41.48Q11.4 -42.92 14.24 -42.92H36.84Q39.76 -42.92 42.12 -41.49Q44.49 -40.05 45.9 -37.66Q47.32 -35.27 47.32 -32.45V-10.47Q47.32 -7.62 45.91 -5.25Q44.5 -2.88 42.13 -1.44Q39.77 0 36.84 0H14.24ZM14.74 -10.54H36.34Q36.51 -10.54 36.64 -10.67Q36.77 -10.79 36.77 -10.97V-31.95Q36.77 -32.13 36.64 -32.25Q36.51 -32.38 36.34 -32.38H14.74Q14.57 -32.38 14.44 -32.25Q14.32 -32.13 14.32 -31.95V-10.97Q14.32 -10.79 14.44 -10.67Q14.57 -10.54 14.74 -10.54Z M58.06 0V-32.45Q58.06 -35.3 59.5 -37.67Q60.94 -40.04 63.33 -41.48Q65.72 -42.92 68.59 -42.92H92.33V-32.38H69.03Q68.85 -32.38 68.72 -32.25Q68.6 -32.13 68.6 -31.95V0Z M110.3 0Q107.43 0 105.04 -1.44Q102.65 -2.88 101.24 -5.25Q99.83 -7.62 99.83 -10.47V-26.76H132.82V-31.95Q132.82 -32.13 132.7 -32.25Q132.57 -32.38 132.4 -32.38H99.83V-42.92H132.9Q135.82 -42.92 138.18 -41.49Q140.54 -40.05 141.96 -37.66Q143.38 -35.27 143.38 -32.45V0ZM110.8 -10.54H132.82V-17.42H110.37V-10.97Q110.37 -10.79 110.5 -10.67Q110.63 -10.54 110.8 -10.54Z M164.98 0Q162.07 0 159.64 -1.44Q157.21 -2.87 155.77 -5.3Q154.34 -7.73 154.34 -10.64V-42.64Q154.34 -45.55 155.77 -47.98Q157.21 -50.41 159.64 -51.84Q162.07 -53.28 164.98 -53.28H196.97Q199.86 -53.28 202.27 -51.84Q204.68 -50.41 206.15 -47.98Q207.62 -45.55 207.62 -42.64V-10.64Q207.62 -7.73 206.15 -5.3Q204.68 -2.87 202.27 -1.44Q199.86 0 196.97 0ZM165.42 -10.72H196.4Q196.58 -10.72 196.71 -10.85Q196.83 -10.97 196.83 -11.15V-42.13Q196.83 -42.31 196.71 -42.43Q196.58 -42.56 196.4 -42.56H165.42Q165.25 -42.56 165.12 -42.43Q164.99 -42.31 164.99 -42.13V-11.15Q164.99 -10.97 165.12 -10.85Q165.25 -10.72 165.42 -10.72Z M229.22 0Q226.3 0 223.88 -1.44Q221.45 -2.87 220.01 -5.3Q218.58 -7.73 218.58 -10.64V-15.17H229.23V-11.15Q229.23 -10.97 229.36 -10.85Q229.48 -10.72 229.66 -10.72H260.64Q260.82 -10.72 260.95 -10.85Q261.07 -10.97 261.07 -11.15V-20.86Q261.07 -21.03 260.95 -21.15Q260.82 -21.27 260.64 -21.27H229.22Q226.3 -21.27 223.88 -22.72Q221.45 -24.16 220.01 -26.57Q218.58 -28.98 218.58 -31.92V-42.64Q218.58 -45.55 220.01 -47.98Q221.45 -50.41 223.88 -51.84Q226.3 -53.28 229.22 -53.28H261.21Q264.1 -53.28 266.51 -51.84Q268.92 -50.41 270.39 -47.98Q271.86 -45.55 271.86 -42.64V-38.11H261.07V-42.13Q261.07 -42.31 260.95 -42.43Q260.82 -42.56 260.64 -42.56H229.66Q229.48 -42.56 229.36 -42.43Q229.23 -42.31 229.23 -42.13V-32.42Q229.23 -32.25 229.36 -32.13Q229.48 -32.01 229.66 -32.01H261.21Q264.1 -32.01 266.51 -30.56Q268.92 -29.12 270.39 -26.71Q271.86 -24.3 271.86 -21.36V-10.64Q271.86 -7.73 270.39 -5.3Q268.92 -2.87 266.51 -1.44Q264.1 0 261.21 0Z" fill="url(#word)" opacity=".45" filter="url(#soft)"/>

@@ -1,19 +1,19 @@
-// Neue virtuelle Maschine: Vorlage, Name, ISO-Datei, CPUs, RAM und Platte. Das Anlegen
-// kopiert die ISO und kann dauern; die Anfrage gehört deshalb der Seite, und
-// dieser Dialog lässt sich währenddessen schließen.
+// Neue virtuelle Maschine: Vorlage, Name, ISO-Datei, Ausstattung, Netzwerk und Autostart.
+// Das Anlegen kopiert die ISO und kann dauern; die Anfrage gehört deshalb der
+// Seite, und dieser Dialog lässt sich währenddessen schließen.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { usePrefs } from '../../lib/prefs'
 import { bytes } from '../../lib/format'
 import { baseName, parentOf } from '../../lib/fileRoots'
 import { Link } from '../../lib/router'
 import { Alert, Button, cx, ErrorText, Field, Input, Modal, Select, Spinner, TextField } from '../../components/ui'
+import { AutostartFields, HardwareFields, NameField, NetworkField } from './fields'
 import { IsoPicker } from './IsoPicker'
 import { TemplateIcon } from './TemplateIcon'
 import {
   blocked,
-  FIELD_ORDER,
+  firstError,
   initialForm,
-  MAX_DISK,
   memory,
   needed,
   sizeFields,
@@ -23,15 +23,15 @@ import {
   templateName,
   toDraft,
   validate,
-  type FormField,
+  type Form,
   type IsoSource,
   type VmDraft,
   type VmList,
   type VmTemplate,
 } from './types'
 
-const fieldId = (f: FormField) => `vm-${f}`
-const RAM_STEPS = [1024, 2048, 4096, 8192, 16384]
+const PREFIX = 'vm-'
+const ISO_ID = PREFIX + 'iso'
 
 export function CreateVm({
   open,
@@ -69,8 +69,8 @@ export function CreateVm({
   const found = validate(form, list, isoSize, t, lang)
   const errors = checked ? found : {}
   const draft = toDraft(form)
-  const { min } = TEMPLATES[form.template]
-  const set = (f: FormField, v: string) => setForm((p) => ({ ...p, [f]: v }))
+  const set = (change: Partial<Form>) => setForm((p) => ({ ...p, ...change }))
+  const shared = { prefix: PREFIX, form, errors, list, disabled: creating, set }
   // Name und ISO bleiben beim Wechsel der Vorlage stehen, die Ausstattung nicht
   const changeSource = (source: IsoSource) => {
     clearError()
@@ -81,28 +81,20 @@ export function CreateVm({
     clearError()
     setForm((p) => ({ ...p, template: v, source: v === 'custom' ? 'file' : v === 'windows11' && lang === 'en' ? 'auto:en' : 'auto', ...sizeFields(suggestion(v, list)) }))
   }
-  const field = (f: FormField) => ({
-    id: fieldId(f),
-    value: form[f],
-    error: errors[f],
-    disabled: creating,
-    onChange: (e: { target: { value: string } }) => set(f, e.target.value),
-  })
-
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (creating) return
     setChecked(true)
-    const first = FIELD_ORDER.find((f) => found[f])
+    const first = firstError(found)
     if (first) {
-      formRef.current?.querySelector<HTMLElement>('#' + fieldId(first))?.focus()
+      formRef.current?.querySelector<HTMLElement>('#' + PREFIX + first)?.focus()
       return
     }
     progress.current?.focus() // der gedrückte Knopf verschwindet gleich
     onSubmit(draft)
   }
 
-  const isoHelp = errors.iso ? `${fieldId('iso')}-error` : `${fieldId('iso')}-hint`
+  const isoHelp = `${ISO_ID}-${errors.iso ? 'error' : 'hint'}`
 
   return (
     <>
@@ -175,7 +167,7 @@ export function CreateVm({
               })}
             </div>
           </fieldset>
-          <TextField label={t('Name', 'Name')} maxLength={40} autoComplete="off" spellCheck={false} required {...field('name')} />
+          <NameField {...shared} />
           {form.template !== 'custom' && (
             <Field
               label={t('Installationsmedium', 'Installation media')}
@@ -199,12 +191,12 @@ export function CreateVm({
           {form.source === 'link' && (
             <>
               <TextField
-                id={fieldId('iso')}
+                id={ISO_ID}
                 label={t('Direkter ISO-Link', 'Direct ISO link')}
                 type="url"
                 maxLength={8192}
                 value={form.link}
-                onChange={(e) => setForm({ ...form, link: e.target.value })}
+                onChange={(e) => set({ link: e.target.value })}
                 error={errors.iso}
                 disabled={creating}
                 autoComplete="off"
@@ -232,7 +224,7 @@ export function CreateVm({
             <>
               <Field
                 label={t('ISO-Datei des Betriebssystems', 'Operating system ISO file')}
-                htmlFor={fieldId('iso')}
+                htmlFor={ISO_ID}
                 error={errors.iso}
                 hint={
                   isoSize > 0
@@ -242,9 +234,9 @@ export function CreateVm({
               >
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Input
-                    id={fieldId('iso')}
+                    id={ISO_ID}
                     value={form.iso}
-                    onChange={(e) => set('iso', e.target.value)}
+                    onChange={(e) => set({ iso: e.target.value })}
                     disabled={creating}
                     required
                     autoComplete="off"
@@ -268,54 +260,9 @@ export function CreateVm({
               </p>
             </>
           )}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField
-              label={t('CPU-Kerne', 'CPU cores')}
-              type="number"
-              inputMode="numeric"
-              min={min.cpus}
-              max={list.maxCpus}
-              required
-              hint={t(`${min.cpus} bis ${list.maxCpus}`, `${min.cpus} to ${list.maxCpus}`)}
-              {...field('cpus')}
-            />
-            <TextField
-              label={t('Systemplatte (GiB)', 'System disk (GiB)')}
-              type="number"
-              inputMode="numeric"
-              min={min.diskGiB}
-              max={MAX_DISK}
-              required
-              hint={t(
-                `${min.diskGiB > 1 ? `Mindestens ${min.diskGiB} · ` : ''}Wird sofort reserviert · ${bytes(list.freeBytes, lang)} frei`,
-                `${min.diskGiB > 1 ? `At least ${min.diskGiB} · ` : ''}Reserved immediately · ${bytes(list.freeBytes, lang)} free`,
-              )}
-              {...field('diskGiB')}
-            />
-          </div>
-          <div className="space-y-2">
-            <TextField
-              label={t('Arbeitsspeicher (MiB)', 'Memory (MiB)')}
-              type="number"
-              inputMode="numeric"
-              min={min.memoryMiB}
-              max={list.maxMemoryMiB}
-              step={256}
-              required
-              hint={t(
-                `${draft.memoryMiB ? memory(draft.memoryMiB, lang) + ' · ' : ''}${min.memoryMiB} bis ${list.maxMemoryMiB} MiB`,
-                `${draft.memoryMiB ? memory(draft.memoryMiB, lang) + ' · ' : ''}${min.memoryMiB} to ${list.maxMemoryMiB} MiB`,
-              )}
-              {...field('memoryMiB')}
-            />
-            <div role="group" aria-label={t('Arbeitsspeicher schnell wählen', 'Quick memory choice')} className="flex flex-wrap gap-2">
-              {RAM_STEPS.filter((m) => m >= min.memoryMiB && m <= list.maxMemoryMiB).map((m) => (
-                <Button key={m} size="sm" disabled={creating} aria-pressed={draft.memoryMiB === m} onClick={() => set('memoryMiB', String(m))} className="aria-pressed:ring-2 aria-pressed:ring-brand-500">
-                  {memory(m, lang)}
-                </Button>
-              ))}
-            </div>
-          </div>
+          <HardwareFields {...shared} min={TEMPLATES[form.template].min} />
+          <NetworkField {...shared} />
+          <AutostartFields {...shared} />
         </form>
         {!found.diskGiB && (
           <p className="text-sm text-stone-600 dark:text-stone-400">
@@ -352,7 +299,7 @@ export function CreateVm({
               className="mt-2"
               onClick={() => {
                 changeSource('link')
-                requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('#vm-iso')?.focus())
+                requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('#' + ISO_ID)?.focus())
               }}
             >
               {t('Microsoft-Link eingeben', 'Enter Microsoft link')}
@@ -366,7 +313,7 @@ export function CreateVm({
           onClose={() => setPicking(false)}
           onPick={(path, size) => {
             setIso({ path, size })
-            set('iso', path)
+            set({ iso: path })
             setPicking(false)
           }}
         />

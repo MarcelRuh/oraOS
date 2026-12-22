@@ -20,6 +20,9 @@ for p in qemu-system-x86 ovmf swtpm login samba avahi-daemon smartmontools unatt
 done
 test -f /usr/lib/systemd/system/oraos-vm@.service || fail "VM-Dienst fehlt"
 test -x /usr/lib/oraos/oraos-vm || fail "VM-Starter fehlt"
+test -x /usr/lib/oraos/oraos-vm-net || fail "VM-Netzwerkhelfer fehlt"
+test -x /usr/sbin/ip || fail "iproute2 fehlt"
+LAN='' /usr/lib/oraos/oraos-vm-net up 0123456789abcdef || fail "NAT benötigt keinen Macvtap-Anschluss"
 test -s /usr/share/OVMF/OVMF_CODE_4M.ms.fd || fail "Secure-Boot-Firmware fehlt"
 test -s /usr/share/OVMF/OVMF_VARS_4M.ms.fd || fail "UEFI-Vorlage fehlt"
 test -x /usr/bin/login || fail "Linux-Anmeldung fehlt"

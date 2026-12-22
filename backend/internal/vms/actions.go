@@ -17,19 +17,21 @@ import (
 )
 
 type Request struct {
-	Action  string `json:"action"`
-	Token   string `json:"token,omitempty"`
-	Confirm string `json:"confirm,omitempty"`
+	Action     string `json:"action"`
+	SnapshotID string `json:"snapshotId,omitempty"`
+	Token      string `json:"token,omitempty"`
+	Confirm    string `json:"confirm,omitempty"`
 }
 type Preview struct {
 	Token   string `json:"token"`
 	Message string `json:"message"`
 }
 type preview struct {
-	VM      VM
-	Session int64
-	Action  string
-	Until   time.Time
+	VM         VM
+	Session    int64
+	Action     string
+	SnapshotID string
+	Until      time.Time
 }
 
 func busy() error {
@@ -39,7 +41,7 @@ func busy() error {
 func allowed(v VM, op string) error {
 	stopped := v.State == "stopped" || v.State == "failed"
 	switch op {
-	case "start", "delete":
+	case "start", "delete", "snapshot-restore", "snapshot-delete":
 		if stopped {
 			return nil
 		}
@@ -60,6 +62,11 @@ func allowed(v VM, op string) error {
 // Die Vorschau gehört zu genau einer Sitzung und einem Gastlauf.
 // Beim Neustart von orad verfallen alle Bestätigungen.
 func (s *Service) Preview(ctx context.Context, a plans.Actor, id, op string) (Preview, error) {
+	return s.PreviewAction(ctx, a, id, Request{Action: op})
+}
+
+func (s *Service) PreviewAction(ctx context.Context, a plans.Actor, id string, req Request) (Preview, error) {
+	op := req.Action
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -79,8 +86,20 @@ func (s *Service) Preview(ctx context.Context, a plans.Actor, id, op string) (Pr
 	switch op {
 	case "stop":
 		message = fmt.Sprintf("„%s“ wird sofort ausgeschaltet. Ungespeicherte Daten gehen verloren. Das Dateisystem kann beschädigt werden.", v.Name)
+	case "snapshot-delete", "snapshot-restore":
+		snap, err := s.snapshot(v, req.SnapshotID)
+		if err != nil {
+			return Preview{}, err
+		}
+		if op == "snapshot-delete" {
+			message = fmt.Sprintf("Der Snapshot „%s“ von „%s“ wird endgültig gelöscht.", snap.Name, v.Name)
+		} else if snap.Disk == 0 {
+			return Preview{}, svc.Bad("vm_snapshot", "Dieser Snapshot ist beschädigt und kann nicht wiederhergestellt werden.")
+		} else {
+			message = fmt.Sprintf("„%s“ wird auf „%s“ zurückgesetzt. Die aktuelle Platte (%d GiB) wird durch die Platte im Snapshot (%d GiB) ersetzt. Änderungen seitdem gehen verloren. CPU, RAM und gegebenenfalls UEFI und TPM werden zurückgesetzt.", v.Name, snap.Name, v.Disk, snap.Disk)
+		}
 	case "delete":
-		message = fmt.Sprintf("„%s“ und die virtuelle Platte mit %d GiB werden unwiderruflich gelöscht.", v.Name, v.Disk)
+		message = fmt.Sprintf("„%s“, die virtuelle Platte mit %d GiB und alle lokalen Snapshots werden unwiderruflich gelöscht.", v.Name, v.Disk)
 		if filepath.IsAbs(v.ISO) {
 			message += " Die eigene ISO in „Dateien“ bleibt erhalten."
 		}
@@ -94,11 +113,18 @@ func (s *Service) Preview(ctx context.Context, a plans.Actor, id, op string) (Pr
 		}
 	}
 	token := randomID(24)
-	s.previews[token] = preview{v, a.SessionID, op, now.Add(5 * time.Minute)}
+	s.previews[token] = preview{v, a.SessionID, op, req.SnapshotID, now.Add(5 * time.Minute)}
 	return Preview{Token: token, Message: message}, nil
 }
 
 func (s *Service) Action(ctx context.Context, a plans.Actor, id string, r Request) error {
+	if r.Action == "snapshot-restore" || r.Action == "snapshot-delete" {
+		return s.changeSnapshot(ctx, a, id, r)
+	}
+	return s.action(ctx, a, id, r, false)
+}
+
+func (s *Service) action(ctx context.Context, a plans.Actor, id string, r Request, auto bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -111,26 +137,32 @@ func (s *Service) Action(ctx context.Context, a plans.Actor, id string, r Reques
 	if err := s.checkSaving(id); err != nil {
 		return err
 	}
+	if auto {
+		expected, ok := s.pending[id]
+		delete(s.pending, id)
+		if !ok || !v.Autostart || expected != v.Config || (v.State != "stopped" && v.State != "failed") {
+			return nil
+		}
+	}
 	if err := allowed(v, r.Action); err != nil {
 		return err
 	}
 	plan := ""
 	if r.Action == "delete" || r.Action == "stop" {
-		p, ok := s.previews[r.Token]
-		if !ok || p.Session != a.SessionID || p.VM != v || p.Action != r.Action || !p.Until.After(time.Now()) || r.Confirm != v.Name {
-			return svc.Conflict("vm_preview", "Die Bestätigung stimmt nicht mehr. Prüfe die Aktion erneut.")
+		if err := s.confirm(a, v, r); err != nil {
+			return err
 		}
 		plan = "vm-" + randomID(12)
 	}
-	for k, p := range s.previews {
-		if p.VM.ID == id {
-			delete(s.previews, k)
-		}
-	}
+	s.invalidate(id)
 	// Nach Übernahme unabhängig von einem Verbindungsabbruch abschließen.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
 	defer cancel()
-	return s.audit(ctx, a, v, r.Action, plan, func() error {
+	op := r.Action
+	if auto {
+		op = "autostart"
+	}
+	return s.audit(ctx, a, v, op, plan, func() error {
 		switch r.Action {
 		case "start":
 			return s.start(ctx, v)
@@ -154,6 +186,24 @@ func (s *Service) Action(ctx context.Context, a plans.Actor, id string, r Reques
 		}
 		return svc.Bad("vm_action", "Unbekannte VM-Aktion.")
 	})
+}
+
+// Beide Helfer werden unter mu aufgerufen.
+func (s *Service) confirm(a plans.Actor, v VM, r Request) error {
+	p, ok := s.previews[r.Token]
+	if !ok || p.Session != a.SessionID || p.VM != v || p.Action != r.Action || p.SnapshotID != r.SnapshotID || !p.Until.After(time.Now()) || r.Confirm != v.Name {
+		return svc.Conflict("vm_preview", "Die Bestätigung stimmt nicht mehr. Prüfe die Aktion erneut.")
+	}
+	return nil
+}
+
+func (s *Service) invalidate(id string) {
+	delete(s.pending, id)
+	for k, p := range s.previews {
+		if p.VM.ID == id {
+			delete(s.previews, k)
+		}
+	}
 }
 
 func (s *Service) start(ctx context.Context, v VM) error {

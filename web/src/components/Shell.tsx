@@ -536,6 +536,9 @@ function ControlCenter() {
   const panel = useRef<HTMLDivElement>(null)
   const initial = (user.name.trim()[0] ?? '?').toUpperCase()
   const hide = () => panel.current?.hidePopover()
+  const actionClass =
+    'ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap hover:bg-stone-900/5 dark:hover:bg-ora-purple/15'
+  const homeActionClass = cx(actionClass, 'max-[380px]:flex-col max-[380px]:gap-1 max-[380px]:px-1 max-[380px]:text-xs')
 
   const themes: { id: Theme; label: string; icon: IconName }[] = [
     { id: 'light', label: t('Hell', 'Light'), icon: 'sun' },
@@ -611,12 +614,29 @@ function ControlCenter() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-stone-900/5 p-3 dark:border-ora-purple/15">
-          <Link
-            to="/me"
-            onClick={hide}
-            className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap hover:bg-stone-900/5 dark:hover:bg-ora-purple/15"
+        <div className="flex flex-wrap gap-1 border-t border-stone-900/5 px-3 py-1.5 dark:border-ora-purple/15">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => {
+              hide()
+              navigate('/?edit=home', location.pathname === '/')
+            }}
+            className={homeActionClass}
           >
+            <Icon name="edit" className="size-4" />
+            {t('Home anpassen', 'Customize Home')}
+          </button>
+          {isAdmin && (
+            <Link to="/tasks" onClick={hide} className={homeActionClass}>
+              <Icon name="cpu" className="size-4" />
+              {t('Aufgabenmanager', 'Task manager')}
+            </Link>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2 border-t border-stone-900/5 p-3 dark:border-ora-purple/15">
+          <Link to="/me" onClick={hide} className={actionClass}>
             <Icon name="key" className="size-4" />
             {t('Mein Konto', 'My account')}
           </Link>
@@ -638,7 +658,7 @@ function ControlCenter() {
                 hide()
                 openPower()
               }}
-              className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap hover:bg-stone-900/5 dark:hover:bg-ora-purple/15"
+              className={actionClass}
             >
               <Icon name="power" className="size-4" />
               {t('Ein/Aus', 'Power')}

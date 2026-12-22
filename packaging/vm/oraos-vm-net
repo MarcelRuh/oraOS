@@ -1,0 +1,49 @@
+#!/bin/bash
+# Läuft nur vor dem Start und nach dem Ende des unprivilegierten VM-Dienstes.
+# Der Elternanschluss und die Adressierung des Hosts bleiben unverändert.
+set -euo pipefail
+export LC_ALL=C
+id=$2
+[[ $id =~ ^[0-9a-f]{16}$ ]] || exit 1
+tap="ovm${id:0:12}"
+alias="oraos-vm-$id"
+sys="/sys/class/net/$tap"
+
+cleanup() {
+	# Auch bei einer Namenskollision niemals eine fremde Schnittstelle löschen.
+	if [[ -e "$sys/ifalias" && $(<"$sys/ifalias") == "$alias" && -d "$sys/macvtap" ]]; then
+		/usr/sbin/ip link delete dev "$tap" type macvtap
+	fi
+}
+
+case $1 in
+	down) cleanup; exit 0 ;;
+	up) cleanup ;;
+	*) exit 1 ;;
+esac
+[[ -n ${LAN:-} ]] || exit 0
+[[ $LAN =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$ ]] || exit 1
+[[ $MAC == "52:54:00:${id:0:2}:${id:2:2}:${id:4:2}" ]] || exit 1
+parent="/sys/class/net/$LAN"
+[[ -d "$parent/device" && $(<"$parent/type") == 1 && ! -d "$parent/wireless" &&
+	! -e "$parent/phy80211" && ! -e "$parent/master" ]] || exit 1
+
+/usr/sbin/ip link add link "$LAN" name "$tap" address "$MAC" type macvtap mode bridge
+trap '/usr/sbin/ip link delete dev "$tap" type macvtap' ERR
+/usr/sbin/ip link set dev "$tap" alias "$alias" up
+trap - ERR
+index=$(<"$sys/ifindex")
+device="/dev/tap$index"
+# Nur den zu dieser Schnittstelle gehörenden Geräteknoten verwenden.
+read -r major minor < <(tr : ' ' <"$sys/tap$index/dev")
+expected=$(printf '%x:%x' "$major" "$minor")
+for ((i=0; i<60; i++)); do
+	if [[ -c "$device" && ! -L "$device" && $(stat -c '%t:%T' "$device") == "$expected" ]]; then
+		exec 3<>"$device"
+		/usr/bin/systemd-notify --fd=3 --fdname=lan FDSTORE=1
+		exit 0
+	fi
+	sleep 0.05
+done
+echo "Kein Macvtap-Gerät für $LAN gefunden." >&2
+exit 1

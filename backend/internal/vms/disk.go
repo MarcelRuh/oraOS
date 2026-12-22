@@ -30,6 +30,11 @@ func cleanupInterrupted(dir string) {
 		return
 	}
 	for _, d := range dirs {
+		if d.IsDir() && vmID.MatchString(d.Name()) {
+			if err := finishGrowth(filepath.Join(dir, d.Name())); err != nil {
+				slog.Warn("VM-Vergrößerung nicht abgeschlossen", "id", d.Name(), "err", err)
+			}
+		}
 		if d.IsDir() && staging.MatchString(d.Name()) {
 			if err := os.RemoveAll(filepath.Join(dir, d.Name())); err != nil {
 				slog.Warn("VM-Zwischenordner nicht entfernt", "name", d.Name(), "err", err)
@@ -225,6 +230,7 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 		return VM{}, svc.Conflict("vm_space", "Zu wenig Platz für die virtuelle Platte, die ISO-Kopie und 2 GiB Reserve auf der Systemplatte.")
 	}
 	v := VM{ID: randomID(8), Config: c, State: "stopped"}
+	v.MAC = macAddress(v.ID)
 	err = s.audit(ctx, a, v, "create", "", func() error {
 		dir, err := os.MkdirTemp(s.dir, ".create-")
 		if err != nil {
