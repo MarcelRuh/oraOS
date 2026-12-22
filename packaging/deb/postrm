@@ -22,6 +22,9 @@ remove | purge)
 				-e '\|^[[:space:]]*include[[:space:]]*=[[:space:]]*/etc/samba/oraos-shares.conf|d' \
 				/etc/samba/smb.conf || true
 		fi
+		if [ -d /var/lib/oraos-vms ]; then
+			echo "oraos: Die virtuellen Maschinen unter /var/lib/oraos-vms bleiben erhalten." >&2
+		fi
 		if [ -d /var/lib/oraos ]; then
 			echo "oraos: Die Verwaltungsdaten unter /var/lib/oraos bleiben erhalten." >&2
 		fi

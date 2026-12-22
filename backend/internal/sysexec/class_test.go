@@ -333,3 +333,24 @@ func TestSmbCloseShareNames(t *testing.T) {
 		}
 	}
 }
+
+func TestVMCommands(t *testing.T) {
+	const id = "0123456789abcdef"
+	for _, bad := range []string{"", "*", id + ".service", id + "\n", "../" + id, "--help"} {
+		if _, err := VMCommand(bad, "start"); err == nil {
+			t.Errorf("Start mit %q", bad)
+		}
+		if _, err := VMStatus(id, bad); err == nil {
+			t.Errorf("Status mit %q", bad)
+		}
+	}
+	if _, err := VMCommand(id, "restart"); err == nil {
+		t.Error("Neustart ohne Bestätigung")
+	}
+	if _, err := VMStatus(); err == nil {
+		t.Error("Leere Abfrage")
+	}
+	if must(VMStatus(id))(t).Class() != ReadOnly || must(VMCommand(id, "start"))(t).Class() != Change || must(VMCommand(id, "stop"))(t).Class() != Destroy {
+		t.Fatal("VM-Befehl falsch eingestuft")
+	}
+}

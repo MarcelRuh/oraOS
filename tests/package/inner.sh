@@ -15,9 +15,19 @@ ORAOS_BASE_URL=file:///tmp/oraos ORAOS_NO_ZFS=1 bash install.sh
 
 step "Paket und Abhängigkeiten"
 dpkg-query -W -f='${Status}\n' oraos | grep -q 'install ok installed' || fail "oraos nicht installiert"
-for p in samba avahi-daemon smartmontools unattended-upgrades docker.io docker-cli docker-compose libnss-mdns; do
+for p in qemu-system-x86 ovmf swtpm login samba avahi-daemon smartmontools unattended-upgrades docker.io docker-cli docker-compose libnss-mdns; do
 	dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || fail "$p fehlt"
 done
+test -f /usr/lib/systemd/system/oraos-vm@.service || fail "VM-Dienst fehlt"
+test -x /usr/lib/oraos/oraos-vm || fail "VM-Starter fehlt"
+test -s /usr/share/OVMF/OVMF_CODE_4M.ms.fd || fail "Secure-Boot-Firmware fehlt"
+test -s /usr/share/OVMF/OVMF_VARS_4M.ms.fd || fail "UEFI-Vorlage fehlt"
+test -x /usr/bin/login || fail "Linux-Anmeldung fehlt"
+test -s /usr/lib/systemd/system/oraos-terminal@.service || fail "Terminaldienst fehlt"
+systemctl is-enabled oraos-terminal.socket || fail "Terminal-Socket nicht aktiviert"
+/usr/bin/swtpm socket --print-capabilities | grep -q 'nvram-backend-file' || fail "TPM-Speicher nicht unterstützt"
+/usr/bin/qemu-system-x86_64 --version
+getent group kvm >/dev/null || fail "Gruppe kvm fehlt"
 /usr/sbin/orad -version
 docker compose version
 test -x /usr/lib/oraos/oraos-update || fail "oraos-update fehlt"

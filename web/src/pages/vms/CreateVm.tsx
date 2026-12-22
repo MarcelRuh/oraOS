@@ -1,0 +1,316 @@
+// Neue virtuelle Maschine: Vorlage, Name, ISO-Datei, CPUs, RAM und Platte. Das Anlegen
+// kopiert die ISO und kann dauern; die Anfrage gehört deshalb der Seite, und
+// dieser Dialog lässt sich währenddessen schließen.
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { usePrefs } from '../../lib/prefs'
+import { bytes } from '../../lib/format'
+import { baseName, parentOf } from '../../lib/fileRoots'
+import { Link } from '../../lib/router'
+import { Alert, Button, cx, ErrorText, Field, Input, Modal, Spinner, TextField } from '../../components/ui'
+import { IsoPicker } from './IsoPicker'
+import {
+  blocked,
+  FIELD_ORDER,
+  initialForm,
+  MAX_DISK,
+  memory,
+  needed,
+  sizeFields,
+  suggestion,
+  TEMPLATE_ORDER,
+  TEMPLATES,
+  templateName,
+  toDraft,
+  validate,
+  type FormField,
+  type VmDraft,
+  type VmList,
+  type VmTemplate,
+} from './types'
+
+const fieldId = (f: FormField) => `vm-${f}`
+const RAM_STEPS = [1024, 2048, 4096, 8192, 16384]
+
+export function CreateVm({
+  open,
+  list,
+  creating,
+  error,
+  onSubmit,
+  onClose,
+}: {
+  open: boolean
+  list: VmList
+  creating: boolean
+  error: string
+  onSubmit: (d: VmDraft) => void
+  onClose: () => void
+}) {
+  const { t, lang } = usePrefs()
+  const [form, setForm] = useState(() => initialForm(list))
+  const [iso, setIso] = useState({ path: '', size: 0 }) // Größe ist nur nach der Auswahl bekannt
+  const [picking, setPicking] = useState(false)
+  const [checked, setChecked] = useState(false) // Fehler erst nach dem ersten Absenden zeigen
+  const formRef = useRef<HTMLFormElement>(null)
+  const progress = useRef<HTMLDivElement>(null)
+
+  // Fortschritt und Fehler stehen unten im Dialog – beim Wechsel ins Bild holen
+  useEffect(() => {
+    if (creating || error) progress.current?.scrollIntoView({ block: 'nearest' })
+  }, [creating, error])
+
+  const isoSize = iso.path === form.iso.trim() ? iso.size : 0
+  const found = validate(form, list, isoSize, t, lang)
+  const errors = checked ? found : {}
+  const draft = toDraft(form)
+  const { min } = TEMPLATES[form.template]
+  const set = (f: FormField, v: string) => setForm((p) => ({ ...p, [f]: v }))
+  // Name und ISO bleiben beim Wechsel der Vorlage stehen, die Ausstattung nicht
+  const choose = (v: VmTemplate) => setForm((p) => ({ ...p, template: v, ...sizeFields(suggestion(v, list)) }))
+  const field = (f: FormField) => ({
+    id: fieldId(f),
+    value: form[f],
+    error: errors[f],
+    disabled: creating,
+    onChange: (e: { target: { value: string } }) => set(f, e.target.value),
+  })
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (creating) return
+    setChecked(true)
+    const first = FIELD_ORDER.find((f) => found[f])
+    if (first) {
+      formRef.current?.querySelector<HTMLElement>('#' + fieldId(first))?.focus()
+      return
+    }
+    progress.current?.focus() // der gedrückte Knopf verschwindet gleich
+    onSubmit(draft)
+  }
+
+  const isoHelp = errors.iso ? `${fieldId('iso')}-error` : `${fieldId('iso')}-hint`
+
+  return (
+    <>
+      <Modal
+        open={open}
+        onClose={onClose}
+        wide
+        title={t('Neue virtuelle Maschine', 'New virtual machine')}
+        footer={
+          creating ? (
+            // Der zweite Klick eines Doppelklicks auf „Erstellen“ landet hier – nicht werten
+            <Button onClick={(e) => e.detail < 2 && onClose()} className="grow select-none sm:grow-0">
+              {t('Im Hintergrund weiter', 'Continue in background')}
+            </Button>
+          ) : (
+            <>
+              <Button onClick={onClose} className="grow sm:grow-0">
+                {t('Abbrechen', 'Cancel')}
+              </Button>
+              <Button type="submit" form="vm-create" variant="primary" icon="plus" className="grow sm:grow-0">
+                {t('Erstellen', 'Create')}
+              </Button>
+            </>
+          )
+        }
+      >
+        <form id="vm-create" ref={formRef} noValidate onSubmit={submit} className="space-y-4">
+          <fieldset disabled={creating}>
+            <legend className="mb-1.5 text-sm font-medium">{t('Vorlage', 'Template')}</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {TEMPLATE_ORDER.map((v) => {
+                const on = form.template === v
+                const reason = blocked(v, list, t, lang)
+                const s = suggestion(v, list)
+                return (
+                  <label
+                    key={v}
+                    className={cx(
+                      'flex min-h-11 items-start gap-3 rounded-xl p-3 ring-1 transition-colors',
+                      reason && !on ? 'cursor-not-allowed ring-stone-200 dark:ring-stone-800' : 'cursor-pointer',
+                      on ? 'bg-brand-50 ring-2 ring-brand-500 dark:bg-brand-950/40' : !reason && 'ring-stone-200 hover:bg-stone-50 dark:ring-stone-800 dark:hover:bg-stone-800/50',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="vm-template"
+                      value={v}
+                      className="mt-0.5 size-4 shrink-0 accent-brand-600"
+                      checked={on}
+                      disabled={Boolean(reason) && !on}
+                      onChange={() => choose(v)}
+                      data-autofocus={on ? '' : undefined}
+                    />
+                    <span className="min-w-0 space-y-0.5">
+                      <span className={cx('block text-sm font-semibold', reason && !on && 'opacity-60')}>{templateName(v, t)}</span>
+                      <span className="block text-xs leading-relaxed text-stone-600 dark:text-stone-400">
+                        {reason ||
+                          (v === 'custom'
+                            ? t('Für andere Systeme, alles frei wählbar', 'For other systems, everything is up to you')
+                            : t(`Vorschlag: ${s.cpus} CPU, ${memory(s.memoryMiB, lang)} RAM, ${s.diskGiB} GiB Platte`, `Suggested: ${s.cpus} CPU, ${memory(s.memoryMiB, lang)} memory, ${s.diskGiB} GiB disk`))}
+                      </span>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+          <TextField label={t('Name', 'Name')} maxLength={40} autoComplete="off" spellCheck={false} required {...field('name')} />
+          <Field
+            label={t('ISO-Datei des Betriebssystems', 'Operating system ISO file')}
+            htmlFor={fieldId('iso')}
+            error={errors.iso}
+            hint={
+              isoSize > 0
+                ? t(`${bytes(isoSize, lang)} · wird für die VM kopiert`, `${bytes(isoSize, lang)} · will be copied for the VM`)
+                : t('Beim Erstellen wird eine eigene Kopie angelegt (bis 16 GiB).', 'A private copy is made when creating the VM (up to 16 GiB).')
+            }
+          >
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id={fieldId('iso')}
+                value={form.iso}
+                onChange={(e) => set('iso', e.target.value)}
+                disabled={creating}
+                required
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder="/DATA/…/system.iso"
+                aria-describedby={isoHelp}
+                aria-invalid={errors.iso ? true : undefined}
+                className="min-w-0 flex-1"
+              />
+              <Button icon="folder" disabled={creating} onClick={() => setPicking(true)} className="shrink-0">
+                {t('Durchsuchen', 'Browse')}
+              </Button>
+            </div>
+          </Field>
+          <p className="text-xs text-stone-600 dark:text-stone-400">
+            {t('Noch keine ISO auf dem Gerät?', 'No ISO on the device yet?')}{' '}
+            <Link to="/files" className="font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300">
+              {t('In „Dateien“ hochladen', 'Upload it in “Files”')}
+            </Link>
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label={t('CPU-Kerne', 'CPU cores')}
+              type="number"
+              inputMode="numeric"
+              min={min.cpus}
+              max={list.maxCpus}
+              required
+              hint={t(`${min.cpus} bis ${list.maxCpus}`, `${min.cpus} to ${list.maxCpus}`)}
+              {...field('cpus')}
+            />
+            <TextField
+              label={t('Systemplatte (GiB)', 'System disk (GiB)')}
+              type="number"
+              inputMode="numeric"
+              min={min.diskGiB}
+              max={MAX_DISK}
+              required
+              hint={t(
+                `${min.diskGiB > 1 ? `Mindestens ${min.diskGiB} · ` : ''}Wird sofort reserviert · ${bytes(list.freeBytes, lang)} frei`,
+                `${min.diskGiB > 1 ? `At least ${min.diskGiB} · ` : ''}Reserved immediately · ${bytes(list.freeBytes, lang)} free`,
+              )}
+              {...field('diskGiB')}
+            />
+          </div>
+          <div className="space-y-2">
+            <TextField
+              label={t('Arbeitsspeicher (MiB)', 'Memory (MiB)')}
+              type="number"
+              inputMode="numeric"
+              min={min.memoryMiB}
+              max={list.maxMemoryMiB}
+              step={256}
+              required
+              hint={t(
+                `${draft.memoryMiB ? memory(draft.memoryMiB, lang) + ' · ' : ''}${min.memoryMiB} bis ${list.maxMemoryMiB} MiB`,
+                `${draft.memoryMiB ? memory(draft.memoryMiB, lang) + ' · ' : ''}${min.memoryMiB} to ${list.maxMemoryMiB} MiB`,
+              )}
+              {...field('memoryMiB')}
+            />
+            <div role="group" aria-label={t('Arbeitsspeicher schnell wählen', 'Quick memory choice')} className="flex flex-wrap gap-2">
+              {RAM_STEPS.filter((m) => m >= min.memoryMiB && m <= list.maxMemoryMiB).map((m) => (
+                <Button key={m} size="sm" disabled={creating} aria-pressed={draft.memoryMiB === m} onClick={() => set('memoryMiB', String(m))} className="aria-pressed:ring-2 aria-pressed:ring-brand-500">
+                  {memory(m, lang)}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </form>
+        {!found.diskGiB && (
+          <p className="text-sm text-stone-600 dark:text-stone-400">
+            {t(
+              `Platzbedarf auf der Systemplatte: ${bytes(needed(draft.diskGiB, isoSize), lang)} einschließlich 2 GiB Reserve${isoSize ? '' : ', dazu die ISO-Kopie'}.`,
+              `Space needed on the system disk: ${bytes(needed(draft.diskGiB, isoSize), lang)} including a 2 GiB reserve${isoSize ? '' : ', plus the ISO copy'}.`,
+            )}
+          </p>
+        )}
+        <TemplateInfo template={form.template} />
+        <div ref={progress} tabIndex={-1} className="outline-none">
+          {creating && (
+            <div role="status" className="flex items-start gap-3 rounded-md p-4 text-sm ring-1 ring-ora-purple/30">
+              <Spinner className="mt-0.5 size-5 shrink-0" />
+              <div>
+                <p className="font-semibold">{t(`„${draft.name}“ wird erstellt …`, `Creating “${draft.name}” …`)}</p>
+                <p className="mt-1">
+                  {t(
+                    'ISO wird kopiert und Speicherplatz reserviert. Das kann einige Minuten dauern. Bitte diesen Browser-Tab geöffnet lassen.',
+                    'Copying the ISO and reserving space. This may take a few minutes. Please keep this browser tab open.',
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+          {!creating && <ErrorText error={error} />}
+        </div>
+      </Modal>
+      {open && picking && (
+        <IsoPicker
+          start={form.iso.startsWith('/') && baseName(form.iso) ? parentOf(form.iso) : ''}
+          onClose={() => setPicking(false)}
+          onPick={(path, size) => {
+            setIso({ path, size })
+            set('iso', path)
+            setPicking(false)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+// TemplateInfo sagt, welche ISO passt und was die Vorlage nicht abnimmt.
+function TemplateInfo({ template }: { template: VmTemplate }) {
+  const { t } = usePrefs()
+  if (template === 'debian13')
+    return (
+      <Alert tone="info" title={t('Debian 13 selbst installieren', 'Installing Debian 13')}>
+        {t(
+          'Gebraucht wird eine ISO von Debian 13 für 64-Bit-PCs (amd64). Die Vorlage installiert nichts: Nach dem Start läuft das Debian-Setup in der Konsole der VM. Die VM startet über BIOS, Platte und Netzwerk laufen über VirtIO; die Treiber bringt Debian mit.',
+          'You need a Debian 13 ISO for 64-bit PCs (amd64). The template does not install anything: after starting, run the Debian setup in the VM console. The VM boots through BIOS, disk and network use VirtIO; Debian includes the drivers.',
+        )}
+      </Alert>
+    )
+  if (template === 'windows11')
+    return (
+      <Alert tone="info" title={t('Windows 11 selbst installieren', 'Installing Windows 11')}>
+        {t(
+          'Gebraucht wird eine ISO von Windows 11 für 64-Bit-PCs (x64) und eine eigene Lizenz. Die Vorlage installiert nichts: Nach dem Start läuft das Windows-Setup in der Konsole der VM. Die VM hat UEFI mit Secure Boot, TPM 2.0, eine SATA-Platte und eine Intel-Netzwerkkarte (e1000e). Ob Windows den Prozessor dieses Geräts akzeptiert und alle Treiber mitbringt, ist nicht garantiert.',
+          'You need a Windows 11 ISO for 64-bit PCs (x64) and your own licence. The template does not install anything: after starting, run the Windows setup in the VM console. The VM has UEFI with Secure Boot, TPM 2.0, a SATA disk and an Intel network card (e1000e). There is no guarantee that Windows accepts this device’s processor or includes all drivers.',
+        )}
+      </Alert>
+    )
+  return (
+    <Alert tone="info" title={t('Passende Betriebssysteme', 'Suitable operating systems')}>
+      {t(
+        'Geeignet sind 64-Bit-Systeme für PCs, die klassisch über BIOS starten. Platte und Netzwerk laufen über VirtIO: Linux und BSD bringen die Treiber mit, bei Windows müssen sie bereits in der ISO enthalten sein.',
+        'Use 64-bit PC systems that boot through a classic BIOS. Disk and network use VirtIO: Linux and BSD include the drivers, for Windows they must already be part of the ISO.',
+      )}
+    </Alert>
+  )
+}

@@ -59,6 +59,10 @@ avahi-daemon
 libnss-mdns
 samba
 smartmontools
+qemu-system-x86
+ovmf
+swtpm
+login
 unattended-upgrades
 
 # ZFS (Modul wird beim Bauen für den ISO-Kernel übersetzt)

@@ -156,6 +156,14 @@ func TestPower(t *testing.T) {
 	if err := s.Power(ctx, admin, "halt"); status(err) != 400 {
 		t.Fatalf("halt: %v", err)
 	}
+	blocked := errors.New("VM läuft")
+	s.BeforePower = func(context.Context) error { return blocked }
+	for _, action := range []string{"poweroff", "reboot"} {
+		if err := s.Power(ctx, admin, action); !errors.Is(err, blocked) {
+			t.Fatalf("%s trotz laufender VM: %v", action, err)
+		}
+	}
+	s.BeforePower = nil
 	if err := s.Power(ctx, admin, "reboot"); err != nil {
 		t.Fatal(err)
 	}

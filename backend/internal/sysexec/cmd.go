@@ -48,6 +48,9 @@ const (
 	Timedatectl Program = "timedatectl"
 	Docker      Program = "docker"
 
+	// Nur im separaten Terminaldienst, kein Cmd für die Verwaltungs-API.
+	terminalLogin Program = "login"
+
 	// Nur für den Installer (orad installer, Live-System).
 	Sgdisk     Program = "sgdisk"
 	MkfsFat    Program = "mkfs.fat"
@@ -76,6 +79,8 @@ var programs = map[Program]string{
 	Hostnamectl: "/usr/bin/hostnamectl",
 	Timedatectl: "/usr/bin/timedatectl",
 	Docker:      "/usr/bin/docker",
+
+	terminalLogin: "/usr/bin/login",
 
 	Sgdisk:     "/usr/sbin/sgdisk",
 	MkfsFat:    "/usr/sbin/mkfs.fat",

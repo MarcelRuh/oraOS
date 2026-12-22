@@ -52,7 +52,8 @@ type Service struct {
 	// kann (nil = Port).
 	PortFunc func() int
 	// PowerDelay ist die Wartezeit vor Neustart/Ausschalten (Antwort soll noch ankommen).
-	PowerDelay time.Duration
+	PowerDelay  time.Duration
+	BeforePower func(context.Context) error // laufende Gäste vor dem Ausschalten schützen
 
 	nowFn func() time.Time
 
@@ -437,6 +438,11 @@ func (s *Service) Power(ctx context.Context, a plans.Actor, action string) error
 	c, err := sysexec.SystemctlPower(action)
 	if err != nil {
 		return svc.Bad("invalid_action", "Unbekannte Aktion.")
+	}
+	if s.BeforePower != nil {
+		if err := s.BeforePower(ctx); err != nil {
+			return err
+		}
 	}
 	_ = svc.Audit(ctx, s.Store, s.log(), a, "system."+action, "requested", nil)
 	s.log().Warn("Energieaktion angefordert", "action", action, "user", a.UserName)

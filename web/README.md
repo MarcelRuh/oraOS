@@ -11,8 +11,8 @@ React + TypeScript + Vite + Tailwind. Wird mit `make web` gebaut und per
 | `npm run gen:api` | API-Typen (`src/api/schema.d.ts`) aus `backend/api/openapi.yaml` erzeugen |
 
 Seiten (`src/pages/`): Willkommen/Einrichtung, Anmeldung, Übersicht, Platten,
-Speicher, Freigaben, Konten, Apps, Benachrichtigungen, System (Update,
-Sicherung) und das eigene Konto.
+Speicher, Freigaben, Konten, Apps, Virtuelle Maschinen, Terminal,
+Benachrichtigungen, System (Update, Sicherung) und das eigene Konto.
 
 Grundsätze:
 - Texte auf Deutsch und Englisch, ohne Fachbegriffe (höchstens klein darunter).

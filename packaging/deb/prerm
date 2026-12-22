@@ -7,8 +7,14 @@ set -e
 case "$1" in
 remove | deconfigure)
 	if [ -d /run/systemd/system ]; then
+		if [ -n "$(systemctl list-units --plain --no-legend --state=active,activating,deactivating 'oraos-vm@*.service')" ]; then
+			echo "oraos: Fahre vor dem Entfernen die virtuellen Maschinen herunter." >&2
+			exit 1
+		fi
 		systemctl stop orad.service || true
+		systemctl stop oraos-terminal.socket || true
 	fi
+	systemctl disable oraos-terminal.socket >/dev/null 2>&1 || true
 	systemctl disable orad.service >/dev/null 2>&1 || true
 	;;
 upgrade | failed-upgrade) ;;

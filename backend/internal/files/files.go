@@ -517,7 +517,8 @@ func (s *Service) Open(ctx context.Context, p string) (*os.File, fs.FileInfo, er
 		return nil, nil, mapErr(err)
 	}
 	defer root.Close()
-	f, err := root.Open(rel)
+	// Eine Pipe im Dateiordner darf das Öffnen (z. B. als ISO) nicht blockieren.
+	f, err := root.OpenFile(rel, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, mapErr(err)
 	}

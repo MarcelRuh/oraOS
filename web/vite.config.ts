@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -8,8 +8,29 @@ import tailwindcss from '@tailwindcss/vite'
 // CSRF-Prüfung (gleicher Ursprung) greift.
 const target = process.env.ORAOS_API ?? 'http://127.0.0.1:8080'
 
+// xterm setzt Farben einzelner Zeichen über das style-Attribut; das sperrt die
+// CSP (style-src 'self'). Dieselbe Angabe über element.style ist erlaubt. Passt
+// die Stelle nach einem Update nicht mehr, bricht der Build ab.
+function xtermCsp(): Plugin {
+  const attr = /(\w+)\.setAttribute\("style",`\$\{\1\.getAttribute\("style"\)\|\|""\}\$\{(\w+)\};`\)/g
+  let done = false
+  return {
+    name: 'xterm-csp',
+    apply: 'build',
+    transform(code, id) {
+      if (!id.includes('/@xterm/xterm/lib/')) return
+      if (code.match(attr)?.length !== 1) this.error('xterm-csp: Stelle mit setAttribute("style") nicht gefunden')
+      done = true
+      return { code: code.replace(attr, '$1.style.cssText+=`${$2};`'), map: null }
+    },
+    buildEnd(error) {
+      if (!error && !done) this.error('xterm-csp: xterm wurde nicht angepasst')
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), xtermCsp()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

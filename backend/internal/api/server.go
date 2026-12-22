@@ -33,6 +33,7 @@ import (
 	"oraos/internal/sysexec"
 	"oraos/internal/system"
 	"oraos/internal/version"
+	"oraos/internal/vms"
 	"oraos/internal/webport"
 )
 
@@ -61,7 +62,9 @@ type Deps struct {
 	// Apps: App-Store (Katalog, Installation, Start/Stopp, Updates).
 	Apps *apps.Service
 	// Files: Dateien-Modul (Ordner durchsuchen, hoch- und herunterladen).
-	Files *files.Service
+	Files          *files.Service
+	VMs            *vms.Service
+	TerminalSocket string // leer im Entwicklungsmodus
 	// System: Geräteangaben und Einstellungen; Sampler: Auslastung;
 	// Updater: neue Versionen; Backups: Sicherung der Einstellungen.
 	System  *system.Service
@@ -237,6 +240,13 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/apps/{id}/config", s.admin(s.handleAppConfig))
 	s.handle("PUT /api/v1/apps/{id}/compose", s.admin(s.limited(s.execLimit, s.handleEditCompose)))
 	s.handle("PUT /api/v1/apps/{id}/settings", s.admin(s.limited(s.execLimit, s.handleEditSettings)))
+	s.handle("GET /api/v1/terminal/status", s.admin(s.handleTerminalStatus))
+	s.handle("GET /api/v1/terminal", s.admin(s.limited(s.execLimit, s.handleTerminal)))
+	s.handle("GET /api/v1/vms", s.admin(s.handleVMs))
+	s.handle("POST /api/v1/vms", s.admin(s.limited(s.execLimit, s.handleVMCreate)))
+	s.handle("POST /api/v1/vms/{id}/preview", s.admin(s.limited(s.planLimit, s.handleVMPreview)))
+	s.handle("POST /api/v1/vms/{id}/action", s.admin(s.limited(s.execLimit, s.handleVMAction)))
+	s.handle("GET /api/v1/vms/{id}/console", s.admin(s.limited(s.planLimit, s.handleVMConsole)))
 	s.handle("GET /api/v1/files/roots", s.admin(s.handleFileRoots))
 	s.handle("POST /api/v1/files/favorites", s.admin(s.handleFileFavorite(true)))
 	s.handle("POST /api/v1/files/favorites/remove", s.admin(s.handleFileFavorite(false)))

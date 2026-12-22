@@ -25,6 +25,9 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Syncthing, die *arr-Familie, qBittorrent, Gitea, Uptime Kuma, Stirling-PDF,
   Nginx Proxy Manager, frp (Server und Client), Outline, Penpot, Vikunja und
   viele mehr.
+- **Terminal** – mit einem Linux-Konto am Server im Browser anmelden.
+- **Virtuelle Maschinen** – x86-64-Gäste von einer ISO installieren und
+  im Browser bedienen. QEMU nutzt KVM, wenn es verfügbar ist.
 - **Benachrichtigungen** – E-Mail, ntfy oder Telegram, z. B. wenn eine Platte
   ausfällt oder der Speicher voll wird.
 - **Updates & Sicherung** – oraOS-Updates per Knopf (mit Prüfsumme),
@@ -40,6 +43,44 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   oder Skripte von fremden Servern.
 
 Wie das alles gebaut ist, steht in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Serverterminal öffnen
+
+Öffne als Verwalter über HTTPS **Terminal → Verbinden** und melde dich
+mit deinem Linux-Konto an. Bei einer ISO-Installation kannst du das
+Konsolenkonto aus dem Installer verwenden. Die Webrolle allein verleiht
+keine Linux-Rechte. Befehle laufen direkt auf dem Server. Die Vorschau und
+Bestätigung der Weboberfläche greifen bei Terminalbefehlen nicht.
+
+Beende deine Sitzung mit `exit` oder **Trennen**. Nach 15 Minuten ohne
+Eingabe trennt oraOS die Verbindung auch bei laufender Ausgabe.
+
+## Eine virtuelle Maschine einrichten
+
+1. Lade unter **Dateien** eine bootfähige x86-64-ISO aus vertrauenswürdiger
+   Quelle hoch. Die Vorlagen enthalten kein Betriebssystem.
+2. Öffne als Verwalter **Virtuelle Maschinen**. Wähle Vorlage, ISO, Namen,
+   CPU-Kerne, Arbeitsspeicher und Plattengröße. Die virtuelle Platte wird auf
+   der Systemplatte vollständig reserviert. Dazu kommen eine private ISO-Kopie
+   (bis 16 GiB) und mindestens 2 GiB freier Platz für oraOS.
+3. Starte die VM und öffne die Konsole. Installiere auf der virtuellen
+   Platte. Der Gast kann über NAT ins Netz. Es gibt keine Portweiterleitung.
+4. Fahre den Gast nach der Installation herunter. Wirf die ISO aus und starte
+   von der virtuellen Platte. Das Original bleibt in **Dateien**.
+
+**Debian 13** nutzt BIOS und VirtIO wie die freie Konfiguration.
+**Windows 11** nutzt UEFI mit Secure Boot, TPM 2.0, SATA und eine emulierte
+Intel-Netzwerkkarte. Wähle mindestens 2 Kerne, 4096 MiB RAM und 64 GiB
+Platz für die Platte. Beachte die [Anforderungen von Microsoft](https://www.microsoft.com/de-de/windows/windows-11-specifications)
+an Prozessor und Geräte. Sichere bei BitLocker den Wiederherstellungsschlüssel
+außerhalb der VM. Das Löschen der VM entfernt auch ihren TPM-Speicher.
+
+Ohne KVM läuft die VM in langsamer Software-Emulation. Die VM läuft auch bei
+geschlossener Browserkonsole weiter. Fahre Gäste vor einem Neustart oder dem
+Ausschalten des Servers herunter. Reagiert ein Gast nicht auf das ACPI-Signal,
+fahre ihn in seiner Konsole herunter. Sofortiges Ausschalten kann Daten kosten.
+Nach dem Einschalten des Servers startest du Gäste von Hand. Sichere die Daten
+im Gast separat. Die oraOS-Einstellungssicherung enthält keine VM-Platten.
 
 ## Installation
 

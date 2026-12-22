@@ -1,0 +1,11 @@
+#!/bin/sh
+# Von systemd im privaten Namensraum der VM gestartet. Argumente kommen
+# ausschließlich aus der Unit und der von orad erzeugten Hardwaredatei.
+set -eu
+
+if [ "$PROFILE" = windows11 ]; then
+	/usr/bin/swtpm socket --tpm2 --terminate --daemon \
+		--tpmstate "backend-uri=file://$RUNTIME_DIRECTORY/tpm.bin" \
+		--ctrl "type=unixio,path=$RUNTIME_DIRECTORY/tpm.sock"
+fi
+exec /usr/bin/qemu-system-x86_64 "$@"

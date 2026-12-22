@@ -1,0 +1,51 @@
+[Unit]
+Description=oraOS – Virtuelle Maschine %i
+After=network.target
+RequiresMountsFor=/var/lib/oraos-vms/%i
+
+[Service]
+Type=exec
+# Fester Pfad für die RAM-Bilanz aller gestarteten Gäste.
+Slice=system.slice
+MemoryAccounting=yes
+# Lokale Dienste des Hosts nicht über die NAT-Adresse anbieten.
+# Die beiden Stub-Adressen von systemd-resolved für DNS ausnehmen.
+IPAddressDeny=localhost
+IPAddressAllow=127.0.0.53 127.0.0.54
+# Nur die Dateien dieser VM im privaten Mount-Namensraum sichtbar machen.
+BindPaths=/var/lib/oraos-vms/%i/disk.raw:/run/oraos-vm-%i/disk.raw
+BindPaths=-/var/lib/oraos-vms/%i/uefi.fd:/run/oraos-vm-%i/uefi.fd
+BindPaths=-/var/lib/oraos-vms/%i/tpm.bin:/run/oraos-vm-%i/tpm.bin
+BindReadOnlyPaths=-/var/lib/oraos-vms/%i/boot.iso:/run/oraos-vm-%i/boot.iso
+EnvironmentFile=/var/lib/oraos-vms/%i/hardware
+DynamicUser=yes
+# Der führende Unterstrich ist für oraOS-Benutzerkonten ausgeschlossen.
+User=_ovm%i
+SupplementaryGroups=kvm
+RuntimeDirectory=oraos-vm-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/lib/oraos/oraos-vm \
+    -nodefaults -no-user-config -display none -vga std -usb -device usb-tablet \
+    -accel ${ACCEL} -cpu ${CPU} -smp sockets=1,cores=${CORES},threads=1 -m ${RAM} \
+    $MACHINE -drive file=/run/oraos-vm-%i/disk.raw,if=${DRIVE},format=raw \
+    $CDROM -nic user,model=${NIC},mac=${MAC} \
+    -vnc unix:/run/oraos-vm-%i/vnc -qmp unix:/run/oraos-vm-%i/qmp,server=on,wait=off \
+    -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny
+Restart=no
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+LimitCORE=0
+TasksMax=256

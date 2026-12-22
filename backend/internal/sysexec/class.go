@@ -107,6 +107,10 @@ func classify(p Program, args []string) Class {
 			unit := args[len(args)-1]
 			plain := len(args) == 2
 			noBlock := len(args) == 3 && first == "start" && args[1] == "--no-block"
+			// Sofortiges Abschalten einer VM bleibt Destroy (bestätigter Plan).
+			if plain && first == "start" && vmUnit.MatchString(unit) {
+				return Change
+			}
 			if (plain || noBlock) && AllowedUnit(unit) {
 				return Change
 			}

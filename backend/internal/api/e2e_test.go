@@ -593,6 +593,13 @@ func TestSecurityChecks(t *testing.T) {
 		for _, c := range []struct{ m, p, b string }{
 			{"GET", "/api/v1/disks", ""},
 			{"GET", "/api/v1/audit", ""},
+			{"GET", "/api/v1/terminal", ""},
+			{"GET", "/api/v1/terminal/status", ""},
+			{"GET", "/api/v1/vms", ""},
+			{"GET", "/api/v1/vms/0123456789abcdef/console", ""},
+			{"POST", "/api/v1/vms", "{}"},
+			{"POST", "/api/v1/vms/0123456789abcdef/preview", "{}"},
+			{"POST", "/api/v1/vms/0123456789abcdef/action", "{}"},
 			{"POST", "/api/v1/plans", `{"action":"pool.create","pool":{"name":"gast","disks":[]}}`},
 		} {
 			assertJSONError(t, do(c.m, c.p, c.b), http.StatusForbidden, codeForbidden)

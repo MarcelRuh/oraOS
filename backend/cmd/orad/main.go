@@ -6,6 +6,7 @@
 //	orad            Dienst starten (systemd: orad.service)
 //	orad zevent     ZFS-Ereignis an den laufenden Dienst melden (aus dem zedlet)
 //	orad installer  Installationsmodus (Live-ISO, oraos-installer.service)
+//	orad terminal-login  Linux-Anmeldung am privaten systemd-Socket
 //	orad -version   Version anzeigen
 package main
 
@@ -52,6 +53,7 @@ import (
 	"oraos/internal/system"
 	"oraos/internal/tlsutil"
 	"oraos/internal/version"
+	"oraos/internal/vms"
 	"oraos/internal/webport"
 	"oraos/internal/webui"
 	"oraos/internal/zevent"
@@ -62,6 +64,13 @@ import (
 const SetupCodeFile = "setup-code"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "terminal-login" {
+		if err := sysexec.TerminalLogin(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "zevent" {
 		os.Exit(runZevent())
 	}
@@ -371,30 +380,38 @@ func run(args []string) int {
 		}
 	}()
 
+	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
+	sysSvc.BeforePower = vmSvc.PreparePower
+	var terminalSocket string
+	if !cfg.Dev {
+		terminalSocket = "/run/oraos-terminal.sock"
+	}
 	apiSrv := api.New(api.Deps{
-		Log:        log,
-		Store:      st,
-		Auth:       authMgr,
-		Plans:      planSvc,
-		Disks:      scanner,
-		SMART:      smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel),
-		Run:        runner,
-		Storage:    storageSvc,
-		Accounts:   accountSvc,
-		Shares:     shareSvc,
-		Notify:     notifySvc,
-		Apps:       appsSvc,
-		Files:      filesSvc,
-		System:     sysSvc,
-		Sampler:    sampler,
-		Updater:    updater,
-		AutoUpdate: autoUpdate,
-		Network:    network,
-		Backups:    backups,
-		AppBackups: backupSched,
-		Hub:        hub,
-		Web:        webui.Handler(webui.FS()),
-		Spec:       apispec.Spec,
+		TerminalSocket: terminalSocket,
+		Log:            log,
+		Store:          st,
+		Auth:           authMgr,
+		Plans:          planSvc,
+		Disks:          scanner,
+		SMART:          smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel),
+		Run:            runner,
+		Storage:        storageSvc,
+		Accounts:       accountSvc,
+		Shares:         shareSvc,
+		Notify:         notifySvc,
+		Apps:           appsSvc,
+		Files:          filesSvc,
+		VMs:            vmSvc,
+		System:         sysSvc,
+		Sampler:        sampler,
+		Updater:        updater,
+		AutoUpdate:     autoUpdate,
+		Network:        network,
+		Backups:        backups,
+		AppBackups:     backupSched,
+		Hub:            hub,
+		Web:            webui.Handler(webui.FS()),
+		Spec:           apispec.Spec,
 	})
 	srv := &http.Server{
 		Addr:              cfg.Listen,

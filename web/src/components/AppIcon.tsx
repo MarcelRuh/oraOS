@@ -50,6 +50,19 @@ const glyphs: Partial<Record<IconName, Layer[]>> = {
     ['s', rr(14, 35, 15, 15, 4.5)],
     ['w', rr(35, 35, 15, 15, 4.5)],
   ],
+  // Virtuelle Maschinen: zwei Bildschirme hintereinander, vorn mit Startpfeil
+  vm: [
+    ['t', rr(12, 14, 30, 23, 4.5)],
+    ['w', rr(21, 23, 31, 23, 4.5)],
+    ['d', 'M33 29.5V39.5L41.5 34.5Z'],
+    ['s', rr(29, 49, 15, 3, 1.5)],
+  ],
+  // Terminal: Fenster mit Eingabezeile
+  terminal: [
+    ['w', rr(12, 14, 40, 36, 6)],
+    ['d', 'M20.5 26.6L23.3 23.8L31.5 32L23.3 40.2L20.5 37.4L25.9 32Z'],
+    ['d', rr(33, 36.6, 11, 4, 1.6)],
+  ],
   // Schreibtisch: Haus mit Dach, Schornstein und Tür
   home: [
     ['s', 'M41 17H46V26L41 22Z'],

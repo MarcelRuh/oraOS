@@ -47,6 +47,11 @@ const icons = {
     f: circ(12, 12, 4),
   },
   moon: { d: MOON, f: MOON },
+  // Virtuelle Maschine: Bildschirm im Bildschirm
+  vm: { d: rr(7, 7, 14, 11, 2) + 'M17 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M11 21h6', f: rr(7, 7, 14, 11, 2) },
+  terminal: { d: rr(3, 4, 18, 16, 2.5) + 'm7 9 3 3-3 3M12.5 15H17', f: rr(3, 4, 18, 16, 2.5) },
+  eject: { d: 'M12 5 5 14h14zM5 19h14', f: 'M12 5 5 14h14z' },
+  keyboard: { d: rr(2, 6, 20, 12, 2) + 'M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8', f: rr(2, 6, 20, 12, 2) },
   monitor: { d: rr(3, 4, 18, 12, 2) + 'M8 20.5h8M12 16v4.5', f: rr(3, 4, 18, 12, 2) },
   logout: { d: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9', f: 'M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4z' },
   plus: { d: 'M12 5v14M5 12h14' },

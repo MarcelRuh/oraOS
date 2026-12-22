@@ -350,7 +350,8 @@ func ZpoolCreate(p PoolName, layout Layout, opts PoolOptions) (Cmd, error)
 `orad` muss Pools anlegen, Platten prüfen, Samba-Konten pflegen und Docker
 steuern – das geht nur als **root**. Absicherung:
 
-- **Kein Shell-Zugang über die API**, nur Whitelist (Regel 6).
+- **Keine frei wählbaren Serverbefehle** in der Verwaltungs-API (Regel 6).
+  Das separate Webterminal erfordert eine Linux-Anmeldung, siehe §9.
 - **systemd-Härtung** in `packaging/systemd/orad.service`: nur Optionen, die
   **keinen eigenen Mount-Namensraum** erzeugen – `NoNewPrivileges`,
   `RestrictSUIDSGID`, `RestrictRealtime`, `LockPersonality`,
@@ -549,7 +550,7 @@ Kein Mischbetrieb ZFS/mdadm auf denselben Platten.
 
 ## 9. Freigaben und Benutzer
 
-- **Konten**: Jedes oraOS-Konto ist ein Linux-Konto (ohne Login-Shell,
+- **Konten**: Ein in der Oberfläche neu angelegtes Konto ist ein Linux-Konto (ohne Login-Shell,
   `/usr/sbin/nologin`) plus Samba-Konto (`smbpasswd`/`pdbedit`). Das
   Web-Passwort wird mit Argon2id gespeichert; das Samba-Passwort setzt `orad`
   beim Anlegen/Ändern (Samba braucht seinen eigenen NT-Hash – das ist eine
@@ -568,6 +569,28 @@ Kein Mischbetrieb ZFS/mdadm auf denselben Platten.
 - **Time Machine**: Freigabe mit `vfs objects = catia fruit streams_xattr`,
   `fruit:time machine = yes`, optional Größenlimit; Avahi meldet `_adisk._tcp`.
 - **NFS** (optional, später): `/etc/exports.d/oraos.exports`.
+
+### Webterminal
+
+Nur Verwalter über HTTPS dürfen die Linux-Konsole öffnen. Der WebSocket
+`/api/v1/terminal` prüft Origin und Sitzung. Die Sitzung wird alle zehn
+Sekunden erneut geprüft. Nach 15 Minuten ohne Eingabe wird getrennt.
+Der Browser bestätigt jeden verarbeiteten Ausgabeblock. Bei 16 offenen
+Blöcken (höchstens 512 KiB) pausiert das Lesen am Terminal. Weder diese
+Bestätigungen noch Größenänderungen verlängern die Leerlauffrist.
+Das Audit erfasst Öffnen und Schließen der Verbindung. Die Anmeldung und
+die Rechte im Terminal regelt Linux unabhängig von der Webrolle.
+
+`oraos-terminal.socket` ist ein lokaler Unix-Socket mit Modus 0600 und
+höchstens acht gleichzeitigen Anmeldungen. systemd startet pro Verbindung
+einen separaten `orad terminal-login` außerhalb der Dienstumgebung von orad.
+`sysexec.TerminalLogin` prüft die Gegenstelle und startet ausschließlich
+`/usr/bin/login` ohne Argumente an einem neuen Pseudoterminal. Die
+Masterseite geht per `SCM_RIGHTS` an orad. Das Schließen der Verbindung
+schließt den Master und löst den Terminal-Hangup aus. Es werden weder
+Anmeldedaten noch Konsoleninhalte im oraOS-Audit gespeichert. Die
+Linux-Protokollierung und der Befehlsverlauf des Kontos bleiben unabhängig.
+Im Entwicklungsmodus wird kein Socket konfiguriert.
 
 ---
 
@@ -690,6 +713,45 @@ Docker nicht davon ab, dass der Pool importiert ist, und App-Daten lassen sich
 pro App snapshotten.
 
 ---
+
+### Virtuelle Maschinen
+
+`internal/vms` verwaltet x86-64-Gäste unabhängig von Docker. Nur Verwalter
+dürfen `/api/v1/vms` nutzen. In `-dev` bleibt die Funktion deaktiviert.
+Pro VM liegen Konfiguration, reservierte RAW-Datei und optionale ISO-Kopie
+unter `/var/lib/oraos-vms/<id>` außerhalb von Dateien und Systemsicherung.
+Eine neue VM erscheint erst nach vollständiger Kopie durch atomare Umbenennung.
+
+`oraos-vm@.service` startet QEMU unter einer eigenen dynamischen Kennung.
+systemd bindet Platte und schreibgeschützte ISO in den privaten Mount-Namensraum
+ein. Die Instanzkennung besteht aus 16 zufälligen Hex-Zeichen. Die Startparameter
+enthalten weder den Anzeigenamen noch den ISO-Quellpfad. Die Netzwerkkarte
+nutzt User-Mode-NAT ohne Portweiterleitung. VNC und QMP verwenden Unix-Sockets
+im privaten Laufzeitverzeichnis. Der WebSocket für noVNC verlangt denselben
+Origin und prüft während der Verbindung regelmäßig die Admin-Sitzung.
+
+Ohne Vorlage und mit Debian 13 startet die VM mit BIOS und VirtIO.
+Die Vorlage Windows 11 nutzt Q35, UEFI mit Microsoft-Schlüsseln, SATA,
+e1000e und ein emuliertes TPM 2.0. Der Starter führt swtpm und QEMU im
+selben Dienst aus. UEFI-Variablen und TPM-Zustand gehören zur jeweiligen VM.
+Sie bleiben beim ISO-Auswurf und über den Neustart hinweg erhalten und
+werden mit der VM gelöscht. Das Profil bleibt Teil der Konfiguration.
+
+Maßgeblich ist der aktuelle systemd-Zustand. Bei unbekanntem Zustand bleibt
+jede Aktion gesperrt. `shutdown` sendet ein ACPI-Signal über QMP. Vor `stop`
+oder `delete` erzeugt `/preview` eine fünf Minuten gültige Vorschau, gebunden
+an Sitzung, VM, Aktion und Dienstlauf. Die Ausführung erfordert zusätzlich den
+exakten Namen und verbraucht die Vorschau. Nur ein bestätigter Stopp gibt
+den zugehörigen systemctl-Befehl über `sysexec` frei. Der Dienst protokolliert
+die Aktionen und Zugriffe auf die Konsole im Audit-Log.
+
+Vor dem Start berücksichtigt der Dienst neben dem freien RAM auch noch
+nicht belegte RAM-Zusagen an laufende Gäste. Für die Abrechnung liegt jeder
+Dienst direkt in der system.slice. Ohne lesbare cgroup zählt die volle Zusage.
+Der Ein/Aus-Befehl der Weboberfläche verlangt ausgeschaltete Gäste und
+sperrt neue Starts während des Übergangs. Der systemd-IP-Filter für Loopback
+setzt cgroup-BPF-Unterstützung auf dem Host voraus. Die lokalen DNS-Stubs
+unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
 
 ## 11. Netzwerk, HTTPS, Erreichbarkeit
 

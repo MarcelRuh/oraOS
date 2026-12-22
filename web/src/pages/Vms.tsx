@@ -1,0 +1,364 @@
+// Virtuelle Maschinen: anlegen, starten, bedienen und löschen. Der Dienst meldet
+// den Zustand; die Seite fragt ihn regelmäßig ab, bei Übergängen häufiger.
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { api, enc, errorText } from '../api/client'
+import { useApi, useInterval } from '../lib/useApi'
+import { usePrefs } from '../lib/prefs'
+import { bytes } from '../lib/format'
+import { baseName } from '../lib/fileRoots'
+import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, PageHeader, Spinner } from '../components/ui'
+import { CreateVm } from './vms/CreateVm'
+import { ConfirmVm } from './vms/ConfirmVm'
+import { useVmConfirm, type AskAction } from './vms/useVmConfirm'
+import { VmConsole } from './vms/VmConsole'
+import { ACTION_ICON, inTransit, isOff, memory, stateView, TEMPLATES, templateName, type Vm, type VmDraft, type VmList } from './vms/types'
+
+const FAST = 2000
+const SLOW = 8000
+
+function without<V>(all: Record<string, V>, id: string): Record<string, V> {
+  const rest = { ...all }
+  delete rest[id]
+  return rest
+}
+
+export function VmsPage() {
+  const { t, lang } = usePrefs()
+  const list = useApi<VmList>('/vms')
+  const [pending, setPending] = useState<Record<string, 'start' | 'shutdown'>>({})
+  const [failed, setFailed] = useState<Record<string, string>>({})
+  const [asked, setAsked] = useState<Record<string, true>>({}) // Herunterfahren angefordert
+  const [consoleVm, setConsoleVm] = useState<Vm | null>(null)
+  const [notice, setNotice] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [creating, setCreating] = useState<VmDraft | null>(null)
+  const [createError, setCreateError] = useState('')
+  const [formKey, setFormKey] = useState(0)
+  const locked = useRef(new Set<string>()) // gegen doppeltes Auslösen, auch vor dem nächsten Rendern
+  const refocus = useRef('')
+
+  const data = list.data
+  const items = data?.items ?? []
+  const busy = items.some((v) => inTransit(v.state) || pending[v.id] || (asked[v.id] && v.state === 'running'))
+  useInterval(() => void list.reload(), busy ? FAST : SLOW)
+
+  // Nach einer Aktion verschwindet oft der gedrückte Knopf. Damit die Tastatur
+  // nicht am Seitenanfang landet, bekommt die Karte den Fokus.
+  useEffect(() => {
+    const id = refocus.current
+    if (!id) return
+    refocus.current = ''
+    if (document.activeElement === document.body) document.getElementById('vm-card-' + id)?.focus({ preventScroll: true })
+  }, [data])
+
+  // Tab schließen bricht das Kopieren der ISO ab – vorher nachfragen
+  const copying = creating !== null
+  useEffect(() => {
+    if (!copying) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [copying])
+
+  const done = (vm: Vm, action: AskAction) => {
+    setFailed((f) => without(f, vm.id))
+    setAsked((a) => without(a, vm.id))
+    setNotice(
+      action === 'delete'
+        ? t(`„${vm.name}“ wurde gelöscht.`, `“${vm.name}” was deleted.`)
+        : action === 'stop'
+          ? t(`„${vm.name}“ wurde ausgeschaltet.`, `“${vm.name}” was switched off.`)
+          : t(`Die ISO wurde aus „${vm.name}“ entfernt.`, `The ISO was removed from “${vm.name}”.`),
+    )
+    if (action === 'delete') document.getElementById('vm-new')?.focus()
+    else refocus.current = vm.id
+    void list.reload()
+  }
+  const confirm = useVmConfirm({ onDone: done, onFailed: () => void list.reload() })
+
+  const run = async (vm: Vm, action: 'start' | 'shutdown') => {
+    if (locked.current.has(vm.id)) return
+    locked.current.add(vm.id)
+    setPending((p) => ({ ...p, [vm.id]: action }))
+    setFailed((f) => without(f, vm.id))
+    if (action === 'start') setAsked((a) => without(a, vm.id))
+    try {
+      await api.post(`/vms/${enc(vm.id)}/action`, { action })
+      if (action === 'shutdown') setAsked((a) => ({ ...a, [vm.id]: true }))
+      setNotice(
+        action === 'start' ? t(`„${vm.name}“ wurde gestartet.`, `“${vm.name}” was started.`) : t(`Herunterfahren von „${vm.name}“ angefordert.`, `Shutdown of “${vm.name}” requested.`),
+      )
+    } catch (e) {
+      setFailed((f) => ({ ...f, [vm.id]: errorText(e) }))
+    }
+    refocus.current = vm.id
+    await list.reload()
+    locked.current.delete(vm.id)
+    setPending((p) => without(p, vm.id))
+  }
+
+  const create = async (d: VmDraft) => {
+    if (locked.current.has('new')) return
+    locked.current.add('new')
+    setCreating(d)
+    setCreateError('')
+    try {
+      const vm = await api.post<Vm>('/vms', d)
+      setCreateOpen(false)
+      setFormKey((k) => k + 1)
+      setNotice(t(`„${vm.name}“ wurde erstellt.`, `“${vm.name}” was created.`))
+      refocus.current = vm.id
+    } catch (e) {
+      setCreateError(errorText(e))
+    }
+    locked.current.delete('new')
+    setCreating(null)
+    await list.reload()
+  }
+
+  // Die Konsole gibt den Fokus an ihren Knopf zurück. Ist der weg (VM inzwischen
+  // aus oder gelöscht), übernimmt die Karte bzw. „Neue VM“.
+  const closeConsole = () => {
+    flushSync(() => setConsoleVm(null))
+    setNotice('')
+    void list.reload()
+    if (document.activeElement === document.body) (document.getElementById('vm-card-' + consoleVm?.id) ?? document.getElementById('vm-new'))?.focus()
+  }
+
+  const canCreate = Boolean(data?.available)
+  const shownConsole = consoleVm && (items.find((v) => v.id === consoleVm.id) ?? { ...consoleVm, state: 'stopped' as const })
+
+  return (
+    <div>
+      <PageHeader
+        title={t('Virtuelle Maschinen', 'Virtual machines')}
+        subtitle={t('Eigene Betriebssysteme in abgeschotteten Rechnern auf diesem Gerät.', 'Run separate operating systems in isolated machines on this device.')}
+        actions={
+          <Button id="vm-new" variant="primary" icon="plus" disabled={!canCreate} onClick={() => setCreateOpen(true)}>
+            {t('Neue VM', 'New VM')}
+          </Button>
+        }
+      />
+      <p role="status" className="sr-only">
+        {notice}
+      </p>
+      <div className="space-y-4">
+        {list.error && (
+          <Alert tone={data ? 'warn' : 'crit'} title={data ? t('Die Anzeige ist nicht aktuell', 'The view is out of date') : t('Virtuelle Maschinen konnten nicht geladen werden', 'Virtual machines could not be loaded')}>
+            <p>{list.error}</p>
+            <Button size="sm" icon="refresh" className="mt-3" onClick={() => void list.reload()}>
+              {t('Erneut versuchen', 'Try again')}
+            </Button>
+          </Alert>
+        )}
+        {!data && list.loading && <Loading />}
+        {data && !data.available && (
+          <Alert tone="warn" title={t('Virtuelle Maschinen sind hier nicht verfügbar', 'Virtual machines are not available here')}>
+            <p>{data.reason}</p>
+            <Button size="sm" icon="refresh" className="mt-3" onClick={() => void list.reload()}>
+              {t('Erneut prüfen', 'Check again')}
+            </Button>
+          </Alert>
+        )}
+        {data?.available && !data.kvm && (
+          <Alert tone="warn" title={t('Ohne Hardware-Beschleunigung', 'No hardware acceleration')}>
+            {t(
+              'KVM steht nicht zur Verfügung. VMs laufen in langsamer Software-Emulation. Falls der Prozessor es unterstützt, bitte Intel VT-x oder AMD-V im BIOS einschalten.',
+              'KVM is not available. VMs run in slow software emulation. If the processor supports it, enable Intel VT-x or AMD-V in the BIOS.',
+            )}
+          </Alert>
+        )}
+        {creating && !createOpen && (
+          <Card>
+            <div role="status" className="flex flex-wrap items-center gap-3">
+              <Spinner />
+              <p className="min-w-0 flex-1 font-medium break-words">{t(`„${creating.name}“ wird erstellt …`, `Creating “${creating.name}” …`)}</p>
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                {t('Anzeigen', 'Show')}
+              </Button>
+            </div>
+          </Card>
+        )}
+        {createError && !creating && !createOpen && (
+          <Alert tone="crit" title={t('Die VM wurde nicht erstellt', 'The VM was not created')}>
+            <p>{createError}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                {t('Eingaben prüfen', 'Review entries')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setCreateError('')}>
+                {t('Ausblenden', 'Dismiss')}
+              </Button>
+            </div>
+          </Alert>
+        )}
+        {data?.available && items.length === 0 && !creating && (
+          <Empty icon="vm" title={t('Noch keine virtuelle Maschine', 'No virtual machines yet')}>
+            <p>
+              {t(
+                'Zum Einrichten wird die ISO-Datei eines Betriebssystems gebraucht, zum Beispiel von Debian 13 oder Windows 11.',
+                'You need the ISO file of an operating system, for example Debian 13 or Windows 11.',
+              )}
+            </p>
+          </Empty>
+        )}
+        {items.length > 0 && (
+          <ul className="grid gap-4 lg:grid-cols-2">
+            {items.map((vm) => (
+              <li key={vm.id} id={'vm-card-' + vm.id} tabIndex={-1} aria-label={vm.name} className="min-w-0 rounded-lg">
+                <VmCard
+                  vm={vm}
+                  pending={pending[vm.id]}
+                  error={failed[vm.id] ?? ''}
+                  asked={Boolean(asked[vm.id])}
+                  onRun={(a) => void run(vm, a)}
+                  onAsk={(a) => confirm.ask(vm, a)}
+                  onConsole={() => setConsoleVm(vm)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {data?.available && (
+          <Details summary={t('Gut zu wissen', 'Good to know')}>
+            <div className="space-y-3">
+              <KV
+                items={[
+                  [t('Je VM höchstens', 'Maximum per VM'), t(`${data.maxCpus} CPU-Kerne, ${memory(data.maxMemoryMiB, lang)} RAM`, `${data.maxCpus} CPU cores, ${memory(data.maxMemoryMiB, lang)} memory`)],
+                  [t('Frei auf der Systemplatte', 'Free on the system disk'), bytes(data.freeBytes, lang)],
+                ]}
+              />
+              <ul className="list-disc space-y-1 pl-5 text-stone-600 dark:text-stone-400">
+                <li>{t('VMs erreichen das Netzwerk und das Internet, sind von außen aber nicht erreichbar.', 'VMs can reach the network and the internet but cannot be reached from outside.')}</li>
+                <li>{t('Dateien und Freigaben des Geräts sind in der VM nicht eingebunden.', 'Files and shares of this device are not mounted in the VM.')}</li>
+                <li>{t('Sichere deine Daten in der VM separat. Die oraOS-Sicherung enthält keine VM-Platten.', 'Back up your data inside the VM separately. oraOS backups exclude VM disks.')}</li>
+                <li>{t('Fahre alle VMs vor dem Ausschalten oder Neustart des Servers herunter. Danach startest du sie von Hand.', 'Shut down all VMs before powering off or restarting the server. Start them manually afterwards.')}</li>
+              </ul>
+            </div>
+          </Details>
+        )}
+      </div>
+      {data && canCreate && <CreateVm key={formKey} open={createOpen} list={data} creating={copying} error={createError} onSubmit={(d) => void create(d)} onClose={() => setCreateOpen(false)} />}
+      {confirm.asking && (
+        <ConfirmVm
+          key={confirm.asking.vm.id + confirm.asking.action}
+          asking={confirm.asking}
+          onConfirm={(name) => void confirm.confirm(name)}
+          onRetry={confirm.retry}
+          onClose={confirm.close}
+        />
+      )}
+      {shownConsole && <VmConsole key={shownConsole.id} vm={shownConsole} onClose={closeConsole} />}
+    </div>
+  )
+}
+
+function VmCard({
+  vm,
+  pending,
+  error,
+  asked,
+  onRun,
+  onAsk,
+  onConsole,
+}: {
+  vm: Vm
+  pending?: 'start' | 'shutdown'
+  error: string
+  asked: boolean
+  onRun: (a: 'start' | 'shutdown') => void
+  onAsk: (a: AskAction) => void
+  onConsole: () => void
+}) {
+  const { t, lang } = usePrefs()
+  const view = stateView(vm.state, t)
+  if (vm.state === 'broken') {
+    return (
+      <Card icon="vm" title={vm.id}>
+        <Alert tone="crit" title={view.label}>
+          {t('Prüfe die Datei config.json im VM-Ordner. Die virtuelle Platte bleibt unverändert.', 'Check config.json in the VM directory. The virtual disk is unchanged.')}
+        </Alert>
+      </Card>
+    )
+  }
+  const off = isOff(vm.state)
+  const running = vm.state === 'running'
+  const locked = Boolean(pending)
+  const profile = vm.template && vm.template in TEMPLATES ? vm.template : 'custom'
+  return (
+    <Card
+      icon="vm"
+      title={<span className="min-w-0 break-words">{vm.name}</span>}
+      actions={
+        <Badge tone={view.tone}>
+          {inTransit(vm.state) && <Spinner className="size-3" />}
+          {view.label}
+        </Badge>
+      }
+      className="flex h-full flex-col"
+    >
+      <div className="flex-1 space-y-4">
+        <KV
+          items={[
+            [t('Profil', 'Profile'), `${templateName(profile, t)} · ${TEMPLATES[profile].machine}`],
+            [t('Ausstattung', 'Hardware'), t(`${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} RAM · ${vm.diskGiB} GiB Platte`, `${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} memory · ${vm.diskGiB} GiB disk`)],
+            ['ISO', vm.iso ? <span className="break-all">{baseName(vm.iso)}</span> : t('Keine eingelegt', 'None inserted')],
+          ]}
+        />
+        {vm.iso && (off || running) && (
+          <p className="text-xs leading-relaxed text-stone-600 dark:text-stone-400">
+            {t(
+              'Beim Einschalten startet zuerst die ISO. Nach der Installation die VM herunterfahren und die ISO entfernen.',
+              'The ISO boots first when the VM is switched on. After installing, shut the VM down and remove the ISO.',
+            )}
+          </p>
+        )}
+        {vm.state === 'failed' && !error && (
+          <Alert tone="crit">{t('Die VM ist unerwartet ausgegangen. Sie lässt sich erneut starten.', 'The VM stopped unexpectedly. You can start it again.')}</Alert>
+        )}
+        {vm.state === 'unknown' && (
+          <Alert tone="warn">{t('Der Zustand lässt sich gerade nicht feststellen. Die Anzeige wird laufend aktualisiert.', 'The state cannot be determined right now. The view keeps updating.')}</Alert>
+        )}
+        {asked && (running || vm.state === 'stopping') && (
+          <Alert tone="info">
+            {t('Herunterfahren angefordert. Reagiert das Betriebssystem nicht, hilft „Sofort ausschalten“.', 'Shutdown requested. If the operating system does not respond, use “Switch off immediately”.')}
+          </Alert>
+        )}
+        <ErrorText error={error} />
+      </div>
+      {(off || running) && (
+        <div role="group" aria-label={t(`Aktionen für ${vm.name}`, `Actions for ${vm.name}`)} className="mt-5 flex flex-wrap gap-2">
+          {off && (
+            <>
+              <Button size="sm" variant="primary" icon={ACTION_ICON.start} busy={pending === 'start'} disabled={locked} onClick={() => onRun('start')}>
+                {t('Starten', 'Start')}
+              </Button>
+              {vm.iso && (
+                <Button size="sm" icon={ACTION_ICON.eject} disabled={locked} onClick={() => onAsk('eject')}>
+                  {t('ISO entfernen', 'Remove ISO')}
+                </Button>
+              )}
+              <Button size="sm" icon={ACTION_ICON.delete} disabled={locked} onClick={() => onAsk('delete')}>
+                {t('Löschen', 'Delete')}
+              </Button>
+            </>
+          )}
+          {running && (
+            <>
+              <Button size="sm" variant="primary" icon="monitor" onClick={onConsole}>
+                {t('Konsole', 'Console')}
+              </Button>
+              <Button size="sm" icon={ACTION_ICON.shutdown} busy={pending === 'shutdown'} disabled={locked} onClick={() => onRun('shutdown')}>
+                {t('Herunterfahren', 'Shut down')}
+              </Button>
+              <Button size="sm" icon={ACTION_ICON.stop} disabled={locked} onClick={() => onAsk('stop')}>
+                {t('Sofort ausschalten', 'Switch off immediately')}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
+  )
+}

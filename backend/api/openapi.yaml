@@ -35,6 +35,8 @@ tags:
   - name: apps
   - name: backups
   - name: files
+  - name: vms
+  - name: terminal
 paths:
   /health:
     get:
@@ -1437,6 +1439,134 @@ paths:
           description: OK
           content: { application/json: { schema: { type: object, required: [lines], properties: { lines: { type: array, items: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /terminal/status:
+    get:
+      operationId: terminalStatus
+      tags: [terminal]
+      summary: Lokale Linux-Anmeldung verfügbar (Verwalter)
+      responses:
+        "200":
+          description: Verfügbarkeit des Webterminals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, reason]
+                properties:
+                  available: { type: boolean }
+                  reason: { type: string }
+  /terminal:
+    get:
+      operationId: openTerminal
+      tags: [terminal]
+      summary: Linux-Anmeldung über WSS mit gleicher Herkunft (Verwalter)
+      description: |
+        Binärnachrichten übertragen die Terminalbytes. Nur der Client schickt
+        Textnachrichten für die Größe, z. B. {"cols":80,"rows":24}, und
+        jeweils "ack" nach Verarbeitung jeder binären Ausgabe (maximal
+        16 unbestätigte Blöcke, bis zu 32 KiB pro Block).
+        Nach 15 Minuten ohne Eingabe wird die Verbindung getrennt.
+      responses:
+        "101": { description: WebSocket-Verbindung hergestellt }
+        "403": { description: Ungültige Herkunft, kein TLS oder kein Verwalter }
+        "503": { description: Terminaldienst nicht verfügbar }
+  /vms:
+    get:
+      operationId: listVMs
+      tags: [vms]
+      summary: Virtuelle Maschinen und verfügbare Ressourcen (Verwalter)
+      responses:
+        "200":
+          description: VM-Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, reason, kvm, maxCpus, maxMemoryMiB, freeBytes, items]
+                properties:
+                  available: { type: boolean }
+                  reason: { type: string }
+                  kvm: { type: boolean }
+                  maxCpus: { type: integer }
+                  maxMemoryMiB: { type: integer }
+                  freeBytes: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/VM" }
+    post:
+      operationId: createVM
+      tags: [vms]
+      summary: VM mit privater ISO-Kopie auf der Systemplatte anlegen
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VMConfig" }
+      responses:
+        "201":
+          description: Die VM wurde angelegt und ist ausgeschaltet.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VM" }
+        "409": { description: Name vergeben, Platz fehlt oder Anlage läuft }
+  /vms/{id}/preview:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: previewVM
+      tags: [vms]
+      summary: Sofortiges Ausschalten oder Löschen vorbereiten
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [stop, delete] }
+      responses:
+        "200":
+          description: Vorschau, fünf Minuten gültig, einmal pro Sitzung verwendbar
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, message]
+                properties:
+                  token: { type: string }
+                  message: { type: string }
+  /vms/{id}/action:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: controlVM
+      tags: [vms]
+      summary: Maschine steuern oder private ISO-Kopie entfernen
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [start, shutdown, stop, eject, delete] }
+                token: { type: string, description: Vorschau-Token für stop und delete }
+                confirm: { type: string, description: VM-Name für stop und delete }
+      responses:
+        "204": { description: Aktion ausgeführt oder ACPI-Signal gesendet }
+        "409": { description: Zustand verändert oder Bestätigung ungültig }
+  /vms/{id}/console:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      operationId: consoleVM
+      tags: [vms]
+      summary: VNC über binären WebSocket von derselben Origin (Verwalter)
+      responses:
+        "101": { description: WebSocket-Verbindung hergestellt }
+        "409": { description: Die Maschine läuft nicht }
   /files/roots:
     get:
       tags: [files]
@@ -1714,6 +1844,27 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    VMConfig:
+      type: object
+      required: [name, cpus, memoryMiB, diskGiB, iso]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        template:
+          type: string
+          enum: [custom, debian13, windows11]
+          description: Hardwareprofil zur Installation mit eigener ISO. Ohne Angabe gilt custom.
+        cpus: { type: integer, minimum: 1, maximum: 64 }
+        memoryMiB: { type: integer, minimum: 256 }
+        diskGiB: { type: integer, minimum: 1, maximum: 2048 }
+        iso: { type: string, description: Pfad aus Dateien (nach Auswerfen leer) }
+    VM:
+      allOf:
+        - $ref: "#/components/schemas/VMConfig"
+        - type: object
+          required: [id, state]
+          properties:
+            id: { type: string }
+            state: { type: string, enum: [stopped, running, unknown, starting, stopping, failed, broken] }
     FileRoot:
       type: object
       required: [path, name, kind, totalBytes, availableBytes]

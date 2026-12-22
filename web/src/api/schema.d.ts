@@ -1421,6 +1421,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/terminal/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lokale Linux-Anmeldung verfügbar (Verwalter) */
+        get: operations["terminalStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Linux-Anmeldung über WSS mit gleicher Herkunft (Verwalter)
+         * @description Binärnachrichten übertragen die Terminalbytes. Nur der Client schickt
+         *     Textnachrichten für die Größe, z. B. {"cols":80,"rows":24}, und
+         *     jeweils "ack" nach Verarbeitung jeder binären Ausgabe (maximal
+         *     16 unbestätigte Blöcke, bis zu 32 KiB pro Block).
+         *     Nach 15 Minuten ohne Eingabe wird die Verbindung getrennt.
+         */
+        get: operations["openTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Virtuelle Maschinen und verfügbare Ressourcen (Verwalter) */
+        get: operations["listVMs"];
+        put?: never;
+        /** VM mit privater ISO-Kopie auf der Systemplatte anlegen */
+        post: operations["createVM"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sofortiges Ausschalten oder Löschen vorbereiten */
+        post: operations["previewVM"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{id}/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Maschine steuern oder private ISO-Kopie entfernen */
+        post: operations["controlVM"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{id}/console": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** VNC über binären WebSocket von derselben Origin (Verwalter) */
+        get: operations["consoleVM"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/roots": {
         parameters: {
             query?: never;
@@ -1664,6 +1780,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        VMConfig: {
+            name: string;
+            /**
+             * @description Hardwareprofil zur Installation mit eigener ISO. Ohne Angabe gilt custom.
+             * @enum {string}
+             */
+            template?: "custom" | "debian13" | "windows11";
+            cpus: number;
+            memoryMiB: number;
+            diskGiB: number;
+            /** @description Pfad aus Dateien (nach Auswerfen leer) */
+            iso: string;
+        };
+        VM: components["schemas"]["VMConfig"] & {
+            id: string;
+            /** @enum {string} */
+            state: "stopped" | "running" | "unknown" | "starting" | "stopping" | "failed" | "broken";
+        };
         FileRoot: {
             path: string;
             name: string;
@@ -5458,6 +5592,217 @@ export interface operations {
                 };
             };
             default: components["responses"]["Error"];
+        };
+    };
+    terminalStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verfügbarkeit des Webterminals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        reason: string;
+                    };
+                };
+            };
+        };
+    };
+    openTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebSocket-Verbindung hergestellt */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ungültige Herkunft */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Terminaldienst nicht verfügbar */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listVMs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description VM-Liste */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        reason: string;
+                        kvm: boolean;
+                        maxCpus: number;
+                        maxMemoryMiB: number;
+                        freeBytes: number;
+                        items: components["schemas"]["VM"][];
+                    };
+                };
+            };
+        };
+    };
+    createVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VMConfig"];
+            };
+        };
+        responses: {
+            /** @description Die VM wurde angelegt und ist ausgeschaltet. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VM"];
+                };
+            };
+            /** @description Name vergeben */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "stop" | "delete";
+                };
+            };
+        };
+        responses: {
+            /** @description Vorschau, fünf Minuten gültig, einmal pro Sitzung verwendbar */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token: string;
+                        message: string;
+                    };
+                };
+            };
+        };
+    };
+    controlVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "start" | "shutdown" | "stop" | "eject" | "delete";
+                    /** @description Vorschau-Token für stop und delete */
+                    token?: string;
+                    /** @description VM-Name für stop und delete */
+                    confirm?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Aktion ausgeführt oder ACPI-Signal gesendet */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Zustand verändert oder Bestätigung ungültig */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    consoleVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebSocket-Verbindung hergestellt */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Die Maschine läuft nicht */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getFileRoots: {

@@ -1,5 +1,19 @@
 # Hinweise zu fremden Inhalten
 
+## Webterminal
+
+Das Webterminal lädt [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0
+und das Add-on Fit 0.11.0 lokal. Beide stehen unter der
+[MIT-Lizenz](docs/licenses/xterm.txt).
+
+## Browserkonsole
+
+Die VM-Konsole lädt [noVNC 1.7.0](https://github.com/novnc/noVNC/tree/v1.7.0)
+lokal. © 2022 The noVNC authors. Der Kern steht unter der
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/).
+[Weitere Lizenzhinweise](docs/licenses/noVNC.txt) betreffen unter anderem
+pako und die mitgelieferte DES-Implementierung.
+
 ## App-Logos im Katalog
 
 Die Logos unter `backend/internal/apps/catalog/<app>/icon.svg` bzw. `icon.png`

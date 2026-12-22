@@ -1,0 +1,13 @@
+[Unit]
+Description=oraOS – Linux-Anmeldung am Webterminal
+After=systemd-user-sessions.service
+PartOf=oraos-terminal.socket
+
+[Service]
+Type=exec
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+ExecStart=/usr/sbin/orad terminal-login
+LimitCORE=0
+TimeoutStopSec=5s
