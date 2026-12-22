@@ -671,6 +671,7 @@ func TestVMPoolCreate(t *testing.T) {
 				Type     string `json:"type"`
 				Children []struct {
 					Path string `json:"path"`
+					GUID string `json:"guid"`
 				} `json:"children"`
 			} `json:"vdevs"`
 			SizeBytes uint64 `json:"sizeBytes"`
@@ -741,6 +742,50 @@ func TestVMPoolCreate(t *testing.T) {
 	if len(pools.Pools) != 3 {
 		t.Fatalf("nach Neustart %d Pools", len(pools.Pools))
 	}
+
+	// Reparatur wie im Assistenten: Eine Seite des Spiegels fällt weg.
+	// Die größere Platte aus dem Testpool „daten“ wird frei und dient als Ersatz.
+	var oldGUID string
+	for _, p := range pools.Pools {
+		if p.Name == "tank" && len(p.Vdevs) == 1 {
+			for _, child := range p.Vdevs[0].Children {
+				if strings.TrimSuffix(child.Path, "-part1") == d1 {
+					oldGUID = child.GUID
+				}
+			}
+		}
+	}
+	if oldGUID == "" {
+		t.Fatal("Kennung der ersten Spiegelplatte fehlt")
+	}
+	sh(t, "/usr/sbin/zpool", "destroy", "daten")
+	sh(t, "/usr/sbin/zpool", "offline", "tank", oldGUID)
+	k1 := kernelPath(t, "ORA-DATA-1")
+	if err := os.WriteFile("/sys/block/"+filepath.Base(k1)+"/device/delete", []byte("1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, "/usr/bin/udevadm", "settle")
+	_, by = c2.disks()
+	if _, ok := by["ORA-DATA-1"]; ok || by["ORA-DATA-5"].Role != "available" {
+		t.Fatalf("Inventar vor dem Tausch: %+v", by)
+	}
+	var swap struct {
+		ID, State, ConfirmText string
+		Commands               [][]string
+	}
+	c2.call("POST", "/api/v1/plans", map[string]any{"action": "pool.replace",
+		"poolReplace": map[string]string{"pool": "tank", "old": oldGUID, "new": d5id}}, http.StatusCreated, &swap)
+	cmd := hasCmd(swap.Commands, "zpool", "replace")
+	if swap.State != "ready" || swap.ConfirmText != "ORA-DATA-5" || len(cmd) == 0 || !slices.Equal(cmd[1:], []string{"replace", "tank", oldGUID, d5id}) {
+		t.Fatalf("Falsche Tauschvorschau: %+v", swap)
+	}
+	c2.execute(preview{ID: swap.ID, ConfirmText: swap.ConfirmText})
+	sh(t, "/usr/sbin/zpool", "wait", "-t", "replace,resilver", "tank")
+	status = sh(t, "/usr/sbin/zpool", "status", "-P", "tank")
+	if zfsProp(t, "zpool", "health", "tank") != "ONLINE" || !strings.Contains(status, d5id) || !strings.Contains(status, d2) || strings.Contains(status, d1) {
+		t.Fatalf("Spiegel nach der Reparatur: %s", status)
+	}
+	t.Log("Spiegel nach dem Plattentausch wieder ONLINE")
 }
 
 // rescanSCSI meldet eine entfernte Platte wieder an (wie Wiedereinstecken).

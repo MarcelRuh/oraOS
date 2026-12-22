@@ -82,6 +82,10 @@ func (d dv) toJSON() map[string]any {
 // system liefert die lsblk-Ausgabe; serialB ersetzt die Seriennummer von
 // sdb (Plattentausch).
 func system(serialB string) []byte {
+	return systemWithSizeD(serialB, size4TB)
+}
+
+func systemWithSizeD(serialB string, sizeD uint64) []byte {
 	wd := func(name, mm, serial string, kids ...dv) dv {
 		d := dv{Name: name, Type: "disk", MajMin: mm, Size: size4TB, Serial: serial,
 			Model: "WDC WD40EFRX-68N32N0", Rota: true, Kids: kids}
@@ -90,6 +94,7 @@ func system(serialB string) []byte {
 	sdd := wd("/dev/sdd", "8:48", "WD-DDD444",
 		dv{Name: "/dev/sdd1", Type: "part", MajMin: "8:49", Size: 2_000_000_000_000, FSType: "ntfs", L: "Backup"})
 	sdd.PTType = "dos"
+	sdd.Size = sizeD
 	sde := wd("/dev/sde", "8:64", "WD-EEE555",
 		dv{Name: "/dev/sde1", Type: "part", MajMin: "8:65", Size: 4_000_000_000_000, FSType: "zfs_member", L: "tank"},
 		dv{Name: "/dev/sde9", Type: "part", MajMin: "8:73", Size: 8_388_608})

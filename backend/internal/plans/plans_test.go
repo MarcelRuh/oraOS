@@ -18,6 +18,31 @@ import (
 	"oraos/internal/sysexec/sysexectest"
 )
 
+func TestPoolCreateOnlyRecommendedDisks(t *testing.T) {
+	e := newEnv(t)
+	// Die kleinere Platte enthält Daten. Nur der manuelle Dreifachspiegel darf sie einbeziehen.
+	e.w.lsblk = func(int) []byte { return systemWithSizeD("WD-BBB222", 3_000_000_000_000) }
+	pv, sum := e.mustPreview("daten", "", linkB, linkC, linkD)
+	p := e.plan(pv.ID)
+	var stored PoolCreateParams
+	if err := json.Unmarshal(p.Params, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Layout != string(layout.Mirror) || !slices.Equal(stored.Disks, []string{linkB, linkC}) {
+		t.Errorf("Gespeicherte Empfehlung: %+v", stored)
+	}
+	if len(sum.Unused) != 1 || sum.Unused[0].ByID != linkD || len(sum.Wipe) != 0 || len(pv.Disks) != 2 {
+		t.Errorf("Falsche Platten in der Empfehlung: %+v", sum)
+	}
+	if len(pv.Commands) != 1 || slices.Contains(pv.Commands[0], linkD) || slices.Contains(p.Locks, diskLock(linkD)) {
+		t.Errorf("Freie Platte in Befehlen oder Sperren: %v, %v", pv.Commands, p.Locks)
+	}
+	_, manual := e.mustPreview("daten", "mirror", linkB, linkC, linkD)
+	if len(manual.Disks) != 3 || len(manual.Wipe) != 1 || manual.Wipe[0].ByID != linkD {
+		t.Errorf("Warnung beim Dreifachspiegel fehlt: %+v", manual)
+	}
+}
+
 func TestPoolCreateMirror(t *testing.T) {
 	e := newEnv(t)
 	pv, sum := e.mustPreview("daten", "", linkB, linkC)

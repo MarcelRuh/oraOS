@@ -318,7 +318,7 @@ export function Modal({
         <div className="flex max-h-[92dvh] flex-col">
           <div className="ora-fill-3 h-0.5 shrink-0" aria-hidden="true" />
           <div className="flex items-center justify-between gap-4 border-b border-stone-200 px-5 py-4 dark:border-ora-purple/15">
-            <h2 id={titleId} className="text-lg font-semibold tracking-tight">{title}</h2>
+            <h2 id={titleId} className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{title}</h2>
             <IconButton icon="x" label={t('Schließen', 'Close')} disabled={closeDisabled} onClick={onClose} />
           </div>
           <div className="space-y-4 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>

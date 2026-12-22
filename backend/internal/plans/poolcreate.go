@@ -261,8 +261,12 @@ func (s *Service) PreviewPoolCreate(ctx context.Context, a Actor, params PoolCre
 	}
 
 	used := l.Disks()
+	// Im Plan nur die tatsächlich genutzten Platten speichern. Die
+	// Empfehlung kann einen Teil der ursprünglichen Auswahl freilassen.
+	stored := PoolCreateParams{Name: string(req.name), Layout: string(l.Kind)}
 	locks := []string{poolLock(string(req.name))}
 	for _, id := range used {
+		stored.Disks = append(stored.Disks, string(id))
 		locks = append(locks, diskLock(string(id)))
 	}
 	if s.locks.anyLocked(locks) {
@@ -321,9 +325,6 @@ func (s *Service) PreviewPoolCreate(ctx context.Context, a Actor, params PoolCre
 	}
 	sum.Text = poolText(sum)
 
-	// Gespeichert wird das tatsächlich gewählte Layout, damit die
-	// Nachprüfung genau diese Auswahl prüft.
-	stored := PoolCreateParams{Name: string(req.name), Layout: string(l.Kind), Disks: req.disks}
 	p := store.Plan{
 		Action: ActionPoolCreate, ConfirmText: string(req.name), Locks: locks,
 		SessionID: a.SessionID, UserID: a.UserID,
@@ -361,7 +362,7 @@ func poolText(sum PoolCreateSummary) string {
 	if len(sum.Disks) != 1 {
 		b.WriteString("n")
 	}
-	fmt.Fprintf(&b, ". Nutzbar: %s. %s. Ordner: %s.", sum.Layout.UsableText, sum.Layout.ToleranceText, sum.Mountpoint)
+	fmt.Fprintf(&b, ". Nutzbar: %s. %s Ordner: %s.", sum.Layout.UsableText, sum.Layout.ToleranceText, sum.Mountpoint)
 	if len(sum.Wipe) > 0 {
 		fmt.Fprintf(&b, " Vorher werden alle Daten auf %d Platte", len(sum.Wipe))
 		if len(sum.Wipe) != 1 {

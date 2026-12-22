@@ -2805,6 +2805,10 @@ export interface components {
             startedAt?: string;
             /** Format: date-time */
             endedAt?: string;
+            /** @description Durchschnitt des laufenden Durchgangs in Bytes je Sekunde. Fehlt, wenn nichts läuft, die Prüfung angehalten ist, gerade erst begonnen hat oder ZFS keine verlässlichen Zähler liefert. */
+            bytesPerSecond?: number;
+            /** @description Geschätzte Restzeit in Sekunden. Fehlt wie bytesPerSecond und außerdem, solange ZFS selbst keine Schätzung abgibt (unter 10 MiB/s oder Wiederherstellung noch ohne geschriebene Daten). */
+            remainingSeconds?: number;
         };
         SystemInfo: {
             hostname: string;

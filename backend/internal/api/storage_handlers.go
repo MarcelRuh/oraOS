@@ -98,14 +98,19 @@ type scanDTO struct {
 	Errors        uint64     `json:"errors"`
 	StartedAt     *time.Time `json:"startedAt,omitempty"`
 	EndedAt       *time.Time `json:"endedAt,omitempty"`
+	// Nur solange sie läuft und ZFS verlässliche Zähler liefert (nie 0).
+	BytesPerSecond   uint64 `json:"bytesPerSecond,omitempty"`
+	RemainingSeconds uint64 `json:"remainingSeconds,omitempty"`
 }
 
-func toScan(sc *zfs.Scan) *scanDTO {
+// toScan rechnet Rate und Restzeit zum Zeitpunkt now (Uhr des Servers) aus.
+func toScan(sc *zfs.Scan, now time.Time) *scanDTO {
 	if sc == nil {
 		return nil
 	}
 	d := &scanDTO{Function: sc.Function, State: sc.State, Progress: sc.Progress,
 		ExaminedBytes: sc.Examined, TotalBytes: sc.ToExamine, Errors: sc.Errors}
+	d.BytesPerSecond, d.RemainingSeconds = sc.Rate(now)
 	if sc.StartUnix > 0 {
 		t := time.Unix(sc.StartUnix, 0).UTC()
 		d.StartedAt = &t
@@ -144,6 +149,7 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 		s.zfsFailed(w, r, err)
 		return
 	}
+	statusAt := s.Now() // Zeitpunkt der Zähler, vor weiteren Abfragen
 	status, err := zfs.ParseStatus(st.Stdout)
 	if err != nil {
 		s.zfsFailed(w, r, err)
@@ -173,7 +179,7 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 				p.Vdevs = t.Vdevs
 			}
 			p.Logs, p.Cache, p.Spares, p.Special, p.Dedup = t.Logs, t.Cache, t.Spares, t.Special, t.Dedup
-			p.Scan = toScan(t.Scan)
+			p.Scan = toScan(t.Scan, statusAt)
 		}
 		out.Pools = append(out.Pools, p)
 	}

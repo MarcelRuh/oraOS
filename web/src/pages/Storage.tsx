@@ -1,13 +1,15 @@
 // Speicher: Pools anlegen/prüfen/erweitern, Ordner, Schnappschüsse, Zeitpläne.
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
+import { poolLayouts } from '../lib/poolLayouts'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
-import { bytes, bytesToGb, dateTime, gbToBytes, percent } from '../lib/format'
+import { bytes, bytesToGb, dateTime, duration, gbToBytes, percent, rate } from '../lib/format'
 import { poolHealth, poolSpace } from '../lib/labels'
 import { Alert, Badge, Bar, Button, Card, cx, Details, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextField, Toggle } from '../components/ui'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
+import { DiskReview, PoolDiagram } from '../components/PoolWizard'
 import { RunningJobs } from '../components/JobProgress'
 import { Icon } from '../components/icons'
 import { diskLabel } from './Disks'
@@ -63,17 +65,44 @@ function PoolsTab() {
     void inv.reload()
   })
   const plan = usePlan()
-  const [creating, setCreating] = useState(false)
+  const [creationDisks, setCreationDisks] = useState<string | null>(null)
   const [expandPool, setExpandPool] = useState<S['Pool'] | null>(null)
-  const [replacePool, setReplacePool] = useState<S['Pool'] | null>(null)
-  const free = availableDisks(inv.data)
+  const [replacement, setReplacement] = useState<{ name: string; key: string } | null>(null)
+  const list = pools.data?.pools ?? []
+  const replacePool = list.find((pool) => pool.name === replacement?.name)
+  const free = inv.error ? [] : availableDisks(inv.data)
+  // Auch ohne neue Ereignisse den Fortschritt sehen. Erst nach der Antwort
+  // erneut abfragen, damit langsame ZFS-Abfragen nicht abgebrochen werden.
+  const { data, reload: reloadPools } = pools
+  useEffect(() => {
+    if (!data?.pools?.some((pool) => pool.scan?.state === 'scanning')) return
+    let active = true
+    let id = window.setTimeout(refresh, 10000)
+    async function refresh() {
+      if (document.visibilityState === 'visible') await reloadPools()
+      // Bei einem Fehler bleiben die bisherigen Daten und der Assistent erhalten.
+      if (active) id = window.setTimeout(refresh, 10000)
+    }
+    return () => {
+      active = false
+      window.clearTimeout(id)
+    }
+  }, [data, reloadPools])
+  // Nur Änderungen der Platten zurückmelden, nicht eine andere Reihenfolge.
+  const diskKey = JSON.stringify(free.map((d) => [d.byId, d.serial, d.sizeBytes, d.hasData]).sort())
+  const replacementKey = (pool: S['Pool']) => diskKey + JSON.stringify(leaves(pool.vdevs).map((v) => [v.guid, v.path, v.state]).sort())
   const reload = () => {
     void pools.reload()
     void inv.reload()
   }
 
   if (pools.loading) return <Loading />
-  if (pools.error) return <Alert tone="crit">{pools.error}</Alert>
+  if (pools.error && !pools.data) return (
+    <Alert tone="crit">
+      <p>{pools.error}</p>
+      <Button size="sm" onClick={reload}>{t('Erneut versuchen', 'Try again')}</Button>
+    </Alert>
+  )
   if (pools.data && !pools.data.zfsAvailable && inv.loading) return <Loading />
   if (pools.data && !pools.data.zfsAvailable && inv.data?.container)
     return (
@@ -90,8 +119,6 @@ function PoolsTab() {
         {t('Das Dateisystem ZFS ist auf diesem Gerät nicht installiert oder nicht geladen. Details stehen im Protokoll.', 'The ZFS file system is not installed or not loaded on this device. Details are in the log.')}
       </Alert>
     )
-  const list = pools.data?.pools ?? []
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -100,11 +127,15 @@ function PoolsTab() {
             ? t('1 freie Festplatte verfügbar.', '1 free disk available.')
             : t(`${free.length} freie Festplatten verfügbar.`, `${free.length} free disks available.`)}
         </p>
-        <Button variant="primary" icon="plus" onClick={() => setCreating(true)} disabled={!!inv.error || free.length === 0}>
+        <Button variant="primary" icon="plus" onClick={() => { plan.setError(''); setCreationDisks(diskKey) }} disabled={!!inv.error || free.length === 0}>
           {t('Speicher anlegen', 'Create storage')}
         </Button>
       </div>
       <ErrorText error={plan.error} />
+      {pools.error && <Alert tone="warn" title={t('Die Speicherübersicht ist möglicherweise veraltet.', 'Storage information may be out of date.')}>
+        <p>{pools.error}</p>
+        <Button size="sm" onClick={() => void reloadPools()}>{t('Erneut versuchen', 'Try again')}</Button>
+      </Alert>}
       {inv.error && <Alert tone="crit" title={t('Festplatten konnten nicht geladen werden.', 'Could not load disks.')}>
         <p>{inv.error}</p>
         <Button size="sm" onClick={() => void inv.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
@@ -123,17 +154,19 @@ function PoolsTab() {
           pool={p}
           freeCount={inv.error ? 0 : free.length}
           onChanged={reload}
-          onExpand={() => setExpandPool(p)}
-          onReplace={() => setReplacePool(p)}
+          onExpand={() => { plan.setError(''); setExpandPool(p) }}
+          onReplace={() => { plan.setError(''); setReplacement({ name: p.name, key: replacementKey(p) }) }}
           onDestroy={() => void plan.start(t(`Speicher „${p.name}“ löschen`, `Delete storage “${p.name}”`), { action: 'pool.destroy', poolDestroy: { pool: p.name } })}
         />
       ))}
-      {creating && (
+      {creationDisks !== null && (
         <CreatePoolModal
+          key={diskKey}
           disks={free}
-          onClose={() => setCreating(false)}
+          disksChanged={diskKey !== creationDisks}
+          onClose={() => setCreationDisks(null)}
           onPlan={async (body) => {
-            if (await plan.start(t('Speicher anlegen', 'Create storage'), body)) setCreating(false)
+            if (await plan.start(t('Speicher anlegen', 'Create storage'), body)) setCreationDisks(null)
           }}
           busy={plan.busy}
           error={plan.error}
@@ -153,15 +186,19 @@ function PoolsTab() {
           }}
         />
       )}
-      {replacePool && (
+      {replacement && replacePool && (
         <ReplaceModal
+          key={replacementKey(replacePool)}
+          changed={replacementKey(replacePool) !== replacement.key}
+          onRefresh={reload}
+          diskError={inv.error}
           pool={replacePool}
           disks={free}
           busy={plan.busy}
           error={plan.error}
-          onClose={() => setReplacePool(null)}
+          onClose={() => setReplacement(null)}
           onPick={async (old, nu) => {
-            if (await plan.start(t('Festplatte tauschen', 'Replace disk'), { action: 'pool.replace', poolReplace: { pool: replacePool.name, old, new: nu } })) setReplacePool(null)
+            if (await plan.start(t('Festplatte tauschen', 'Replace disk'), { action: 'pool.replace', poolReplace: { pool: replacePool.name, old, new: nu } })) setReplacement(null)
           }}
         />
       )}
@@ -172,7 +209,16 @@ function PoolsTab() {
 
 function scanText(s: S['PoolScan'], t: T, lang: 'de' | 'en'): string {
   const what = s.function === 'scrub' ? t('Prüfung', 'Check') : t('Wiederherstellung', 'Rebuild')
-  if (s.state === 'scanning') return `${what} ${t('läuft', 'running')}: ${percent(s.progress * 100, lang)}`
+  if (s.state === 'scanning') {
+    const parts = [`${what} ${t('läuft', 'running')} · ${percent(s.progress * 100, lang)}`]
+    if (s.bytesPerSecond) parts.push(`Ø ${rate(s.bytesPerSecond, lang)}`)
+    if (s.remainingSeconds) {
+      const remaining = s.remainingSeconds < 60 ? t('unter 1 Min.', 'under 1 min') : duration(s.remainingSeconds, lang)
+      parts.push(t(`noch ca. ${remaining}`, `about ${remaining} left`))
+    }
+    if (s.errors > 0) parts.push(t(`${s.errors} Fehler`, `${s.errors} errors`))
+    return parts.join(' · ')
+  }
   if (s.state === 'canceled') return `${what} ${t('abgebrochen', 'canceled')}${s.endedAt ? ' · ' + dateTime(s.endedAt, lang) : ''}`
   const err = s.errors === 0 ? t('keine Fehler', 'no errors') : t(`${s.errors} Fehler`, `${s.errors} errors`)
   return `${t('Letzte', 'Last')} ${what}: ${s.endedAt ? dateTime(s.endedAt, lang) : '–'} · ${err}`
@@ -219,7 +265,7 @@ function PoolCard({
     <Card
       icon="storage"
       title={
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
           {pool.name} <Badge tone={h.tone}>{h.text}</Badge>
         </span>
       }
@@ -237,8 +283,8 @@ function PoolCard({
           <Button size="sm" icon="plus" disabled={freeCount === 0} onClick={onExpand}>
             {t('Erweitern', 'Expand')}
           </Button>
-          <Button size="sm" icon="refresh" disabled={freeCount === 0} onClick={onReplace}>
-            {t('Platte tauschen', 'Replace disk')}
+          <Button size="sm" icon="refresh" disabled={scanning && !scrubbing} onClick={onReplace}>
+            {pool.health.toUpperCase() === 'DEGRADED' ? t('Reparieren', 'Repair') : t('Platte tauschen', 'Replace disk')}
           </Button>
           <Button size="sm" variant="danger" icon="trash" onClick={onDestroy}>
             {t('Löschen', 'Delete')}
@@ -272,7 +318,7 @@ function PoolCard({
         {pool.scan && (
           <div className="space-y-1">
             <p className="text-sm text-stone-600 dark:text-stone-400">{scanText(pool.scan, t, lang)}</p>
-            {pool.scan.state === 'scanning' && <Bar value={pool.scan.progress * 100} label={t('Fortschritt', 'Progress')} />}
+            {pool.scan.state === 'scanning' && <progress className="bar" value={pool.scan.progress} max={1} aria-label={t('Fortschritt', 'Progress')} />}
           </div>
         )}
         <ErrorText error={err} />
@@ -351,14 +397,14 @@ function DiskCheckList({ disks, selected, onToggle, multi }: { disks: S['Disk'][
               )}
             >
               <input type={multi ? 'checkbox' : 'radio'} name="disk-pick" className="mt-1 size-4 accent-brand-600" checked={on} onChange={() => onToggle(d.byId)} />
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <span className="block font-medium">{diskLabel(d, lang)}</span>
                 <span className="block text-xs text-stone-500">
                   {t('Seriennr.', 'Serial')} <span className="font-mono">{d.serial}</span>
                 </span>
                 {d.hasData && (
                   <span className="mt-1 block text-xs font-semibold text-amber-700 dark:text-amber-400">
-                    {t('Enthält Daten – sie werden gelöscht!', 'Contains data – it will be erased!')}
+                    {t('Wenn du diese Platte verwendest, werden ihre Daten gelöscht!', 'Using this disk will erase its data!')}
                     {d.dataHints?.length ? ` (${d.dataHints.join(', ')})` : ''}
                   </span>
                 )}
@@ -373,12 +419,14 @@ function DiskCheckList({ disks, selected, onToggle, multi }: { disks: S['Disk'][
 
 function CreatePoolModal({
   disks,
+  disksChanged,
   onClose,
   onPlan,
   busy,
   error,
 }: {
   disks: S['Disk'][]
+  disksChanged: boolean
   onClose: () => void
   onPlan: (body: object) => Promise<void>
   busy: boolean
@@ -386,9 +434,9 @@ function CreatePoolModal({
 }) {
   const { t } = usePrefs()
   const [step, setStep] = useState(1)
-  const [sel, setSel] = useState<string[]>(disks.length <= 4 ? disks.map((d) => d.byId) : [])
-  const [choice, setChoice] = useState<S['LayoutChoice'] | null>(null)
-  const [kind, setKind] = useState('')
+  const [sel, setSel] = useState<string[]>([])
+  const [choices, setChoices] = useState<ReturnType<typeof poolLayouts>>(null)
+  const [selected, setSelected] = useState(0)
   const [name, setName] = useState(t('daten', 'data'))
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -399,8 +447,14 @@ function CreatePoolModal({
     setErr('')
     try {
       const c = await api.post<S['LayoutChoice']>('/pools/layouts', { disks: sel })
-      setChoice(c)
-      setKind(c.recommended.kind)
+      const layouts = poolLayouts(c, sel)
+      if (!layouts) {
+        setErr(t('Die Empfehlung passt nicht mehr zur Plattenauswahl. Bitte wähle die Platten erneut.', 'The layouts no longer match the selected disks. Select the disks again.'))
+        setSel([])
+        return
+      }
+      setChoices(layouts)
+      setSelected(0)
       setStep(2)
     } catch (e) {
       setErr(errorText(e))
@@ -409,13 +463,29 @@ function CreatePoolModal({
     }
   }
   const nameOk = /^[a-z][a-z0-9_-]{0,31}$/.test(name)
-  const opt = choice?.options.find((o) => o.kind === kind)
+  const opt = choices?.[selected]
+  if (step === 3 && opt) {
+    return (
+      <DiskReview
+        title={t('Speicher anlegen', 'Create storage')}
+        summary={`${name} · ${opt.layout.title} · ${opt.layout.usableText}`}
+        disks={disks.filter((d) => opt.disks.includes(d.byId))}
+        onBack={() => setStep(2)}
+        onClose={onClose}
+        onPreview={() => void onPlan({ action: 'pool.create', pool: { name, layout: opt.layout.kind, disks: opt.disks } })}
+        busy={busy}
+        error={error}
+      />
+    )
+  }
 
   return (
     <Modal
+      key={step}
       open
       wide
       onClose={onClose}
+      closeDisabled={busy}
       title={t('Speicher anlegen', 'Create storage')}
       footer={
         step === 1 ? (
@@ -427,9 +497,14 @@ function CreatePoolModal({
           </>
         ) : (
           <>
-            <Button onClick={() => setStep(1)}>{t('Zurück', 'Back')}</Button>
-            <Button variant="primary" busy={busy} disabled={!nameOk || !opt} onClick={() => void onPlan({ action: 'pool.create', pool: { name, layout: kind, disks: sel } })}>
-              {t('Vorschau anzeigen', 'Show preview')}
+            <Button disabled={busy} onClick={() => setStep(1)}>{t('Zurück', 'Back')}</Button>
+            <Button
+              variant="primary"
+              busy={busy}
+              disabled={!nameOk || !opt}
+              onClick={() => setStep(3)}
+            >
+              {t('SMART prüfen', 'Check SMART')}
             </Button>
           </>
         )
@@ -437,69 +512,70 @@ function CreatePoolModal({
     >
       {step === 1 && (
         <>
-          <p className="text-sm text-stone-600 dark:text-stone-400">
-            {t('Schritt 1 von 2: Welche Festplatten sollen zum Speicher gehören?', 'Step 1 of 2: Which disks should belong to the storage?')}
+          <p tabIndex={-1} data-autofocus className="text-sm font-medium">
+            {t('Schritt 1 von 3 · Welche Festplatten sollen zum Speicher gehören?', 'Step 1 of 3 · Which disks should belong to the storage?')}
           </p>
+          {disksChanged && sel.length === 0 && (
+            <Alert tone="warn">{t('Die verfügbaren Platten haben sich geändert. Bitte wähle sie erneut aus.', 'Available disks have changed. Please select them again.')}</Alert>
+          )}
           <fieldset disabled={loading} aria-label={t('Festplatten', 'Disks')}>
             <DiskCheckList disks={disks} selected={sel} onToggle={toggle} multi />
           </fieldset>
         </>
       )}
-      {step === 2 && choice && (
+      {step === 2 && choices && (
         <>
-          <p className="text-sm text-stone-600 dark:text-stone-400">
-            {t('Schritt 2 von 2: Wie sollen die Platten zusammenarbeiten?', 'Step 2 of 2: How should the disks work together?')}
+          <p tabIndex={-1} data-autofocus className="text-sm font-medium">
+            {t('Schritt 2 von 3 · Wie sollen die Platten zusammenarbeiten?', 'Step 2 of 3 · How should the disks work together?')}
           </p>
           <div className="space-y-2" role="radiogroup" aria-label={t('Speicherlayout', 'Storage layout')}>
-            {choice.options.map((o) => (
+            {choices.map(({ layout: o }, i) => (
               <label
-                key={o.kind}
+                key={o.kind + o.diskCount}
                 className={cx(
-                  'block rounded-xl p-4 ring-1 transition-colors',
-                  o.reason ? 'cursor-not-allowed opacity-60 ring-stone-200 dark:ring-stone-800' : 'cursor-pointer',
-                  !o.reason && kind === o.kind ? 'bg-brand-50 ring-2 ring-brand-500 dark:bg-brand-950/40' : !o.reason && 'ring-stone-200 hover:bg-stone-50 dark:ring-stone-800 dark:hover:bg-stone-800/50',
+                  'block cursor-pointer rounded-xl p-4 ring-1 transition-colors',
+                  selected === i ? 'bg-brand-50 ring-2 ring-brand-500 dark:bg-brand-950/40' : 'ring-stone-200 hover:bg-stone-50 dark:ring-stone-800 dark:hover:bg-stone-800/50',
                 )}
               >
                 <span className="flex items-start gap-3">
-                  <input type="radio" name="layout" className="mt-1 size-4 accent-brand-600" checked={kind === o.kind} disabled={!!o.reason} onChange={() => setKind(o.kind)} />
+                  <input type="radio" name="layout" className="mt-1 size-4 accent-brand-600" checked={selected === i} disabled={busy} onChange={() => setSelected(i)} />
                   <span className="min-w-0 flex-1 space-y-1">
                     <span className="flex flex-wrap items-center gap-2 font-semibold">
                       {o.title}
-                      {o.kind === choice.recommended.kind && <Badge tone="ok">{t('Empfohlen', 'Recommended')}</Badge>}
+                      {choices[0].layout.unused?.length ? (
+                        <span className="text-sm font-normal">{t(`${o.diskCount} von ${sel.length} Platten`, `${o.diskCount} of ${sel.length} disks`)}</span>
+                      ) : null}
+                      {i === 0 && <Badge tone="ok">{t('Empfohlen', 'Recommended')}</Badge>}
                     </span>
-                    {o.reason ? (
-                      <span className="block text-sm">{o.reason}</span>
-                    ) : (
-                      <>
-                        <span className="block text-sm">
-                          {t('Nutzbar', 'Usable')}: <strong>{o.usableText}</strong> · {o.toleranceText}
-                        </span>
-                        {(o.warnings ?? []).map((w) => (
-                          <span key={w} className="block text-sm text-amber-700 dark:text-amber-400">
-                            {w}
-                          </span>
-                        ))}
-                        {(o.hints ?? []).map((w) => (
-                          <span key={w} className="block text-xs text-stone-500">
-                            {w}
-                          </span>
-                        ))}
-                      </>
-                    )}
+                    <span className="block text-sm">
+                      {t('Nutzbar', 'Usable')}: <strong>{o.usableText}</strong> · {o.toleranceText}
+                    </span>
+                    {(o.warnings ?? []).map((w) => (
+                      <span key={w} className="block text-sm text-amber-700 dark:text-amber-400">
+                        {w}
+                      </span>
+                    ))}
+                    {(o.hints ?? []).map((w) => (
+                      <span key={w} className="block text-sm text-stone-600 [overflow-wrap:anywhere] dark:text-stone-400">
+                        {w}
+                      </span>
+                    ))}
                   </span>
                 </span>
               </label>
             ))}
           </div>
+          {opt && <PoolDiagram layout={opt.layout} disks={disks} />}
           <TextField
             label={t('Name des Speichers', 'Storage name')}
             hint={t('Kleinbuchstaben, Ziffern, - und _; beginnt mit einem Buchstaben.', 'Lowercase letters, digits, - and _; starts with a letter.')}
             value={name}
+            disabled={busy}
             onChange={(e) => setName(e.target.value.toLowerCase())}
             error={name && !nameOk ? t('Dieser Name ist nicht erlaubt.', 'This name is not allowed.') : undefined}
             maxLength={32}
           />
-          <Alert tone="info">{t('Im nächsten Schritt siehst du genau, was passiert, und musst es bestätigen. Bis dahin wird nichts verändert.', 'Next you will see exactly what happens and must confirm it. Nothing is changed until then.')}</Alert>
+          <p className="text-sm">{t('Als Nächstes liest oraOS die SMART-Werte der verwendeten Platten aus. Erst nach der Vorschau bestätigst du das Anlegen.', 'Next, oraOS reads SMART data from the disks in this layout. You confirm creation after the preview.')}</p>
         </>
       )}
       <ErrorText error={err || error} />
@@ -551,57 +627,109 @@ function DiskPickModal({
 }
 
 function leaves(vs: S['Vdev'][]): S['Vdev'][] {
-  return vs.flatMap((v) => (v.children && v.children.length > 0 ? leaves(v.children) : v.guid ? [v] : []))
+  return (vs ?? []).flatMap((v) => (v.children && v.children.length > 0 ? leaves(v.children) : v.guid ? [v] : []))
 }
 
 function ReplaceModal({
   pool,
   disks,
+  changed,
+  diskError,
   busy,
   error,
+  onRefresh,
   onClose,
   onPick,
 }: {
   pool: S['Pool']
   disks: S['Disk'][]
+  changed: boolean
+  diskError: string
   busy: boolean
   error: string
+  onRefresh: () => void
   onClose: () => void
   onPick: (old: string, nu: string) => Promise<void>
 }) {
   const { t } = usePrefs()
-  const devs = useMemo(() => leaves(pool.vdevs), [pool.vdevs])
-  const broken = devs.find((d) => d.state.toUpperCase() !== 'ONLINE')
-  const [old, setOld] = useState(broken?.guid ?? devs[0]?.guid ?? '')
-  const [nu, setNu] = useState<string[]>([])
+  const [step, setStep] = useState(1)
+  const [old, setOld] = useState('')
+  const [nu, setNu] = useState('')
+  const title = t(`Festplatte in „${pool.name}“ tauschen`, `Replace disk in “${pool.name}”`)
+  const online = (d: S['Vdev']) => Number(d.state.toUpperCase() === 'ONLINE')
+  const devices = leaves(pool.vdevs).sort((a, b) => online(a) - online(b))
+  const source = devices.find((d) => d.guid === old)
+  const target = disks.find((d) => d.byId === nu)
+  const rebuilding = pool.scan?.state === 'scanning' && pool.scan.function === 'resilver'
+  const original = source && `${vdevTitle(source, t)} · GUID ${old}`
+  if (step === 3 && original && target && !rebuilding) {
+    return (
+      <DiskReview
+        title={title}
+        summary={t(`Ersatz für ${original}`, `Replacement for ${original}`)}
+        disks={[target]}
+        onBack={() => setStep(2)}
+        onClose={onClose}
+        onPreview={() => void onPick(old, nu)}
+        busy={busy}
+        error={error}
+      />
+    )
+  }
   return (
     <Modal
-      open
-      wide
-      onClose={onClose}
-      title={t(`Festplatte in „${pool.name}“ tauschen`, `Replace disk in “${pool.name}”`)}
+      key={step}
+      open wide title={title} onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-          <Button variant="primary" busy={busy} disabled={!old || nu.length !== 1} onClick={() => void onPick(old, nu[0])}>
-            {t('Vorschau anzeigen', 'Show preview')}
+          <Button onClick={step === 1 ? onClose : () => setStep(1)}>{step === 1 ? t('Abbrechen', 'Cancel') : t('Zurück', 'Back')}</Button>
+          <Button variant="primary" disabled={rebuilding || !source || (step === 2 && !target)} onClick={() => setStep(step + 1)}>
+            {step === 1 ? t('Weiter', 'Next') : t('SMART prüfen', 'Check SMART')}
           </Button>
         </>
       }
     >
-      <Field label={t('Welche Platte soll raus?', 'Which disk should be replaced?')} htmlFor="replace-old">
-        <Select id="replace-old" value={old} onChange={(e) => setOld(e.target.value)}>
-          {devs.map((d) => (
-            <option key={d.guid} value={d.guid}>
-              {(d.path ?? d.name).split('/').pop()} – {d.state}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <p className="text-sm font-medium">{t('Welche neue Platte kommt rein?', 'Which new disk goes in?')}</p>
-      <DiskCheckList disks={disks} selected={nu} onToggle={(id) => setNu([id])} multi={false} />
-      <Alert tone="info">{t('Die Daten werden danach automatisch auf die neue Platte kopiert. Das kann Stunden dauern; der Speicher bleibt nutzbar.', 'The data is then copied to the new disk automatically. This may take hours; the storage stays usable.')}</Alert>
-      <ErrorText error={error} />
+      {rebuilding && <Alert tone="info">{t('Die Wiederherstellung läuft bereits.', 'A rebuild is already running.')}</Alert>}
+      {step === 1 ? (
+        <>
+          <h3 tabIndex={-1} data-autofocus className="font-semibold">{t('Schritt 1 von 3 · Welche Platte soll ersetzt werden?', 'Step 1 of 3 · Which disk needs replacing?')}</h3>
+          <p className="text-sm">{t('Prüfe zuerst deine Sicherung und gleiche die Kennung der betroffenen Platte ab. Entferne keine intakte Platte aus dem Verbund.', 'Check your backup first and verify the affected disk’s identifier. Do not remove a working disk from the array.')}</p>
+          {changed && <Alert tone="warn">{t('Die Platten oder ihr Zustand haben sich geändert. Bitte wähle erneut.', 'The disks or their status have changed. Please select again.')}</Alert>}
+          {!devices.length && <Alert tone="warn">{t('Keine Platte mit eindeutiger Kennung gefunden.', 'No disk with a unique ID found.')}</Alert>}
+          <div className="space-y-2" role="radiogroup" aria-label={t('Bisherige Platte', 'Current disk')}>
+            {devices.map((d) => {
+              const health = poolHealth(d.state, t)
+              const errors = d.readErrors + d.writeErrors + d.checksumErrors
+              return (
+                <label key={d.guid} className={cx(
+                  'flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm ring-1',
+                  d.guid === old ? 'bg-brand-50 ring-brand-500 dark:bg-brand-950/40' : 'ring-stone-200 dark:ring-stone-800',
+                )}>
+                  <input type="radio" name="replace-old" className="mt-1 size-4 shrink-0 accent-brand-600" checked={d.guid === old} onChange={() => { setOld(d.guid!); setNu('') }} />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <strong>{vdevTitle(d, t)}</strong>
+                      <Badge tone={health.tone}>{health.text}</Badge>
+                      {errors > 0 && <Badge tone="crit">{t(`${errors} Fehler`, `${errors} errors`)}</Badge>}
+                    </span>
+                    <span className="font-mono text-xs">GUID {d.guid}</span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </>
+      ) : (
+        <>
+          <h3 tabIndex={-1} data-autofocus className="font-semibold">{t('Schritt 2 von 3 · Ersatzplatte wählen', 'Step 2 of 3 · Choose a replacement disk')}</h3>
+          <p className="text-sm [overflow-wrap:anywhere]">{t('Ersatz für', 'Replacement for')} {original}</p>
+          <p className="text-sm">{t('Wähle eine mindestens gleich große, freie Platte. oraOS prüft die Größe vor dem Tausch. Die Wiederherstellung kann mehrere Stunden dauern.', 'Choose a free disk of at least the same size. oraOS checks its size before replacement. Rebuilding can take several hours.')}</p>
+          {diskError ? <Alert tone="crit">{diskError}</Alert> : (
+            <DiskCheckList disks={disks} selected={[nu]} onToggle={setNu} multi={false} />
+          )}
+        </>
+      )}
+      <Button size="sm" icon="refresh" onClick={onRefresh}>{t('Platten neu einlesen', 'Refresh disks')}</Button>
     </Modal>
   )
 }

@@ -13,8 +13,12 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 - **Einrichtung in wenigen Minuten** – im Browser unter `https://oraos.local`:
   Einrichtungs-Code eingeben, Konto anlegen, Platten auswählen, fertig.
 - **Speicher in Alltagssprache** – „Spiegeln“, „Eine Platte darf ausfallen“,
-  „Zwei Platten dürfen ausfallen“, „Paare“ statt mirror/RAIDZ-Fachbegriffen;
-  Schnappschüsse nach Zeitplan, Prüfung (Scrub), Plattentausch.
+  „Zwei Platten dürfen ausfallen“, „Paare“. Der Assistent zeigt die Zuordnung
+  der Platten, den nutzbaren Platz und die SMART-Werte vor dem Anlegen.
+  Beim Plattentausch führt er durch die Auswahl der Ersatzplatte. Während
+  einer Prüfung oder Wiederherstellung siehst du den Fortschritt und bei
+  ausreichenden Messwerten die Geschwindigkeit und die geschätzte Restzeit.
+  Schnappschüsse lassen sich nach Zeitplan anlegen.
 - **Daten-Sicherheit zuerst** – die Systemplatte ist gesperrt, jede
   zerstörerische Aktion zeigt vorher genau, was passiert, und muss durch
   Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.

@@ -79,7 +79,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
       }
     >
       {preview && !jobId && (
-        <>
+        <div className="space-y-4 [overflow-wrap:anywhere]">
           <Alert tone="warn" title={t('Bitte genau prüfen', 'Please check carefully')}>
             {sum.text || t('Diese Aktion lässt sich nicht rückgängig machen.', 'This cannot be undone.')}
           </Alert>
@@ -130,7 +130,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
             </div>
           )}
           <ErrorText error={error} />
-        </>
+        </div>
       )}
       {jobId && (
         <JobProgress

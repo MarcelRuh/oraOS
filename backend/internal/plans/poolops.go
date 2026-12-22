@@ -382,22 +382,90 @@ func (s *Service) recheckPoolDestroy(ctx context.Context, p store.Plan, fps []di
 // ---------------------------------------------------------------------------
 // pool.replace
 
+const (
+	// minVdevSize ist die kleinste Platte, die ZFS annimmt (SPA_MINDEVSIZE).
+	// Kleinere Angaben bedeuten „unbekannt“: eine defekte Platte meldet oft
+	// 0 Bytes, ZFS bei unbekannter Größe nur den Platz seiner Kennungen.
+	minVdevSize = 64 << 20
+	// replaceReserve deckt ab, was zpool replace auf der neuen Platte neben
+	// den Daten belegt: Anfang, Reserve-Partition und Ausrichtung sind
+	// zusammen höchstens 80 MiB (bei 4K-Sektoren, sonst rund 10), dazu
+	// Partitionstabelle und ZFS-Kennungen. Die Sektorgröße ist hier nicht
+	// bekannt, deshalb gilt der größere Wert.
+	replaceReserve = 96 << 20
+)
+
+// partOf meldet, ob path die Platte dev oder eine Partition davon ist
+// (/dev/sda → /dev/sda1, /dev/nvme0n1 → /dev/nvme0n1p1). Ein gleicher
+// Anfang reicht nicht: /dev/sdaa1 gehört nicht zu /dev/sda.
+func partOf(path, dev string) bool {
+	rest, ok := strings.CutPrefix(path, dev)
+	if !ok || dev == "" {
+		return false
+	}
+	if rest == "" {
+		return true
+	}
+	if last := dev[len(dev)-1]; last >= '0' && last <= '9' {
+		if rest, ok = strings.CutPrefix(rest, "p"); !ok {
+			return false
+		}
+	}
+	return isDigits(rest)
+}
+
+func isDigits(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
 // diskOfLeaf findet die Platte im Inventar zu einem Gerät aus zpool status.
+// Ein by-id-Pfad nennt die Platte selbst. Ein Kernel-Pfad gilt nur, solange
+// ZFS das Gerät geöffnet hat: Fehlt es, kann /dev/sdb1 längst eine andere
+// Platte sein.
 func diskOfLeaf(inv *disks.Inventory, v *zfs.Vdev) *disks.Disk {
 	if v == nil || v.Path == "" {
 		return nil
 	}
-	path := v.Path
-	if i := strings.LastIndex(path, "-part"); i > 0 && strings.HasPrefix(path, sysexec.ByIDDir) {
-		path = path[:i]
-	}
-	if d, ok := inv.Lookup(path); ok {
+	if strings.HasPrefix(v.Path, sysexec.ByIDDir) {
+		path := v.Path
+		if i := strings.LastIndex(path, "-part"); i > 0 && isDigits(path[i+len("-part"):]) {
+			path = path[:i]
+		}
+		d, _ := inv.Lookup(path)
 		return d
 	}
+	if v.State != "ONLINE" && v.State != "DEGRADED" {
+		return nil
+	}
 	for _, d := range inv.Disks {
-		if d.DevPath != "" && (v.Path == d.DevPath || strings.HasPrefix(v.Path, d.DevPath)) {
+		if partOf(v.Path, d.DevPath) {
 			return d
 		}
+	}
+	return nil
+}
+
+// checkReplaceSize lehnt den Tausch ab, wenn nicht feststeht, dass die neue
+// Platte groß genug ist. Sonst würde sie gelöscht und zpool replace danach
+// scheitern. Die neue Platte muss mindestens so groß wie die alte sein.
+// Meldet ZFS eine Mindestgröße, muss auch nach der Partitionierung genug
+// Platz bleiben. Das gilt auch bei gleicher Rohgröße (andere Sektorgröße).
+func checkReplaceSize(inv *disks.Inventory, old *zfs.Vdev, newDisk *disks.Disk) *Error {
+	oldDisk := diskOfLeaf(inv, old)
+	if oldDisk != nil && oldDisk != newDisk && oldDisk.SizeBytes >= max(minVdevSize, old.MinDevSize) {
+		if newDisk.SizeBytes < oldDisk.SizeBytes {
+			return newErr(CodeDiskTooSmall, http.StatusConflict, fmt.Sprintf(
+				"Die neue Platte (%s) ist um %d Byte kleiner als die alte (%s).",
+				layout.Size(newDisk.SizeBytes), oldDisk.SizeBytes-newDisk.SizeBytes, layout.Size(oldDisk.SizeBytes)), nil)
+		}
+	} else if old.MinDevSize < minVdevSize {
+		return newErr(CodeDiskTooSmall, http.StatusConflict,
+			"Die alte Platte ist nicht lesbar und ZFS meldet keine Mindestgröße. Ob die neue Platte groß genug ist, lässt sich nicht sicher prüfen. Der Tausch wurde abgelehnt, es wurde nichts gelöscht.", nil)
+	}
+	if old.MinDevSize >= minVdevSize && (newDisk.SizeBytes < replaceReserve || newDisk.SizeBytes-replaceReserve < old.MinDevSize) {
+		return newErr(CodeDiskTooSmall, http.StatusConflict, fmt.Sprintf(
+			"Die neue Platte ist zu klein (%d Byte). oraOS benötigt mindestens %d Byte für ZFS und %d MiB Reserve für die Partitionierung. Es wurde nichts gelöscht.",
+			newDisk.SizeBytes, old.MinDevSize, replaceReserve>>20), nil)
 	}
 	return nil
 }
@@ -436,11 +504,8 @@ func (s *Service) PreviewPoolReplace(ctx context.Context, a Actor, in PoolReplac
 		return nil, e
 	}
 	newDisk := nd[0]
-	oldDisk := diskOfLeaf(inv, old)
-	if oldDisk != nil && newDisk.SizeBytes < oldDisk.SizeBytes {
-		return nil, newErr(CodeDiskTooSmall, http.StatusConflict, fmt.Sprintf(
-			"Die neue Platte (%s) ist kleiner als die alte (%s).",
-			layout.Size(newDisk.SizeBytes), layout.Size(oldDisk.SizeBytes)), nil)
+	if e := checkReplaceSize(inv, old, newDisk); e != nil {
+		return nil, e
 	}
 	rep, err := sysexec.ZpoolReplace(name, ref, sysexec.ByID(newDisk.ByID))
 	if err != nil {
@@ -448,7 +513,7 @@ func (s *Service) PreviewPoolReplace(ctx context.Context, a Actor, in PoolReplac
 	}
 	cmds := append(wipe, rep)
 	oldLabel := old.Name
-	if oldDisk != nil {
+	if oldDisk := diskOfLeaf(inv, old); oldDisk != nil {
 		oldLabel = oldDisk.Label()
 	}
 	sum := OpSummary{
@@ -489,10 +554,15 @@ func (s *Service) recheckPoolReplace(ctx context.Context, p store.Plan, cmds []s
 	if e != nil {
 		return e
 	}
-	if v := pool.FindByGUID(params.Old); v == nil || len(v.Children) > 0 {
+	old := pool.FindByGUID(params.Old)
+	if old == nil || len(old.Children) > 0 {
 		return newErr(CodeVdevNotFound, http.StatusConflict, "Die alte Platte gehört nicht mehr zu diesem Speicher.", nil)
 	}
-	return nil
+	newDisk, ok := inv.Lookup(params.New)
+	if !ok {
+		return diskErr(disks.ErrUnknownDisk)
+	}
+	return checkReplaceSize(inv, old, newDisk)
 }
 
 // ---------------------------------------------------------------------------

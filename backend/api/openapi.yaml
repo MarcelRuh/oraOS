@@ -2991,6 +2991,18 @@ components:
         errors: { type: integer }
         startedAt: { type: string, format: date-time }
         endedAt: { type: string, format: date-time }
+        bytesPerSecond:
+          type: integer
+          minimum: 1
+          description: >-
+            Durchschnitt des laufenden Durchgangs in Bytes je Sekunde. Fehlt, wenn nichts läuft,
+            die Prüfung angehalten ist, gerade erst begonnen hat oder ZFS keine verlässlichen Zähler liefert.
+        remainingSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Geschätzte Restzeit in Sekunden. Fehlt wie bytesPerSecond und außerdem, solange ZFS selbst
+            keine Schätzung abgibt (unter 10 MiB/s oder Wiederherstellung noch ohne geschriebene Daten).
     SystemInfo:
       type: object
       required: [hostname, timezone, version, kernel, cpuModel, cpuCores, memTotalBytes, uptimeSeconds, wizardDone, devMode, urls]

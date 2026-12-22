@@ -25,7 +25,10 @@ API mit allen oraOS-Eigenschaften, belegte Platten und vergebene Namen,
 Platte verschwindet zwischen Vorschau und Bestätigung (Regel 4),
 Einzelplatte nur mit Warnung, Platten mit Dateisystem bzw. alten
 ZFS-Kennungen nur mit Löschschritt (Regel 5), `/pools` mit echtem JSON,
-Audit-Kette und Neustart von `orad`.
+Audit-Kette und Neustart von `orad`. Zum Schluss entfernt der Test eine
+Spiegelplatte aus der VM und tauscht sie über die API gegen eine größere
+Platte aus. Er prüft die Seriennummer zur Bestätigung und wartet, bis ZFS
+den Spiegel mit den richtigen Platten wieder als online meldet.
 
 Protokolle des letzten Laufs: `~/.cache/oraos-itest/last-run/`
 (`itest.log`, `console.log`).

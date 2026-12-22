@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Vdev ist ein Knoten im Gerätebaum eines Pools.
@@ -24,6 +25,10 @@ type Vdev struct {
 	WriteErrors    uint64  `json:"writeErrors"`
 	ChecksumErrors uint64  `json:"checksumErrors"`
 	Children       []*Vdev `json:"children,omitempty"`
+	// MinDevSize ist die kleinste Gerätegröße in Bytes, die ZFS an dieser
+	// Stelle als Ersatz annimmt (rep_dev_size), auch wenn das Gerät fehlt.
+	// 0 heißt unbekannt. Nur intern, nicht in der API.
+	MinDevSize uint64 `json:"-"`
 }
 
 // Pool ist ein importierter Pool aus `zpool status`.
@@ -55,6 +60,54 @@ type Scan struct {
 	Errors    uint64  `json:"errors"`
 	StartUnix int64   `json:"startUnix,omitempty"`
 	EndUnix   int64   `json:"endUnix,omitempty"`
+
+	pass *scanPass // nil, wenn nichts läuft oder Angaben fehlen; siehe Rate
+}
+
+// scanPass sind die Zähler des laufenden Durchgangs. Ein Durchgang beginnt mit
+// der Prüfung und nach jedem Import des Pools (z. B. Neustart) von vorn; nur
+// seine eigenen Bytes und Sekunden passen zusammen.
+type scanPass struct {
+	start       uint64 // Unix-Sekunden
+	spentPaused uint64 // Sekunden, die der Durchgang angehalten war
+	issued      uint64 // Bytes in diesem Durchgang
+	remaining   uint64 // Bytes bis zum Ende; 0 = keine Schätzung möglich
+}
+
+const (
+	// minPassSeconds: ZFS zählt in Schüben von mehreren Sekunden. Davor ist
+	// ein Durchschnitt Zufall.
+	minPassSeconds = 10
+	// minEstimateRate ist die Grenze, unter der auch `zpool status` keine
+	// Restzeit nennt (10 MiB/s): Beim Anlaufen wäre sie weit daneben.
+	minEstimateRate = 10 << 20
+	// minPassStart (1.1.2020): Davor gab es die JSON-Ausgabe nicht. Ein älterer
+	// Start stammt von einer Uhr, die beim Hochfahren noch nicht gestellt war.
+	minPassStart = 1577836800
+)
+
+// Rate liefert für eine laufende, nicht angehaltene Prüfung den Durchschnitt in
+// Bytes je Sekunde und die geschätzte Restzeit in Sekunden, gerechnet wie in
+// `zpool status`. now ist die Uhr des Servers, von der auch die Zeiten von ZFS
+// stammen. 0 heißt jeweils: keine verlässliche Angabe.
+func (s *Scan) Rate(now time.Time) (bytesPerSecond, remainingSeconds uint64) {
+	if s == nil || s.pass == nil || now.Unix() <= 0 {
+		return 0, 0
+	}
+	p, end := s.pass, uint64(now.Unix())
+	// Start in der Zukunft oder mehr Pause als Laufzeit: Uhr wurde verstellt.
+	if p.start >= end || p.spentPaused >= end-p.start {
+		return 0, 0
+	}
+	elapsed := end - p.start - p.spentPaused
+	if elapsed < minPassSeconds {
+		return 0, 0
+	}
+	bytesPerSecond = p.issued / elapsed
+	if bytesPerSecond >= minEstimateRate && p.remaining > 0 {
+		remainingSeconds = (p.remaining-1)/bytesPerSecond + 1
+	}
+	return bytesPerSecond, remainingSeconds
 }
 
 // LeafPaths liefert die Pfade aller Blatt-Geräte des Pools, einschließlich
@@ -107,7 +160,8 @@ type rawPool struct {
 
 // rawScan ist scan_stats aus `zpool status --json --json-int`. Mit
 // --json-int sind Zeiten Unix-Sekunden, ohne sind es Klartext-Daten; beides
-// wird angenommen (Klartext ergibt 0).
+// wird angenommen (Klartext ergibt 0). Die Zähler des Durchgangs (pass_start,
+// issued_bytes_per_scan, …) dürfen fehlen, dann gibt es keine Rate.
 type rawScan struct {
 	Function  string   `json:"function"`
 	State     string   `json:"state"`
@@ -115,8 +169,47 @@ type rawScan struct {
 	EndTime   flexTime `json:"end_time"`
 	ToExamine flexU64  `json:"to_examine"`
 	Examined  flexU64  `json:"examined"`
-	Issued    flexU64  `json:"issued"`
+	Skipped   optU64   `json:"skipped"`
+	Processed optU64   `json:"processed"`
+	Issued    optU64   `json:"issued"`
 	Errors    flexU64  `json:"errors"`
+
+	PassStart       optU64 `json:"pass_start"`
+	PassIssued      optU64 `json:"issued_bytes_per_scan"`
+	PassPausedSince optU64 `json:"scrub_pause"` // 0 = läuft
+	PassSpentPaused optU64 `json:"scrub_spent_paused"`
+}
+
+// issueTotal ist die Menge, die ausgegeben werden muss: ohne Übersprungenes.
+func (r *rawScan) issueTotal() uint64 {
+	total := uint64(r.ToExamine)
+	if r.Skipped.n < total {
+		total -= r.Skipped.n
+	}
+	return total
+}
+
+// pass liefert die Zähler des laufenden Durchgangs oder nil, wenn er
+// angehalten ist oder eine Angabe fehlt, unlesbar oder widersprüchlich ist.
+func (r *rawScan) pass(fn string) *scanPass {
+	for _, v := range []optU64{r.PassStart, r.PassIssued, r.PassPausedSince, r.PassSpentPaused, r.Issued} {
+		if !v.ok {
+			return nil
+		}
+	}
+	// Ein Durchgang beginnt nie vor der Prüfung selbst (sonst wurde die Uhr
+	// verstellt) und hat nie mehr ausgegeben als alle zusammen.
+	if r.PassPausedSince.n != 0 || r.PassStart.n < minPassStart || r.PassStart.n < uint64(r.StartTime) ||
+		r.PassIssued.n > r.Issued.n {
+		return nil
+	}
+	p := &scanPass{start: r.PassStart.n, spentPaused: r.PassSpentPaused.n, issued: r.PassIssued.n}
+	// Eine Wiederherstellung ist erst abschätzbar, wenn sie Daten schreibt.
+	repairing := fn != "resilver" || r.Processed.n > 0
+	if total := r.issueTotal(); r.Skipped.ok && repairing && total > r.Issued.n {
+		p.remaining = total - r.Issued.n
+	}
+	return p
 }
 
 func convertScan(r *rawScan) *Scan {
@@ -138,22 +231,26 @@ func convertScan(r *rawScan) *Scan {
 		Examined: uint64(r.Examined), ToExamine: uint64(r.ToExamine), Errors: uint64(r.Errors),
 		StartUnix: int64(r.StartTime), EndUnix: int64(r.EndTime),
 	}
-	// Fortschritt wie zpool: ausgegebene (issued) Bytes zählen, sonst geprüfte.
-	done := uint64(r.Issued)
-	if done == 0 {
-		done = sc.Examined
+	// Fortschritt wie zpool: ausgegebene (issued) Bytes zählen. Nur ohne diese
+	// Angabe zählen die geprüften; sie eilen weit voraus.
+	done, total := r.Issued.n, r.issueTotal()
+	if !r.Issued.ok || done == 0 && st != "scanning" {
+		done, total = sc.Examined, sc.ToExamine
 	}
 	switch {
 	case st == "finished":
 		sc.Progress = 1
-	case sc.ToExamine > 0:
-		sc.Progress = float64(done) / float64(sc.ToExamine)
+	case total > 0:
+		sc.Progress = float64(done) / float64(total)
 		if sc.Progress > 1 {
 			sc.Progress = 1
 		}
 	}
 	if st != "finished" {
 		sc.EndUnix = 0
+	}
+	if st == "scanning" {
+		sc.pass = r.pass(fn)
 	}
 	return sc
 }
@@ -167,6 +264,7 @@ type rawVdev struct {
 	ReadErrors     flexU64             `json:"read_errors"`
 	WriteErrors    flexU64             `json:"write_errors"`
 	ChecksumErrors flexU64             `json:"checksum_errors"`
+	RepDevSize     flexSize            `json:"rep_dev_size"`
 	Vdevs          map[string]*rawVdev `json:"vdevs"`
 }
 
@@ -253,7 +351,7 @@ func convertVdevs(m map[string]*rawVdev, depth int) ([]*Vdev, error) {
 		v := &Vdev{
 			Name: r.Name, Type: r.VdevType, GUID: string(r.GUID), Path: r.Path, State: r.State,
 			ReadErrors: uint64(r.ReadErrors), WriteErrors: uint64(r.WriteErrors),
-			ChecksumErrors: uint64(r.ChecksumErrors),
+			ChecksumErrors: uint64(r.ChecksumErrors), MinDevSize: uint64(r.RepDevSize),
 		}
 		if v.Name == "" {
 			v.Name = k
@@ -285,6 +383,23 @@ func (v *flexU64) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// optU64 nimmt Zahlen wie flexU64 an, unterscheidet aber 0 von einer fehlenden
+// oder unlesbaren Angabe (ok = false) und lehnt nie ab.
+type optU64 struct {
+	n  uint64
+	ok bool
+}
+
+func (v *optU64) UnmarshalJSON(b []byte) error {
+	n, err := strconv.ParseUint(strings.Trim(string(b), `"`), 10, 64)
+	if err != nil {
+		*v = optU64{}
+		return nil
+	}
+	*v = optU64{n: n, ok: true}
+	return nil
+}
+
 // flexTime nimmt Unix-Sekunden als Zahl an; Klartext-Daten (ohne
 // --json-int) werden nicht ausgewertet und ergeben 0.
 type flexTime uint64
@@ -298,6 +413,12 @@ func (v *flexTime) UnmarshalJSON(b []byte) error {
 	*v = flexTime(u)
 	return nil
 }
+
+// flexSize nimmt Bytes als Zahl an. Gerundete Angaben wie "3.64T" (ohne
+// --json-int) sind zu ungenau und ergeben 0 = unbekannt.
+type flexSize uint64
+
+func (v *flexSize) UnmarshalJSON(b []byte) error { return (*flexTime)(v).UnmarshalJSON(b) }
 
 // flexString nimmt Zeichenketten oder Zahlen an (GUIDs sind mit --json-int
 // Zahlen, die nicht in float64 passen).
