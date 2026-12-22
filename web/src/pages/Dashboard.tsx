@@ -1,4 +1,4 @@
-// Startseite: oben der Hero über die volle Breite, darunter links Speicher und Netzwerk,
+// Startseite: oben der Hero über die volle Breite, darunter links App-Verbrauch, Speicher und Netzwerk,
 // rechts die Apps (anordnbar; Programme liegen im Dock) bzw. für Benutzer ihre Freigaben.
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
@@ -289,7 +289,9 @@ function NetworkWidget({ live }: { live: Live }) {
   )
 }
 
-/* ---------------------------------------------------------------- Rechte Spalte unten */
+/* ---------------------------------------------------------------- App-Verbrauch */
+
+const APP_PREVIEW_COUNT = 3
 
 // Auch eingeklappte und in Ordnern abgelegte Apps zählen. Fehlende Werte
 // laufender Apps dürfen die Summe nicht unbemerkt zu klein machen.
@@ -323,7 +325,22 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][]
   const ram = appTotal(items, 'memoryBytes')
   const title = t('App-Verbrauch', 'App usage')
   return (
-    <Widget title={title} icon="cpu">
+    <Widget
+      title={title}
+      icon="cpu"
+      action={!usage.error && items.length > APP_PREVIEW_COUNT && (
+        <button
+          type="button"
+          className="-my-2 flex min-h-9 items-center gap-1 rounded text-xs font-semibold text-brand-700 hover:underline pointer-coarse:min-h-11 dark:text-brand-400"
+          aria-expanded={expanded}
+          aria-label={expanded ? t('Weniger Apps anzeigen', 'Show fewer apps') : t(`Alle ${items.length} Apps anzeigen`, `Show all ${items.length} apps`)}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? t('Weniger', 'Show fewer') : t(`Alle ${items.length}`, `Show all ${items.length}`)}
+          <Icon name="chevron" className={cx('size-3.5', expanded ? '-rotate-90' : 'rotate-90')} />
+        </button>
+      )}
+    >
       {usage.error ? (
         <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
           <p>{usage.error}</p>
@@ -347,9 +364,9 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][]
                 <td className="pl-2 whitespace-nowrap">{cpuUsage(cpu, lang)}</td>
                 <td className="rounded-r-md pr-2 pl-2 whitespace-nowrap">{ramUsage(ram, lang)}</td>
               </tr>
-              {(expanded ? ordered : ordered.slice(0, 6)).map((app) => (
+              {(expanded ? ordered : ordered.slice(0, APP_PREVIEW_COUNT)).map((app) => (
                 <tr key={app.id}>
-                  <th scope="row" className="py-2 pl-2 text-left font-medium">
+                  <th scope="row" className="py-1.5 pl-2 text-left font-medium">
                     <div className="flex items-center gap-2 @md:gap-3">
                       <AppLogo src={customIcons['app:' + app.id] ?? icons.get(app.id)} name={app.name} size="xs" />
                       <span className="min-w-0 [overflow-wrap:anywhere]">
@@ -372,13 +389,8 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][]
               ))}
             </tbody>
           </table>
-          {items.length > 6 && (
-            <Button className="mt-2 w-full" size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? t('Weniger anzeigen', 'Show fewer') : t(`Alle ${items.length} Apps anzeigen`, `Show all ${items.length} apps`)}
-            </Button>
-          )}
           <p className="mt-3 text-xs text-stone-600 dark:text-stone-400">
-            {t('100 % CPU entsprechen einem ausgelasteten Kern.', '100% CPU equals one fully used core.')}
+            {t('100 % CPU = 1 ausgelasteter Kern.', '100% CPU = one fully used core.')}
             {(cpu === undefined || ram === undefined) && ' ' + t('Ein Strich bedeutet, dass Messwerte fehlen.', 'A dash means some readings are missing.')}
           </p>
         </>
@@ -435,9 +447,10 @@ export function DashboardPage() {
         <div className="@container min-w-0 space-y-5 md:col-start-2 md:row-start-1">
           {isAdmin && <UpdateBanner />}
           <Launchpad apps={apps} />
-          {isAdmin ? <AppUsageWidget apps={apps.data?.apps} /> : <MyShares />}
+          {!isAdmin && <MyShares />}
         </div>
-        <div className="min-w-0 space-y-5 md:col-start-1 md:row-start-1">
+        <div className="@container min-w-0 space-y-5 md:col-start-1 md:row-start-1">
+          {isAdmin && <AppUsageWidget apps={apps.data?.apps} />}
           {isAdmin && <StorageWidget />}
           <NetworkWidget live={live} />
         </div>
