@@ -29,6 +29,7 @@ type Dataset struct {
 	AvailBytes    uint64  `json:"availableBytes"`
 	RefBytes      uint64  `json:"referencedBytes"`
 	Mountpoint    string  `json:"mountpoint"`
+	Unmounted     bool    `json:"unmounted"` // nicht (oder nicht sicher) eingehängt: Unter Mountpoint liegt dann die Systemplatte
 	Compression   string  `json:"compression"`
 	Managed       bool    `json:"managed"` // org.oraos:managed=yes
 	QuotaBytes    uint64  `json:"quotaBytes"`
@@ -183,6 +184,7 @@ func ParseDatasets(b []byte) ([]Dataset, error) {
 			AvailBytes:    e.get("available").uint(),
 			RefBytes:      e.get("referenced").uint(),
 			Mountpoint:    string(e.get("mountpoint")),
+			Unmounted:     string(e.get("mounted")) != "yes",
 			Compression:   string(e.get("compression")),
 			Managed:       string(e.get("org.oraos:managed")) == "yes",
 			QuotaBytes:    e.get("quota").uint(),

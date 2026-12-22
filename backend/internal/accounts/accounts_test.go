@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -51,7 +52,12 @@ func newService(t *testing.T) (*Service, *fakesys.System, plans.Actor, *int) {
 			}
 			return m, nil
 		},
-		OnChange: func(context.Context) { changes++ },
+		OnChange: func(ctx context.Context) {
+			if err := ctx.Err(); err != nil {
+				t.Errorf("OnChange mit abgebrochenem Kontext: %v", err)
+			}
+			changes++
+		},
 	}
 	t.Cleanup(func() {
 		if _, err := st.VerifyAudit(context.Background()); err != nil {
@@ -61,11 +67,31 @@ func newService(t *testing.T) (*Service, *fakesys.System, plans.Actor, *int) {
 	return s, fs, plans.Actor{UserID: u.ID, UserName: u.Name, IP: "127.0.0.1", Admin: true}, &changes
 }
 
+func checkChanges(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("OnChange: %d Aufrufe, erwartet %d", got, want)
+	}
+}
+
+func TestProvisionSystemError(t *testing.T) {
+	s, _, admin, changes := newService(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.Passwd = func(ctx context.Context) (map[string]string, error) {
+		cancel()
+		return nil, ctx.Err()
+	}
+	s.Provision(ctx, admin.UserName, "geheim-geheim-1")
+	checkChanges(t, *changes, 1)
+}
+
 func TestCreateUpdateDelete(t *testing.T) {
 	s, fs, admin, changes := newService(t)
 	ctx := context.Background()
 
 	s.Provision(ctx, "anna", "geheim-geheim-1")
+	checkChanges(t, *changes, 1)
 	if !fs.Accounts()["anna"] {
 		t.Fatal("Setup-Admin hat kein Samba-Konto")
 	}
@@ -74,6 +100,7 @@ func TestCreateUpdateDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkChanges(t, *changes, 2)
 	if _, err := s.Create(ctx, admin, CreateInput{Name: "ben", Password: "kurz", Role: "user"}); status(err) != http.StatusBadRequest {
 		t.Fatalf("schwaches Passwort: %v", err)
 	}
@@ -89,10 +116,12 @@ func TestCreateUpdateDelete(t *testing.T) {
 	if fs.Accounts()["ben"] {
 		t.Fatal("Systemkonto trotz Fehler angelegt")
 	}
+	checkChanges(t, *changes, 2)
 	ben, err := s.Create(ctx, admin, CreateInput{Name: "ben", Password: "lang-genug-123", Role: "user", Groups: []int64{g.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkChanges(t, *changes, 3)
 	if !fs.Accounts()["ben"] || len(ben.Groups) != 1 || ben.Role != "user" {
 		t.Fatalf("ben: %+v accounts=%v", ben, fs.Accounts())
 	}
@@ -100,6 +129,7 @@ func TestCreateUpdateDelete(t *testing.T) {
 		t.Fatalf("doppelt: %v", err)
 	}
 
+	checkChanges(t, *changes, 3)
 	// Sperren schaltet das Samba-Konto ab.
 	if _, err := s.Update(ctx, admin, ben.ID, UpdateInput{Disabled: ptr(true)}); err != nil {
 		t.Fatal(err)
@@ -107,12 +137,14 @@ func TestCreateUpdateDelete(t *testing.T) {
 	if fs.Accounts()["ben"] {
 		t.Fatal("Samba-Konto noch aktiv")
 	}
+	checkChanges(t, *changes, 4)
 	if _, err := s.Update(ctx, admin, ben.ID, UpdateInput{Disabled: ptr(false), Password: ptr("neues-passwort-9")}); err != nil {
 		t.Fatal(err)
 	}
 	if !fs.Accounts()["ben"] {
 		t.Fatal("Samba-Konto nicht wieder aktiv")
 	}
+	checkChanges(t, *changes, 5)
 	// Sich selbst sperren oder herabstufen geht nicht.
 	if _, err := s.Update(ctx, admin, admin.UserID, UpdateInput{Role: ptr("user")}); status(err) != http.StatusForbidden {
 		t.Fatalf("selbst herabstufen: %v", err)
@@ -120,17 +152,24 @@ func TestCreateUpdateDelete(t *testing.T) {
 	if err := s.Delete(ctx, admin, admin.UserID); status(err) != http.StatusForbidden {
 		t.Fatalf("selbst löschen: %v", err)
 	}
-	if _, err := s.Update(ctx, admin, ben.ID, UpdateInput{Groups: ptr([]int64{12345})}); status(err) != http.StatusBadRequest {
+	if _, err := s.Update(ctx, admin, ben.ID, UpdateInput{Disabled: ptr(true), Groups: ptr([]int64{12345})}); status(err) != http.StatusBadRequest {
 		t.Fatalf("unbekannte Gruppe: %v", err)
+	}
+
+	u, err := s.Store.UserByID(ctx, ben.ID)
+	if err != nil || u.Disabled || !fs.Accounts()["ben"] {
+		t.Fatalf("Sperre trotz unbekannter Gruppe: gesperrt=%t, Fehler=%v", u.Disabled, err)
 	}
 
 	groups, err := s.Groups(ctx)
 	if err != nil || len(groups) != 1 || len(groups[0].Members) != 1 {
 		t.Fatalf("Gruppen: %+v %v", groups, err)
 	}
+	checkChanges(t, *changes, 5)
 	if err := s.Delete(ctx, admin, ben.ID); err != nil {
 		t.Fatal(err)
 	}
+	checkChanges(t, *changes, 6)
 	if _, ok := fs.Accounts()["ben"]; ok {
 		t.Fatal("Systemkonto nicht entfernt")
 	}
@@ -141,13 +180,59 @@ func TestCreateUpdateDelete(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Name != "anna" {
 		t.Fatalf("Liste: %+v %v", list, err)
 	}
-	if *changes == 0 {
-		t.Fatal("OnChange nie aufgerufen")
+	checkChanges(t, *changes, 6)
+}
+
+type afterRun struct {
+	sysexec.Runner
+	after func()
+}
+
+func (r afterRun) Run(ctx context.Context, cmd sysexec.Cmd) (sysexec.Result, error) {
+	res, err := r.Runner.Run(ctx, cmd)
+	r.after()
+	return res, err
+}
+
+func TestUpdateGroupDisappearsAfterLock(t *testing.T) {
+	s, fs, admin, changes := newService(t)
+	ctx := context.Background()
+	ben, err := s.Create(ctx, admin, CreateInput{Name: "ben", Password: "lang-genug-123", Role: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.Store.CreateGroup(ctx, "familie", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Die Gruppe verschwindet nach der Samba-Sperre, vor SetUserGroups.
+	s.Run = afterRun{fs, func() {
+		if err := s.Store.DeleteGroup(ctx, g.ID); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	_, err = s.Update(ctx, admin, ben.ID, UpdateInput{Disabled: ptr(true), Groups: ptr([]int64{g.ID})})
+	if status(err) != http.StatusBadRequest {
+		t.Fatalf("unbekannte Gruppe: %v", err)
+	}
+	u, err := s.Store.UserByID(ctx, ben.ID)
+	if err != nil || !u.Disabled || fs.Accounts()["ben"] {
+		t.Fatalf("Sperre fehlt: gesperrt=%t, Fehler=%v", u.Disabled, err)
+	}
+	checkChanges(t, *changes, 2)
+	entries, err := s.Store.AuditList(ctx, 0, 1)
+	if err != nil || len(entries) != 1 || entries[0].Action != "user.update" || entries[0].Event != "failed" {
+		t.Fatalf("Audit zum Teilfehler fehlt: %v %v", entries, err)
+	}
+	var detail map[string]any
+	if err := json.Unmarshal(entries[0].Detail, &detail); err != nil || detail["user"] != "ben" ||
+		detail["disabled"] != true || detail["partial"] != true || detail["groups"] != nil {
+		t.Fatalf("Audit zum Teilfehler: %s", entries[0].Detail)
 	}
 }
 
 func TestGroupsAndPassword(t *testing.T) {
-	s, _, admin, _ := newService(t)
+	s, _, admin, changes := newService(t)
 	ctx := context.Background()
 
 	if _, err := s.CreateGroup(ctx, admin, GroupInput{Name: "Familie!"}); status(err) != http.StatusBadRequest {
@@ -157,22 +242,27 @@ func TestGroupsAndPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkChanges(t, *changes, 1)
 	if _, err := s.CreateGroup(ctx, admin, GroupInput{Name: "familie"}); status(err) != http.StatusConflict {
 		t.Fatalf("doppelt: %v", err)
 	}
 	if _, err := s.UpdateGroup(ctx, admin, g.ID, GroupInput{Name: "familie", Members: []int64{999}}); status(err) != http.StatusBadRequest {
 		t.Fatalf("unbekanntes Mitglied: %v", err)
 	}
+	checkChanges(t, *changes, 1)
 	g2, err := s.UpdateGroup(ctx, admin, g.ID, GroupInput{Name: "eltern"})
 	if err != nil || g2.Name != "eltern" || g2.Members == nil || len(g2.Members) != 0 {
 		t.Fatalf("umbenennen: %+v %v", g2, err)
 	}
+	checkChanges(t, *changes, 2)
 	if err := s.DeleteGroup(ctx, admin, g.ID); err != nil {
 		t.Fatal(err)
 	}
+	checkChanges(t, *changes, 3)
 	if err := s.DeleteGroup(ctx, admin, g.ID); status(err) != http.StatusNotFound {
 		t.Fatalf("zweimal löschen: %v", err)
 	}
+	checkChanges(t, *changes, 3)
 
 	if err := s.ChangeOwnPassword(ctx, admin, "falsch-falsch", "neues-passwort-9"); status(err) != http.StatusForbidden {
 		t.Fatalf("falsches Passwort: %v", err)

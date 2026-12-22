@@ -81,6 +81,8 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	c, err = SmbpasswdDelete("anna")
 	add("smbpasswd -x", Change, c, err)
 	add("smb reload", Change, SmbReload(), nil)
+	c, err = SmbCloseShare("Time Machine")
+	add("smb close", Change, c, err)
 	c, err = SystemctlIsActive("smbd", "docker")
 	add("is-active", ReadOnly, c, err)
 	c, err = SystemctlUnit("restart", "smbd")
@@ -321,5 +323,13 @@ func TestValueParsers(t *testing.T) {
 	}
 	if !ValidTimezone("Europe/Berlin") || !ValidTimezone("America/Argentina/Buenos_Aires") || ValidTimezone("../etc/passwd") {
 		t.Error("Zeitzonenprüfung falsch")
+	}
+}
+
+func TestSmbCloseShareNames(t *testing.T) {
+	for _, n := range []string{"", "*", "-x", " a", "a/b", "a;b", "a\nb", "IPC$", strings.Repeat("a", 49)} {
+		if _, err := SmbCloseShare(n); err == nil {
+			t.Errorf("%q angenommen", n)
+		}
 	}
 }

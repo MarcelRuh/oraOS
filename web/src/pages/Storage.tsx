@@ -664,7 +664,13 @@ function FoldersTab() {
                 {d.compressRatio && d.compressRatio > 1.05 ? ` · ${t('Platzersparnis', 'Space saving')} ${d.compressRatio.toFixed(2)}×` : ''}
               </p>
               {d.quotaBytes > 0 && <Bar value={d.usedBytes} max={d.quotaBytes} label={t('Belegung', 'Usage')} />}
-              <p className="font-mono text-xs text-stone-500">{d.mountpoint}</p>
+              {d.mountpoint ? (
+                <p className="font-mono text-xs text-stone-500">{d.mountpoint}</p>
+              ) : (
+                <p className="text-sm text-amber-700 dark:text-amber-400">
+                  {t('Nicht eingehängt – der Inhalt ist gerade nicht erreichbar.', 'Not mounted – the content is unavailable right now.')}
+                </p>
+              )}
               {d.kind === 'folder' && (
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button size="sm" icon="edit" onClick={() => setQuotaFor(d)}>

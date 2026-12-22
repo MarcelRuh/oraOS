@@ -92,6 +92,9 @@ func classify(p Program, args []string) Class {
 		if len(args) == 2 && first == "smbd" && args[1] == "reload-config" {
 			return Change
 		}
+		if len(args) == 3 && first == "smbd" && args[1] == "close-share" && shareNameRe.MatchString(args[2]) {
+			return Change
+		}
 	case Systemctl:
 		switch first {
 		case "is-active", "show", "status":

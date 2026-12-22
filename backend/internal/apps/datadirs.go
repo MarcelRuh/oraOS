@@ -42,6 +42,9 @@ func (s *Service) DataDirs(ctx context.Context) map[string]string {
 			if ds, err := s.Storage.Datasets(ctx); err == nil {
 				for _, d := range ds {
 					mounts[d.Name] = d.Mountpoint
+					if d.Mountpoint == "" {
+						mounts[d.Name] = d.Offline // bleibt auch dann geschützt
+					}
 				}
 			}
 		}

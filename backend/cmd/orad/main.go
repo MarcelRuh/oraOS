@@ -263,7 +263,16 @@ func run(args []string) int {
 		sort.Strings(out)
 		return append(out, appsSvc.InUse(ctx, target)...)
 	}
-	planSvc.AfterSuccess = appsSvc.AfterRemovePlan
+	planSvc.AfterSuccess = func(ctx context.Context, p store.Plan) error {
+		if p.Action == plans.ActionAppRemove {
+			return appsSvc.AfterRemovePlan(ctx, p)
+		}
+		// Ein Speicher-Plan kann Ordner bringen oder wegnehmen.
+		if err := shareSvc.Apply(ctx); err != nil {
+			log.Warn("Freigaben konnten nicht aktualisiert werden", "err", err)
+		}
+		return nil
+	}
 	if err := appsSvc.Recover(ctx); err != nil {
 		log.Warn("Unterbrochene App-Aufträge konnten nicht aufgeräumt werden", "err", err)
 	}
@@ -341,6 +350,7 @@ func run(args []string) int {
 	go purgeLoop(ctx, st, log, 10*time.Minute)
 	go storageSvc.RunScheduler(ctx, notifySvc)
 	go backupSched.Run(ctx)
+	go shareSvc.RunRetry(ctx, time.Minute)
 	go sampler.Run(ctx, 2*time.Second, hub.Count)
 	// Nach Zeitplan nach einer neuen Version suchen und sie melden oder
 	// installieren (nur die öffentliche Release-Liste, keine Gerätedaten).

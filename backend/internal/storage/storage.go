@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,6 +79,10 @@ type Dataset struct {
 	CompressRatio  float64  `json:"compressRatio,omitempty"`
 	Shares         []string `json:"shares"`
 	SnapshotCount  int      `json:"snapshotCount"`
+	// Offline ist der eingestellte Pfad, solange der Ordner nicht eingehängt
+	// ist (Mountpoint ist dann leer). Dort darf niemand etwas ablegen: Es
+	// landete im falschen Speicher und verschwände beim Einhängen.
+	Offline string `json:"-"`
 }
 
 // Snapshot ist ein Schnappschuss.
@@ -110,16 +115,16 @@ func kindOf(d zfs.Dataset) string {
 	}
 }
 
-// noZFS meldet, dass es auf diesem System gar kein ZFS gibt (Werkzeuge
+// NoZFS meldet, dass es auf diesem System gar kein ZFS gibt (Werkzeuge
 // fehlen oder Kernelmodul nicht da, z. B. im LXC). Dann gibt es auch keine
 // Ordner und Schnappschüsse – das ist kein Fehler.
-func noZFS(err error) bool {
+func NoZFS(err error) bool {
 	return errors.Is(err, sysexec.ErrProgramMissing) || errors.Is(err, sysexec.ErrZFSUnavailable)
 }
 
 func (s *Service) rawDatasets(ctx context.Context) ([]zfs.Dataset, error) {
 	res, err := s.Run.Run(ctx, sysexec.ZfsListAll())
-	if noZFS(err) {
+	if NoZFS(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -134,7 +139,7 @@ func (s *Service) rawDatasets(ctx context.Context) ([]zfs.Dataset, error) {
 
 func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
 	res, err := s.Run.Run(ctx, sysexec.ZfsListSnapshots())
-	if noZFS(err) {
+	if NoZFS(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -145,6 +150,28 @@ func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
 		return nil, svc.Internal("Die Schnappschüsse konnten nicht gelesen werden.", err)
 	}
 	return sn, nil
+}
+
+// Mounts liefert je Dataset den Pfad, leer solange es nicht eingehängt ist. Anders als Datasets meldet es auch
+// fehlendes ZFS als Fehler (siehe NoZFS).
+func (s *Service) Mounts(ctx context.Context) (map[string]string, error) {
+	res, err := s.Run.Run(ctx, sysexec.ZfsListAll())
+	if err != nil {
+		return nil, err
+	}
+	ds, err := zfs.ParseDatasets(res.Stdout)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(ds))
+	for _, d := range ds {
+		p := mountPath(d)
+		if !path.IsAbs(p) {
+			p = "" // none, legacy: kein Pfad, den man freigeben könnte
+		}
+		out[d.Name] = p
+	}
+	return out, nil
 }
 
 // Datasets listet alle Ordner aller Pools.
@@ -173,15 +200,28 @@ func (s *Service) Datasets(ctx context.Context) ([]Dataset, error) {
 	return out, nil
 }
 
+// mountPath ist der Pfad eines eingehängten Datasets, sonst leer: Der
+// eingestellte Pfad führte dann auf die Systemplatte.
+func mountPath(d zfs.Dataset) string {
+	if d.Unmounted {
+		return ""
+	}
+	return d.Mountpoint
+}
+
 func toDataset(d zfs.Dataset, snaps int, shares []string) Dataset {
 	if shares == nil {
 		shares = []string{}
 	}
-	return Dataset{
-		Name: d.Name, Pool: d.Pool, Mountpoint: d.Mountpoint, UsedBytes: d.UsedBytes,
+	out := Dataset{
+		Name: d.Name, Pool: d.Pool, Mountpoint: mountPath(d), UsedBytes: d.UsedBytes,
 		AvailableBytes: d.AvailBytes, QuotaBytes: d.QuotaBytes, Kind: kindOf(d),
 		CompressRatio: d.CompressRatio, Shares: shares, SnapshotCount: snaps,
 	}
+	if d.Unmounted {
+		out.Offline = d.Mountpoint
+	}
+	return out
 }
 
 // Dataset liefert einen einzelnen Ordner.

@@ -150,11 +150,12 @@ function ChannelModal({ channel, onClose, onDone }: { channel: S['Channel'] | nu
   return (
     <Modal
       open
+      closeDisabled={busy}
       onClose={onClose}
       title={channel ? t('Benachrichtigung ändern', 'Edit notification') : t('Benachrichtigung hinzufügen', 'Add notification')}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="primary" busy={busy} disabled={name.trim() === ''} onClick={() => void save()}>
             {t('Speichern', 'Save')}
           </Button>

@@ -83,6 +83,14 @@ func (s *Service) changed(ctx context.Context) {
 	}
 }
 
+// Bereits gespeicherte Änderungen auch nach einem Verbindungsabbruch
+// protokollieren und mit Samba abgleichen.
+func (s *Service) recordChange(ctx context.Context, a plans.Actor, action, event string, detail any) {
+	ctx = context.WithoutCancel(ctx)
+	_ = svc.Audit(ctx, s.Store, s.log(), a, action, event, detail)
+	s.changed(ctx)
+}
+
 // ReadPasswd liest eine passwd-Datei (Name → Kommentarfeld).
 func ReadPasswd(path string) (map[string]string, error) {
 	f, err := os.Open(path)
@@ -207,9 +215,8 @@ func (s *Service) removeSystem(ctx context.Context, name string) {
 func (s *Service) Provision(ctx context.Context, name, password string) {
 	if err := s.ensureSystem(ctx, name, password); err != nil {
 		s.log().Error("Systemkonto nicht eingerichtet", "user", name, "err", err)
-		return
 	}
-	s.changed(ctx)
+	s.changed(context.WithoutCancel(ctx))
 }
 
 func checkRole(role string) error {
@@ -228,6 +235,26 @@ func groupErr(err error) error {
 	}
 }
 
+func (s *Service) checkGroups(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	groups, err := s.Store.ListGroups(ctx)
+	if err != nil {
+		return groupErr(err)
+	}
+	known := make(map[int64]bool, len(groups))
+	for _, g := range groups {
+		known[g.ID] = true
+	}
+	for _, id := range ids {
+		if !known[id] {
+			return groupErr(store.ErrNotFound)
+		}
+	}
+	return nil
+}
+
 // Create legt ein Konto an.
 func (s *Service) Create(ctx context.Context, a plans.Actor, in CreateInput) (Account, error) {
 	if err := auth.CheckUserName(in.Name); err != nil {
@@ -242,10 +269,8 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, in CreateInput) (Ac
 	if _, err := s.Store.UserByName(ctx, in.Name); err == nil {
 		return Account{}, svc.Conflict("user_exists", "Ein Konto mit diesem Namen gibt es schon.")
 	}
-	for _, g := range in.Groups {
-		if _, err := s.Store.GroupByID(ctx, g); err != nil {
-			return Account{}, groupErr(err)
-		}
+	if err := s.checkGroups(ctx, in.Groups); err != nil {
+		return Account{}, err
 	}
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
@@ -267,8 +292,7 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, in CreateInput) (Ac
 			s.log().Warn("Gruppen nicht gesetzt", "user", u.Name, "err", err)
 		}
 	}
-	_ = svc.Audit(ctx, s.Store, s.log(), a, "user.create", "done", map[string]any{"user": u.Name, "role": u.Role})
-	s.changed(ctx)
+	s.recordChange(ctx, a, "user.create", "done", map[string]any{"user": u.Name, "role": u.Role})
 	return s.get(ctx, u.ID)
 }
 
@@ -289,11 +313,35 @@ func (s *Service) Update(ctx context.Context, a plans.Actor, id int64, in Update
 			return Account{}, err
 		}
 	}
-	changes := map[string]any{"user": cur.Name}
 	if in.Password != nil {
 		if err := auth.CheckPassword(*in.Password); err != nil {
 			return Account{}, svc.Bad("weak_password", err.Error())
 		}
+	}
+	if in.Groups != nil {
+		if err := s.checkGroups(ctx, *in.Groups); err != nil {
+			return Account{}, err
+		}
+	}
+
+	// Die Schritte schreiben getrennt. Auch wenn z. B. eine Gruppe nach
+	// der Prüfung verschwindet, bleibt eine gespeicherte Sperre wirksam.
+	changes := map[string]any{}
+	done := false
+	defer func() {
+		event := "done"
+		if !done {
+			if len(changes) == 0 {
+				return
+			}
+			event = "failed"
+			changes["partial"] = true
+		}
+		changes["user"] = cur.Name
+		s.recordChange(ctx, a, "user.update", event, changes)
+	}()
+
+	if in.Password != nil {
 		hash, err := auth.HashPassword(*in.Password)
 		if err != nil {
 			return Account{}, svc.Internal("", err)
@@ -328,6 +376,8 @@ func (s *Service) Update(ctx context.Context, a plans.Actor, id int64, in Update
 					s.log().Warn("Samba-Konto nicht umgeschaltet", "user", u.Name, "err", err)
 				}
 			}
+		}
+		if in.Disabled != nil {
 			changes["disabled"] = u.Disabled
 		}
 		if in.Role != nil {
@@ -340,8 +390,7 @@ func (s *Service) Update(ctx context.Context, a plans.Actor, id int64, in Update
 		}
 		changes["groups"] = *in.Groups
 	}
-	_ = svc.Audit(ctx, s.Store, s.log(), a, "user.update", "done", changes)
-	s.changed(ctx)
+	done = true
 	return s.get(ctx, id)
 }
 
@@ -364,8 +413,7 @@ func (s *Service) Delete(ctx context.Context, a plans.Actor, id int64) error {
 		return svc.Internal("", err)
 	}
 	s.removeSystem(ctx, cur.Name)
-	_ = svc.Audit(ctx, s.Store, s.log(), a, "user.delete", "done", map[string]string{"user": cur.Name})
-	s.changed(ctx)
+	s.recordChange(ctx, a, "user.delete", "done", map[string]string{"user": cur.Name})
 	return nil
 }
 
@@ -427,13 +475,16 @@ func checkGroup(in GroupInput) error {
 	return nil
 }
 
-func memberErr(err error) error {
+func (s *Service) memberErr(ctx context.Context, a plans.Actor, action string, detail any, err error) error {
 	switch {
 	case errors.Is(err, store.ErrExists):
 		return svc.Conflict("group_exists", "Eine Gruppe mit diesem Namen gibt es schon.")
 	case errors.Is(err, store.ErrNotFound):
 		return svc.Bad("unknown_user", "Eines der gewählten Konten gibt es nicht mehr.")
 	default:
+		// Der Store liest die Gruppe nach dem Commit erneut. Bei einem
+		// Lesefehler können die neuen Rechte bereits wirksam sein.
+		s.recordChange(ctx, a, action, "failed", detail)
 		return svc.Internal("", err)
 	}
 }
@@ -445,10 +496,9 @@ func (s *Service) CreateGroup(ctx context.Context, a plans.Actor, in GroupInput)
 	}
 	g, err := s.Store.CreateGroup(ctx, in.Name, in.Members)
 	if err != nil {
-		return store.Group{}, memberErr(err)
+		return store.Group{}, s.memberErr(ctx, a, "group.create", in, err)
 	}
-	_ = svc.Audit(ctx, s.Store, s.log(), a, "group.create", "done", in)
-	s.changed(ctx)
+	s.recordChange(ctx, a, "group.create", "done", in)
 	return s.groupByID(ctx, g.ID)
 }
 
@@ -474,11 +524,11 @@ func (s *Service) UpdateGroup(ctx context.Context, a plans.Actor, id int64, in G
 	if _, err := s.groupByID(ctx, id); err != nil {
 		return store.Group{}, err
 	}
+	detail := map[string]any{"id": id, "name": in.Name, "members": in.Members}
 	if _, err := s.Store.UpdateGroup(ctx, id, in.Name, in.Members); err != nil {
-		return store.Group{}, memberErr(err)
+		return store.Group{}, s.memberErr(ctx, a, "group.update", detail, err)
 	}
-	_ = svc.Audit(ctx, s.Store, s.log(), a, "group.update", "done", map[string]any{"id": id, "name": in.Name, "members": in.Members})
-	s.changed(ctx)
+	s.recordChange(ctx, a, "group.update", "done", detail)
 	return s.groupByID(ctx, id)
 }
 
@@ -494,8 +544,7 @@ func (s *Service) DeleteGroup(ctx context.Context, a plans.Actor, id int64) erro
 		}
 		return svc.Internal("", err)
 	}
-	_ = svc.Audit(ctx, s.Store, s.log(), a, "group.delete", "done", map[string]any{"id": id, "name": g.Name})
-	s.changed(ctx)
+	s.recordChange(ctx, a, "group.delete", "done", map[string]any{"id": id, "name": g.Name})
 	return nil
 }
 

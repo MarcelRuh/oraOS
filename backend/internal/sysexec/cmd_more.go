@@ -11,7 +11,7 @@ import (
 // ---- ZFS: lesend ----
 
 // zfsListProps sind die Eigenschaften, die orad für Dateisysteme braucht.
-const zfsListProps = "name,used,available,referenced,mountpoint,compression,compressratio,quota,org.oraos:managed,org.oraos:kind"
+const zfsListProps = "name,used,available,referenced,mountpoint,mounted,compression,compressratio,quota,org.oraos:managed,org.oraos:kind"
 
 // ZfsListAll liefert alle Dateisysteme mit den Eigenschaften für die Ordner-Ansicht.
 func ZfsListAll() Cmd {
@@ -244,6 +244,20 @@ func SmbpasswdDelete(name string) (Cmd, error) {
 // SmbReload lässt Samba die Konfiguration neu lesen.
 func SmbReload() Cmd {
 	return mustCmd(Smbcontrol, defaultTimout, "smbd", "reload-config")
+}
+
+// shareNameRe: Freigabenamen ohne Sonderzeichen. „*“ (alle Freigaben) und
+// Optionen (führendes „-“) sind damit ausgeschlossen.
+var shareNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]{0,47}$`)
+
+// SmbCloseShare trennt alle bestehenden Verbindungen zu einer Freigabe.
+// „close-denied-share“ reicht nicht: Bei Gastfreigaben lässt es Verbindungen
+// mit entzogenem Schreibrecht oder zu entfernten Freigaben bestehen.
+func SmbCloseShare(share string) (Cmd, error) {
+	if !shareNameRe.MatchString(share) {
+		return Cmd{}, invalid("ungültiger Freigabename")
+	}
+	return newCmd(Smbcontrol, defaultTimout, "smbd", "close-share", share)
 }
 
 // ---- systemd ----

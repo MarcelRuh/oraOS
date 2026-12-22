@@ -27,7 +27,7 @@ func (s *Service) HostDir(ctx context.Context, p string) (string, error) {
 		return "", mapErr(err)
 	}
 	defer root.Close()
-	d, err := openDir(root, rel)
+	d, err := openDir(r, root, rel)
 	if err != nil {
 		return "", err
 	}
@@ -93,13 +93,18 @@ func (s *Service) EnsureDir(ctx context.Context, p string, create bool) (string,
 	if have > 0 {
 		start = path.Join(parts[:have]...)
 	}
-	d, err := openDir(root, start)
+	d, err := openDir(r, root, start)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = d.Close() }()
 	base := filepath.Clean(realDir(d, filepath.Join(r.host, filepath.FromSlash(start))))
 	rest := parts[have:]
+	// Der fehlende Rest kann über einen Link zu einem nicht eingehängten
+	// Speicherbereich gehören, dessen Ordner es noch gar nicht gibt.
+	if r.offlineAt(d, display(r, start), path.Join(rest...)) {
+		return "", offlineErr()
+	}
 	if len(rest) == 0 {
 		return base, nil
 	}

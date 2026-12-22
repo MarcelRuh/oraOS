@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 // Entwicklung: "make run" startet orad auf :8080, "npm run dev" die Oberfläche
-// auf :5173. Der Proxy setzt den Origin-Header auf orad, damit dessen
+// auf :5173. Der Proxy setzt Origin und Host auf orad, damit dessen
 // CSRF-Prüfung (gleicher Ursprung) greift.
 const target = process.env.ORAOS_API ?? 'http://127.0.0.1:8080'
 
@@ -28,6 +28,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target,
+        changeOrigin: true,
         ws: true,
         configure: (proxy) => {
           proxy.on('proxyReq', (req) => req.setHeader('origin', target))

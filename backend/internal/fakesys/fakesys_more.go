@@ -271,7 +271,7 @@ func (s *System) zfsList() any {
 		}
 		out[name] = map[string]any{"name": name, "type": "FILESYSTEM", "pool": poolName, "properties": map[string]any{
 			"used": prop(d.used), "available": prop(avail), "referenced": prop(d.used),
-			"mountpoint": prop(sysexec.MountRoot + name), "compression": prop("lz4"), "compressratio": prop("1.00"),
+			"mountpoint": prop(sysexec.MountRoot + name), "mounted": prop("yes"), "compression": prop("lz4"), "compressratio": prop("1.00"),
 			"quota": prop(d.quota), "org.oraos:managed": prop(managed), "org.oraos:kind": prop(kind),
 		}}
 	}

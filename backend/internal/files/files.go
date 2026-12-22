@@ -83,6 +83,11 @@ type Root struct {
 	TotalBytes     uint64 `json:"totalBytes"`
 	AvailableBytes uint64 `json:"availableBytes"`
 	host           string
+	// mounts: Pfade aller Speicherbereiche, wahr = eingehängt.
+	mounts map[string]bool
+	// hostMounts: dasselbe nach tatsächlichem Pfad auf dem Rechner, falls der
+	// Hauptordner selbst über einen Link in einen Pool führt.
+	hostMounts map[string]bool
 }
 
 // capacity füllt Gesamt- und freien Platz über statfs.
@@ -176,6 +181,7 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 		p := filepath.Clean(s.LegacyRoot)
 		add(Root{Path: p, Name: "App-Daten (oraOS 0.3)", Kind: RootLegacy, host: p})
 	}
+	mounts := map[string]bool{}
 	if s.Datasets != nil {
 		ds, err := s.Datasets(ctx)
 		if err != nil {
@@ -189,10 +195,16 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 			return ds[i].Name < ds[j].Name
 		})
 		for _, d := range ds {
+			if path.IsAbs(d.Offline) {
+				if off := path.Clean(d.Offline); !mounts[off] {
+					mounts[off] = false
+				}
+			}
 			if !path.IsAbs(d.Mountpoint) {
 				continue // none, legacy, -
 			}
 			mp := path.Clean(d.Mountpoint)
+			mounts[mp] = true
 			if systemMount(mp) {
 				continue
 			}
@@ -205,7 +217,53 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 			add(r)
 		}
 	}
+	hostMounts := make(map[string]bool, len(mounts))
+	for p, on := range mounts {
+		// Führen zwei Pfade zum selben Ordner, zählt der eingehängte.
+		h := realPath(s.host(p))
+		hostMounts[h] = hostMounts[h] || on
+	}
+	for i := range out {
+		out[i].mounts, out[i].hostMounts = mounts, hostMounts
+	}
 	return out, nil
+}
+
+// offline meldet, ob der angezeigte Pfad p zu einem Speicherbereich gehört,
+// der gerade nicht eingehängt ist. Der tiefste Einhängepunkt entscheidet.
+func (r Root) offline(p string) bool {
+	// Der Hauptordner selbst ist immer da: Nicht eingehängte werden keiner.
+	// Auch ein fremder Pool, der auf SystemPath zeigt, darf die Systemplatte
+	// nicht sperren; oraOS selbst hängt dort nie etwas ein.
+	return missing(r.mounts, p, r.Path)
+}
+
+// missing sucht den tiefsten Einhängepunkt über p (unterhalb von top) und
+// meldet, ob er fehlt.
+func missing(mounts map[string]bool, p, top string) bool {
+	for p != top && p != "/" && p != "." {
+		if on, ok := mounts[p]; ok {
+			return !on
+		}
+		p = path.Dir(p)
+	}
+	return false
+}
+
+// realPath löst Links in p auf; fehlt nur der letzte Ordner, die darüber.
+func realPath(p string) string {
+	p = filepath.Clean(p)
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(dir, filepath.Base(p))
+	}
+	return p
+}
+
+func offlineErr() error {
+	return svc.Conflict("folder_offline", "Dieser Ordner ist gerade nicht eingehängt. Sieh unter „Speicher“ nach.")
 }
 
 // resolve findet den Hauptordner zu einem angezeigten Pfad und den Pfad
@@ -247,6 +305,9 @@ func pick(roots []Root, p string) (Root, string, error) {
 		// Der Papierkorb ist nur über die Papierkorb-Funktionen erreichbar.
 		return Root{}, "", svc.NotFound("path_not_found", "Diesen Ordner gibt es nicht oder er ist nicht freigegeben.")
 	}
+	if r.offline(p) {
+		return Root{}, "", offlineErr()
+	}
 	return r, rel, nil
 }
 
@@ -266,8 +327,8 @@ func display(r Root, rel string) string {
 	return path.Join(r.Path, rel)
 }
 
-// openDir öffnet einen Ordner innerhalb des Hauptordners.
-func openDir(root *os.Root, rel string) (*os.File, error) {
+// openDir öffnet einen Ordner innerhalb des Hauptordners r.
+func openDir(r Root, root *os.Root, rel string) (*os.File, error) {
 	f, err := root.Open(rel)
 	if err != nil {
 		return nil, mapErr(err)
@@ -281,7 +342,33 @@ func openDir(root *os.Root, rel string) (*os.File, error) {
 		f.Close()
 		return nil, svc.Bad("not_a_folder", "Das ist kein Ordner.")
 	}
+	// Ein Link darf nicht in einen nicht eingehängten Speicherbereich führen.
+	if r.offlineAt(f, display(r, rel), "") {
+		f.Close()
+		return nil, offlineErr()
+	}
 	return f, nil
+}
+
+// offlineAt prüft wie offline, aber nach dem tatsächlichen Ort des geöffneten
+// Ordners (oder der Datei) f, damit Links nicht daran vorbeiführen. rest ist
+// ein Name oder Pfad darin, den es noch nicht geben muss; shown gilt, wenn sich
+// der Ort nicht bestimmen lässt.
+func (r Root) offlineAt(f *os.File, shown, rest string) bool {
+	host := realDir(f, "")
+	if host == "" {
+		return r.offline(path.Join(shown, rest))
+	}
+	base := realPath(r.host)
+	host = filepath.Join(host, filepath.FromSlash(rest))
+	if missing(r.hostMounts, host, base) {
+		return true
+	}
+	in, err := filepath.Rel(base, host)
+	if err != nil {
+		return r.offline(path.Join(shown, rest))
+	}
+	return r.offline(path.Join(r.Path, filepath.ToSlash(in)))
 }
 
 // List liefert den Inhalt eines Ordners (Ordner zuerst, dann nach Name).
@@ -295,13 +382,13 @@ func (s *Service) List(ctx context.Context, p string) (Listing, error) {
 		return Listing{}, mapErr(err)
 	}
 	defer root.Close()
-	d, err := openDir(root, rel)
+	d, err := openDir(r, root, rel)
 	if err != nil {
 		return Listing{}, err
 	}
 	defer d.Close()
 	dirDev := devOf(d)
-	prot := s.protected(ctx)
+	prot := s.protected(ctx, r)
 	dirHost := realDir(d, filepath.Join(r.host, filepath.FromSlash(rel)))
 	out := Listing{Path: display(r, rel), Root: r, Entries: []Entry{}}
 	for {
@@ -375,17 +462,28 @@ func entry(root *os.Root, rel string, de fs.DirEntry, dirDev uint64, dirHost str
 }
 
 // protected sammelt die geschützten Ordner (Pfad auf dem Rechner → Grund).
-func (s *Service) protected(ctx context.Context) map[string]string {
+// Dazu gehören die leeren Ordner nicht eingehängter Speicherbereiche in r.
+func (s *Service) protected(ctx context.Context, r Root) map[string]string {
 	m := map[string]string{}
+	add := func(k, v string) {
+		if !filepath.IsAbs(k) {
+			return
+		}
+		if real, err := filepath.EvalSymlinks(k); err == nil {
+			k = real
+		}
+		m[filepath.Clean(k)] = v
+	}
+	base := realPath(r.host)
+	for p, on := range r.hostMounts {
+		if !on && p != base && within(p, base) {
+			add(p,
+				"Ein eigener Speicherbereich, der gerade nicht eingehängt ist. Verwalte ihn unter „Speicher“.")
+		}
+	}
 	if s.Protected != nil {
 		for k, v := range s.Protected(ctx) {
-			if !filepath.IsAbs(k) {
-				continue
-			}
-			if real, err := filepath.EvalSymlinks(k); err == nil {
-				k = real
-			}
-			m[filepath.Clean(k)] = v
+			add(k, v)
 		}
 	}
 	return m
@@ -431,6 +529,10 @@ func (s *Service) Open(ctx context.Context, p string) (*os.File, fs.FileInfo, er
 	if !fi.Mode().IsRegular() {
 		f.Close()
 		return nil, nil, svc.Bad("not_a_file", "Nur Dateien lassen sich herunterladen.")
+	}
+	if r.offlineAt(f, display(r, rel), "") {
+		f.Close()
+		return nil, nil, offlineErr()
 	}
 	return f, fi, nil
 }

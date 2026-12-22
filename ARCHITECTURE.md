@@ -368,6 +368,8 @@ steuern – das geht nur als **root**. Absicherung:
   (`zfs get -H -o value mounted,mountpoint` und `findmnt` im Namensraum des
   Hosts). Ist es nicht eingehängt, bricht die Aktion mit einer klaren Meldung
   ab, statt ins leere Verzeichnis auf der Systemplatte zu schreiben.
+  Die Dateiverwaltung hält sich an dieselbe Regel: Ordner nicht eingehängter
+  Datasets zeigt und beschreibt sie nicht (`folder_offline`).
 - **System-Updates** laufen nicht im Prozess von `orad`, sondern als eigener
   systemd-Dienst (`oraos-update.service`), den `orad` nur startet. So kann ein
   Update `orad` selbst neu starten, ohne sich den Ast abzusägen.
@@ -554,7 +556,13 @@ Kein Mischbetrieb ZFS/mdadm auf denselben Platten.
   Eigenschaft von SMB, kein oraOS-Entscheid).
 - **Admin** = Rolle in oraOS, nicht `sudo` auf dem System.
 - **Freigaben**: `orad` schreibt nur `/etc/samba/oraos-shares.conf`, eingebunden
-  per `include` in `smb.conf`; danach `smbcontrol smbd reload-config`. Rechte
+  per `include` in `smb.conf`; danach `smbcontrol smbd reload-config`. Samba
+  prüft Rechte nur beim Verbinden: Fällt bei einer Freigabe ein Recht weg,
+  trennt `orad` ihre bestehenden Verbindungen (`close-share <Name>`, nie `*`;
+  auch weiter Berechtigte verbinden sich dabei kurz neu). Was scheitert, wird
+  jede Minute nachgeholt, auch nach einem Neustart. Sind die Ordner gerade
+  nicht lesbar, gelten die zuletzt bekannten Pfade weiter; ohne ZFS ist nichts
+  freigegeben, weil unter den Pfaden dann die Systemplatte läge. Rechte
   „lesen“ / „lesen und schreiben“ pro Benutzer/Gruppe → `read list` /
   `write list` / `valid users` + passende POSIX-ACLs auf dem Dataset.
 - **Time Machine**: Freigabe mit `vfs objects = catia fruit streams_xattr`,

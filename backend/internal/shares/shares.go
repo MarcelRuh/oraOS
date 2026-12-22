@@ -10,9 +10,11 @@ package shares
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"os/user"
@@ -75,8 +77,29 @@ type Service struct {
 	ConfPath string                 // Standard: DefaultConf
 	Hostname func() string          // für smb://<name>.local/…
 	Prepare  func(dir string) error // Ordnerrechte setzen; Standard: PrepareDir
-	mu       sync.Mutex
+
+	mu sync.Mutex // schützt Apply und die Felder darunter
+	// loaded: Samba hat die Datei in ihrem jetzigen Stand geladen. Nach dem
+	// Start unbekannt, deshalb lädt das erste Apply immer neu.
+	loaded bool
+	// synced: Die Datei entspricht der Datenbank und den Ordnern.
+	synced bool
+	// closing: Freigaben, deren bestehende Verbindungen noch zu trennen sind.
+	// Steht auch in der Datenbank (closingSaved), damit ein Neustart nichts
+	// vergisst; nil heißt: noch nicht gelesen.
+	closing      map[string]bool
+	closingSaved string
+	// lastConf und lastMounts: zuletzt geschriebene Datei und zuletzt bekannte
+	// Ordner (Dataset → Pfad).
+	lastConf   []byte
+	lastMounts map[string]string
+	// retried, quiet: Ein Fehler, der bleibt, soll nicht jede Minute im
+	// Protokoll stehen.
+	retried, quiet bool
 }
+
+// closingKey ist die Einstellung mit den noch zu trennenden Freigaben.
+const closingKey = "shares.closing"
 
 var (
 	nameRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]{0,47}$`)
@@ -117,20 +140,11 @@ func (s *Service) toShare(sh store.Share, mount string) Share {
 	}
 }
 
-func (s *Service) mounts(ctx context.Context) map[string]string {
-	out := map[string]string{}
+func (s *Service) mounts(ctx context.Context) (map[string]string, error) {
 	if s.Storage == nil {
-		return out
+		return map[string]string{}, nil
 	}
-	ds, err := s.Storage.Datasets(ctx)
-	if err != nil {
-		s.log().Warn("Ordner nicht lesbar", "err", err)
-		return out
-	}
-	for _, d := range ds {
-		out[d.Name] = d.Mountpoint
-	}
-	return out
+	return s.Storage.Mounts(ctx)
 }
 
 // List liefert die Freigaben. Für Nicht-Admins nur die, auf die sie
@@ -151,7 +165,7 @@ func (s *Service) List(ctx context.Context, a plans.Actor) ([]Share, error) {
 			mine[g] = true
 		}
 	}
-	m := s.mounts(ctx)
+	m, _ := s.mounts(ctx) // Anzeige: ohne Ordner lieber als „nicht verfügbar“
 	out := []Share{}
 	for _, sh := range all {
 		if !a.Admin && !visible(sh, a.UserID, mine) {
@@ -313,11 +327,15 @@ func (s *Service) Save(ctx context.Context, a plans.Actor, id int64, in Input) (
 	if err := s.prepare(d.Mountpoint); err != nil {
 		s.log().Warn("Ordnerrechte nicht gesetzt", "path", d.Mountpoint, "err", err)
 	}
+	// Ab hier zu Ende führen, auch wenn der Browser weg ist: Sonst wäre ein
+	// Entzug gespeichert, aber nicht angewendet.
+	ctx = context.WithoutCancel(ctx)
 	sh, err := s.Store.SaveShare(ctx, store.Share{
 		ID: id, Name: in.Name, Dataset: d.Name, Comment: in.Comment,
 		TimeMachine: in.TimeMachine, TMQuota: in.TimeMachineQuotaBytes, Guest: in.Guest, Access: in.Access,
 	})
 	if err != nil {
+		s.unsure(err)
 		return Share{}, storeErr(err)
 	}
 	action := "share.update"
@@ -338,11 +356,24 @@ func (s *Service) Delete(ctx context.Context, a plans.Actor, id int64) error {
 	if err != nil {
 		return storeErr(err)
 	}
+	ctx = context.WithoutCancel(ctx) // wie in Save
 	if err := s.Store.DeleteShare(ctx, id); err != nil {
+		s.unsure(err)
 		return storeErr(err)
 	}
 	_ = svc.Audit(ctx, s.Store, s.log(), a, "share.delete", "done", map[string]any{"id": id, "name": sh.Name})
 	return s.Apply(ctx)
+}
+
+// unsure merkt nach einem Datenbankfehler einen Abgleich vor: Die Änderung
+// kann trotzdem gespeichert sein.
+func (s *Service) unsure(err error) {
+	if errors.Is(err, store.ErrExists) || errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.synced = false
 }
 
 func (s *Service) prepare(dir string) error {
@@ -366,31 +397,212 @@ func PrepareDir(dir string) error {
 	return os.Chmod(dir, 0o770|os.ModeSetgid)
 }
 
-// Apply schreibt die Samba-Konfiguration neu und lässt Samba sie laden.
+// Apply schreibt die Samba-Konfiguration neu, lässt Samba sie laden und
+// trennt bestehende Verbindungen zu Freigaben, bei denen Rechte weggefallen
+// sind. Ein abgebrochener Aufruf (Browser zu) hält das nicht auf: Die
+// Datenbank ist dann schon geändert, und alte Rechte dürfen nicht bleiben.
 func (s *Service) Apply(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	conf, err := s.Render(ctx)
+	s.retried, s.quiet = false, false
+	_, err := s.apply(context.WithoutCancel(ctx))
+	if err == nil {
+		svc.Publish(s.Events, "shares.changed", nil)
+	}
+	return err
+}
+
+// RunRetry holt nach, was Apply nicht geschafft hat (Samba hat nicht
+// geantwortet, Ordner waren nicht lesbar). Ohne Rückstand tut es nichts.
+func (s *Service) RunRetry(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			_ = s.retry(ctx) // steht schon im Protokoll
+		}
+	}
+}
+
+func (s *Service) retry(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.synced && s.loaded && len(s.closing) == 0 {
+		return nil
+	}
+	s.retried, s.quiet = true, s.retried
+	changed, err := s.apply(context.WithoutCancel(ctx))
 	if err != nil {
-		return svc.Internal("", err)
+		s.warn("Freigaben konnten nicht aktualisiert werden", "err", err)
+	}
+	if changed {
+		svc.Publish(s.Events, "shares.changed", nil)
+	}
+	return err
+}
+
+func (s *Service) warn(msg string, args ...any) {
+	if s.quiet {
+		s.log().Debug(msg, args...)
+		return
+	}
+	s.log().Warn(msg, args...)
+}
+
+// apply meldet, ob sich die Datei geändert hat.
+func (s *Service) apply(ctx context.Context) (changed bool, err error) {
+	s.synced = false
+	if err := s.loadClosing(ctx); err != nil {
+		return false, svc.Internal("", err)
 	}
 	path := s.ConfPath
 	if path == "" {
 		path = DefaultConf
 	}
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, conf) {
-		svc.Publish(s.Events, "shares.changed", nil)
+	old, readErr := os.ReadFile(path)
+	before := old
+	if readErr != nil {
+		// Ohne den alten Stand bliebe unklar, wem etwas entzogen wird.
+		if s.lastConf == nil && !errors.Is(readErr, os.ErrNotExist) {
+			return false, svc.Internal("Die bisherigen Einstellungen für Netzlaufwerke sind nicht lesbar.", readErr)
+		}
+		before = s.lastConf
+	}
+	mounts, mountErr := s.mounts(ctx)
+	switch {
+	case mountErr == nil:
+		s.lastMounts = mounts
+	case storage.NoZFS(mountErr):
+		// Ohne ZFS ist kein Speicher eingehängt. Unter den alten Pfaden läge
+		// dann die Systemplatte, deshalb lieber nichts freigeben.
+		// Auch ein späterer Lesefehler darf die alten Pfade nicht zurückholen.
+		mounts = map[string]string{}
+		s.lastMounts = mounts
+	default:
+		// Ein Lesefehler heißt nicht, dass die Ordner weg sind. Mit den
+		// zuletzt bekannten Pfaden bleiben die Netzlaufwerke erreichbar, und
+		// eine Sperre wirkt trotzdem.
+		if mounts = s.lastMounts; mounts == nil {
+			mounts = confMounts(before)
+		}
+	}
+	conf, shares, missing, err := s.render(ctx, mounts)
+	if err != nil {
+		return false, svc.Internal("", err)
+	}
+	if mountErr != nil && shares > 0 {
+		s.warn("Ordner nicht lesbar", "err", mountErr)
+	}
+	if readErr != nil || !bytes.Equal(old, conf) {
+		// Erst vormerken, dann schreiben: Danach ist der Unterschied nicht
+		// mehr zu sehen.
+		prev := maps.Clone(s.closing)
+		for _, name := range shrunk(before, conf) {
+			s.closing[name] = true
+		}
+		if err := s.saveClosing(ctx); err != nil {
+			// Es gilt weiter die alte Datei. Der nächste Versuch rechnet neu.
+			s.closing = prev
+			return false, svc.Internal("", err)
+		}
+		s.loaded = false
+		if err := writeAtomic(path, conf); err != nil {
+			return false, svc.Internal("Die Einstellungen für Netzlaufwerke konnten nicht gespeichert werden.", err)
+		}
+		changed = true
+	}
+	s.lastConf = conf
+	// Fehlt ein Ordner (Pool noch nicht da, nicht eingehängt), sieht RunRetry
+	// weiter nach.
+	s.synced = missing == 0 && (mountErr == nil || shares == 0)
+	s.reload(ctx)
+	if err := s.saveClosing(ctx); err != nil {
+		// Sonst würden nach einem Neustart alle noch einmal getrennt.
+		s.synced = false
+		s.warn("Ausstehende Trennungen nicht gespeichert", "err", err)
+	}
+	return changed, nil
+}
+
+// reload lädt die Datei in Samba und trennt danach die ausstehenden
+// Verbindungen. Was scheitert, bleibt für RunRetry vorgemerkt.
+func (s *Service) reload(ctx context.Context) {
+	if !s.loaded {
+		if _, err := svc.Do(ctx, s.Run, "share.apply", sysexec.SmbReload()); err != nil {
+			if notRunning(err) {
+				// Ohne Samba gibt es keine Verbindungen; beim nächsten Start
+				// liest es die Datei ohnehin.
+				s.log().Info("Samba läuft nicht, die Freigaben gelten ab dem nächsten Start")
+				s.loaded, s.closing = true, map[string]bool{}
+				return
+			}
+			s.warn("Samba hat die Einstellungen nicht neu geladen", "err", err)
+			return
+		}
+		s.loaded = true
+	}
+	// Samba prüft Rechte nur beim Verbinden. Wer schon verbunden ist, könnte
+	// sonst nach dem Entzug weiter lesen und schreiben. Das trennt auch
+	// Berechtigte dieser Freigabe, deshalb nur dort, wo wirklich etwas
+	// wegfiel; deren Geräte verbinden sich neu.
+	for _, n := range slices.Sorted(maps.Keys(s.closing)) {
+		cmd, err := sysexec.SmbCloseShare(n)
+		if err != nil {
+			s.log().Warn("Freigabename nicht verwendbar", "share", n, "err", err)
+			delete(s.closing, n)
+			continue
+		}
+		if _, err := svc.Do(ctx, s.Run, "share.close", cmd); err != nil && !notRunning(err) {
+			s.warn("Bestehende Verbindungen nicht getrennt", "share", n, "err", err)
+			continue
+		}
+		delete(s.closing, n)
+	}
+}
+
+// loadClosing liest beim ersten Mal, was vor dem Neustart offen blieb.
+func (s *Service) loadClosing(ctx context.Context) error {
+	if s.closing != nil {
 		return nil
 	}
-	if err := writeAtomic(path, conf); err != nil {
-		return svc.Internal("Die Einstellungen für Netzlaufwerke konnten nicht gespeichert werden.", err)
+	v, _, err := s.Store.Setting(ctx, closingKey)
+	if err != nil {
+		return err
 	}
-	if _, err := svc.Do(ctx, s.Run, "share.apply", sysexec.SmbReload()); err != nil {
-		// Läuft Samba gerade nicht, liest es die Datei beim nächsten Start.
-		s.log().Warn("Samba hat die Einstellungen nicht neu geladen", "err", err)
+	var names []string
+	if v != "" {
+		if err := json.Unmarshal([]byte(v), &names); err != nil {
+			s.log().Warn("Vorgemerkte Trennungen nicht lesbar", "err", err)
+		}
 	}
-	svc.Publish(s.Events, "shares.changed", nil)
+	s.closing, s.closingSaved = set(names), v
 	return nil
+}
+
+func (s *Service) saveClosing(ctx context.Context) error {
+	v := ""
+	if len(s.closing) > 0 {
+		b, _ := json.Marshal(slices.Sorted(maps.Keys(s.closing)))
+		v = string(b)
+	}
+	if v == s.closingSaved {
+		return nil
+	}
+	if err := s.Store.SetSetting(ctx, closingKey, v); err != nil {
+		return err
+	}
+	s.closingSaved = v
+	return nil
+}
+
+// notRunning erkennt, dass Samba nicht läuft. Fehlt nur smbcontrol, ist das
+// kein Beweis dafür.
+func notRunning(err error) bool {
+	var ee *sysexec.ExitError
+	return errors.As(err, &ee) && strings.Contains(ee.Stderr, "Can't find pid for destination")
 }
 
 func writeAtomic(path string, data []byte) error {
@@ -420,22 +632,27 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// Render erzeugt die Samba-Konfiguration aus der Datenbank.
-func (s *Service) Render(ctx context.Context) ([]byte, error) {
+// render erzeugt die Samba-Konfiguration aus der Datenbank und zählt die
+// Freigaben (missing: davon ohne Ordner).
+func (s *Service) render(ctx context.Context, mounts map[string]string) (conf []byte, shares, missing int, err error) {
 	all, err := s.Store.ListShares(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
 	users, err := s.Store.ListUsers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
 	groups, err := s.Store.ListGroups(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
-	m := s.mounts(ctx)
-	return render(all, users, groups, m), nil
+	for _, sh := range all {
+		if mounts[sh.Dataset] == "" {
+			missing++
+		}
+	}
+	return render(all, users, groups, mounts), len(all), missing, nil
 }
 
 func render(all []store.Share, users []store.User, groups []store.Group, mounts map[string]string) []byte {
@@ -488,7 +705,7 @@ func render(all []store.Share, users []store.User, groups []store.Group, mounts 
 				}
 			}
 		}
-		fmt.Fprintf(&b, "\n[%s]\n", sh.Name)
+		fmt.Fprintf(&b, "\n[%s]\n%s%s\n", sh.Name, datasetMark, sh.Dataset)
 		fmt.Fprintf(&b, "   path = %s\n", path)
 		if sh.Comment != "" {
 			fmt.Fprintf(&b, "   comment = %s\n", sh.Comment)

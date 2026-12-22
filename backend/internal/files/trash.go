@@ -151,7 +151,7 @@ func openTrash(b trashBase, create bool) (base, trash *os.File, err error) {
 		return nil, nil, mapErr(err)
 	}
 	defer root.Close()
-	base, err = openDir(root, b.rel)
+	base, err = openDir(b.r, root, b.rel)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -414,7 +414,7 @@ func (s *Service) Restore(ctx context.Context, a plans.Actor, basePath, id strin
 	if dir != b.path() && within(dir, b.path()) {
 		if r, rel, err := s.resolve(ctx, dir); err == nil && r.Path == b.r.Path {
 			if root, err := os.OpenRoot(r.host); err == nil {
-				if d, err := openDir(root, rel); err == nil {
+				if d, err := openDir(r, root, rel); err == nil {
 					defer d.Close()
 					if devOf(d) == devOf(trash) {
 						destDir, destPath = d, dir
@@ -423,6 +423,9 @@ func (s *Service) Restore(ctx context.Context, a plans.Actor, basePath, id strin
 				root.Close()
 			}
 		}
+	}
+	if b.r.offlineAt(destDir, destPath, info.Name) {
+		return "", offlineErr()
 	}
 	name, err := moveNoReplace(idfd, info.Name, int(destDir.Fd()), info.Name)
 	newPath := path.Join(destPath, name)

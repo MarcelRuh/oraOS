@@ -78,7 +78,7 @@ func (s *Service) open(ctx context.Context, p, verb string) (*target, error) {
 		return nil, mapErr(err)
 	}
 	defer root.Close()
-	d, err := openDir(root, path.Dir(rel))
+	d, err := openDir(r, root, path.Dir(rel))
 	if err != nil {
 		return nil, err
 	}
@@ -106,14 +106,21 @@ func (s *Service) guard(ctx context.Context, t *target, tree bool) error {
 	if t.st.Dev != t.parent.Dev {
 		return protectedErr("Das ist ein eigener Speicherbereich (Dataset). Verwalte ihn unter „Speicher“.")
 	}
-	prot := s.protected(ctx)
+	prot := s.protected(ctx, t.r)
 	if reason, ok := protectedReason(t.host, prot); ok {
 		return protectedErr(reason)
 	}
-	if tree {
-		if reason, ok := containsProtected(t.host, prot); ok {
-			return protectedErr("Darin liegt ein geschützter Ordner: " + reason)
+	// Auch beim Umbenennen: Geschützte Ordner darin wären sonst nicht mehr da,
+	// wo Apps und Speicher sie erwarten.
+	if reason, ok := containsProtected(t.host, prot); ok {
+		return protectedErr("Darin liegt ein geschützter Ordner: " + reason)
+	}
+	for p, on := range t.r.hostMounts {
+		if on && !tree && within(p, t.host) {
+			return protectedErr("Darin liegt ein eigener Speicherbereich (Dataset). Verwalte ihn unter „Speicher“.")
 		}
+	}
+	if tree {
 		if err := scanTree(ctx, int(t.dir.Fd()), t.name, t.parent.Dev); err != nil {
 			if errors.Is(err, errMount) {
 				return protectedErr("Darin liegt ein eigener Speicherbereich (Dataset). Lösche ihn zuerst unter „Speicher“.")
@@ -141,11 +148,14 @@ func (s *Service) Mkdir(ctx context.Context, a plans.Actor, p, name string) (str
 		return "", mapErr(err)
 	}
 	defer root.Close()
-	d, err := openDir(root, rel)
+	d, err := openDir(r, root, rel)
 	if err != nil {
 		return "", err
 	}
 	defer d.Close()
+	if r.offlineAt(d, display(r, rel), name) {
+		return "", offlineErr()
+	}
 	dfd := int(d.Fd())
 	var pst unix.Stat_t
 	err = unix.Fstat(dfd, &pst)
@@ -210,12 +220,15 @@ func (s *Service) Upload(ctx context.Context, a plans.Actor, p, name string, src
 		return "", 0, mapErr(err)
 	}
 	defer root.Close()
-	d, err := openDir(root, rel)
+	d, err := openDir(r, root, rel)
 	if err != nil {
 		return "", 0, err
 	}
 	defer d.Close()
 	dir := display(r, rel)
+	if r.offlineAt(d, dir, name) {
+		return "", 0, offlineErr()
+	}
 	final, n, err := s.upload(d, name, src)
 	var re *ReadError
 	if errors.As(err, &re) {
@@ -343,6 +356,9 @@ func (s *Service) Rename(ctx context.Context, a plans.Actor, p, name string) (st
 	}
 	if reserved(name) {
 		return "", reservedErr()
+	}
+	if t.r.offlineAt(t.dir, path.Dir(from), name) {
+		return "", offlineErr()
 	}
 	if err := s.guard(ctx, t, false); err != nil {
 		return "", err

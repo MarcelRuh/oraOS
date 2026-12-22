@@ -118,7 +118,7 @@ function SettingsBackup() {
           <TextField label={t('Passwort wiederholen', 'Repeat password')} type="password" autoComplete="new-password" value={pass2} error={pass2 && pass2 !== pass ? t('Die Passwörter stimmen nicht überein.', 'Passwords do not match.') : undefined} onChange={(e) => setPass2(e.target.value)} />
           {ok && <Alert tone="ok">{t('Sicherung heruntergeladen. Lege sie an einem sicheren Ort ab, z. B. auf einem USB-Stick.', 'Backup downloaded. Store it somewhere safe, e.g. on a USB stick.')}</Alert>}
           <ErrorText error={err} />
-          <Button variant="primary" icon="download" busy={busy} disabled={pass.length < 8 || pass !== pass2} onClick={() => void download()}>
+          <Button variant="primary" icon="download" busy={busy} disabled={[...pass].length < 8 || pass !== pass2} onClick={() => void download()}>
             {t('Sicherung herunterladen', 'Download backup')}
           </Button>
         </div>

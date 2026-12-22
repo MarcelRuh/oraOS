@@ -3,6 +3,7 @@ package zfs
 import (
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -105,6 +106,18 @@ func TestParseDatasets(t *testing.T) {
 	}
 	if !ds[2].Managed || ds[2].Mountpoint != "/mnt/tank/fotos" || ds[2].AvailBytes != 2000000000000 {
 		t.Errorf("tank/fotos falsch: %+v", ds[2])
+	}
+	if ds[2].Unmounted {
+		t.Error("tank/fotos ist eingehängt")
+	}
+	out := `{"output_version":{"command":"zfs list","vers_major":0,"vers_minor":1},"datasets":{"tank/a":{"name":"tank/a","type":"FILESYSTEM","pool":"tank","properties":{"mountpoint":{"value":"/mnt/tank/a"},"mounted":{"value":"no"}}}}}`
+	if d, err := ParseDatasets([]byte(out)); err != nil || len(d) != 1 || !d[0].Unmounted {
+		t.Errorf("nicht eingehängt: %+v %v", d, err)
+	}
+	// Ohne Angabe lieber nicht vertrauen: Sonst landet etwas auf der Systemplatte.
+	out = strings.Replace(out, `,"mounted":{"value":"no"}`, "", 1)
+	if d, err := ParseDatasets([]byte(out)); err != nil || len(d) != 1 || !d[0].Unmounted {
+		t.Errorf("ohne Angabe: %+v %v", d, err)
 	}
 	if d, err := ParseDatasets([]byte("no datasets available")); err != nil || d != nil {
 		t.Errorf("leer: %v %v", d, err)
