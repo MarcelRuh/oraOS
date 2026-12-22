@@ -17,8 +17,11 @@ function connect() {
   const sock = new WebSocket(`${proto}//${location.host}/api/v1/ws`)
   ws = sock
   sock.onopen = () => {
+    const reconnected = retry > 0
     retry = 0
     dispatch({ type: 'ws.open' })
+    // Einmalig nach einem Ausfall nachladen, nicht schon beim ersten Öffnen.
+    if (reconnected) dispatch({ type: 'ws.reconnected' })
   }
   sock.onmessage = (ev) => {
     try {

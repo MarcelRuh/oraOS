@@ -57,6 +57,8 @@ type Service struct {
 
 	nowFn func() time.Time
 
+	processes processSampler
+
 	tzMu sync.Mutex
 	tz   []string
 }

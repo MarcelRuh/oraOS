@@ -71,6 +71,16 @@ export const systemApps: SystemApp[] = [
     bleed: true,
   },
   {
+    path: '/tasks',
+    icon: 'cpu',
+    de: 'Aufgabenmanager',
+    en: 'Task manager',
+    descDe: 'Verbrauch von Apps, virtuellen Maschinen und Prozessen',
+    descEn: 'Resource usage by apps, virtual machines and processes',
+    tile: 'teal',
+    adminOnly: true,
+  },
+  {
     path: '/vms',
     icon: 'vm',
     de: 'Virtuelle Maschinen',

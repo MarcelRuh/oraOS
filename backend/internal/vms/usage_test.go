@@ -104,3 +104,40 @@ func TestUsageIntervals(t *testing.T) {
 		})
 	}
 }
+
+func TestUsageDisk(t *testing.T) {
+	for _, tt := range []struct {
+		name, procs string
+		io          map[string]string
+		want        string
+	}{
+		{"Ein Prozess", "42\n", map[string]string{"42": "rchar: 9\nread_bytes: 4096\nwrite_bytes: 0\ncancelled_write_bytes: 1\n"}, `{"readBytes":4096,"writeBytes":0}`},
+		{"Alle Prozesse des Dienstes", "42\n43\n", map[string]string{"42": "read_bytes: 1\nwrite_bytes: 2\n", "43": "read_bytes: 10\nwrite_bytes: 20\n"},
+			`{"readBytes":11,"writeBytes":22}`},
+		{"Ein Prozess nicht lesbar", "42\n43\n", map[string]string{"42": "read_bytes: 1\nwrite_bytes: 2\n"}, `{}`},
+		{"Unvollständig", "42\n", map[string]string{"42": "read_bytes: 1\n"}, `{}`},
+		{"Kein Prozess", "", nil, `{}`},
+		{"Keine Prozessnummer", "../42\n", map[string]string{"42": "read_bytes: 1\nwrite_bytes: 2\n"}, `{}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := usageSampler{root: t.TempDir(), proc: t.TempDir()}
+			unit, _ := sysexec.VMUnit(testID)
+			dir := filepath.Join(s.root, unit)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeCounter(t, dir, "cgroup.procs", tt.procs)
+			for pid, v := range tt.io {
+				if err := os.Mkdir(filepath.Join(s.proc, pid), 0700); err != nil {
+					t.Fatal(err)
+				}
+				writeCounter(t, filepath.Join(s.proc, pid), "io", v)
+			}
+			list := []VM{{ID: testID, State: "running"}}
+			s.measure(list)
+			if b, err := json.Marshal(list[0].Usage); err != nil || string(b) != tt.want {
+				t.Fatalf("Verbrauch %s, Fehler %v, erwartet %s", b, err, tt.want)
+			}
+		})
+	}
+}

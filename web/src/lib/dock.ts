@@ -8,7 +8,6 @@ import { api, errorText, type S } from '../api/client'
 import { appIconUrl } from './appIcon'
 import { appsFor, type SystemApp } from './apps'
 import { useHomeIcons } from './homeIcons'
-import { useEvents } from './events'
 import { usePrefs } from './prefs'
 import { useSession } from './session'
 import { useApi } from './useApi'
@@ -29,20 +28,15 @@ export const appKey = (id: string) => `app:${id}`
 
 export type Dock = ReturnType<typeof useDock>
 
-export function useDock() {
+export function useDock(installed: S['App'][] | undefined) {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
   const saved = useApi<S['HomeDock']>('/home/dock')
-  const installed = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
-  useEvents(['apps.changed'], () => {
-    if (isAdmin) installed.reload()
-  })
   const [local, setLocal] = useState<S['HomeDock'] | null>(null)
   const [err, setErr] = useState('')
   const ownIcons = useHomeIcons()
 
   const sys = appsFor(isAdmin)
-  const apps = installed.data?.apps ?? []
   const all = new Map<string, DockEntry>()
   for (const a of sys)
     all.set(sysKey(a.path), {
@@ -52,7 +46,7 @@ export function useDock() {
       app: a,
       to: a.path,
     })
-  for (const a of apps) {
+  for (const a of installed ?? []) {
     const web = a.state === 'running' && a.webUrl ? a.webUrl : undefined
     all.set(appKey(a.id), {
       key: appKey(a.id),
@@ -71,7 +65,7 @@ export function useDock() {
   const pinned = keys.flatMap((k) => all.get(k) ?? [])
 
   // Beim Speichern Verwaistes (deinstallierte Apps) nur entfernen, wenn die Liste geladen ist.
-  const tidy = (list: string[]) => list.filter((k, i) => list.indexOf(k) === i && (all.has(k) || (k.startsWith('app:') && isAdmin && !installed.data)))
+  const tidy = (list: string[]) => list.filter((k, i) => list.indexOf(k) === i && (all.has(k) || (k.startsWith('app:') && isAdmin && !installed)))
 
   const save = (next: string[]) => {
     const body = { keys: tidy(next) }

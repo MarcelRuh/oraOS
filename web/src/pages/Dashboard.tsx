@@ -1,8 +1,10 @@
-// Startseite: oben der Hero über die volle Breite, darunter links App-Verbrauch, Speicher und Netzwerk,
-// rechts die Apps (anordnbar; Programme liegen im Dock) bzw. für Benutzer ihre Freigaben.
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
-import { useApi, useInterval } from '../lib/useApi'
+import { useApi, type Loaded } from '../lib/useApi'
+import { HomeLayout } from './HomeLayout'
+import { TemplateIcon } from './vms/TemplateIcon'
+import { stateView, type Vm } from './vms/types'
+import { useAppUsage, useUsage } from '../lib/useAppUsage'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
@@ -17,7 +19,7 @@ import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
-import { HISTORY, health as sysHealth, hottest, memPercent, nics, useLiveStats, type Live, type Sample } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, nics, useLiveStats, type HomePools, type Live, type Sample } from '../lib/liveStats'
 
 type T = (de: string, en: string) => string
 /* ---------------------------------------------------------------- Bausteine */
@@ -110,7 +112,7 @@ function Hero({ live }: { live: Live }) {
       <span aria-hidden="true" className="pointer-events-none absolute -top-24 -right-10 -z-10 size-72 rounded-full bg-ora-purple/25 blur-3xl" />
       <span aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/4 -z-10 size-64 rounded-full bg-brand-500/15 blur-3xl" />
 
-      <div className="ora-stagger flex flex-col gap-5 p-5 pb-0 sm:p-7 sm:pb-0">
+      <div className="ora-stagger flex flex-col gap-5 p-5 pb-0 @xl:p-7 @xl:pb-0">
         <div className="flex items-start justify-between gap-6">
           <div className="min-w-0">
             <p className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10">
@@ -119,7 +121,7 @@ function Hero({ live }: { live: Live }) {
                 {s ? healthLabel(health, t) : live.error || t('Verbinde …', 'Connecting …')}
               </span>
             </p>
-            <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+            <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-tight text-balance @xl:text-3xl">
               {greeting(now.getHours(), t)}, {user.name}
             </h1>
             <p className="mt-1 text-sm text-pretty text-stone-600 dark:text-stone-400">
@@ -134,12 +136,12 @@ function Hero({ live }: { live: Live }) {
               )}
             </p>
           </div>
-          <p className="hidden shrink-0 font-display text-5xl leading-none font-bold tracking-wide tabular-nums sm:block lg:text-6xl" aria-hidden="true">
+          <p className="hidden shrink-0 font-display text-5xl leading-none font-bold tracking-wide tabular-nums @2xl:block @4xl:text-6xl" aria-hidden="true">
             {clock(now, lang)}
           </p>
         </div>
 
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-4">
           <Stat
             label={t('Prozessor', 'CPU')}
             value={s ? `${Math.round(s.cpuPercent)} %` : '–'}
@@ -190,14 +192,10 @@ function StorageRow({ icon, name, used, size, free, badge, note }: { icon: IconN
   )
 }
 
-function StorageWidget() {
+function StorageWidget({ pools }: { pools: HomePools }) {
   const { t, lang } = usePrefs()
-  const pools = useApi<{ pools: S['Pool'][]; zfsAvailable: boolean }>('/pools')
   const roots = useApi<{ roots: S['FileRoot'][] }>('/files/roots')
-  useEvents(['pool.changed'], () => {
-    void pools.reload()
-    void roots.reload()
-  })
+  useEvents(['pool.changed'], () => void roots.reload())
   const list = pools.data?.pools ?? []
   const sys = roots.data?.roots.find((r) => r.kind === 'system' && r.totalBytes > 0)
   const size = list.reduce((a, p) => a + poolSpace(p).size, 0) + (sys?.totalBytes ?? 0)
@@ -311,18 +309,17 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][]
   const { t, lang } = usePrefs()
   // Der Schreibtisch bleibt hinter geöffneten Fenstern gemountet.
   const home = usePath() === '/'
-  const usage = useApi<{ items: S['AppUsage'][] }>(home ? '/apps/metrics/usage' : null)
+  const usage = useAppUsage(home)
   const [expanded, setExpanded] = useState(false)
-  useInterval(() => void usage.reload(), 8000)
-  useEvents(['apps.changed'], () => void usage.reload())
   if (!home) return null
 
-  const items = usage.data?.items ?? []
-  if (!usage.error && !usage.loading && !items.length) return null
+  // Namen und Symbole stehen vor der ersten Docker-Messung zur Verfügung.
+  const items: S['AppUsage'][] = usage.items ?? apps ?? []
+  if (!usage.error && !items.length && (usage.items || apps)) return null
   const collator = new Intl.Collator(lang, { numeric: true, sensitivity: 'base' })
   const ordered = [...items].sort((a, b) => Number(a.state === 'stopped') - Number(b.state === 'stopped') || collator.compare(a.name, b.name))
-  const cpu = appTotal(items, 'cpuPercent')
-  const ram = appTotal(items, 'memoryBytes')
+  const cpu = usage.items && appTotal(usage.items, 'cpuPercent')
+  const ram = usage.items && appTotal(usage.items, 'memoryBytes')
   const title = t('App-Verbrauch', 'App usage')
   return (
     <Widget
@@ -348,7 +345,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][]
             {t('Erneut versuchen', 'Try again')}
           </Button>
         </Alert>
-      ) : usage.loading ? <Loading /> : (
+      ) : !items.length ? <Loading /> : (
         <>
           <table aria-label={title} className="w-full text-right text-xs tabular-nums @md:text-sm">
             <thead className="text-stone-600 dark:text-stone-400">
@@ -390,8 +387,12 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][]
             </tbody>
           </table>
           <p className="mt-3 text-xs text-stone-600 dark:text-stone-400">
-            {t('100 % CPU = 1 ausgelasteter Kern.', '100% CPU = one fully used core.')}
-            {(cpu === undefined || ram === undefined) && ' ' + t('Ein Strich bedeutet, dass Messwerte fehlen.', 'A dash means some readings are missing.')}
+            {!usage.items ? t('CPU und RAM werden gemessen …', 'Measuring CPU and RAM…') : (
+              <>
+                {t('100 % CPU = 1 ausgelasteter Kern.', '100% CPU = one fully used core.')}
+                {(cpu === undefined || ram === undefined) && ' ' + t('Ein Strich bedeutet, dass Messwerte fehlen.', 'A dash means some readings are missing.')}
+              </>
+            )}
           </p>
         </>
       )}
@@ -435,26 +436,55 @@ function UpdateBanner() {
 
 /* ---------------------------------------------------------------- Seite */
 
-export function DashboardPage() {
-  const { isAdmin } = useSession()
-  const live = useLiveStats()
-  const apps = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
-  useEvents(['apps.changed'], () => void apps.reload())
+const VmUsageWidget = memo(function VmUsageWidget() {
+  const { t, lang } = usePrefs()
+  const home = usePath() === '/'
+  const { items, reload, error } = useUsage<Vm>('/vms', home, 5000)
+  if (!home) return null
   return (
-    <div className="space-y-5">
-      <Hero live={live} />
-      <div className="grid items-start gap-5 md:grid-cols-[17rem_minmax(0,1fr)] lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]">
-        <div className="@container min-w-0 space-y-5 md:col-start-2 md:row-start-1">
-          {isAdmin && <UpdateBanner />}
-          <Launchpad apps={apps} />
-          {!isAdmin && <MyShares />}
-        </div>
-        <div className="@container min-w-0 space-y-5 md:col-start-1 md:row-start-1">
-          {isAdmin && <AppUsageWidget apps={apps.data?.apps} />}
-          {isAdmin && <StorageWidget />}
-          <NetworkWidget live={live} />
-        </div>
-      </div>
-    </div>
+    <Widget title={t('VM-Verbrauch', 'VM usage')} icon="vm" action={<WidgetLink to="/vms">{t('Verwalten', 'Manage')}</WidgetLink>}>
+      {error ? (
+        <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
+          <Button size="sm" icon="refresh" onClick={reload}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      ) : !items ? <Loading /> : !items.length ? (
+        <p className="text-sm text-stone-600 dark:text-stone-400">{t('Noch keine virtuellen Maschinen.', 'No virtual machines yet.')}</p>
+      ) : (
+        <ul className="max-h-72 divide-y divide-stone-200 overflow-auto dark:divide-white/10">
+          {items.map(vm => (
+            <li key={vm.id} className="flex items-center gap-2 py-2">
+              <TemplateIcon template={vm.template ?? 'custom'} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium" title={vm.name}>{vm.name}</p>
+                <p className="text-xs text-stone-600 tabular-nums dark:text-stone-400">
+                  {vm.state === 'running'
+                    ? `CPU ${vm.usage?.cpuPending ? '…' : cpuUsage(vm.usage?.cpuPercent, lang)} · RAM ${ramUsage(vm.usage?.memoryBytes, lang)}`
+                    : stateView(vm.state, t).label}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Widget>
+  )
+})
+
+export function DashboardPage({ apps, pools }: { apps: Loaded<{ apps: S['App'][] }>; pools: HomePools }) {
+  const { isAdmin } = useSession()
+  const live = useLiveStats(pools.data?.pools)
+  return (
+    <HomeLayout
+      banner={isAdmin && <UpdateBanner />}
+      cards={{
+        system: <Hero live={live} />,
+        launchpad: <Launchpad apps={apps} />,
+        shares: !isAdmin && <MyShares />,
+        apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} />,
+        vms: isAdmin && <VmUsageWidget />,
+        storage: isAdmin && <StorageWidget pools={pools} />,
+        network: <NetworkWidget live={live} />,
+      }}
+    />
   )
 }

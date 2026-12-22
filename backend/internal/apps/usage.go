@@ -9,11 +9,13 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"oraos/internal/store"
 	"oraos/internal/sysexec"
 )
 
@@ -35,6 +37,13 @@ type AppUsage struct {
 	CPUPercent *float64 `json:"cpuPercent,omitempty"`
 	// MemoryBytes ist der belegte Arbeitsspeicher ohne Dateicache.
 	MemoryBytes *int64 `json:"memoryBytes,omitempty"`
+	// Zähler seit dem Start der Container, von Docker auf drei Stellen
+	// gerundet. Sie fallen nach einem Neustart zurück. Das Netz fehlt bei Apps
+	// im Netz des Rechners: Docker misst es dort nicht.
+	RxBytes    *int64 `json:"rxBytes,omitempty"`
+	TxBytes    *int64 `json:"txBytes,omitempty"`
+	ReadBytes  *int64 `json:"readBytes,omitempty"`
+	WriteBytes *int64 `json:"writeBytes,omitempty"`
 }
 
 // Usage liefert den Verbrauch aller installierten Apps. Docker wird für alle
@@ -58,7 +67,8 @@ func (s *Service) Usage(ctx context.Context) ([]AppUsage, error) {
 	for _, a := range all {
 		m, known := snap[a.ID]
 		out = append(out, AppUsage{ID: a.ID, Name: a.Name, State: deriveState(a.State, m.containers, known),
-			CPUPercent: m.cpu, MemoryBytes: m.mem})
+			CPUPercent: m.cpu, MemoryBytes: m.mem,
+			RxBytes: m.rx, TxBytes: m.tx, ReadBytes: m.read, WriteBytes: m.write})
 	}
 	return out, nil
 }
@@ -66,8 +76,7 @@ func (s *Service) Usage(ctx context.Context) ([]AppUsage, error) {
 // appMeasure sind Container und Messwerte einer App (nil = nicht gemessen).
 type appMeasure struct {
 	containers []Container
-	cpu        *float64
-	mem        *int64
+	containerUsage
 }
 
 // usageSnapshot ist eine Messung je App-ID. Apps, deren Container nicht
@@ -175,30 +184,78 @@ func (s *Service) measure(ctx context.Context) usageSnapshot {
 	return snap
 }
 
-// usageContainer ist ein Container aus docker ps.
-type usageContainer struct {
+// listedContainer ist ein Container aus docker ps.
+type listedContainer struct {
 	ID      string `json:"id"`
+	Names   string `json:"name"`
+	Image   string `json:"image"`
 	State   string `json:"state"`
+	Status  string `json:"status"`
 	Project string `json:"project"`
+	// Networks sind die eigenen Netze mit Komma getrennt; leer, wenn der
+	// Container das Netz eines anderen mitbenutzt (network_mode: service:…).
+	Networks string `json:"networks"`
 }
 
-func (c usageContainer) running() bool { return c.State == "running" }
+func (c listedContainer) running() bool { return c.State == "running" }
 
-// appContainers liefert die Container je installierter App. Fremde
-// Compose-Projekte fallen hier heraus und werden auch nicht gemessen.
-func (s *Service) appContainers(ctx context.Context) (map[string][]usageContainer, error) {
+// name liefert den eigenen Namen. Docker hängt mit Komma die Namen an, unter
+// denen andere Container ihn über "links" kennen ("anderer/alias").
+func (c listedContainer) name() string {
+	names := strings.Split(c.Names, ",")
+	for _, n := range names {
+		if !strings.Contains(n, "/") {
+			return n
+		}
+	}
+	return names[0]
+}
+
+// health liest die Gesundheit aus der Statusangabe, z. B.
+// "Up 5 minutes (healthy)" oder "Up 3 seconds (health: starting)".
+func (c listedContainer) health() string {
+	if !c.running() {
+		return ""
+	}
+	_, h, _ := strings.Cut(strings.TrimSuffix(c.Status, ")"), " (")
+	switch h = strings.TrimPrefix(h, "health: "); h {
+	case "starting", "healthy", "unhealthy", "none":
+		return h
+	}
+	return ""
+}
+
+// viewContainers wandelt die Container in die Form von parsePs um.
+func viewContainers(list []listedContainer) []Container {
+	cs := make([]Container, 0, len(list))
+	for _, c := range list {
+		cs = append(cs, Container{Name: c.name(), State: c.State, Health: c.health(), Image: c.Image})
+	}
+	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
+	return cs
+}
+
+// appContainers liefert die Container je installierter App.
+func (s *Service) appContainers(ctx context.Context) (map[string][]listedContainer, error) {
 	all, err := s.Store.ListApps(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string][]usageContainer, len(all))
+	return s.containersOf(ctx, all)
+}
+
+// containersOf fragt Docker einmal nach den Containern aller genannten Apps.
+// Apps ohne Compose-Datei fehlen im Ergebnis (Zustand unbekannt), Apps ohne
+// Container haben eine leere Liste. Fremde Compose-Projekte fallen heraus.
+func (s *Service) containersOf(ctx context.Context, all []store.App) (map[string][]listedContainer, error) {
+	out := make(map[string][]listedContainer, len(all))
 	byProject := make(map[string]string, len(all))
 	for _, a := range all {
 		p, err := s.project(a.ID)
 		if err != nil {
 			continue
 		}
-		// Wie in der App-Liste: ohne Compose-Datei gilt der gespeicherte Zustand.
+		// Ohne Compose-Datei gilt der gespeicherte Zustand.
 		if _, err := os.Stat(p.File()); err != nil {
 			continue
 		}
@@ -212,7 +269,7 @@ func (s *Service) appContainers(ctx context.Context) (map[string][]usageContaine
 	if err != nil {
 		return nil, err
 	}
-	list, err := parseLines[usageContainer](res.Stdout)
+	list, err := parseLines[listedContainer](res.Stdout)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +283,7 @@ func (s *Service) appContainers(ctx context.Context) (map[string][]usageContaine
 }
 
 // containerStats misst alle laufenden Container aus list.
-func (s *Service) containerStats(ctx context.Context, list map[string][]usageContainer) (map[string]containerUsage, error) {
+func (s *Service) containerStats(ctx context.Context, list map[string][]listedContainer) (map[string]containerUsage, error) {
 	var ids []string
 	for _, cs := range list {
 		for _, c := range cs {
@@ -275,18 +332,23 @@ func parseLines[T any](out []byte) ([]T, error) {
 }
 
 // statsEntry ist eine Zeile aus docker stats, z. B. cpu "12.34%",
-// mem "512.3MiB / 7.6GiB", pids "17". Ohne Messung steht dort "--".
+// mem "512.3MiB / 7.6GiB", pids "17", net "1.2MB / 34kB" (empfangen/gesendet),
+// block "5.1MB / 0B" (gelesen/geschrieben). Ohne Messung steht dort "--".
 type statsEntry struct {
-	ID   string `json:"id"`
-	CPU  string `json:"cpu"`
-	Mem  string `json:"mem"`
-	PIDs string `json:"pids"`
+	ID    string `json:"id"`
+	CPU   string `json:"cpu"`
+	Mem   string `json:"mem"`
+	PIDs  string `json:"pids"`
+	Net   string `json:"net"`
+	Block string `json:"block"`
 }
 
-// containerUsage sind die Messwerte eines Containers (nil = nicht gemessen).
+// containerUsage sind Messwerte eines Containers oder einer App (nil = nicht gemessen).
 type containerUsage struct {
-	cpu *float64
-	mem *int64
+	cpu         *float64
+	mem         *int64
+	rx, tx      *int64
+	read, write *int64
 }
 
 func (e statsEntry) usage() containerUsage {
@@ -305,46 +367,83 @@ func (e statsEntry) usage() containerUsage {
 	if memOK && limitOK && limitB > 0 {
 		u.mem = &mem
 	}
+	u.rx, u.tx = parseCounters(e.Net)
+	u.read, u.write = parseCounters(e.Block)
 	return u
 }
 
 // sumUsage zählt die laufenden Container einer App zusammen. Fehlt der Wert
 // auch nur eines Containers, fehlt die Summe: Eine zu kleine Zahl wäre falsch.
-func sumUsage(cs []usageContainer, stats map[string]containerUsage) appMeasure {
+func sumUsage(cs []listedContainer, stats map[string]containerUsage) appMeasure {
 	m := appMeasure{containers: make([]Container, 0, len(cs))}
-	running, cpuN, memN := 0, 0, 0
-	var cpu float64
-	var mem int64
+	var cpu total[float64]
+	var mem, rx, tx, read, write total[int64]
 	for _, c := range cs {
 		m.containers = append(m.containers, Container{State: c.State})
 		if !c.running() {
 			continue
 		}
-		running++
 		u := stats[c.ID]
-		if u.cpu != nil {
-			cpu += *u.cpu
-			cpuN++
-		}
-		if u.mem != nil {
-			mem += *u.mem
-			memN++
+		cpu.add(u.cpu)
+		mem.add(u.mem)
+		read.add(u.read)
+		write.add(u.write)
+		switch c.Networks {
+		case "":
+			// Docker meldet hier die Zähler des mitbenutzten Containers. Der
+			// gehört zur selben App und zählt schon selbst.
+		case "host":
+			// Docker meldet hier immer 0, gemessen wird nichts.
+			rx.add(nil)
+			tx.add(nil)
+		default:
+			rx.add(u.rx)
+			tx.add(u.tx)
 		}
 	}
-	if running > 0 && cpuN == running {
-		cpu = math.Round(cpu*100) / 100 // Docker liefert zwei Nachkommastellen
-		m.cpu = &cpu
+	if m.cpu = cpu.value(); m.cpu != nil {
+		*m.cpu = math.Round(*m.cpu*100) / 100 // Docker liefert zwei Nachkommastellen
 	}
-	if running > 0 && memN == running {
-		m.mem = &mem
+	m.mem, m.rx, m.tx = mem.value(), rx.value(), tx.value()
+	// Kann der Kernel die Datenträgerzugriffe nicht zuordnen (z. B. bei ZFS),
+	// meldet Docker ebenfalls 0. Ganz ohne Zugriffe gilt daher: nicht gemessen.
+	if read.sum != 0 || write.sum != 0 {
+		m.read, m.write = read.value(), write.value()
 	}
 	return m
+}
+
+// total ist eine Summe, die nur mit allen Einzelwerten gilt.
+type total[T int64 | float64] struct {
+	sum     T
+	n       int
+	missing bool
+}
+
+func (t *total[T]) add(v *T) {
+	if v == nil {
+		t.missing = true
+		return
+	}
+	t.sum += *v
+	t.n++
+}
+
+func (t *total[T]) value() *T {
+	if t.missing || t.n == 0 {
+		return nil
+	}
+	return &t.sum
 }
 
 var (
 	percentRe = regexp.MustCompile(`^([0-9]{1,9}(?:\.[0-9]{1,9})?)%$`)
 	sizeRe    = regexp.MustCompile(`^([0-9]{1,9}(?:\.[0-9]{1,9})?)(B|KiB|MiB|GiB|TiB|PiB)$`)
 	sizeUnits = map[string]float64{"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40, "PiB": 1 << 50}
+	// Zähler gibt Docker mit drei Stellen und in Tausenderschritten aus: "12.3kB",
+	// auch "1e+03kB".
+	counterRe    = regexp.MustCompile(`^([0-9]{1,9}(?:\.[0-9]{1,9})?(?:e\+[0-9]{2})?)(B|kB|MB|GB|TB|PB|EB)$`)
+	counterUnits = map[string]float64{"B": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12, "PB": 1e15, "EB": 1e18}
 )
 
 func parsePercent(v string) (float64, bool) {
@@ -357,13 +456,26 @@ func parsePercent(v string) (float64, bool) {
 }
 
 // parseSize liest eine Größe von Docker (1 KiB = 1024 Bytes).
-func parseSize(v string) (int64, bool) {
-	g := sizeRe.FindStringSubmatch(strings.TrimSpace(v))
+func parseSize(v string) (int64, bool) { return parseBytes(v, sizeRe, sizeUnits) }
+
+// parseCounters liest ein Zählerpaar wie "1.2MB / 34kB" (nil = nicht gemessen).
+func parseCounters(v string) (a, b *int64) {
+	first, second, _ := strings.Cut(v, "/")
+	x, okX := parseBytes(first, counterRe, counterUnits)
+	y, okY := parseBytes(second, counterRe, counterUnits)
+	if !okX || !okY {
+		return nil, nil
+	}
+	return &x, &y
+}
+
+func parseBytes(v string, re *regexp.Regexp, units map[string]float64) (int64, bool) {
+	g := re.FindStringSubmatch(strings.TrimSpace(v))
 	if g == nil {
 		return 0, false
 	}
 	f, err := strconv.ParseFloat(g[1], 64)
-	f = math.Round(f * sizeUnits[g[2]])
+	f = math.Round(f * units[g[2]])
 	if err != nil || f >= math.MaxInt64 {
 		return 0, false
 	}

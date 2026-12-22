@@ -27,6 +27,14 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   viele mehr. Unter **Start → App-Verbrauch** siehst du als Verwalter die
   CPU-Last und den RAM-Verbrauch insgesamt und je App mit Symbol und Namen.
   Mehrere Container derselben App werden zusammengezählt.
+- **Home anpassen** – Karten pro Konto ausblenden, über die volle Breite
+  oder in einer der beiden Spalten anzeigen und dort sortieren. Als Verwalter
+  kannst du auch den VM-Verbrauch einblenden.
+- **Aufgabenmanager** – als Verwalter nach Apps, virtuellen Maschinen und
+  Prozessen suchen und sie nach Verbrauch sortieren. Oben siehst du die
+  Auslastung des Geräts und die aktuellen Netzwerkraten. In den Listen
+  entsprechen 100 % CPU einem Kern. Datenmengen für Datenträger und
+  App-Netzwerk sind Zählerstände, fehlende Werte erscheinen als Strich.
 - **Terminal** – mit einem Linux-Konto am Server im Browser anmelden.
 - **Virtuelle Maschinen** – x86-64-Gäste von einer ISO installieren und
   im Browser bedienen. QEMU nutzt KVM, wenn es verfügbar ist.

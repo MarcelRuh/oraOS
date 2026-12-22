@@ -15,7 +15,8 @@ import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
 import { clock, longDate, shortDate, useNow } from '../lib/useNow'
 import { dateTime } from '../lib/format'
 import { levelTone } from '../lib/labels'
-import { useLiveStats, type Level } from '../lib/liveStats'
+import { useHomePools, useLiveStats, type Level } from '../lib/liveStats'
+import { DashboardPage } from '../pages/Dashboard'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
 import { PowerHost, openPower } from './Power'
@@ -49,7 +50,7 @@ function normalise(p: string): string {
   return p.replace(/\/+$/, '') || '/'
 }
 
-export function Shell({ render }: { render: (path: string) => ReactNode }) {
+export function Shell({ render }: { render: (path: string, apps?: S['App'][]) => ReactNode }) {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
   const here = useHref()
@@ -97,8 +98,13 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
   }
   const openPaths = new Map(list.map((w) => [w.key, w.href]))
 
+  const pools = useHomePools(isAdmin)
+  // Dock und Schreibtisch teilen sich eine App-Liste, auch nach Änderungen.
+  const installed = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
+  useEvents(['apps.changed'], () => void installed.reload())
+
   // Konfigurierbares Dock mit Kontextmenü (Rechtsklick bzw. lange drücken).
-  const dock = useDock()
+  const dock = useDock(installed.data?.apps)
   const [menu, setMenu] = useState<DockMenuState | null>(null)
   const runDock = (e: DockEntry, id: string) => {
     const p = e.app?.path
@@ -128,11 +134,13 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
         {t('Zum Inhalt springen', 'Skip to content')}
       </a>
 
-      <TopBar title={title} onLauncher={() => setLauncher(true)} />
+      <TopBar title={title} pools={pools.data?.pools} onLauncher={() => setLauncher(true)} />
       <UpdateBanner />
 
       <main className="relative min-h-0 flex-1">
-        <Desktop active={!current}>{render('/')}</Desktop>
+        <Desktop active={!current}>
+          <DashboardPage apps={installed} pools={pools} />
+        </Desktop>
         {list.map((w) => {
           const app = appFor(w.key)
           return (
@@ -145,7 +153,7 @@ export function Shell({ render }: { render: (path: string) => ReactNode }) {
               onMax={() => setMaxed((m) => ({ ...m, [w.key]: !m[w.key] }))}
               onClose={() => close(w.key)}
             >
-              {render(w.path)}
+              {render(w.path, installed.data?.apps)}
             </Window>
           )
         })}
@@ -329,13 +337,13 @@ function WinButton({ icon, label, onClick, desktopOnly, danger }: { icon: IconNa
 
 const barButton = 'ora-press inline-flex h-9 items-center gap-2 rounded-md px-2 hover:bg-white/60 dark:hover:bg-ora-purple/15'
 
-function TopBar({ title, onLauncher }: { title: string; onLauncher: () => void }) {
+function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool'][]; onLauncher: () => void }) {
   const { t, lang } = usePrefs()
   const { isAdmin } = useSession()
   const now = useNow()
   const [offline, setOffline] = useState(false)
   useEvents(['ws.open', 'ws.closed'], (m) => setOffline(m.type === 'ws.closed'))
-  const live = useLiveStats()
+  const live = useLiveStats(pools)
   const level: Level = live.health.level
 
   return (

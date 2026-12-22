@@ -19,6 +19,9 @@ type Usage struct {
 	CPUPercent  *float64 `json:"cpuPercent,omitempty"` // 100 % pro logischem Kern
 	CPUPending  bool     `json:"cpuPending,omitempty"`
 	MemoryBytes *uint64  `json:"memoryBytes,omitempty"` // anonymer Speicher ohne Dateicache
+	// Datenträgerzugriffe seit dem Start der VM (nach einem Neustart wieder ab 0).
+	ReadBytes  *uint64 `json:"readBytes,omitempty"`
+	WriteBytes *uint64 `json:"writeBytes,omitempty"`
 }
 
 type cpuSample struct {
@@ -32,7 +35,36 @@ type usageSampler struct {
 	mu   sync.Mutex
 	last map[string]cpuSample
 	root string
+	proc string // für Tests austauschbar ("" = /proc)
 	now  func() time.Time
+}
+
+// diskBytes zählt die Datenträgerzugriffe aller Prozesse des Dienstes
+// zusammen. io.stat der Gruppe taugt dafür nicht: Es fehlt ohne IOAccounting
+// und kennt keine Zugriffe auf ZFS. Ist ein Prozess nicht lesbar, fehlen
+// beide Werte: Eine zu kleine Zahl wäre falsch.
+func diskBytes(root, proc, unit string) (read, write *uint64) {
+	data, err := os.ReadFile(filepath.Join(root, unit, "cgroup.procs"))
+	if err != nil {
+		return nil, nil
+	}
+	var r, w uint64
+	pids := strings.Fields(string(data))
+	for _, pid := range pids {
+		if _, err := strconv.ParseUint(pid, 10, 32); err != nil {
+			return nil, nil
+		}
+		n, okR := cgroupValue(proc, pid, "io", "read_bytes:")
+		m, okW := cgroupValue(proc, pid, "io", "write_bytes:")
+		if !okR || !okW {
+			return nil, nil
+		}
+		r, w = r+n, w+m
+	}
+	if len(pids) == 0 {
+		return nil, nil
+	}
+	return &r, &w
 }
 
 func cgroupValue(root, unit, file, key string) (uint64, bool) {
@@ -58,6 +90,10 @@ func (s *usageSampler) measure(list []VM) {
 	if root == "" {
 		root = systemSlice
 	}
+	proc := s.proc
+	if proc == "" {
+		proc = "/proc"
+	}
 	now := time.Now()
 	if s.now != nil {
 		now = s.now()
@@ -77,6 +113,7 @@ func (s *usageSampler) measure(list []VM) {
 		if n, ok := cgroupValue(root, unit, "memory.stat", "anon"); ok {
 			u.MemoryBytes = &n
 		}
+		u.ReadBytes, u.WriteBytes = diskBytes(root, proc, unit)
 		if n, ok := cgroupValue(root, unit, "cpu.stat", "usage_usec"); ok && v.invocation != "" {
 			sample := cpuSample{invocation: v.invocation, at: now, micros: n}
 			old := s.last[v.ID]

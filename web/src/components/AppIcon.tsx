@@ -50,6 +50,12 @@ const glyphs: Partial<Record<IconName, Layer[]>> = {
     ['s', rr(14, 35, 15, 15, 4.5)],
     ['w', rr(35, 35, 15, 15, 4.5)],
   ],
+  cpu: [
+    ['s', rr(12, 31, 8, 19, 3)],
+    ['w', rr(23, 14, 8, 36, 3)],
+    ['s', rr(34, 24, 8, 26, 3)],
+    ['w', rr(45, 19, 8, 31, 3)],
+  ],
   // Virtuelle Maschinen: zwei Bildschirme hintereinander, vorn mit Startpfeil
   vm: [
     ['t', rr(12, 14, 30, 23, 4.5)],

@@ -541,7 +541,7 @@ func TestSecurityChecks(t *testing.T) {
 	t.Run("Ohne Sitzung", func(t *testing.T) {
 		e.t = t
 		anon := &http.Client{Timeout: 10 * time.Second}
-		for _, p := range []string{"/api/v1/disks", "/api/v1/pools", "/api/v1/audit", "/api/v1/auth/session"} {
+		for _, p := range []string{"/api/v1/disks", "/api/v1/pools", "/api/v1/audit", "/api/v1/system/processes", "/api/v1/auth/session"} {
 			res, err := anon.Get(e.ts.URL + p)
 			if err != nil {
 				t.Fatal(err)
@@ -590,12 +590,24 @@ func TestSecurityChecks(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("eigene Sitzung: %d", res.StatusCode)
 		}
+		// Die persönliche Startseite darf ein Benutzer ändern, die des Admins bleibt unberührt.
+		res = do("PUT", "/api/v1/home/layout", `{"widgets":[{"id":"network","position":"full"}]}`)
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("eigene Startseite: %d", res.StatusCode)
+		}
+		var layout homeLayout
+		e.call("GET", "/api/v1/home/layout", nil, http.StatusOK, &layout)
+		if len(layout.Widgets) != 0 {
+			t.Fatalf("fremde Startseite übernommen: %+v", layout)
+		}
 		for _, c := range []struct{ m, p, b string }{
 			{"GET", "/api/v1/disks", ""},
 			{"GET", "/api/v1/audit", ""},
 			{"GET", "/api/v1/terminal", ""},
 			{"GET", "/api/v1/terminal/status", ""},
 			{"GET", "/api/v1/apps/metrics/usage", ""},
+			{"GET", "/api/v1/system/processes", ""},
 			{"GET", "/api/v1/vms", ""},
 			{"GET", "/api/v1/vms/0123456789abcdef/console", ""},
 			{"POST", "/api/v1/vms", "{}"},

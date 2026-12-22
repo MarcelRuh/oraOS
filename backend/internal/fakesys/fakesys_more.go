@@ -609,12 +609,8 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 		if st == "" {
 			return sysexec.Result{}, nil
 		}
-		status := "Up 5 minutes"
-		if st != "running" {
-			status = "Exited (0) 1 minute ago"
-		}
 		b, _ := json.Marshal(map[string]any{"Name": name + "-app-1", "Service": "app", "State": st,
-			"Status": status, "Health": "", "ExitCode": 0})
+			"Status": containerStatus(st), "Health": "", "ExitCode": 0})
 		return sysexec.Result{Stdout: append(b, '\n')}, nil
 	case "config":
 		return composeConfig(name, args[4])
@@ -630,11 +626,21 @@ func containerID(project string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(project+"-app-1")))
 }
 
+// containerStatus liefert die Statusangabe von Docker zu einem Zustand.
+func containerStatus(state string) string {
+	if state == "running" {
+		return "Up 5 minutes"
+	}
+	return "Exited (0) 1 minute ago"
+}
+
 // containerList ahmt docker ps im Format sysexec.ContainerListFormat nach.
 func (s *System) containerList() (sysexec.Result, error) {
 	var out []byte
 	for _, name := range slices.Sorted(maps.Keys(s.projects)) {
-		b, _ := json.Marshal(map[string]string{"id": containerID(name), "state": s.projects[name], "project": name})
+		st := s.projects[name]
+		b, _ := json.Marshal(map[string]string{"id": containerID(name), "name": name + "-app-1", "image": "",
+			"state": st, "status": containerStatus(st), "project": name, "networks": name + "_default"})
 		out = append(append(out, b...), '\n')
 	}
 	return sysexec.Result{Stdout: out}, nil
@@ -653,7 +659,7 @@ func (s *System) containerStats(ids []string) (sysexec.Result, error) {
 		if !ok {
 			return fail(1, "Error response from daemon: No such container: "+id)
 		}
-		e := map[string]string{"id": id, "cpu": "0.00%", "mem": "0B / 0B", "pids": "0"}
+		e := map[string]string{"id": id, "cpu": "0.00%", "mem": "0B / 0B", "pids": "0", "net": "0B / 0B", "block": "0B / 0B"}
 		if st == "running" {
 			h := fnv.New32a()
 			_, _ = h.Write([]byte(id))
@@ -661,6 +667,8 @@ func (s *System) containerStats(ids []string) (sysexec.Result, error) {
 			e["cpu"] = fmt.Sprintf("%.2f%%", float64(n%1500)/100)
 			e["mem"] = fmt.Sprintf("%dMiB / 15.5GiB", 40+n%700)
 			e["pids"] = strconv.Itoa(int(5 + n%40))
+			e["net"] = fmt.Sprintf("%dMB / %dkB", 1+n%900, 1+n%800)
+			e["block"] = fmt.Sprintf("%dMB / %dMB", 1+n%700, 1+n%300)
 		}
 		b, _ := json.Marshal(e)
 		out = append(append(out, b...), '\n')

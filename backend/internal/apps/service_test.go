@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -799,5 +800,205 @@ func TestReservedPortsCanMove(t *testing.T) {
 	}
 	if got := e.s.PortOwner(ctx, 1); got != "" {
 		t.Errorf("PortOwner(1) = %q", got)
+	}
+}
+
+// listContainer ist ein Container, wie ihn docker ps und compose ps melden.
+type listContainer struct {
+	project, names, image, state, status string
+	name, health                         string // Angaben von compose ps
+}
+
+// listDocker beantwortet docker ps und docker compose ps aus derselben Liste.
+type listDocker struct {
+	list  []listContainer
+	calls []string
+	ps    func() (string, error) // ersetzt die Antwort auf docker ps
+}
+
+func (d *listDocker) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if err := sysexec.Authorize(ctx, c); err != nil {
+		return sysexec.Result{}, err
+	}
+	args := c.Args()
+	d.calls = append(d.calls, args[0])
+	if args[0] == "ps" && d.ps != nil {
+		out, err := d.ps()
+		return sysexec.Result{Stdout: []byte(out)}, err
+	}
+	var out []byte
+	for i, c := range d.list {
+		var e map[string]string
+		switch {
+		case args[0] == "ps":
+			e = map[string]string{"id": strconv.Itoa(i), "name": c.names, "image": c.image, "state": c.state, "status": c.status, "project": c.project}
+		case args[0] == "compose" && args[7] == "ps" && args[2] == c.project:
+			e = map[string]string{"Name": c.name, "Image": c.image, "State": c.state, "Status": c.status, "Health": c.health}
+		default:
+			continue
+		}
+		b, _ := json.Marshal(e)
+		out = append(append(out, b...), '\n')
+	}
+	return sysexec.Result{Stdout: out}, nil
+}
+
+func newListEnv(t *testing.T, d *listDocker, apps ...store.App) *env {
+	t.Helper()
+	e := newEnv(t)
+	for _, a := range apps {
+		a.Name, a.Custom = a.ID, true
+		addUsageApp(t, e, a)
+	}
+	e.s.Run = d
+	return e
+}
+
+// listText fasst Zustand und Container der App-Liste lesbar zusammen.
+func listText(t *testing.T, s *Service) string {
+	t.Helper()
+	list, err := s.List(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, a := range list {
+		if a.Containers == nil {
+			t.Errorf("%s: containers wäre null statt []", a.ID)
+		}
+		line := a.ID + " " + a.State
+		for _, c := range a.Containers {
+			line += " " + strings.Join([]string{c.Name, c.State, c.Health, c.Image}, "|")
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "; ")
+}
+
+func TestListContainers(t *testing.T) {
+	const run, digest = "running", "ghcr.io/x/web:1@sha256:abc"
+	tests := []struct {
+		name   string
+		stored string
+		list   []listContainer
+		want   string
+	}{
+		{"Gesundheit, Image und Reihenfolge", StateRunning, []listContainer{
+			{"oraos-foo", "oraos-foo-web-1", digest, run, "Up 2 hours (healthy)", "oraos-foo-web-1", "healthy"},
+			{"oraos-foo", "oraos-foo-db-1", "postgres:16", run, "Up 3 seconds (health: starting)", "oraos-foo-db-1", "starting"},
+			{"oraos-foo", "oraos-foo-api-1", "api", run, "Up Less than a second (unhealthy)", "oraos-foo-api-1", "unhealthy"},
+			{"oraos-foo", "oraos-foo-zz-1", "zz", run, "Up 5 minutes", "oraos-foo-zz-1", ""},
+		}, "foo running oraos-foo-api-1|running|unhealthy|api oraos-foo-db-1|running|starting|postgres:16 " +
+			"oraos-foo-web-1|running|healthy|" + digest + " oraos-foo-zz-1|running||zz"},
+		{"Verlinkte Container behalten ihren Namen", StateRunning, []listContainer{
+			{"oraos-foo", "oraos-foo-web-1/db,db_eigen", "db", run, "Up 1 second", "db_eigen", ""},
+		}, "foo running db_eigen|running||db"},
+		{"Pausiert ist keine Gesundheit", StateRunning, []listContainer{
+			{"oraos-foo", "p", "x", "paused", "Up 2 hours (Paused)", "p", ""},
+			{"oraos-foo", "r", "x", "restarting", "Restarting (1) 3 seconds ago", "r", ""},
+		}, "foo partial p|paused||x r|restarting||x"},
+		{"Beendet", StateRunning, []listContainer{
+			{"oraos-foo", "a", "x", "exited", "Exited (0) 2 days ago", "a", ""},
+		}, "foo stopped a|exited||x"},
+		{"Fremde und ähnlich benannte Projekte", StateRunning, []listContainer{
+			{"foo", "a", "x", run, "Up 1 second", "a", ""},
+			{"oraos-foo-bar", "b", "x", run, "Up 1 second", "b", ""},
+			{"", "c", "x", run, "Up 1 second", "c", ""},
+		}, "foo stopped"},
+		{"Fehler ohne Container bleibt Fehler", StateError, nil, "foo error"},
+		{"Laufende Aktion behält ihren Zustand", StateUpdating, []listContainer{
+			{"oraos-foo", "a", "x", "exited", "Exited (0) 1 second ago", "a", ""},
+		}, "foo updating a|exited||x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &listDocker{list: tt.list}
+			e := newListEnv(t, d, store.App{ID: "foo", State: tt.stored})
+			if got := listText(t, e.s); got != tt.want {
+				t.Errorf("Liste = %q\nerwartet %q", got, tt.want)
+			}
+			// Die Details fragen weiterhin compose ps und zeigen dasselbe.
+			list, _ := e.s.List(context.Background(), "")
+			one, err := e.s.Get(context.Background(), "foo", "")
+			l, _ := json.Marshal(list[0])
+			if g, _ := json.Marshal(one); err != nil || string(l) != string(g) {
+				t.Errorf("Liste und Details verschieden: %v\n%s\n%s", err, l, g)
+			}
+		})
+	}
+}
+
+func TestListAsksDockerOnce(t *testing.T) {
+	up := func(id string) listContainer {
+		return listContainer{project: "oraos-" + id, names: id, image: "x", state: "exited", status: "Exited (0) 1 second ago"}
+	}
+	apps := []store.App{{ID: "a", State: StateRunning}, {ID: "b", State: StateRunning}, {ID: "c", State: StateError}, {ID: "weg", State: StateRunning}}
+	const stored = "a running; b running; c error; weg running"
+	tests := []struct {
+		name  string
+		apps  []store.App
+		ps    func() (string, error)
+		want  string
+		calls string
+	}{
+		{"Keine Apps: kein Aufruf", nil, nil, "", ""},
+		{"Ohne Compose-Datei gilt der gespeicherte Zustand", apps, nil, "a stopped a|exited||x; b stopped b|exited||x; c error; weg running", "ps"},
+		{"Docker nicht erreichbar", apps, func() (string, error) { return "", errGone }, stored, "ps"},
+		{"Unlesbare Antwort", apps, func() (string, error) { return "kaputt\n", nil }, stored, "ps"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &listDocker{list: []listContainer{up("a"), up("b"), up("weg")}, ps: tt.ps}
+			e := newListEnv(t, d, tt.apps...)
+			if len(tt.apps) > 0 {
+				p, _ := e.s.project("weg")
+				if err := os.Remove(p.File()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := listText(t, e.s); got != tt.want {
+				t.Errorf("Liste = %q, erwartet %q", got, tt.want)
+			}
+			if got := strings.Join(d.calls, " "); got != tt.calls {
+				t.Errorf("Docker-Aufrufe = %q, erwartet %q", got, tt.calls)
+			}
+		})
+	}
+}
+
+func TestListLinkHost(t *testing.T) {
+	ports := map[string]int{"a": 8080, "b": 8081}
+	tests := []struct {
+		name, host, want string
+		calls            int
+	}{
+		{"Name aus der Anfrage", "nas.lan:8443", "nas.lan", 0},
+		{"IPv6 aus der Anfrage", "[fd00::1]:8443", "[fd00::1]", 0},
+		{"Leer: Rechnername nur einmal", "", "oraos.local", 1},
+		{"Ungültig: Rechnername nur einmal", "a/b", "oraos.local", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newListEnv(t, &listDocker{}, store.App{ID: "a"}, store.App{ID: "b"})
+			for id, port := range ports {
+				if err := e.st.UpdateAppPorts(context.Background(), id, map[string]int{"web": port}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			calls := 0
+			e.s.Hostname = func() string { calls++; return "oraos" }
+			list, err := e.s.List(context.Background(), tt.host)
+			if err != nil || len(list) != 2 {
+				t.Fatalf("List = %v, %v", list, err)
+			}
+			for _, a := range list {
+				if want := fmt.Sprintf("http://%s:%d/", tt.want, ports[a.ID]); a.WebURL != want {
+					t.Errorf("%s: WebURL = %q, erwartet %q", a.ID, a.WebURL, want)
+				}
+			}
+			if calls != tt.calls {
+				t.Errorf("Rechnername %d-mal abgefragt, erwartet %d", calls, tt.calls)
+			}
+		})
 	}
 }

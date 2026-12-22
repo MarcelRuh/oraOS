@@ -2,15 +2,18 @@
 // Verlauf und Herzschlag beim Seitenwechsel erhalten bleiben. Erster Stand per
 // API, danach alle 2 s über den Ereignis-Kanal (stats).
 import { useSyncExternalStore } from 'react'
-import { ApiError, api, errorText, type S } from '../api/client'
-import { onEvent } from './events'
+import { api, errorText, type S } from '../api/client'
+import { onEvent, useEvents } from './events'
+import { useApi, useInterval, type Loaded } from './useApi'
 
 export type Stats = S['SystemStats']
 export type Sample = { cpu: number; rx: number; tx: number }
 export type Level = 'ok' | 'warn' | 'crit'
 export type Health = { level: Level; reason?: 'cpu' | 'mem' | 'temp' | 'pool'; pool?: string }
 export type PoolState = { name: string; health: string }
-export type Live = { s?: Stats; hist: Sample[]; beat: number; health: Health; error: string; pools: PoolState[] }
+type Readings = { s?: Stats; hist: Sample[]; beat: number; error: string }
+export type Live = Readings & { health: Health }
+export type HomePools = Loaded<{ pools: S['Pool'][] }>
 
 // so viele Messpunkte zeigen Puls und Netzwerk-Verlauf
 export const HISTORY = 40
@@ -72,17 +75,13 @@ export function health(s: Stats | undefined, hist: Sample[], pools: PoolState[] 
   return out
 }
 
-let state: Live = { hist: [], beat: 0, health: { level: 'ok' }, error: '', pools: [] }
+let state: Readings = { hist: [], beat: 0, error: '' }
 const listeners = new Set<() => void>()
 let off: (() => void) | null = null
-let offPools: (() => void) | null = null
-let poolTimer: ReturnType<typeof setInterval> | undefined
 let loading = false
 
-function set(next: Partial<Live>) {
-  const merged = { ...state, ...next }
-  merged.health = health(merged.s, merged.hist, merged.pools)
-  state = merged
+function set(next: Partial<Readings>) {
+  state = { ...state, ...next }
   for (const l of listeners) l()
 }
 
@@ -90,28 +89,17 @@ function push(s: Stats, beat: boolean) {
   set({ s, hist: [...state.hist.slice(-(HISTORY - 1)), sample(s)], beat: beat ? state.beat + 1 : state.beat, error: '' })
 }
 
-// Pools lesen (nur Admins dürfen das). Ohne Rechte wird nicht weiter gefragt;
-// andere Fehler lassen den letzten Stand stehen.
-let poolsDenied = false
-function loadPools() {
-  if (poolsDenied) return
-  api
-    .get<{ pools: S['Pool'][] }>('/pools')
-    .then((r) => set({ pools: (r.pools ?? []).map((p) => ({ name: p.name, health: p.health })) }))
-    .catch((e: unknown) => {
-      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        poolsDenied = true
-        set({ pools: [] })
-      }
-    })
+// Eine Abfrage pro Schreibtisch für die Statusanzeige und die Speicherkarte.
+// Bei der ersten Verbindung läuft die Abfrage bereits, nach einem Ausfall nachholen.
+export function useHomePools(isAdmin: boolean): HomePools {
+  const pools = useApi<{ pools: S['Pool'][] }>(isAdmin ? '/pools' : null)
+  useEvents(['pool.changed', 'disks.changed', 'ws.reconnected'], () => void pools.reload())
+  useInterval(() => void pools.reload(), 60_000)
+  return pools
 }
 
 function start() {
   off = onEvent(['stats'], (m) => push(m.data as Stats, true))
-  poolsDenied = false
-  loadPools()
-  offPools = onEvent(['pool.changed', 'disks.changed', 'ws.open'], loadPools)
-  poolTimer = setInterval(loadPools, 60_000)
   if (state.s || loading) return
   loading = true
   api
@@ -133,9 +121,6 @@ function subscribe(fn: () => void) {
     if (listeners.size === 0) {
       off?.()
       off = null
-      offPools?.()
-      offPools = null
-      clearInterval(poolTimer)
     }
   }
 }
@@ -143,6 +128,7 @@ function subscribe(fn: () => void) {
 const snapshot = () => state
 
 // useLiveStats liefert Werte, Verlauf, Herzschlag (zählt bei jeder Messung hoch) und Gesamtzustand.
-export function useLiveStats(): Live {
-  return useSyncExternalStore(subscribe, snapshot)
+export function useLiveStats(pools: PoolState[] | undefined): Live {
+  const readings = useSyncExternalStore(subscribe, snapshot)
+  return { ...readings, health: health(readings.s, readings.hist, pools) }
 }

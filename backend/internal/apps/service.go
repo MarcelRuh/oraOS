@@ -601,7 +601,7 @@ func (s *Service) Icon(id string) ([]byte, string, error) {
 // --- Liste und Details ------------------------------------------------------
 
 // List liefert alle installierten Apps. host ist der Rechnername aus der
-// Anfrage (für Links).
+// Anfrage (für Links). Docker wird für alle Apps zusammen einmal gefragt.
 func (s *Service) List(ctx context.Context, host string) ([]App, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
@@ -610,9 +610,16 @@ func (s *Service) List(ctx context.Context, host string) ([]App, error) {
 	if err != nil {
 		return nil, err
 	}
+	live, err := s.containersOf(ctx, all)
+	if err != nil {
+		// Wie bei Get: Dann gelten die gespeicherten Zustände.
+		s.log().Debug("Container-Abfrage für die App-Liste fehlgeschlagen", "err", err)
+	}
+	h := linkHost(host, s.hostname)
 	out := make([]App, 0, len(all))
 	for _, a := range all {
-		out = append(out, s.view(ctx, a, host))
+		cs, known := live[a.ID]
+		out = append(out, s.view(ctx, a, h, viewContainers(cs), known))
 	}
 	return out, nil
 }
@@ -626,7 +633,11 @@ func (s *Service) Get(ctx context.Context, id, host string) (App, error) {
 	if err != nil {
 		return App{}, err
 	}
-	return s.view(ctx, a, host), nil
+	cs, err := s.containers(ctx, a.ID)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		s.log().Debug("Container-Abfrage fehlgeschlagen", "app", a.ID, "err", err)
+	}
+	return s.view(ctx, a, linkHost(host, s.hostname), cs, err == nil), nil
 }
 
 func (s *Service) appByID(ctx context.Context, id string) (store.App, error) {
@@ -728,7 +739,9 @@ func deriveState(stored string, cs []Container, known bool) string {
 	return StatePartial
 }
 
-func (s *Service) view(ctx context.Context, a store.App, host string) App {
+// view baut die Ansicht einer App. h ist der Rechnername für Links (siehe
+// linkHost). known heißt: Docker hat geantwortet, cs sind ihre Container.
+func (s *Service) view(ctx context.Context, a store.App, h string, cs []Container, known bool) App {
 	v := App{
 		ID: a.ID, CatalogID: a.CatalogID, Name: a.Name, Custom: a.Custom, Pool: a.Pool, Dataset: a.Dataset,
 		Version: a.Version, Ports: map[string]int{}, Links: []Link{}, Containers: []Container{},
@@ -740,20 +753,16 @@ func (s *Service) view(ctx context.Context, a store.App, host string) App {
 	for k, p := range a.Ports {
 		v.Ports[k] = p
 	}
-	cs, err := s.containers(ctx, a.ID)
-	if err == nil {
+	if known {
 		v.Containers = cs
-	} else if !errors.Is(err, os.ErrNotExist) {
-		s.log().Debug("Container-Abfrage fehlgeschlagen", "app", a.ID, "err", err)
 	}
-	v.State = deriveState(a.State, cs, err == nil)
+	v.State = deriveState(a.State, cs, known)
 	if v.State == StateRunning && a.State == StateError {
 		v.Message = ""
 	}
 	u, auto := s.appUpdate(ctx, a.ID)
 	v.ImageVersion, v.NewVersion, v.ImageUpdate, v.AutoUpdate = u.Current, u.New, u.Available, auto
 	v.UpdateAvailable = u.Available
-	h := linkHost(host, s.hostname())
 	var m *Manifest
 	if !a.Custom {
 		if cat, err := s.catalog(); err == nil {
@@ -816,8 +825,9 @@ func (s *Service) hostname() string {
 }
 
 // linkHost bereinigt den Rechnernamen aus der Anfrage. Ungültige Namen
-// werden durch name.local ersetzt.
-func linkHost(host, fallback string) string {
+// werden durch name.local ersetzt. Nur dann wird fallback gefragt, denn das
+// startet einen Befehl.
+func linkHost(host string, fallback func() string) string {
 	h := host
 	if hh, _, err := net.SplitHostPort(host); err == nil {
 		h = hh
@@ -827,11 +837,11 @@ func linkHost(host, fallback string) string {
 		return ip.String()
 	}
 	if h == "" || len(h) > 253 {
-		return fallback + ".local"
+		return fallback() + ".local"
 	}
 	for _, r := range h {
 		if !(r == '.' || r == '-' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) {
-			return fallback + ".local"
+			return fallback() + ".local"
 		}
 	}
 	return h

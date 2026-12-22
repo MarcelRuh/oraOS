@@ -29,7 +29,7 @@ function subscribe(fn: () => void) {
   listeners.add(fn)
   if (listeners.size === 1) {
     load()
-    off = onEvent(['ws.open'], load)
+    off = onEvent(['ws.reconnected'], load)
   }
   return () => {
     listeners.delete(fn)

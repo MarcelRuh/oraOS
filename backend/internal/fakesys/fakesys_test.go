@@ -142,8 +142,8 @@ func TestContainerUsage(t *testing.T) {
 	s.projects["oraos-b"], s.projects["oraos-a"] = "exited", "running"
 	res, err := s.Run(context.Background(), sysexec.ContainerList())
 	a, b := containerID("oraos-a"), containerID("oraos-b")
-	if want := `{"id":"` + a + `","project":"oraos-a","state":"running"}` + "\n" +
-		`{"id":"` + b + `","project":"oraos-b","state":"exited"}` + "\n"; err != nil || string(res.Stdout) != want {
+	if want := `{"id":"` + a + `","image":"","name":"oraos-a-app-1","networks":"oraos-a_default","project":"oraos-a","state":"running","status":"Up 5 minutes"}` + "\n" +
+		`{"id":"` + b + `","image":"","name":"oraos-b-app-1","networks":"oraos-b_default","project":"oraos-b","state":"exited","status":"Exited (0) 1 minute ago"}` + "\n"; err != nil || string(res.Stdout) != want {
 		t.Fatalf("docker ps = %s, %v", res.Stdout, err)
 	}
 	stats := func(ids ...string) (string, error) {
@@ -156,10 +156,11 @@ func TestContainerUsage(t *testing.T) {
 	}
 	out, err := stats(a, b)
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if err != nil || len(lines) != 2 || !strings.Contains(lines[0], `MiB / 15.5GiB"`) || strings.Contains(lines[0], `"pids":"0"`) {
+	if err != nil || len(lines) != 2 || !strings.Contains(lines[0], `MiB / 15.5GiB"`) || strings.Contains(lines[0], `"pids":"0"`) ||
+		!strings.Contains(lines[0], `"net":"`) || !strings.Contains(lines[0], `"block":"`) || strings.Contains(lines[0], `"0B / 0B"`) {
 		t.Fatalf("docker stats = %s, %v", out, err)
 	}
-	if want := `{"cpu":"0.00%","id":"` + b + `","mem":"0B / 0B","pids":"0"}`; lines[1] != want {
+	if want := `{"block":"0B / 0B","cpu":"0.00%","id":"` + b + `","mem":"0B / 0B","net":"0B / 0B","pids":"0"}`; lines[1] != want {
 		t.Fatalf("beendeter Container = %s", lines[1])
 	}
 	if _, err := stats(a, strings.Repeat("0", 64)); err == nil {

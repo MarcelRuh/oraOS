@@ -36,6 +36,7 @@ type usageDocker struct {
 	measured   []string                             // an docker stats übergebene IDs
 	onStats    func(d *usageDocker) (string, error) // ersetzt die nächste stats-Antwort
 	psErr      error
+	psOut      string // ersetzt die Zeilen aus containers
 }
 
 func (d *usageDocker) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
@@ -50,6 +51,9 @@ func (d *usageDocker) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, e
 	case "ps":
 		if d.psErr != nil {
 			return sysexec.Result{}, d.psErr
+		}
+		if d.psOut != "" {
+			return sysexec.Result{Stdout: []byte(d.psOut)}, nil
 		}
 		var b strings.Builder
 		for _, c := range d.containers {
@@ -214,6 +218,64 @@ func TestUsageJSON(t *testing.T) {
 	}
 }
 
+// Netz- und Datenträgerzähler: nur echte Messwerte, nichts doppelt.
+func TestUsageCounters(t *testing.T) {
+	type row struct{ networks, net, block string }
+	for _, tt := range []struct {
+		name string
+		rows []row
+		want string
+	}{
+		{"Alle Container zusammen", []row{{"a_default", "1.25MB / 34kB", "5.1MB / 0B"}, {"a_default,web", "1e+03kB / 1B", "0B / 2GB"}},
+			`"rxBytes":2250000,"txBytes":34001,"readBytes":5100000,"writeBytes":2000000000`},
+		{"Echte Null im Netz", []row{{"none", "0B / 0B", "1B / 0B"}}, `"rxBytes":0,"txBytes":0,"readBytes":1,"writeBytes":0`},
+		{"Netz des Rechners", []row{{"host", "0B / 0B", "1kB / 2kB"}}, `"readBytes":1000,"writeBytes":2000`},
+		{"Netz des Rechners neben eigenem", []row{{"host", "0B / 0B", "1kB / 2kB"}, {"a_default", "5kB / 5kB", "1kB / 2kB"}},
+			`"readBytes":2000,"writeBytes":4000`},
+		{"Mitbenutztes Netz zählt einmal", []row{{"a_default", "7kB / 8kB", "1B / 1B"}, {"", "7kB / 8kB", "1B / 1B"}},
+			`"rxBytes":7000,"txBytes":8000,"readBytes":2,"writeBytes":2`},
+		{"Datenträger nicht zugeordnet", []row{{"a_default", "1B / 2B", "0B / 0B"}}, `"rxBytes":1,"txBytes":2`},
+		{"Ein Container ohne Werte", []row{{"a_default", "1B / 2B", "1B / 2B"}, {"a_default", "--", "--"}}, ""},
+		{"Unlesbar", []row{{"a_default", "1B", "1KiB / 1KiB"}}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e, d := newUsageEnv(t, nil, "a")
+			var stats strings.Builder
+			for i, r := range tt.rows {
+				id := testContainer{n: i + 1}.id()
+				d.psOut += fmt.Sprintf("{\"id\":%q,\"state\":\"running\",\"project\":\"oraos-a\",\"networks\":%q}\n", id, r.networks)
+				fmt.Fprintf(&stats, "{\"id\":%q,\"cpu\":\"--\",\"mem\":\"--\",\"pids\":\"--\",\"net\":%q,\"block\":%q}\n", id, r.net, r.block)
+			}
+			// Beendete Container zählen nicht mit, die App läuft damit nur teilweise.
+			d.psOut += fmt.Sprintf("{\"id\":%q,\"state\":\"exited\",\"project\":\"oraos-a\",\"networks\":\"host\"}\n", testContainer{n: 99}.id())
+			d.onStats = func(*usageDocker) (string, error) { return stats.String(), nil }
+			items, err := e.s.Usage(context.Background())
+			want := `[{"id":"a","name":"a","state":"partial"`
+			if tt.want != "" {
+				want += "," + tt.want
+			}
+			if b, _ := json.Marshal(items); err != nil || string(b) != want+"}]" {
+				t.Fatalf("Usage = %s, %v\nerwartet %s}]", b, err, want)
+			}
+		})
+	}
+}
+
+func TestParseCounters(t *testing.T) {
+	for in, want := range map[string][2]int64{
+		"0B / 0B": {0, 0}, "999B / 1kB": {999, 1000}, "1.23GB / 4.56TB": {1230000000, 4560000000000}, "1e+03MB / 1PB": {1e9, 1e15},
+	} {
+		if a, b := parseCounters(in); a == nil || b == nil || [2]int64{*a, *b} != want {
+			t.Errorf("parseCounters(%q) = %v, %v; erwartet %v", in, a, b, want)
+		}
+	}
+	for _, in := range []string{"", "--", "1kB", "1kB / --", "-1B / 1B", "1KB / 1B", "1kB / 1kB / 1kB", "1e+99B / 1B", "99EB / 1B"} {
+		if a, b := parseCounters(in); a != nil || b != nil {
+			t.Errorf("parseCounters(%q) = %v, %v; erwartet ungültig", in, a, b)
+		}
+	}
+}
+
 func TestUsageDockerFailures(t *testing.T) {
 	foo := testContainer{1, "oraos-foo", "running", "1.00%", "1MiB / 1GiB", "1"}
 	old := testContainer{2, "oraos-foo", "running", "1.00%", "1MiB / 1GiB", "1"}
@@ -327,7 +389,7 @@ func TestUsageCacheParallel(t *testing.T) {
 			if ctx.Err() != nil {
 				t.Error("Messung wurde mit der Anfrage abgebrochen")
 			}
-			return usageSnapshot{"foo": {mem: &v}}
+			return usageSnapshot{"foo": {containerUsage: containerUsage{mem: &v}}}
 		}
 	}
 	t.Run("Viele Anfragen, eine Messung", func(t *testing.T) {

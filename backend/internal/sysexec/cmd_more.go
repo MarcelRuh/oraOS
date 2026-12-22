@@ -416,11 +416,11 @@ func DockerVersion() Cmd {
 	return mustCmd(Docker, defaultTimout, "version", "--format", "{{.Server.Version}}")
 }
 
-// Feste Ausgaben für die Verbrauchsanzeige der Apps (JSON je Zeile). Befehl,
+// Feste Ausgaben für App-Liste und Verbrauchsanzeige (JSON je Zeile). Befehl,
 // Umgebung und übrige Labels der Container werden bewusst nicht gelesen.
 const (
-	ContainerListFormat  = `{"id":{{json .ID}},"state":{{json .State}},"project":{{json (.Label "com.docker.compose.project")}}}`
-	ContainerStatsFormat = `{"id":{{json .ID}},"cpu":{{json .CPUPerc}},"mem":{{json .MemUsage}},"pids":{{json .PIDs}}}`
+	ContainerListFormat  = `{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"project":{{json (.Label "com.docker.compose.project")}},"networks":{{json .Networks}}}`
+	ContainerStatsFormat = `{"id":{{json .ID}},"cpu":{{json .CPUPerc}},"mem":{{json .MemUsage}},"pids":{{json .PIDs}},"net":{{json .NetIO}},"block":{{json .BlockIO}}}`
 )
 
 // MaxStatsContainers begrenzt die Container je ContainerStats (maxArgs).
@@ -430,7 +430,9 @@ const MaxStatsContainers = 200
 var containerIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var (
-	containerListArgs  = []string{"ps", "--all", "--no-trunc", "--filter", "label=com.docker.compose.project", "--format", ContainerListFormat}
+	// Beide Labels zusammen: dieselbe Auswahl wie "docker compose ps --all".
+	containerListArgs = []string{"ps", "--all", "--no-trunc", "--filter", "label=com.docker.compose.project",
+		"--filter", "label=com.docker.compose.config-hash", "--format", ContainerListFormat}
 	containerStatsArgs = []string{"stats", "--no-stream", "--no-trunc", "--format", ContainerStatsFormat}
 )
 

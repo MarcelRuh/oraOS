@@ -526,6 +526,22 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SystemStats" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /system/processes:
+    get:
+      tags: [system]
+      operationId: listProcesses
+      summary: Prozesse mit Kurzname und Verbrauch, ohne Befehlsargumente (nur Admin)
+      responses:
+        "200":
+          description: Laufende Prozesse
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ProcessUsage" } }
+        default: { $ref: "#/components/responses/Error" }
   /system/settings:
     put:
       tags: [system]
@@ -706,6 +722,25 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } }
       responses:
         "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /home/layout:
+    get:
+      tags: [system]
+      operationId: getHomeLayout
+      summary: Anordnung der Karten auf der eigenen Startseite
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLayout" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setHomeLayout
+      summary: Eigene Anordnung speichern (leere Liste für die Standardansicht)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeLayout" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLayout" } } } }
         default: { $ref: "#/components/responses/Error" }
   /home/dock:
     get:
@@ -2037,6 +2072,17 @@ components:
       properties:
         cpuPercent: { type: number, minimum: 0, description: "100 % entsprechen einem voll ausgelasteten logischen CPU-Kern." }
         memoryBytes: { type: integer, format: int64, minimum: 0, description: Aktuell belegter Arbeitsspeicher auf dem Host }
+        readBytes: { type: integer, format: int64, minimum: 0, description: Gelesene Bytes (Zählerstand) }
+        writeBytes: { type: integer, format: int64, minimum: 0, description: Geschriebene Bytes (Zählerstand) }
+    ProcessUsage:
+      allOf:
+        - $ref: "#/components/schemas/ResourceUsage"
+        - type: object
+          required: [pid, name, state]
+          properties:
+            pid: { type: integer, minimum: 1 }
+            name: { type: string }
+            state: { type: string }
     AppUsage:
       allOf:
         - $ref: "#/components/schemas/ResourceUsage"
@@ -2045,6 +2091,8 @@ components:
           properties:
             id: { type: string }
             name: { type: string }
+            rxBytes: { type: integer, format: int64, minimum: 0, description: Empfangene Bytes (Zählerstand) }
+            txBytes: { type: integer, format: int64, minimum: 0, description: Gesendete Bytes (Zählerstand) }
             state: { $ref: "#/components/schemas/App/properties/state" }
     VM:
       allOf:
@@ -2143,6 +2191,20 @@ components:
       properties:
         key: { type: string, pattern: "^(app|link):[A-Za-z0-9_-]{1,64}$", example: "app:jellyfin" }
         image: { type: string, maxLength: 60000, description: "data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen" }
+    HomeLayout:
+      type: object
+      required: [widgets]
+      properties:
+        widgets:
+          type: array
+          maxItems: 7
+          description: Jede Karte höchstens einmal. Reihenfolge innerhalb der jeweiligen Spalte.
+          items:
+            type: object
+            required: [id, position]
+            properties:
+              id: { type: string, enum: [system, apps, vms, storage, network, launchpad, shares] }
+              position: { type: string, enum: [full, left, right, hidden] }
     HomeDock:
       type: object
       required: [custom, keys]

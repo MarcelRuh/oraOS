@@ -409,6 +409,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/processes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prozesse mit Kurzname und Verbrauch, ohne Befehlsargumente (nur Admin) */
+        get: operations["listProcesses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/settings": {
         parameters: {
             query?: never;
@@ -601,6 +618,24 @@ export interface paths {
         get: operations["getHomeLinks"];
         /** Eigene Links speichern (ersetzt die ganze Liste) */
         put: operations["setHomeLinks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anordnung der Karten auf der eigenen Startseite */
+        get: operations["getHomeLayout"];
+        /** Eigene Anordnung speichern (leere Liste für die Standardansicht) */
+        put: operations["setHomeLayout"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1947,10 +1982,35 @@ export interface components {
              * @description Aktuell belegter Arbeitsspeicher auf dem Host
              */
             memoryBytes?: number;
+            /**
+             * Format: int64
+             * @description Gelesene Bytes (Zählerstand)
+             */
+            readBytes?: number;
+            /**
+             * Format: int64
+             * @description Geschriebene Bytes (Zählerstand)
+             */
+            writeBytes?: number;
+        };
+        ProcessUsage: components["schemas"]["ResourceUsage"] & {
+            pid: number;
+            name: string;
+            state: string;
         };
         AppUsage: components["schemas"]["ResourceUsage"] & {
             id: string;
             name: string;
+            /**
+             * Format: int64
+             * @description Empfangene Bytes (Zählerstand)
+             */
+            rxBytes?: number;
+            /**
+             * Format: int64
+             * @description Gesendete Bytes (Zählerstand)
+             */
+            txBytes?: number;
             state: components["schemas"]["App"]["state"];
         };
         VM: components["schemas"]["VMConfig"] & {
@@ -2044,6 +2104,15 @@ export interface components {
             key: string;
             /** @description data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen */
             image: string;
+        };
+        HomeLayout: {
+            /** @description Jede Karte höchstens einmal. Reihenfolge innerhalb der jeweiligen Spalte. */
+            widgets: {
+                /** @enum {string} */
+                id: "system" | "apps" | "vms" | "storage" | "network" | "launchpad" | "shares";
+                /** @enum {string} */
+                position: "full" | "left" | "right" | "hidden";
+            }[];
         };
         HomeDock: {
             custom: boolean;
@@ -3817,6 +3886,29 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listProcesses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Laufende Prozesse */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ProcessUsage"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     updateSystemSettings: {
         parameters: {
             query?: never;
@@ -4192,6 +4284,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeLinks"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeLayout"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setHomeLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeLayout"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeLayout"];
                 };
             };
             default: components["responses"]["Error"];

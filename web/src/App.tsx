@@ -10,12 +10,12 @@ import { BootScreen, MessageScreen } from './components/Screen'
 import { Button, Empty } from './components/ui'
 import { LoginPage, SetupPage } from './pages/Auth'
 import { WelcomePage } from './pages/Welcome'
-import { DashboardPage } from './pages/Dashboard'
 import { DisksPage } from './pages/Disks'
 import { StoragePage } from './pages/Storage'
 import { SharesPage } from './pages/Shares'
 import { AccountsPage } from './pages/Accounts'
 import { AppsPage } from './pages/Apps'
+import { TasksPage } from './pages/Tasks'
 import { VmsPage } from './pages/Vms'
 import { TerminalPage } from './pages/Terminal'
 import { FilesPage } from './pages/Files'
@@ -115,15 +115,13 @@ export function App() {
   if (boot.kind === 'setup') return <SetupPage onDone={enter} />
   if (boot.kind === 'login' || !ctx) return <LoginPage onDone={enter} />
 
-  return <SessionContext.Provider value={ctx}>{welcome ? <WelcomePage info={welcome} onDone={() => setWelcome(null)} /> : <Shell render={(p) => pageFor(p, ctx.isAdmin)} />}</SessionContext.Provider>
+  return <SessionContext.Provider value={ctx}>{welcome ? <WelcomePage info={welcome} onDone={() => setWelcome(null)} /> : <Shell render={(p, apps) => pageFor(p, ctx.isAdmin, apps)} />}</SessionContext.Provider>
 }
 
 // Liefert die Seite zu einem Pfad. Jede Seite läuft in ihrem eigenen Fenster.
-function pageFor(path: string, isAdmin: boolean) {
+function pageFor(path: string, isAdmin: boolean, apps?: S['App'][]) {
   const p = path.replace(/\/+$/, '') || '/'
   switch (p) {
-    case '/':
-      return <DashboardPage />
     case '/shares':
       return <SharesPage />
     case '/me':
@@ -139,6 +137,8 @@ function pageFor(path: string, isAdmin: boolean) {
         return <AccountsPage />
       case '/apps':
         return <AppsPage />
+      case '/tasks':
+        return <TasksPage apps={apps} />
       case '/vms':
         return <VmsPage />
       case '/terminal':
