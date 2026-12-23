@@ -11,12 +11,14 @@ import { useLiveStats } from '../lib/liveStats'
 import { usePrefs } from '../lib/prefs'
 import { usePath } from '../lib/router'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
+import { LxcIcon } from './lxc/LxcIcon'
+import { stateView as lxcState } from './lxc/types'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { stateView, type Vm, type T } from './vms/types'
 
 const UsageHistory = lazy(() => import('./UsageHistory'))
 
-type Tab = 'history' | 'apps' | 'vms' | 'processes'
+type Tab = 'history' | 'apps' | 'vms' | 'lxc' | 'processes'
 type Row = S['ResourceUsage'] & {
   id: string
   name: string
@@ -28,6 +30,7 @@ type Row = S['ResourceUsage'] & {
 }
 const base = ['cpuPercent', 'memoryBytes', 'readBytes', 'writeBytes'] as const
 const withNetwork = [...base, 'rxBytes', 'txBytes'] as const
+const hasNetwork = (tab: Tab) => tab === 'apps' || tab === 'lxc'
 type SortKey = (typeof withNetwork)[number] | 'name' | 'pid'
 const PAGE = 50
 
@@ -85,9 +88,10 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
   const icons = useMemo(() => new Map(apps?.map((app) => [app.id, appIconUrl(app)] as const)), [apps])
   const app = useAppUsage(active && tab === 'apps')
   const vm = useUsage<Vm>('/vms', active && tab === 'vms', 4000)
+  const lxc = useUsage<S['LXCUsage']>('/lxc/usage', active && tab === 'lxc', 4000)
   const processes = useUsage<S['ProcessUsage']>('/system/processes', active && tab === 'processes', 3000)
-  const reading = { history: app, apps: app, vms: vm, processes }[tab]
-  const metrics = tab === 'apps' ? withNetwork : base
+  const reading = { history: app, apps: app, vms: vm, lxc, processes }[tab]
+  const metrics = hasNetwork(tab) ? withNetwork : base
   const labels = {
     name: 'Name',
     pid: 'PID',
@@ -116,6 +120,13 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
           status: stateView(item.state, t).label,
           icon: <TemplateIcon template={item.template ?? 'custom'} />,
         }))
+      case 'lxc':
+        return (lxc.items ?? []).map((item) => ({
+          ...item,
+          id: item.name,
+          status: lxcState(item, t).label,
+          icon: <LxcIcon template={item.template} />,
+        }))
       case 'processes':
         return (processes.items ?? []).map((item) => ({
           ...item,
@@ -123,7 +134,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
           status: processStatus(item.state, t),
         }))
     }
-  }, [tab, app.items, apps, icons, custom, vm.items, processes.items, t])
+  }, [tab, app.items, apps, icons, custom, vm.items, lxc.items, processes.items, t])
 
   const ordered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase(lang)
@@ -158,6 +169,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
         tabs={[
           { id: 'apps', label: 'Apps' },
           { id: 'vms', label: 'VMs' },
+          { id: 'lxc', label: 'LXC' },
           { id: 'processes', label: t('Prozesse', 'Processes') },
           { id: 'history', label: t('Verlauf', 'History') },
         ]}
@@ -167,7 +179,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
           setTab(next)
           setSearch('')
           setLimit(PAGE)
-          if (sort === 'pid' || sort === 'rxBytes' || sort === 'txBytes') chooseSort('cpuPercent')
+          if (sort === 'pid' || (!hasNetwork(next) && (sort === 'rxBytes' || sort === 'txBytes'))) chooseSort('cpuPercent')
         }}
       />
       {tab === 'history' ? <Suspense fallback={<Loading />}><UsageHistory active={active} /></Suspense> : <>
@@ -252,7 +264,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
                 <dl
                   className={cx(
                     'grid grid-cols-2 gap-x-2 gap-y-2 @4xl:text-right',
-                    tab === 'apps' ? '@md:grid-cols-3 @2xl:grid-cols-6' : '@md:grid-cols-4',
+                    hasNetwork(tab) ? '@md:grid-cols-3 @2xl:grid-cols-6' : '@md:grid-cols-4',
                   )}
                 >
                   {metrics.map((key) => (

@@ -106,7 +106,7 @@ export function MePage() {
                   <option value="dark">{t('Dunkel', 'Dark')}</option>
                 </Select>
               </Field>
-              <Field htmlFor="me-energy" label={t('Energieprofil für Home', 'Home energy profile')} hint={t('Bestimmt, wie oft CPU und Netzwerk neu gezeichnet werden. Sparsam aktualisiert auch App- und VM-Verbrauch seltener. Warnungen erscheinen sofort.', 'Controls CPU and network redraws. Power saver also refreshes app and VM usage less often. Alerts appear immediately.')}>
+              <Field htmlFor="me-energy" label={t('Energieprofil für Home', 'Home energy profile')} hint={t('Bestimmt, wie oft CPU und Netzwerk neu gezeichnet werden. Sparsam aktualisiert auch den Verbrauch von Apps, VMs und LXC-Containern seltener. Warnungen erscheinen sofort.', 'Controls CPU and network redraws. Power saver also refreshes app, VM and LXC usage less often. Alerts appear immediately.')}>
                 <Select id="me-energy" value={profile} onChange={(e) => {
                   const value = e.target.value as Energy
                   setEnergy(value)

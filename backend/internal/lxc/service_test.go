@@ -98,16 +98,17 @@ func TestUsage(t *testing.T) {
 	s := New(nil, nil, nil, false)
 	now := time.Now()
 	v := []instance{{Name: "eins", Status: "Running"}}
-	v[0].State.Memory.Usage = 128
-	if c := s.usage(v, now)[0]; c.CPU != 0 || c.RAM != 128 {
+	v[0].State.Memory.Usage = new(int64(128))
+	v[0].State.CPU.Usage = new(int64)
+	if c := s.usage(v, now)[0]; !c.CPUPending || c.CPU != 0 || c.RAM != 128 {
 		t.Fatal(c)
 	}
-	v[0].State.CPU.Usage = int64(3 * time.Second)
-	if c := s.usage(v, now.Add(2*time.Second))[0]; c.CPU != 150 {
+	*v[0].State.CPU.Usage = int64(3 * time.Second)
+	if c := s.usage(v, now.Add(2*time.Second))[0]; c.CPUPending || c.CPU != 150 {
 		t.Fatal(c)
 	}
 	v[0].Status = "Stopped"
-	if c := s.usage(v, now.Add(3*time.Second))[0]; c.CPU != 0 || c.RAM != 0 {
+	if c := s.usage(v, now.Add(3*time.Second))[0]; c.CPUPending || c.CPU != 0 || c.RAM != 0 {
 		t.Fatal(c)
 	}
 }

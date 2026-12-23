@@ -7,6 +7,7 @@ import type { S } from '../api/client'
 
 type Series = S['UsageSeries']
 type Metric = 'cpu' | 'ram' | 'rx' | 'tx'
+const kind = (id: string) => (id.startsWith('app:') ? 'App' : id.startsWith('lxc:') ? 'LXC' : 'VM')
 
 export default function UsageHistory({ active }: { active: boolean }) {
   const { t, lang } = usePrefs()
@@ -73,7 +74,7 @@ export default function UsageHistory({ active }: { active: boolean }) {
               .filter((s) => s.id !== 'host')
               .map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.id.startsWith('app:') ? 'App' : 'VM'} · {s.name}
+                  {kind(s.id)} · {s.name}
                 </option>
               ))}
           </Select>

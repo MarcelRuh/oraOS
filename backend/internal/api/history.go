@@ -40,14 +40,18 @@ func ramBytes[T int64 | uint64](b *T) *float64 {
 	f := float64(*b)
 	return &f
 }
+
 func (s *Server) recordUsage(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	// Auch bei langsamen Diensten Zeit für das Speichern der übrigen Quellen lassen.
+	sampleCtx, stop := context.WithTimeout(ctx, 40*time.Second)
+	defer stop()
 	st := s.Sampler.Latest()
 	values := []system.Measurement{system.HostMeasurement(st)}
-	// Die vorhandenen Sampler teilen Messungen mit dem Aufgabenmanager.
+	// Apps teilen die Messung mit dem Aufgabenmanager. VMs und LXC erfassen eigene Intervalle.
 	if s.Apps != nil {
-		apps, err := s.Apps.Usage(ctx)
+		apps, err := s.Apps.Usage(sampleCtx)
 		if err == nil {
 			for _, a := range apps {
 				values = append(values, system.Measurement{Source: "app:" + a.ID, Name: a.Name, CPU: a.CPUPercent, RAM: ramBytes(a.MemoryBytes)})
@@ -55,7 +59,7 @@ func (s *Server) recordUsage(ctx context.Context) {
 		}
 	}
 	if s.VMs != nil {
-		list, err := s.VMs.HistorySample(ctx)
+		list, err := s.VMs.HistorySample(sampleCtx)
 		if err == nil {
 			for _, v := range list.Items {
 				m := system.Measurement{Source: "vm:" + v.ID, Name: v.Name}
@@ -64,6 +68,15 @@ func (s *Server) recordUsage(ctx context.Context) {
 					m.RAM = ramBytes(v.Usage.MemoryBytes)
 				}
 				values = append(values, m)
+			}
+		}
+	}
+	if s.LXC != nil {
+		if items, err := s.LXC.HistorySample(sampleCtx); err == nil {
+			for _, c := range items {
+				values = append(values, system.Measurement{
+					Source: "lxc:" + c.Name, Name: c.Name, CPU: c.CPUPercent, RAM: ramBytes(c.MemoryBytes),
+				})
 			}
 		}
 	}

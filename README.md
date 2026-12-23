@@ -32,7 +32,7 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Mehrere Container derselben App werden zusammengezählt.
 - **Home anpassen** – Karten pro Konto ausblenden, über die volle Breite
   oder in einer der beiden Spalten anzeigen und dort sortieren. Als Verwalter
-  kannst du auch den VM-Verbrauch einblenden.
+  kannst du den VM- und den LXC-Verbrauch einblenden.
 - **Schnellsuche** – Öffne auf dem Handy **Mehr** und suche nach einem
   Programm oder einer Einstellung. Bei einem Treffer wie „Updates“ kannst
   du direkt zum passenden Reiter springen. Du siehst nur Ziele, die für
@@ -54,11 +54,11 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 - **Dateien sortieren** – Über **Ansicht und Sortierung** wechselst du
   zwischen Liste und Symbolen und sortierst nach Name, Änderungsdatum oder
   Größe. Ordner stehen immer oben. Die Auswahl bleibt im Browser gespeichert.
-- **Aufgabenmanager** – als Verwalter nach Apps, virtuellen Maschinen und
+- **Aufgabenmanager** – als Verwalter nach Apps, VMs, LXC-Containern und
   Prozessen suchen und sie nach Verbrauch sortieren. Oben siehst du die
   Auslastung des Geräts und die aktuellen Netzwerkraten. In den Listen
   entsprechen 100 % CPU einem Kern. Datenmengen für Datenträger und
-  App-Netzwerk sind Zählerstände, fehlende Werte erscheinen als Strich.
+  Netzwerk sind Zählerstände. Fehlende Werte erscheinen als Strich.
   Im Verlauf siehst du die Messwerte für einen Tag, eine Woche oder 30 Tage.
 - **[Energie und Diagnose](docs/energie-diagnose.md)** – Abschaltzeit, lokale
   USV über NUT, Wake-on-LAN, Ruhezustand für Datenplatten, Diagnosebericht und

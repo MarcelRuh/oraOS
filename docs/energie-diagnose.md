@@ -40,7 +40,8 @@ USV und Geräteoptionen erneut einrichten. Ein normales Update behält sie bei.
 letzten 24 Stunden, 7 oder 30 Tage. Der Server speichert alle fünf Minuten
 eine Stichprobe in einer eigenen lokalen Datenbank. Die Anzeige mittelt die
 Werte je nach Zeitraum über 15 Minuten, eine Stunde oder sechs Stunden.
-Für die CPU-Last einer VM braucht es zwei Messungen derselben laufenden VM.
+Die CPU-Last einer VM oder eines LXC-Containers lässt sich aus zwei
+Messungen im laufenden Betrieb berechnen.
 Lücken bleiben sichtbar. Die Statistik gehört nicht zur Systemsicherung.
 
 **System → Diagnose** prüft unter anderem die überwachten Dienste, den Speicher

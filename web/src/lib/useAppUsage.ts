@@ -13,8 +13,7 @@ const visible = () => document.visibilityState === 'visible'
 
 // Messungen können länger als ein Intervall dauern. Erst nach der Antwort
 // die nächste planen, damit die laufende Anfrage nicht immer wieder abbricht.
-// key = Feld der Antwort mit der Liste.
-export function useUsage<T>(path: string, enabled: boolean, interval: number, key = 'items') {
+export function useUsage<T>(path: string, enabled: boolean, interval: number) {
   const tabVisible = useSyncExternalStore(subscribe, visible)
   const active = enabled && tabVisible
   const [reading, setReading] = useState<Reading<T>>({ next: 0 })
@@ -32,7 +31,7 @@ export function useUsage<T>(path: string, enabled: boolean, interval: number, ke
         return
       }
       try {
-        const items = (await api.get<Record<string, T[] | undefined>>(path, signal))[key] ?? []
+        const items = (await api.get<{ items?: T[] }>(path, signal)).items ?? []
         if (!signal.aborted) setReading({ items, next: Date.now() + interval })
       } catch (e) {
         if (!signal.aborted) setReading({ error: errorText(e), next: Date.now() + interval })
@@ -43,7 +42,7 @@ export function useUsage<T>(path: string, enabled: boolean, interval: number, ke
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [active, reading, path, interval, key])
+  }, [active, reading, path, interval])
 
   return { ...reading, reload }
 }

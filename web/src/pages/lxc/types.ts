@@ -9,6 +9,10 @@ export type Container = {
   state: string
   cpu: number
   ram: number
+  // cpu und ram sind immer Zahlen. Ob sie wirklich gemessen sind, sagen erst diese Angaben.
+  cpuPending?: boolean
+  cpuUnavailable?: boolean
+  ramUnavailable?: boolean
   cores: number
   memory: number
   disk: number
@@ -67,6 +71,12 @@ export function normalize(list: LxcList): LxcList {
     backups: list.backups ?? [],
   }
 }
+
+// Nur gemessene Werte, sonst sähe ein fehlender Messpunkt wie echter Leerlauf aus.
+export const measured = (c: Pick<Container, 'cpu' | 'ram' | 'cpuPending' | 'cpuUnavailable' | 'ramUnavailable'>) => ({
+  cpu: c.cpuPending || c.cpuUnavailable ? undefined : c.cpu,
+  ram: c.ramUnavailable ? undefined : c.ram,
+})
 
 export const LOCAL = 'local'
 export const NAT = 'nat'

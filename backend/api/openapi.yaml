@@ -636,10 +636,10 @@ paths:
     get:
       operationId: getUsageHistory
       tags: [system]
-      summary: Langzeitstatistik für das System, eine App oder eine VM (nur Admin)
+      summary: Langzeitstatistik für das System, eine App, eine VM oder einen LXC-Container (nur Admin)
       parameters:
         - { name: days, in: query, required: true, schema: { type: integer, enum: [1, 7, 30] } }
-        - { name: source, in: query, description: "host, app:<id> oder vm:<id>", schema: { type: string, default: host } }
+        - { name: source, in: query, description: "host, app:<id>, vm:<id> oder lxc:<name>", schema: { type: string, default: host } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UsageSeries" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -1848,6 +1848,22 @@ paths:
         "101": { description: WebSocket-Verbindung hergestellt }
         "403": { description: Ungültige Herkunft, kein TLS oder kein Verwalter }
         "503": { description: Terminaldienst nicht verfügbar }
+  /lxc/usage:
+    get:
+      operationId: getLXCUsage
+      tags: [lxc]
+      summary: Aktueller Verbrauch der LXC-Container (Verwalter)
+      responses:
+        "200":
+          description: Verbrauch und Status der von oraOS verwalteten Container
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/LXCUsage" } }
+        default: { $ref: "#/components/responses/Error" }
   /lxc:
     get:
       operationId: listLXC
@@ -2938,6 +2954,19 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    LXCUsage:
+      allOf:
+        - $ref: "#/components/schemas/ResourceUsage"
+        - type: object
+          required: [name, template, running, state]
+          properties:
+            name: { type: string }
+            template: { type: string }
+            running: { type: boolean }
+            state: { type: string }
+            cpuPending: { type: boolean, description: Für die CPU-Last fehlt noch der zweite Messpunkt. }
+            rxBytes: { type: integer, format: int64, minimum: 0, description: Empfangene Bytes (Zählerstand) }
+            txBytes: { type: integer, format: int64, minimum: 0, description: Gesendete Bytes (Zählerstand) }
     LXC:
       type: object
       required: [name, template, running, state, cpu, ram, cores, memory, disk, pool, network, ip, address, auto, daily, snapshots]
@@ -2947,7 +2976,10 @@ components:
         running: { type: boolean }
         state: { type: string }
         cpu: { type: number, description: 100 Prozent je ausgelastetem Kern }
+        cpuPending: { type: boolean, description: Für die CPU-Last fehlt noch der zweite Messpunkt. }
+        cpuUnavailable: { type: boolean, description: CPU-Messwert fehlt. }
         ram: { type: integer, format: int64, description: Bytes }
+        ramUnavailable: { type: boolean, description: RAM-Messwert fehlt. }
         cores: { type: integer }
         memory: { type: integer, description: MiB }
         disk: { type: integer, description: GiB (0 ohne Begrenzung) }

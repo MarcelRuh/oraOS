@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -59,22 +58,25 @@ type Request struct {
 }
 
 type Container struct {
-	Name      string   `json:"name"`
-	Template  string   `json:"template"`
-	Running   bool     `json:"running"`
-	State     string   `json:"state"`
-	CPU       float64  `json:"cpu"`
-	RAM       int64    `json:"ram"`
-	Cores     int      `json:"cores"`
-	Memory    int      `json:"memory"`
-	Disk      int      `json:"disk"`
-	Pool      string   `json:"pool"`
-	Network   string   `json:"network"`
-	IP        string   `json:"ip"`
-	Address   string   `json:"address"`
-	Auto      bool     `json:"auto"`
-	Daily     bool     `json:"daily"`
-	Snapshots []string `json:"snapshots"`
+	Name           string   `json:"name"`
+	Template       string   `json:"template"`
+	Running        bool     `json:"running"`
+	State          string   `json:"state"`
+	CPU            float64  `json:"cpu"`
+	RAM            int64    `json:"ram"`
+	CPUPending     bool     `json:"cpuPending,omitempty"`
+	CPUUnavailable bool     `json:"cpuUnavailable,omitempty"`
+	RAMUnavailable bool     `json:"ramUnavailable,omitempty"`
+	Cores          int      `json:"cores"`
+	Memory         int      `json:"memory"`
+	Disk           int      `json:"disk"`
+	Pool           string   `json:"pool"`
+	Network        string   `json:"network"`
+	IP             string   `json:"ip"`
+	Address        string   `json:"address"`
+	Auto           bool     `json:"auto"`
+	Daily          bool     `json:"daily"`
+	Snapshots      []string `json:"snapshots"`
 }
 
 type List struct {
@@ -96,10 +98,15 @@ type instance struct {
 	Devices            devices
 	Profiles           []string
 	State              struct {
-		CPU     struct{ Usage int64 }
-		Memory  struct{ Usage int64 }
+		PID     int
+		CPU     struct{ Usage *int64 }
+		Memory  struct{ Usage *int64 }
 		Network map[string]struct {
 			Addresses []struct{ Address, Scope, Family string }
+			Counters  struct {
+				Rx *int64 `json:"bytes_received"`
+				Tx *int64 `json:"bytes_sent"`
+			}
 		}
 	}
 	Snapshots []struct {
@@ -137,7 +144,11 @@ func (x instance) view() Container {
 		c.Snapshots = append(c.Snapshots, sn.Name)
 	}
 	if c.Running {
-		c.RAM = max(0, x.State.Memory.Usage)
+		if ram := x.State.Memory.Usage; ram != nil && *ram >= 0 {
+			c.RAM = *ram
+		} else {
+			c.RAMUnavailable = true
+		}
 		for _, ip := range x.State.Network[iface].Addresses {
 			if ip.Scope == "global" && ip.Family == "inet" {
 				c.Address = ip.Address
@@ -148,28 +159,22 @@ func (x instance) view() Container {
 	return c
 }
 
-type sample struct {
-	at    time.Time
-	usage int64
-	cpu   float64
-}
 type Service struct {
 	client
-	WithPool func(string, func() error) error
-	Notify   func(context.Context, string, string, string, string)
-	run      sysexec.Runner
-	store    *store.Store
-	log      *slog.Logger
-	dev      bool
-	dir      string
-	busy     atomic.Bool
-	plans    map[int64]approval // Zugriff nur innerhalb von Action (busy)
-	mu       sync.Mutex
-	last     map[string]sample
+	WithPool            func(string, func() error) error
+	Notify              func(context.Context, string, string, string, string)
+	run                 sysexec.Runner
+	store               *store.Store
+	log                 *slog.Logger
+	dev                 bool
+	dir                 string
+	busy                atomic.Bool
+	plans               map[int64]approval // Zugriff nur innerhalb von Action (busy)
+	liveCPU, historyCPU cpuSampler
 }
 
 func New(run sysexec.Runner, st *store.Store, log *slog.Logger, dev bool) *Service {
-	return &Service{client: localClient(), run: run, store: st, log: log, dev: dev, dir: "/var/lib/oraos-lxc/backups", last: map[string]sample{}, plans: map[int64]approval{}}
+	return &Service{client: localClient(), run: run, store: st, log: log, dev: dev, dir: "/var/lib/oraos-lxc/backups", plans: map[int64]approval{}}
 }
 func (s *Service) Busy() bool { return s.busy.Load() }
 
@@ -263,6 +268,7 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		if err != nil {
 			return out, err
 		}
+		out.Containers = s.usage(all, time.Now())
 		custom, err := s.templates(ctx)
 		if err != nil {
 			return out, err
@@ -271,7 +277,6 @@ func (s *Service) List(ctx context.Context) (List, error) {
 			out.Templates = append(out.Templates, Template{id, strings.TrimPrefix(id, "custom-")})
 		}
 		sort.Slice(out.Templates[len(standard):], func(i, j int) bool { return out.Templates[len(standard)+i].ID < out.Templates[len(standard)+j].ID })
-		out.Containers = s.usage(all, time.Now())
 	}
 	out.Available = true
 	out.Pools = s.pools(ctx)
@@ -280,33 +285,6 @@ func (s *Service) List(ctx context.Context) (List, error) {
 	var err error
 	out.Backups, err = s.backups()
 	return out, err
-}
-
-func (s *Service) usage(all []instance, now time.Time) []Container {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]Container, 0, len(all))
-	next := map[string]sample{}
-	for _, x := range all {
-		c := x.view()
-		if c.Running {
-			n := sample{now, x.State.CPU.Usage, 0}
-			if old, ok := s.last[c.Name]; ok && n.usage >= old.usage {
-				dt := now.Sub(old.at)
-				if dt < time.Second {
-					n = old
-				} else {
-					n.cpu = 100 * float64(n.usage-old.usage) / float64(dt)
-				}
-			}
-			next[c.Name] = n
-			c.CPU = n.cpu
-		}
-		out = append(out, c)
-	}
-	s.last = next
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
 }
 
 func (q Request) validate(pools, bridges []string, others []instance) error {

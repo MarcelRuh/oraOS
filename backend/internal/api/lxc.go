@@ -11,6 +11,19 @@ import (
 	"oraos/internal/svc"
 )
 
+func (s *Server) handleLXCUsage(w http.ResponseWriter, r *http.Request) {
+	if s.LXC == nil {
+		unavailable(w)
+		return
+	}
+	items, err := s.LXC.Usage(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (s *Server) handleLXC(w http.ResponseWriter, r *http.Request) {
 	if s.LXC == nil {
 		unavailable(w)

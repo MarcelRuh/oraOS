@@ -4,7 +4,7 @@ import { useApi, type Loaded } from '../lib/useApi'
 import { HomeLayout } from './HomeLayout'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { LxcIcon } from './lxc/LxcIcon'
-import { type Container, stateView as lxcState } from './lxc/types'
+import { stateView as lxcState } from './lxc/types'
 import { stateView, type Vm } from './vms/types'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
 import { useEvents } from '../lib/events'
@@ -472,7 +472,7 @@ const VmUsageWidget = memo(function VmUsageWidget({ active }: { active: boolean 
 
 const LxcUsageWidget = memo(function LxcUsageWidget({ active }: { active: boolean }) {
   const { t, lang } = usePrefs()
-  const { items, reload, error } = useUsage<Container>('/lxc', active, useEnergy() === 'eco' ? 20000 : 5000, 'containers')
+  const { items, reload, error } = useUsage<S['LXCUsage']>('/lxc/usage', active, useEnergy() === 'eco' ? 20000 : 5000)
   if (!active) return null
   return (
     <Widget title={t('LXC-Verbrauch', 'LXC usage')} icon="vm" action={<WidgetLink to="/vms?tab=lxc">{t('Verwalten', 'Manage')}</WidgetLink>}>
@@ -490,7 +490,9 @@ const LxcUsageWidget = memo(function LxcUsageWidget({ active }: { active: boolea
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium" title={ct.name}>{ct.name}</p>
                 <p className="text-xs text-stone-600 tabular-nums dark:text-stone-400">
-                  {ct.running ? `CPU ${cpuUsage(ct.cpu, lang)} · RAM ${ramUsage(ct.ram, lang)}` : lxcState(ct, t).label}
+                  {ct.running
+                    ? `CPU ${ct.cpuPending ? '…' : cpuUsage(ct.cpuPercent, lang)} · RAM ${ramUsage(ct.memoryBytes, lang)}`
+                    : lxcState(ct, t).label}
                 </p>
               </div>
             </li>

@@ -24,6 +24,23 @@ Auf verschachtelten Hosts kann die äußere Virtualisierung benötigte
 Kernel-Funktionen einschränken. Auf diesen Geräten sollte der Betreiber
 die Unterstützung des Hosts prüfen.
 
+## Ressourcenverbrauch
+
+Unter **Aufgabenmanager → LXC** kannst du deine Container suchen und nach
+CPU-Last, RAM, gelesenen oder geschriebenen Bytes sowie empfangenen oder
+gesendeten Bytes sortieren. 100 % CPU entsprechen einem ausgelasteten Kern.
+Für die CPU-Last sind zwei Messungen nötig.
+
+Die Datenmengen sind Zählerstände seit dem Start. Bei fester Heimnetz-IP
+zählt oraOS den Verkehr über beide Netzwerkkarten des Containers zusammen.
+Fehlende Werte erscheinen als Strich. Das gilt auch für Lese- und
+Schreibzugriffe, wenn der Host keine Blockzugriffe zuordnet, etwa auf ZFS.
+
+Im **Aufgabenmanager → Verlauf** wählst du **LXC · Containername** aus.
+oraOS erfasst CPU und RAM alle fünf Minuten, auch bei geschlossenem Browser.
+Auf dem Schreibtisch kannst du über **Home anpassen → LXC-Verbrauch**
+die aktuellen Werte einblenden.
+
 ## Netzwerk
 
 - **Privates Netz** mit DHCP auf `10.77.70.0/24`. Du kannst eine IPv4-Adresse

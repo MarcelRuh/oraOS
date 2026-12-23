@@ -292,6 +292,7 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/terminal/status", s.admin(s.handleTerminalStatus))
 	s.handle("GET /api/v1/terminal", s.admin(s.limited(s.execLimit, s.handleTerminal)))
 	s.handle("GET /api/v1/lxc", s.admin(s.handleLXC))
+	s.handle("GET /api/v1/lxc/usage", s.admin(s.handleLXCUsage))
 	s.handle("POST /api/v1/lxc", s.admin(s.limited(s.writeLimit, s.handleLXC)))
 	s.handle("GET /api/v1/lxc/{name}/terminal", s.admin(s.limited(s.planLimit, s.handleLXCTerminal)))
 	s.handle("GET /api/v1/vms", s.admin(s.handleVMs))

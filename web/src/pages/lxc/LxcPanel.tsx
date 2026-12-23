@@ -11,7 +11,7 @@ import { LxcIcon } from './LxcIcon'
 import { LxcSnapshots } from './LxcSnapshots'
 import { NameDialog } from './NameDialog'
 import { PanelHead } from './PanelHead'
-import { type Action, type Container, CUSTOM, freeName, isLan, LOCAL, type LxcList, networkLabel, poolLabel, stateView, type Template, templateLabel } from './types'
+import { type Action, type Container, CUSTOM, freeName, isLan, LOCAL, type LxcList, measured, networkLabel, poolLabel, stateView, type Template, templateLabel } from './types'
 import { cardId, focusFirst, type Lxc } from './useLxc'
 
 const NEW = 'lxc-new'
@@ -307,20 +307,21 @@ function LxcCard({ ct, list, lxc, onTerminal }: { ct: Container; list: LxcList; 
 
 function Usage({ ct }: { ct: Container }) {
   const { t, lang } = usePrefs()
+  const { cpu, ram } = measured(ct)
   return (
     <dl aria-label={t('Aktueller Verbrauch', 'Current usage')} className="grid grid-cols-2 gap-4 text-sm tabular-nums">
       <div>
         <dt className="text-xs text-stone-600 dark:text-stone-400">CPU</dt>
         <dd className="font-semibold">
-          {cpuUsage(ct.cpu, lang)}
-          <progress aria-hidden="true" className="bar mt-1.5 block" max={Math.max(1, ct.cores) * 100} value={ct.cpu} />
+          {ct.cpuPending ? t('Messung läuft …', 'Measuring …') : cpuUsage(cpu, lang)}
+          {cpu !== undefined && <progress aria-hidden="true" className="bar mt-1.5 block" max={Math.max(1, ct.cores) * 100} value={cpu} />}
         </dd>
       </div>
       <div>
         <dt className="text-xs text-stone-600 dark:text-stone-400">RAM</dt>
         <dd className="font-semibold">
-          {ramUsage(ct.ram, lang)}
-          <progress aria-hidden="true" className="bar mt-1.5 block" max={Math.max(1, ct.memory) * 1024 ** 2} value={ct.ram} />
+          {ramUsage(ram, lang)}
+          {ram !== undefined && <progress aria-hidden="true" className="bar mt-1.5 block" max={Math.max(1, ct.memory) * 1024 ** 2} value={ram} />}
         </dd>
       </div>
     </dl>
