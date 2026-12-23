@@ -26,8 +26,17 @@ var (
 	projectRe     = regexp.MustCompile(`^oraos-[a-z0-9][a-z0-9-]{0,40}$`)
 )
 
+// Incus verwaltet diese zufällig benannten Teilbäume selbst, einschließlich
+// interner Schnappschüsse, Abbilder und eingehängter Container.
+var lxcRoot = regexp.MustCompile(`^[^/]+/oraos-lxc-[a-z2-7]{26}(/|$)`)
+
+func LXCDataset(name string) bool { return lxcRoot.MatchString(name) }
+
 // ParseDatasetName prüft einen Dataset-Namen (Pool plus 1–8 Teile).
 func ParseDatasetName(s string) (DatasetName, error) {
+	if LXCDataset(s) {
+		return "", invalid("Dieser Speicherbereich ist für LXC reserviert")
+	}
 	if len(s) > 255 {
 		return "", invalid("Dataset-Name zu lang")
 	}

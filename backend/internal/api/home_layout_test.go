@@ -20,7 +20,7 @@ func TestHomeLayout(t *testing.T) {
 		}
 	}
 	check(nil)
-	layout := homeLayout{[]homeWidget{{"vms", "left"}, {"network", "hidden"}, {"apps", "left"}, {"system", "full"}}}
+	layout := homeLayout{[]homeWidget{{"vms", "left"}, {"lxc", "right"}, {"network", "hidden"}, {"apps", "left"}, {"system", "full"}}}
 	e.fail("PUT", path, layout, http.StatusForbidden, codeCSRF, noCSRF)
 	e.call("PUT", path, layout, http.StatusOK, nil)
 	check(layout.Widgets)

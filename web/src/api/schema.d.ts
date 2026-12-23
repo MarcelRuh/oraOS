@@ -1831,6 +1831,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lxc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** LXC-Container, Vorlagen und Sicherungen (Verwalter) */
+        get: operations["listLXC"];
+        put?: never;
+        /** Container verwalten, destruktive Aktionen über eine einmalige Vorschau bestätigen */
+        post: operations["changeLXC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lxc/{name}/terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Interaktives Terminal im laufenden Container über WSS (Verwalter) */
+        get: operations["connectLXCTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vms": {
         parameters: {
             query?: never;
@@ -2754,6 +2791,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        LXC: {
+            name: string;
+            template: string;
+            running: boolean;
+            state: string;
+            /** @description 100 Prozent je ausgelastetem Kern */
+            cpu: number;
+            /**
+             * Format: int64
+             * @description Bytes
+             */
+            ram: number;
+            cores: number;
+            /** @description MiB */
+            memory: number;
+            /** @description GiB (0 ohne Begrenzung) */
+            disk: number;
+            pool: string;
+            network: string;
+            ip: string;
+            address: string;
+            auto: boolean;
+            daily: boolean;
+            snapshots: string[];
+        };
         AppLimits: {
             /** @description Prozent eines CPU-Kerns je Container (100 = ein Kern), mindestens 10; 0 = keine Grenze */
             cpuLimit: number;
@@ -3256,7 +3318,7 @@ export interface components {
             /** @description Jede Karte höchstens einmal. Reihenfolge innerhalb der jeweiligen Spalte. */
             widgets: {
                 /** @enum {string} */
-                id: "system" | "apps" | "vms" | "storage" | "network" | "launchpad" | "shares";
+                id: "system" | "apps" | "vms" | "lxc" | "storage" | "network" | "launchpad" | "shares";
                 /** @enum {string} */
                 position: "full" | "left" | "right" | "hidden";
             }[];
@@ -7869,6 +7931,118 @@ export interface operations {
             };
             /** @description Terminaldienst nicht verfügbar */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listLXC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verfügbarkeit, Konfiguration und aktueller Verbrauch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        reason?: string;
+                        busy: boolean;
+                        pools: string[];
+                        bridges: string[];
+                        templates: {
+                            id: string;
+                            label: string;
+                        }[];
+                        containers: components["schemas"]["LXC"][];
+                        backups: {
+                            id: string;
+                            name: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: int64 */
+                            size: number;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    changeLXC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "create" | "edit" | "start" | "stop" | "restart" | "force" | "delete" | "backup" | "restore" | "delete-backup" | "snapshot" | "delete-snapshot" | "rollback" | "clone" | "publish" | "delete-template";
+                    name: string;
+                    target?: string;
+                    preview?: boolean;
+                    confirm?: string;
+                    template?: string;
+                    cores?: number;
+                    /** @description MiB */
+                    memory?: number;
+                    /** @description GiB (lokal immer 0) */
+                    disk?: number;
+                    pool?: string;
+                    network?: string;
+                    ip?: string;
+                    auto?: boolean;
+                    daily?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Aktion abgeschlossen oder Vorschau mit Bestätigungscode (drei Minuten gültig) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                        confirm?: string;
+                        warning?: string;
+                    };
+                };
+            };
+            /** @description Vorschau abgelaufen */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectLXCTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Terminal wie beim Host mit Quittungen und Fenstergröße */
+            101: {
                 headers: {
                     [name: string]: unknown;
                 };

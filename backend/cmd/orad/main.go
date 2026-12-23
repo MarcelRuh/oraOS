@@ -45,6 +45,7 @@ import (
 	"oraos/internal/fakesys"
 	"oraos/internal/files"
 	"oraos/internal/gateway"
+	"oraos/internal/lxc"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -269,6 +270,9 @@ func run(args []string) int {
 	planSvc.AppInfo = appsSvc.AppRef
 	planSvc.InUse = func(ctx context.Context, target string) []string {
 		var out []string
+		if storageSvc.LXCInUse(ctx, target) {
+			out = append(out, "LXC-Speicher belegt oder nicht prüfbar")
+		}
 		for ds, names := range shareSvc.SharesByDataset(ctx) {
 			if ds == target || strings.HasPrefix(ds, target+"/") {
 				for _, n := range names {
@@ -305,6 +309,9 @@ func run(args []string) int {
 	appsSvc.Notify = notifySvc
 	backupSched := &backup.Scheduler{Store: st, Apps: appsSvc, Notify: notifySvc, Log: log, Events: hub}
 	appsSvc.UpdateFolder = backupSched.UpdateFolder
+	lxcSvc := lxc.New(runner, st, log, cfg.Dev)
+	lxcSvc.WithPool = planSvc.WithLXCPool
+	lxcSvc.Notify = notifySvc.Notify
 	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
 	vmSvc.Crypt = backupCrypt
 	folders := &files.FolderJobs{Files: filesSvc, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
@@ -338,6 +345,9 @@ func run(args []string) int {
 			}
 			if filesSvc.Uploading() {
 				return "Es wird gerade eine Datei hochgeladen oder wiederhergestellt."
+			}
+			if lxcSvc.Busy() {
+				return "Eine Container-Aktion läuft noch."
 			}
 			if vmBackupSched.Running() || vmSvc.Busy() {
 				return "Es wird gerade eine virtuelle Maschine angelegt, gesichert oder wiederhergestellt."
@@ -389,6 +399,7 @@ func run(args []string) int {
 	go purgeLoop(ctx, st, log, 10*time.Minute)
 	go storageSvc.RunScheduler(ctx, notifySvc)
 	go backupSched.Run(ctx)
+	go lxcSvc.Run(ctx, appsSvc.Location)
 	vmSvc.Autostart(ctx)
 	go folders.Run(ctx)
 	go vmBackupSched.Run(ctx)
@@ -458,6 +469,7 @@ func run(args []string) int {
 		Files:          filesSvc,
 		Folders:        folders,
 		VMs:            vmSvc,
+		LXC:            lxcSvc,
 		System:         sysSvc,
 		Sampler:        sampler,
 		Updater:        updater,

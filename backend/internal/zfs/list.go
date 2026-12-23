@@ -23,18 +23,19 @@ type PoolUsage struct {
 
 // Dataset ist ein Dateisystem aus `zfs list`.
 type Dataset struct {
-	Name          string  `json:"name"`
-	Pool          string  `json:"pool"`
-	UsedBytes     uint64  `json:"usedBytes"`
-	AvailBytes    uint64  `json:"availableBytes"`
-	RefBytes      uint64  `json:"referencedBytes"`
-	Mountpoint    string  `json:"mountpoint"`
-	Unmounted     bool    `json:"unmounted"` // nicht (oder nicht sicher) eingehängt: Unter Mountpoint liegt dann die Systemplatte
-	Compression   string  `json:"compression"`
-	Managed       bool    `json:"managed"` // org.oraos:managed=yes
-	QuotaBytes    uint64  `json:"quotaBytes"`
-	CompressRatio float64 `json:"compressRatio"`
-	Kind          string  `json:"kind"` // org.oraos:kind (folder, app) oder leer
+	Name            string  `json:"name"`
+	Pool            string  `json:"pool"`
+	UsedBytes       uint64  `json:"usedBytes"`
+	AvailBytes      uint64  `json:"availableBytes"`
+	RefBytes        uint64  `json:"referencedBytes"`
+	LogicalRefBytes uint64  `json:"-"`
+	Mountpoint      string  `json:"mountpoint"`
+	Unmounted       bool    `json:"unmounted"` // nicht (oder nicht sicher) eingehängt: Unter Mountpoint liegt dann die Systemplatte
+	Compression     string  `json:"compression"`
+	Managed         bool    `json:"managed"` // org.oraos:managed=yes
+	QuotaBytes      uint64  `json:"quotaBytes"`
+	CompressRatio   float64 `json:"compressRatio"`
+	Kind            string  `json:"kind"` // org.oraos:kind (folder, app) oder leer
 }
 
 // Snapshot ist ein Schnappschuss aus `zfs list -t snapshot`.
@@ -178,18 +179,19 @@ func ParseDatasets(b []byte) ([]Dataset, error) {
 			pool, _, _ = strings.Cut(name, "/")
 		}
 		out = append(out, Dataset{
-			Name:          name,
-			Pool:          pool,
-			UsedBytes:     e.get("used").uint(),
-			AvailBytes:    e.get("available").uint(),
-			RefBytes:      e.get("referenced").uint(),
-			Mountpoint:    string(e.get("mountpoint")),
-			Unmounted:     string(e.get("mounted")) != "yes",
-			Compression:   string(e.get("compression")),
-			Managed:       string(e.get("org.oraos:managed")) == "yes",
-			QuotaBytes:    e.get("quota").uint(),
-			CompressRatio: e.get("compressratio").float(),
-			Kind:          kindValue(e.get("org.oraos:kind")),
+			Name:            name,
+			Pool:            pool,
+			UsedBytes:       e.get("used").uint(),
+			AvailBytes:      e.get("available").uint(),
+			RefBytes:        e.get("referenced").uint(),
+			LogicalRefBytes: e.get("logicalreferenced").uint(),
+			Mountpoint:      string(e.get("mountpoint")),
+			Unmounted:       string(e.get("mounted")) != "yes",
+			Compression:     string(e.get("compression")),
+			Managed:         string(e.get("org.oraos:managed")) == "yes",
+			QuotaBytes:      e.get("quota").uint(),
+			CompressRatio:   e.get("compressratio").float(),
+			Kind:            kindValue(e.get("org.oraos:kind")),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

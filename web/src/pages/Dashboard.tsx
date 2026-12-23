@@ -3,6 +3,8 @@ import type { S } from '../api/client'
 import { useApi, type Loaded } from '../lib/useApi'
 import { HomeLayout } from './HomeLayout'
 import { TemplateIcon } from './vms/TemplateIcon'
+import { LxcIcon } from './lxc/LxcIcon'
+import { type Container, stateView as lxcState } from './lxc/types'
 import { stateView, type Vm } from './vms/types'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
 import { useEvents } from '../lib/events'
@@ -440,7 +442,7 @@ const VmUsageWidget = memo(function VmUsageWidget({ active }: { active: boolean 
   const { items, reload, error } = useUsage<Vm>('/vms', active, useEnergy() === 'eco' ? 20000 : 5000)
   if (!active) return null
   return (
-    <Widget title={t('VM-Verbrauch', 'VM usage')} icon="vm" action={<WidgetLink to="/vms">{t('Verwalten', 'Manage')}</WidgetLink>}>
+    <Widget title={t('VM-Verbrauch', 'VM usage')} icon="vm" action={<WidgetLink to="/vms?tab=vms">{t('Verwalten', 'Manage')}</WidgetLink>}>
       {error ? (
         <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
           <Button size="sm" icon="refresh" onClick={reload}>{t('Erneut versuchen', 'Try again')}</Button>
@@ -468,6 +470,37 @@ const VmUsageWidget = memo(function VmUsageWidget({ active }: { active: boolean 
   )
 })
 
+const LxcUsageWidget = memo(function LxcUsageWidget({ active }: { active: boolean }) {
+  const { t, lang } = usePrefs()
+  const { items, reload, error } = useUsage<Container>('/lxc', active, useEnergy() === 'eco' ? 20000 : 5000, 'containers')
+  if (!active) return null
+  return (
+    <Widget title={t('LXC-Verbrauch', 'LXC usage')} icon="vm" action={<WidgetLink to="/vms?tab=lxc">{t('Verwalten', 'Manage')}</WidgetLink>}>
+      {error ? (
+        <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
+          <Button size="sm" icon="refresh" onClick={reload}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      ) : !items ? <Loading /> : !items.length ? (
+        <p className="text-sm text-stone-600 dark:text-stone-400">{t('Keine LXC-Container vorhanden.', 'There are no LXC containers.')}</p>
+      ) : (
+        <ul className="max-h-72 divide-y divide-stone-200 overflow-auto dark:divide-white/10">
+          {items.map((ct) => (
+            <li key={ct.name} className="flex items-center gap-2 py-2">
+              <LxcIcon template={ct.template} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium" title={ct.name}>{ct.name}</p>
+                <p className="text-xs text-stone-600 tabular-nums dark:text-stone-400">
+                  {ct.running ? `CPU ${cpuUsage(ct.cpu, lang)} · RAM ${ramUsage(ct.ram, lang)}` : lxcState(ct, t).label}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Widget>
+  )
+})
+
 export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S['App'][] }>; pools: HomePools; active: boolean }) {
   const { isAdmin } = useSession()
   return (
@@ -479,6 +512,7 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
         shares: !isAdmin && <MyShares />,
         apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} />,
         vms: isAdmin && <VmUsageWidget active={active} />,
+        lxc: isAdmin && <LxcUsageWidget active={active} />,
         storage: isAdmin && <StorageWidget pools={pools} />,
         network: <NetworkWidget active={active} />,
       }}

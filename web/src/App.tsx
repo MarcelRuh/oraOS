@@ -18,7 +18,7 @@ const SharesPage = lazy(() => import('./pages/Shares').then((m) => ({ default: m
 const AccountsPage = lazy(() => import('./pages/Accounts').then((m) => ({ default: m.AccountsPage })))
 const AppsPage = lazy(() => import('./pages/Apps').then((m) => ({ default: m.AppsPage })))
 const TasksPage = lazy(() => import('./pages/Tasks').then((m) => ({ default: m.TasksPage })))
-const VmsPage = lazy(() => import('./pages/Vms').then((m) => ({ default: m.VmsPage })))
+const VirtualizationPage = lazy(() => import('./pages/Virtualization').then((m) => ({ default: m.VirtualizationPage })))
 const TerminalPage = lazy(() => import('./pages/Terminal').then((m) => ({ default: m.TerminalPage })))
 const FilesPage = lazy(() => import('./pages/Files').then((m) => ({ default: m.FilesPage })))
 const NotificationsPage = lazy(() => import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })))
@@ -175,7 +175,7 @@ function pageFor(path: string, isAdmin: boolean, apps?: S['App'][]) {
       case '/tasks':
         return <TasksPage apps={apps} />
       case '/vms':
-        return <VmsPage />
+        return <VirtualizationPage />
       case '/terminal':
         return <TerminalPage />
       case '/files':

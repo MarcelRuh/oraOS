@@ -18,6 +18,7 @@ const defaults: Widget[] = [
   { id: 'launchpad', position: 'right' },
   { id: 'shares', position: 'right' },
   { id: 'vms', position: 'hidden' },
+  { id: 'lxc', position: 'hidden' },
 ]
 
 const positions: Position[] = ['full', 'left', 'right', 'hidden']
@@ -57,6 +58,7 @@ function Editor({
     system: t('Systemauslastung', 'System usage'),
     apps: t('App-Verbrauch', 'App usage'),
     vms: t('VM-Verbrauch', 'VM usage'),
+    lxc: t('LXC-Verbrauch', 'LXC usage'),
     storage: t('Speicher', 'Storage'),
     network: t('Netzwerk', 'Network'),
     launchpad: t('Apps und Links', 'Apps and links'),

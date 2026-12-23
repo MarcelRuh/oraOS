@@ -11,7 +11,7 @@ import (
 // ---- ZFS: lesend ----
 
 // zfsListProps sind die Eigenschaften, die orad für Dateisysteme braucht.
-const zfsListProps = "name,used,available,referenced,mountpoint,mounted,compression,compressratio,quota,org.oraos:managed,org.oraos:kind"
+const zfsListProps = "name,used,available,referenced,logicalreferenced,mountpoint,mounted,compression,compressratio,quota,org.oraos:managed,org.oraos:kind"
 
 // ZfsListAll liefert alle Dateisysteme mit den Eigenschaften für die Ordner-Ansicht.
 func ZfsListAll() Cmd {

@@ -139,7 +139,7 @@ func LocalIPs() []net.IP {
 	var out []net.IP
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 ||
-			strings.HasPrefix(ifc.Name, "docker") || strings.HasPrefix(ifc.Name, "br-") || strings.HasPrefix(ifc.Name, "veth") {
+			strings.HasPrefix(ifc.Name, "oraosbr") || strings.HasPrefix(ifc.Name, "docker") || strings.HasPrefix(ifc.Name, "br-") || strings.HasPrefix(ifc.Name, "veth") {
 			continue
 		}
 		addrs, _ := ifc.Addrs()

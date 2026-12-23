@@ -19,7 +19,7 @@ export type HomePools = Loaded<{ pools: S['Pool'][] }>
 export const HISTORY = 40
 
 // virtuelle Netzwerkkarten (Docker, VPN …) zählen nicht mit
-const virtualNic = /^(lo|veth|docker|br-|virbr|tap|tun)/
+const virtualNic = /^(lo|veth|docker|br-|virbr|oraosbr|tap|tun)/
 export const nics = (s: Stats) => s.net.filter((n) => !virtualNic.test(n.name))
 
 export function sample(s: Stats): Sample {

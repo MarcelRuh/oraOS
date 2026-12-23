@@ -27,6 +27,7 @@ import (
 	"oraos/internal/external"
 	"oraos/internal/files"
 	"oraos/internal/gateway"
+	"oraos/internal/lxc"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -71,6 +72,7 @@ type Deps struct {
 	Files          *files.Service
 	Folders        *files.FolderJobs
 	VMs            *vms.Service
+	LXC            *lxc.Service
 	TerminalSocket string // leer im Entwicklungsmodus
 	// System: Geräteangaben und Einstellungen; Sampler: Auslastung;
 	// Updater: neue Versionen; Backups: Sicherung der Einstellungen.
@@ -289,6 +291,9 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/apps/{id}/settings", s.admin(s.limited(s.execLimit, s.handleEditSettings)))
 	s.handle("GET /api/v1/terminal/status", s.admin(s.handleTerminalStatus))
 	s.handle("GET /api/v1/terminal", s.admin(s.limited(s.execLimit, s.handleTerminal)))
+	s.handle("GET /api/v1/lxc", s.admin(s.handleLXC))
+	s.handle("POST /api/v1/lxc", s.admin(s.limited(s.writeLimit, s.handleLXC)))
+	s.handle("GET /api/v1/lxc/{name}/terminal", s.admin(s.limited(s.planLimit, s.handleLXCTerminal)))
 	s.handle("GET /api/v1/vms", s.admin(s.handleVMs))
 	s.handle("POST /api/v1/vms", s.admin(s.limited(s.execLimit, s.handleVMCreate)))
 	s.handle("PUT /api/v1/vms/{id}", s.admin(s.limited(s.execLimit, s.handleVMEdit)))

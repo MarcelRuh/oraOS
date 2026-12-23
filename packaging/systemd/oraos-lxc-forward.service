@@ -1,0 +1,13 @@
+[Unit]
+Description=oraOS LXC-Netz mit Docker verbinden
+BindsTo=sys-subsystem-net-devices-oraosbr0.device
+After=sys-subsystem-net-devices-oraosbr0.device network-online.target docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=oraos-lxc-forward
+RuntimeDirectoryMode=0700
+ExecStart=/usr/lib/oraos/lxc-forward start
+ExecStopPost=/usr/lib/oraos/lxc-forward stop

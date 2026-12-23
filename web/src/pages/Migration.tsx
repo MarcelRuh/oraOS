@@ -34,7 +34,7 @@ function Inventory() {
     },
     {
       label: 'VMs',
-      to: '/vms',
+      to: '/vms?tab=vms',
       items: vms.data?.items.map((x) => x.name),
       req: vms,
     },

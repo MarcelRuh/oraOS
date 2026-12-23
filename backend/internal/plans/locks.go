@@ -59,6 +59,18 @@ func poolLock(name string) string { return "pool:" + name }
 
 func diskLock(byID string) string { return "disk:" + byID }
 
+// WithLXCPool verhindert, dass zwischen der letzten Prüfung eines
+// Löschplans und zpool destroy erstmals Incus-Speicher angelegt wird.
+func (s *Service) WithLXCPool(pool string, setup func() error) error {
+	keys := []string{poolLock(pool)}
+	const owner = "lxc.storage"
+	if !s.locks.tryLock(owner, keys) {
+		return errors.New("Speicher wird gerade verwendet")
+	}
+	defer s.locks.unlock(owner, keys)
+	return setup()
+}
+
 // MountUSB hält dieselbe Plattensperre wie die Pool-Pläne bis zum Ende
 // des Einhängens. Die Inventur wird unter der Sperre erneut geprüft.
 func (s *Service) MountUSB(byID string, mount func() error) error {

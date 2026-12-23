@@ -54,6 +54,7 @@ done
 install -D -m 0644 "$repo/docs/licenses/xterm.txt" "$root/usr/share/doc/oraos/xterm.txt"
 install -D -m 0644 "$here/orad.default"                  "$root/etc/default/orad"
 install -D -m 0644 "$here/copyright"                     "$root/usr/share/doc/oraos/copyright"
+install -D -m 0644 "$repo/docs/lxc.md" "$root/usr/share/doc/oraos/lxc.md"
 install -D -m 0644 "$repo/README.md"                     "$root/usr/share/doc/oraos/README.md"
 install -D -m 0644 "$repo/ARCHITECTURE.md"               "$root/usr/share/doc/oraos/ARCHITECTURE.md"
 install -D -m 0644 "$repo/docs/licenses/noVNC.txt"          "$root/usr/share/doc/oraos/noVNC.txt"
@@ -62,6 +63,9 @@ install -D -m 0755 "$repo/packaging/update/oraos-update"         "$root/usr/lib/
 install -D -m 0644 "$repo/packaging/systemd/oraos-update.service" "$root/usr/lib/systemd/system/oraos-update.service"
 install -D -m 0755 "$repo/packaging/network/oraos-network"        "$root/usr/lib/oraos/oraos-network"
 install -D -m 0644 "$repo/packaging/systemd/oraos-network@.service" "$root/usr/lib/systemd/system/oraos-network@.service"
+install -D -m 0755 "$repo/packaging/network/lxc-forward.sh" "$root/usr/lib/oraos/lxc-forward"
+install -D -m 0644 "$repo/packaging/network/90-oraos-lxc.rules" "$root/usr/lib/udev/rules.d/90-oraos-lxc.rules"
+install -D -m 0644 "$repo/packaging/systemd/oraos-lxc-forward.service" "$root/usr/lib/systemd/system/oraos-lxc-forward.service"
 # ZFS-Ereignisse (Plattenfehler, Scrub) an orad melden.
 install -D -m 0755 "$repo/packaging/zed/all-oraos.sh"            "$root/etc/zfs/zed.d/all-oraos.sh"
 # Samba: macOS-/Time-Machine-Einstellungen (Freigaben erzeugt orad).
@@ -103,7 +107,7 @@ fi
 	echo "Architecture: amd64"
 	echo "Maintainer: oraOS-Projekt <dev@oraos.local>"
 	echo "Installed-Size: $installed_size"
-	echo "Depends: systemd (>= 253), passwd, udev, iproute2, util-linux, ca-certificates, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3"
+	echo "Depends: systemd (>= 253), passwd, udev, iproute2, util-linux, ca-certificates, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3"
 	echo "Recommends: zfsutils-linux, zfs-zed, docker.io, docker-cli, docker-compose, unattended-upgrades, libnss-mdns"
 	echo "Section: admin"
 	echo "Priority: optional"

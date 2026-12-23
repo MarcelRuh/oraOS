@@ -35,6 +35,7 @@ tags:
   - name: apps
   - name: backups
   - name: files
+  - name: lxc
   - name: vms
   - name: terminal
 paths:
@@ -1847,6 +1848,94 @@ paths:
         "101": { description: WebSocket-Verbindung hergestellt }
         "403": { description: Ungültige Herkunft, kein TLS oder kein Verwalter }
         "503": { description: Terminaldienst nicht verfügbar }
+  /lxc:
+    get:
+      operationId: listLXC
+      tags: [lxc]
+      summary: LXC-Container, Vorlagen und Sicherungen (Verwalter)
+      responses:
+        "200":
+          description: Verfügbarkeit, Konfiguration und aktueller Verbrauch
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, busy, pools, bridges, templates, containers, backups]
+                properties:
+                  available: { type: boolean }
+                  reason: { type: string }
+                  busy: { type: boolean }
+                  pools: { type: array, items: { type: string } }
+                  bridges: { type: array, items: { type: string } }
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, label]
+                      properties:
+                        id: { type: string }
+                        label: { type: string }
+                  containers: { type: array, items: { $ref: "#/components/schemas/LXC" } }
+                  backups:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, created, size]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        created: { type: string, format: date-time }
+                        size: { type: integer, format: int64 }
+    post:
+      operationId: changeLXC
+      tags: [lxc]
+      summary: Container verwalten, destruktive Aktionen über eine einmalige Vorschau bestätigen
+      security: [{sessionCookie: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, name]
+              properties:
+                action:
+                  type: string
+                  enum: [create, edit, start, stop, restart, force, delete, backup, restore, delete-backup, snapshot, delete-snapshot, rollback, clone, publish, delete-template]
+                name: { type: string }
+                target: { type: string }
+                preview: { type: boolean }
+                confirm: { type: string }
+                template: { type: string }
+                cores: { type: integer, minimum: 1, maximum: 64 }
+                memory: { type: integer, minimum: 128, maximum: 131072, description: MiB }
+                disk: { type: integer, minimum: 0, maximum: 2048, description: GiB (lokal immer 0) }
+                pool: { type: string }
+                network: { type: string }
+                ip: { type: string }
+                auto: { type: boolean }
+                daily: { type: boolean }
+      responses:
+        "200":
+          description: Aktion abgeschlossen oder Vorschau mit Bestätigungscode (drei Minuten gültig)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  confirm: { type: string }
+                  warning: { type: string }
+        "409": { description: Vorschau abgelaufen, Aktion läuft oder Zustand hat sich geändert }
+  /lxc/{name}/terminal:
+    parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+    get:
+      operationId: connectLXCTerminal
+      tags: [lxc]
+      summary: Interaktives Terminal im laufenden Container über WSS (Verwalter)
+      responses:
+        "101": { description: Terminal wie beim Host mit Quittungen und Fenstergröße }
   /vms:
     get:
       operationId: listVMs
@@ -2838,6 +2927,26 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    LXC:
+      type: object
+      required: [name, template, running, state, cpu, ram, cores, memory, disk, pool, network, ip, address, auto, daily, snapshots]
+      properties:
+        name: { type: string }
+        template: { type: string }
+        running: { type: boolean }
+        state: { type: string }
+        cpu: { type: number, description: 100 Prozent je ausgelastetem Kern }
+        ram: { type: integer, format: int64, description: Bytes }
+        cores: { type: integer }
+        memory: { type: integer, description: MiB }
+        disk: { type: integer, description: GiB (0 ohne Begrenzung) }
+        pool: { type: string }
+        network: { type: string }
+        ip: { type: string }
+        address: { type: string }
+        auto: { type: boolean }
+        daily: { type: boolean }
+        snapshots: { type: array, items: { type: string } }
     AppLimits:
       type: object
       required: [cpuLimit, memoryMiB, cpuPriority]
@@ -3351,7 +3460,7 @@ components:
             type: object
             required: [id, position]
             properties:
-              id: { type: string, enum: [system, apps, vms, storage, network, launchpad, shares] }
+              id: { type: string, enum: [system, apps, vms, lxc, storage, network, launchpad, shares] }
               position: { type: string, enum: [full, left, right, hidden] }
     HomeDock:
       type: object

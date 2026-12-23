@@ -8,7 +8,8 @@ import { usePrefs } from '../lib/prefs'
 import { usePath } from '../lib/router'
 import { bytes, cpuUsage, ramUsage } from '../lib/format'
 import { baseName } from '../lib/fileRoots'
-import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, PageHeader, Spinner } from '../components/ui'
+import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, Spinner } from '../components/ui'
+import { PanelHead } from './lxc/PanelHead'
 import { VmBackupDialog } from './vms/Backups'
 import { CloneVm } from './vms/CloneVm'
 import { CreateVm } from './vms/CreateVm'
@@ -33,9 +34,11 @@ function without<V>(all: Record<string, V>, id: string): Record<string, V> {
   return rest
 }
 
-export function VmsPage() {
+// shown = der Reiter „VMs“ ist zu sehen; sonst ruht die Abfrage.
+export function VmsPage({ shown = true }: { shown?: boolean } = {}) {
   const { t, lang } = usePrefs()
-  const active = usePath().replace(/\/+$/, '') === '/vms'
+  const front = usePath().replace(/\/+$/, '') === '/vms'
+  const active = shown && front
   const list = useApi<VmList>('/vms')
   const [pending, setPending] = useState<Record<string, 'start' | 'shutdown'>>({})
   const [failed, setFailed] = useState<Record<string, string>>({})
@@ -153,7 +156,7 @@ export function VmsPage() {
 
   return (
     <div>
-      <PageHeader
+      <PanelHead
         title={t('Virtuelle Maschinen', 'Virtual machines')}
         subtitle={t('Eigene Betriebssysteme in abgeschotteten Rechnern auf diesem Gerät.', 'Run separate operating systems in isolated machines on this device.')}
         actions={

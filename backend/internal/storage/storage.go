@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -134,7 +135,30 @@ func (s *Service) rawDatasets(ctx context.Context) ([]zfs.Dataset, error) {
 	if err != nil {
 		return nil, svc.Internal("Die Ordnerliste konnte nicht gelesen werden.", err)
 	}
-	return ds, nil
+	return slices.DeleteFunc(ds, func(d zfs.Dataset) bool { return sysexec.LXCDataset(d.Name) }), nil
+}
+
+// LXCInUse schützt auch ausgeschaltete Gäste bei gestopptem Incus.
+// Ein reserviertes Dataset darf nur über Incus freigegeben werden.
+func (s *Service) LXCInUse(ctx context.Context, pool string) bool {
+	if strings.Contains(pool, "/") {
+		return false
+	}
+	res, err := s.Run.Run(ctx, sysexec.ZfsListAll())
+	if err != nil {
+		// zpool kann weiterhin verfügbar sein, selbst wenn zfs fehlt.
+		return true
+	}
+	list, err := zfs.ParseDatasets(res.Stdout)
+	if err != nil {
+		return true
+	}
+	for _, d := range list {
+		if d.Pool == pool && sysexec.LXCDataset(d.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
@@ -149,7 +173,7 @@ func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
 	if err != nil {
 		return nil, svc.Internal("Die Schnappschüsse konnten nicht gelesen werden.", err)
 	}
-	return sn, nil
+	return slices.DeleteFunc(sn, func(x zfs.Snapshot) bool { return sysexec.LXCDataset(x.Dataset) }), nil
 }
 
 // Mounts liefert je Dataset den Pfad, leer solange es nicht eingehängt ist. Anders als Datasets meldet es auch
@@ -165,6 +189,9 @@ func (s *Service) Mounts(ctx context.Context) (map[string]string, error) {
 	}
 	out := make(map[string]string, len(ds))
 	for _, d := range ds {
+		if sysexec.LXCDataset(d.Name) {
+			continue
+		}
 		p := mountPath(d)
 		if !path.IsAbs(p) {
 			p = "" // none, legacy: kein Pfad, den man freigeben könnte

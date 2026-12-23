@@ -296,7 +296,7 @@ func localIPv4() []string {
 
 // virtualIf erkennt Docker-, Bridge- und VPN-Hilfsschnittstellen.
 func virtualIf(name string) bool {
-	for _, p := range []string{"lo", "docker", "veth", "br-", "virbr", "vnet", "tap", "tun", "zt"} {
+	for _, p := range []string{"lo", "docker", "veth", "br-", "virbr", "oraosbr", "vnet", "tap", "tun", "zt"} {
 		if strings.HasPrefix(name, p) {
 			return true
 		}

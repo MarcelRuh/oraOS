@@ -24,7 +24,7 @@ ORAOS_BASE_URL=file:///tmp/oraos ORAOS_NO_ZFS=1 bash install.sh
 
 step "Paket und Abhängigkeiten"
 dpkg-query -W -f='${Status}\n' oraos | grep -q 'install ok installed' || fail "oraos nicht installiert"
-for p in qemu-system-x86 ovmf swtpm login cifs-utils nfs-common rclone hdparm ethtool fuse3 samba avahi-daemon smartmontools unattended-upgrades docker.io docker-cli docker-compose libnss-mdns; do
+for p in qemu-system-x86 ovmf swtpm incus-base uidmap dnsmasq-base nftables apparmor login cifs-utils nfs-common rclone hdparm ethtool fuse3 samba avahi-daemon smartmontools unattended-upgrades docker.io docker-cli docker-compose libnss-mdns; do
 	dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || fail "$p fehlt"
 done
 test -x /usr/sbin/hdparm || fail "hdparm fehlt"
@@ -32,6 +32,10 @@ test -x /usr/sbin/ethtool || fail "ethtool fehlt"
 test -s /usr/share/doc/oraos/energie-diagnose.md || fail "Energieanleitung fehlt"
 test -s /usr/lib/systemd/system/oraos-cloud@.service || fail "WebDAV-Dienst fehlt"
 test -f /usr/lib/systemd/system/oraos-vm@.service || fail "VM-Dienst fehlt"
+test -x /usr/lib/oraos/lxc-forward || fail "LXC-Netzwerkhelfer fehlt"
+test -s /usr/lib/udev/rules.d/90-oraos-lxc.rules || fail "LXC-Geräteregel fehlt"
+test -s /usr/lib/systemd/system/oraos-lxc-forward.service || fail "LXC-Netzwerkdienst fehlt"
+test -s /usr/share/doc/oraos/lxc.md || fail "LXC-Anleitung fehlt"
 test -x /usr/lib/oraos/oraos-vm || fail "VM-Starter fehlt"
 test -x /usr/lib/oraos/oraos-vm-net || fail "VM-Netzwerkhelfer fehlt"
 test -x /usr/sbin/ip || fail "iproute2 fehlt"

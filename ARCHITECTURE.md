@@ -785,6 +785,39 @@ pro App snapshotten.
 
 ---
 
+### LXC-Systemcontainer
+
+`internal/lxc` verwaltet ausschließlich unprivilegierte Container im lokalen
+Incus-Projekt `oraos`. Die REST- und WebSocket-Verbindungen zu Incus laufen
+über `/var/lib/incus/unix.socket`. Keine Netzwerk-API, keine zusätzlichen
+Gruppenrechte für Konten. Ein bestehendes fremdes Projekt, ein fremdes
+Netz oder ein fremder Storage-Pool werden nicht übernommen. Die vier
+Linux-Images stammen vom Simple Streams-Server von Linux Containers.
+Container laufen ohne geerbte Profile, mit getrennter UID/GID-Zuordnung
+und ohne Nesting. Der Kernel wird mit dem Host geteilt.
+
+`/api/v1/lxc` und das HTTPS-Terminal sind Verwaltern vorbehalten. Der
+Server lässt ausschließlich festgelegte Aktionen und Felder zu. Verwerfende
+Aktionen erfordern eine Vorschau und eine einmalige, drei Minuten gültige,
+an Sitzung, Anfrage und Objekt gekoppelte Bestätigung. Mutationen laufen
+seriell, mit Audit und Zeitlimit. Im Terminal startet nur `/bin/login -f root`
+im ausgewählten Gast. Die Sitzung wird regelmäßig geprüft. Ein- und
+Ausgaben des Terminals werden nicht aufgezeichnet.
+
+Die Incus-Speicher liegen lokal oder in einem eigenen, zufällig benannten
+ZFS-Unterbaum pro Pool. Die Speicherverwaltung blendet diese Datasets aus,
+sperrt direkte Änderungen und prüft vor der Pool-Löschung auf Belegung.
+Die Einrichtung von LXC-Speicher nutzt dieselbe Poolsperre wie ein Löschplan.
+Das private Netz `oraosbr0` wird beim ersten Bedarf eingerichtet. Bei Docker
+mit FORWARD-Policy DROP erlaubt `oraos-lxc-forward.service` den ausgehenden
+IPv4-Verkehr dieses Subnetzes über den Standard-Uplink und den zugehörigen
+Rückverkehr hinter den bestehenden Regeln.
+
+Der Zeitplan startet um 03 Uhr Ortszeit mit Nachholversuchen in derselben
+Stunde. Die Archive in `/var/lib/oraos-lxc/backups` sind lokale, unverschlüsselte
+Incus-Exporte mit SHA-256-Prüfsumme. Sie sind unabhängig von der
+Systemkonfiguration und den Sicherungen der VMs. Details in [docs/lxc.md](docs/lxc.md).
+
 ### Virtuelle Maschinen
 
 `internal/vms` verwaltet x86-64-Gäste unabhängig von Docker. Nur Verwalter

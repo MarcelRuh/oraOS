@@ -46,6 +46,7 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 - **[Dateien und virtuelle Maschinen](docs/vm-files.md)** – Freigabelinks mit
   Ablaufdatum und Passwort, Vorschauen, Dateiversionen, VM-Klone und die
   Durchreichung geeigneter USB-Geräte und Grafikkarten.
+- **[Linux-Container (LXC)](docs/lxc.md)** – Vorlagen, Terminal, Netzwerk, ZFS, Klone und tägliche Sicherungen neben deinen VMs.
 - **[Docker, App-Überwachung und VM-Sicherungen](docs/docker-live.md)** – Container verwalten, Ressourcen begrenzen und laufende VMs sichern.
 - **[Ordnersicherung und Serverumzug](docs/ordner-umzug.md)** – Eigene Ordner täglich sichern, Archive getrennt wiederherstellen und den Umzug Schritt für Schritt prüfen.
 - **Speicher → Analyse** zeigt große Ordner, Dateien und Duplikate. In **Dateien** gibt es Reiter, zwei Ansichten und fortsetzbare Uploads.

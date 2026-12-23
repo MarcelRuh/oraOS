@@ -63,6 +63,11 @@ smartmontools
 qemu-system-x86
 ovmf
 swtpm
+# Unprivilegierte LXC-Systemcontainer
+incus-base
+uidmap
+dnsmasq-base
+nftables
 cifs-utils
 nfs-common
 rclone

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -139,6 +140,10 @@ func resizeTerminal(m *os.File, b []byte) error {
 // Der WebSocket transportiert TTY-Bytes, Fenstergröße und Quittungen. Keine
 // Eingaben, Passwörter oder Ausgaben in Fehlertexte oder Audit übernehmen.
 func serveTerminal(parent context.Context, c *websocket.Conn, m *os.File, valid func(context.Context) bool, check, idle time.Duration) {
+	serveTTY(parent, c, m, func(_ context.Context, b []byte) error { return resizeTerminal(m, b) }, valid, check, idle)
+}
+
+func serveTTY(parent context.Context, c *websocket.Conn, m io.ReadWriteCloser, resize func(context.Context, []byte) error, valid func(context.Context) bool, check, idle time.Duration) {
 	ctx, cancel := context.WithCancel(parent)
 	c.SetReadLimit(128 << 10)
 	tick := time.NewTicker(check)
@@ -212,7 +217,7 @@ func serveTerminal(parent context.Context, c *websocket.Conn, m *os.File, valid 
 						return
 					}
 				}
-				if resizeTerminal(m, b) != nil {
+				if resize(ctx, b) != nil {
 					return
 				}
 			} else if len(b) > 0 {

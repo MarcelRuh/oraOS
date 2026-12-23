@@ -24,7 +24,7 @@ func (l homeLayout) valid() bool {
 	seen := make(map[string]bool)
 	for _, item := range l.Widgets {
 		switch item.ID {
-		case "system", "apps", "vms", "storage", "network", "launchpad", "shares":
+		case "system", "apps", "vms", "lxc", "storage", "network", "launchpad", "shares":
 		default:
 			return false
 		}

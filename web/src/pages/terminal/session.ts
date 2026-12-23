@@ -6,8 +6,9 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { adoptStyles } from './styles'
 
-export type Session = { focus: () => void; close: () => void }
+export type Session = { focus: () => void; input: (text: string) => void; close: () => void }
 export type SessionOptions = {
+  path?: string // Adresse der Sitzung, sonst das Terminal des Geräts
   screenReader: boolean
   label: string // Name des Eingabefelds für Screenreader
   tooMuch: string // Ansage, wenn die Ausgabe zu schnell läuft
@@ -73,7 +74,7 @@ export function openSession(host: HTMLElement, o: SessionOptions): Session {
   const dropStyles = adoptStyles(() => term.open(host))
   term.textarea?.setAttribute('aria-describedby', o.describedBy)
 
-  const url = new URL('/api/v1/terminal', location.href)
+  const url = new URL(o.path ?? '/api/v1/terminal', location.href)
   url.protocol = 'wss:' // nie unverschlüsselt
   const ws = new WebSocket(url)
   ws.binaryType = 'arraybuffer'
@@ -138,5 +139,5 @@ export function openSession(host: HTMLElement, o: SessionOptions): Session {
     o.onEnd(opened)
   }
 
-  return { focus: () => term.focus(), close }
+  return { focus: () => term.focus(), input: (text) => term.input(text), close }
 }

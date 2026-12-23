@@ -21,9 +21,10 @@ lokal. © 2022 The noVNC authors. Der Kern steht unter der
 [Weitere Lizenzhinweise](docs/licenses/noVNC.txt) betreffen unter anderem
 pako und die mitgelieferte DES-Implementierung.
 
-## Vorlagen für virtuelle Maschinen
+## Vorlagen für virtuelle Maschinen und LXC-Container
 
-Die SVGs für [Windows 11](https://dashboardicons.com/icons/windows-11) und
+Die SVGs für [Windows 11](https://dashboardicons.com/icons/windows-11),
+Ubuntu, Fedora, Alpine und
 [Debian](https://dashboardicons.com/icons/debian-linux) stammen aus
 [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons)
 ([Apache License 2.0](docs/licenses/Apache-2.0.txt)). Windows ist eine Marke
