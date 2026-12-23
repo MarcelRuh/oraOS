@@ -245,6 +245,7 @@ func run(args []string) int {
 		SystemRoot: filepath.Dir(appsSvc.SystemDir),
 		LegacyRoot: appsSvc.LegacySystemDir,
 		Datasets:   storageSvc.Datasets,
+		Snapshots:  storageSvc.Snapshots,
 		HostPath:   appsSvc.HostPath,
 		Protected:  appsSvc.DataDirs,
 		Chown:      !cfg.Dev && os.Geteuid() == 0,
@@ -330,6 +331,9 @@ func run(args []string) int {
 			if backupSched.Running() {
 				return "Es läuft gerade eine Sicherung."
 			}
+			if filesSvc.Uploading() {
+				return "Es wird gerade eine Datei hochgeladen oder wiederhergestellt."
+			}
 			if vmBackupSched.Running() || vmSvc.Busy() {
 				return "Es wird gerade eine virtuelle Maschine angelegt, gesichert oder wiederhergestellt."
 			}
@@ -405,6 +409,19 @@ func run(args []string) int {
 	}()
 
 	sysSvc.BeforePower = vmSvc.PreparePower
+	sysSvc.Energy = &system.Energy{S: sysSvc, Network: network, Notify: notifySvc, Identify: scanner.Identify, LockDisk: planSvc.MountUSB,
+		Busy: func(ctx context.Context) string {
+			state := updater.Status().State
+			if state == system.UpdateDownloading || state == system.UpdateInstalling {
+				return "Systemupdate läuft."
+			}
+			return autoUpdate.Busy(ctx)
+		}}
+	if history, err := system.OpenHistory(ctx, cfg.DataDir); err != nil {
+		log.Warn("Langzeitstatistik nicht verfügbar", "err", err)
+	} else {
+		sysSvc.History = history
+	}
 	var terminalSocket string
 	if !cfg.Dev {
 		terminalSocket = "/run/oraos-terminal.sock"
@@ -447,6 +464,9 @@ func run(args []string) int {
 		Web:            webui.Handler(webui.FS()),
 		Spec:           apispec.Spec,
 	})
+	go sysSvc.Energy.Run(ctx)
+	go apiSrv.RunHistory(ctx)
+	go sysSvc.WatchServices(ctx, notifySvc)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           apiSrv.Handler(),

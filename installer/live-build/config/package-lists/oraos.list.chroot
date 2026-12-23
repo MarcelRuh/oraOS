@@ -65,6 +65,8 @@ swtpm
 cifs-utils
 nfs-common
 rclone
+hdparm
+ethtool
 fuse3
 login
 unattended-upgrades

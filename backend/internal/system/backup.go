@@ -449,6 +449,11 @@ func prepareRestoreDB(ctx context.Context, p string) error {
 	if n == 0 {
 		return errors.New("keine konten")
 	}
+	// Ein wiederhergestelltes System kann auf anderer Hardware laufen.
+	// Keine alten Abschaltzeiten oder Gerätebefehle ohne erneute Bestätigung.
+	if _, err = db.ExecContext(ctx, "DELETE FROM settings WHERE key IN (?,?)", energyKey, "power.lastDate"); err != nil {
+		return err
+	}
 	// Eine alte Sicherung darf widerrufene Passkeys und abgemeldete
 	// Sitzungen nicht reaktivieren. Vor 0.39 gab es die Tabelle noch nicht.
 	if _, err = db.ExecContext(ctx, "DELETE FROM sessions"); err != nil {

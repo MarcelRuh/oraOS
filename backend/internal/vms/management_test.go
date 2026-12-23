@@ -53,10 +53,10 @@ func TestEdit(t *testing.T) {
 	if err != nil || v.Config != c {
 		t.Fatalf("Änderung trotz Abweisung: %+v, %v", v, err)
 	}
-	if strings.Contains((VM{ID: testID, Config: Config{LAN: "eth0\nPROFILE=fehler"}}).hardware(false), "fehler") {
+	if strings.Contains((VM{ID: testID, Config: Config{LAN: "eth0\nPROFILE=fehler"}}).hardware(false, ""), "fehler") {
 		t.Fatal("ungeprüfte Schnittstelle")
 	}
-	if !strings.Contains((VM{ID: testID, Config: Config{LAN: "enp1s0"}}).hardware(false), "\nLAN=enp1s0\n") {
+	if !strings.Contains((VM{ID: testID, Config: Config{LAN: "enp1s0"}}).hardware(false, ""), "\nLAN=enp1s0\n") {
 		t.Fatal("Netzwerk fehlt")
 	}
 }

@@ -28,9 +28,29 @@ function complete(saved: Widget[]) {
   return [...saved, ...defaults.filter((d) => !saved.some((w) => w.id === d.id))]
 }
 
-function Editor({ current, cards, close, saved }: { current: Widget[]; cards: Cards; close: () => void; saved: (layout: Layout) => void }) {
+function Editor({
+  current,
+  cards,
+  close,
+  saved,
+}: {
+  current: Widget[]
+  cards: Cards
+  close: () => void
+  saved: (layout: Layout) => void
+}) {
   const { t } = usePrefs()
   const [draft, setDraft] = useState(current)
+  const [target, setTarget] = useState<string>()
+  const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-widget]')?.dataset.widget
+  function move(item: Widget, destination?: string) {
+    setTarget(undefined)
+    const to = draft.find((w) => w.id === destination)
+    if (!to || item === to || busy) return
+    const next = draft.filter((w) => w !== item)
+    next.splice(draft.indexOf(to), 0, { ...item, position: to.position })
+    setDraft(next)
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const names = {
@@ -85,8 +105,8 @@ function Editor({ current, cards, close, saved }: { current: Widget[]; cards: Ca
     >
       <p className="mb-3 text-sm text-stone-600 dark:text-stone-400">
         {t(
-          'Wähle für jede Karte einen Platz. Mit den Pfeilen änderst du die Reihenfolge innerhalb einer Spalte.',
-          'Choose a location for each card. Use the arrows to reorder cards within a column.',
+          'Ziehe eine Karte am Griff an ihren Platz oder nutze die Auswahl und die Pfeile. Für einen Desktop-Ordner ziehst du zwei Kacheln auf dem Schreibtisch aufeinander.',
+          'Drag cards by their handles or use the selectors and arrows. Drop two tiles onto each other on the desktop to create a folder.',
         )}
       </p>
       <ol className="divide-y divide-stone-200 dark:divide-white/10">
@@ -95,7 +115,30 @@ function Editor({ current, cards, close, saved }: { current: Widget[]; cards: Ca
           const prev = ordered[index - 1]
           const next = ordered[index + 1]
           return (
-            <li key={id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
+            <li
+              key={id}
+              data-widget={id}
+              className={cx(
+                'flex flex-wrap items-center gap-x-2 gap-y-1 py-2',
+                target === id && 'bg-brand-500/10 ring-1 ring-brand-500',
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="grid size-11 touch-none cursor-grab place-items-center rounded text-xl text-stone-600 select-none active:cursor-grabbing dark:text-stone-300"
+                onPointerDown={(e) => {
+                  if (!busy && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId)
+                }}
+                onPointerMove={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) setTarget(hit(e.clientX, e.clientY))
+                }}
+                onPointerUp={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) move(item, hit(e.clientX, e.clientY))
+                }}
+                onLostPointerCapture={() => setTarget(undefined)}
+              >
+                ⠿
+              </span>
               <span className="min-w-32 flex-1 text-sm font-medium">{names[id]}</span>
               <div className="flex">
                 <IconButton
@@ -146,7 +189,8 @@ export function HomeLayout({ cards, banner }: { cards: Cards; banner?: ReactNode
   const editing = useHref() === '/?edit=home'
   const closeEditor = () => navigate('/', true)
   const current = complete((saved ?? layout.data)?.widgets ?? [])
-  const column = (pos: Position) => current.filter((w) => w.position === pos && cards[w.id]).map((w) => <Fragment key={w.id}>{cards[w.id]}</Fragment>)
+  const column = (pos: Position) =>
+    current.filter((w) => w.position === pos && cards[w.id]).map((w) => <Fragment key={w.id}>{cards[w.id]}</Fragment>)
   // Erst nach der persönlichen Auswahl laden, damit ausgeblendete
   // Verbrauchskarten keine Messung auslösen.
   if (layout.loading) return <Loading />
@@ -168,10 +212,14 @@ export function HomeLayout({ cards, banner }: { cards: Cards; banner?: ReactNode
         <div
           className={cx(
             'grid items-start gap-5',
-            !!left.length && !!right.length && 'md:grid-cols-[17rem_minmax(0,1fr)] lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]',
+            !!left.length &&
+              !!right.length &&
+              'md:grid-cols-[17rem_minmax(0,1fr)] lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]',
           )}
         >
-          {!!right.length && <div className={cx('@container min-w-0 space-y-5', !!left.length && 'md:col-start-2 md:row-start-1')}>{right}</div>}
+          {!!right.length && (
+            <div className={cx('@container min-w-0 space-y-5', !!left.length && 'md:col-start-2 md:row-start-1')}>{right}</div>
+          )}
           {!!left.length && <div className="@container min-w-0 space-y-5 md:col-start-1 md:row-start-1">{left}</div>}
         </div>
       )}

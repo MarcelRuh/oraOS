@@ -184,6 +184,9 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 	if err := c.validate(h); err != nil {
 		return VM{}, err
 	}
+	if c.Devices != "" {
+		return VM{}, svc.Bad("vm_device", "Geräte lassen sich erst nach dem Anlegen der VM auswählen.")
+	}
 	download := remoteISO(c)
 	if !download && (!strings.EqualFold(filepath.Ext(c.ISO), ".iso") || !filepath.IsAbs(c.ISO) || filepath.Clean(c.ISO) != c.ISO) {
 		if strings.HasPrefix(c.ISO, "https:") {
@@ -297,5 +300,6 @@ func (s *Service) remove(id string) error {
 	if err := os.Rename(dir, trash); err != nil {
 		return err
 	}
-	return os.RemoveAll(trash)
+	// Ohne den Ordner gibt es die Instanz nicht mehr; ihre Kennung ist einmalig.
+	return errors.Join(os.RemoveAll(trash), s.removeDeviceRules(id))
 }

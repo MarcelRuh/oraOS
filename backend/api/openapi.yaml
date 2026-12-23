@@ -612,6 +612,55 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SystemInfo" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /system/energy:
+    get:
+      operationId: getEnergy
+      tags: [system]
+      summary: Energieeinstellungen und verfügbare Geräte (nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnergyView" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: changeEnergy
+      tags: [system]
+      summary: Bestätigte Energieeinstellung ändern (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EnergyInput" } } }
+      responses:
+        "204": { description: Übernommen }
+        default: { $ref: "#/components/responses/Error" }
+  /system/history:
+    get:
+      operationId: getUsageHistory
+      tags: [system]
+      summary: Langzeitstatistik für das System, eine App oder eine VM (nur Admin)
+      parameters:
+        - { name: days, in: query, required: true, schema: { type: integer, enum: [1, 7, 30] } }
+        - { name: source, in: query, description: "host, app:<id> oder vm:<id>", schema: { type: string, default: host } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UsageSeries" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/repair:
+    post:
+      operationId: repairService
+      tags: [system]
+      summary: Einen inaktiven Dienst nach Bestätigung starten (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [service, confirm]
+              properties:
+                service: { type: string, enum: [smbd, docker, avahi-daemon, zfs-zed] }
+                confirm: { type: string, description: Name des Dienstes zur Bestätigung }
+      responses:
+        "204": { description: Dienst aktiv }
+        default: { $ref: "#/components/responses/Error" }
   /system/stats:
     get:
       tags: [system]
@@ -1858,6 +1907,63 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VM" }
         "409": { description: VM aktiv oder nicht genügend Platz }
+  /vms/devices:
+    get:
+      operationId: listVMDevices
+      tags: [vms]
+      summary: USB-Geräte und Grafikkarten mit Prüfung, ob sie sich gefahrlos durchreichen lassen
+      description: Liest nur /sys. Es wird kein Treiber gewechselt und kein Gerät vom Host gelöst.
+      responses:
+        "200":
+          description: Gefundene Geräte
+          content: { application/json: { schema: { $ref: "#/components/schemas/VMDeviceList" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /vms/{id}/devices:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    put:
+      operationId: setVMDevices
+      tags: [vms]
+      summary: Geräte einer ausgeschalteten VM festlegen
+      description: Ersetzt die bisherige Auswahl. Vor jedem Start wird erneut geprüft, ob die Geräte frei und isoliert sind.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [devices]
+              additionalProperties: false
+              properties:
+                devices: { type: array, maxItems: 4, uniqueItems: true, items: { type: string }, description: Kennungen aus /vms/devices }
+      responses:
+        "200":
+          description: Gespeicherte VM
+          content: { application/json: { schema: { $ref: "#/components/schemas/VM" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /vms/{id}/clone:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: cloneVM
+      tags: [vms]
+      summary: Ausgeschaltete VM vollständig kopieren
+      description: Die Kopie bekommt eine neue Kennung und MAC-Adresse. Autostart, LAN-Anschluss, Geräte und Snapshots werden nicht übernommen.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        "201":
+          description: Neue VM (ausgeschaltet)
+          content: { application/json: { schema: { $ref: "#/components/schemas/VM" } } }
+        default: { $ref: "#/components/responses/Error" }
   /vms/{id}/snapshots:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
@@ -2111,6 +2217,189 @@ paths:
         "206":
           description: Teil der Datei (Range)
           content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/preview:
+    get:
+      tags: [files]
+      operationId: previewFile
+      summary: Art der Vorschau und bei Textdateien der Anfang des Inhalts
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+        - { name: version, in: query, required: false, schema: { type: string }, description: Name des Snapshots }
+      responses:
+        "200":
+          description: Vorschau (kind=none, wenn es keine gibt)
+          content: { application/json: { schema: { $ref: "#/components/schemas/FilePreview" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/media:
+    get:
+      tags: [files]
+      operationId: previewMedia
+      summary: Bild, Video oder Ton für die Vorschau (Range möglich)
+      description: Nur feste Formate ohne aktive Inhalte. SVG, HTML und PDF gibt es nur als Download.
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+        - { name: version, in: query, required: false, schema: { type: string }, description: Name des Snapshots }
+      responses:
+        "200":
+          description: Dateiinhalt mit dem passenden Medientyp
+          content: { "*/*": { schema: { type: string, format: binary } } }
+        "206":
+          description: Teil der Datei (Range)
+          content: { "*/*": { schema: { type: string, format: binary } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/versions:
+    get:
+      tags: [files]
+      operationId: listFileVersions
+      summary: Frühere Stände einer Datei aus den ZFS-Snapshots
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Verschiedene Stände, neueste zuerst
+          content: { application/json: { schema: { $ref: "#/components/schemas/FileVersionList" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/versions/download:
+    get:
+      tags: [files]
+      operationId: downloadFileVersion
+      summary: Früheren Stand herunterladen (Range möglich)
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, schema: { type: string }, description: Name des Snapshots }
+      responses:
+        "200":
+          description: Dateiinhalt
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "206":
+          description: Teil der Datei (Range)
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/versions/restore:
+    post:
+      tags: [files]
+      operationId: restoreFileVersion
+      summary: Früheren Stand als Kopie neben die Datei legen
+      description: Die aktuelle Datei bleibt unverändert.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, version]
+              additionalProperties: false
+              properties:
+                path: { type: string }
+                version: { type: string }
+      responses:
+        "200":
+          description: Pfad der Kopie
+          content: { application/json: { schema: { $ref: "#/components/schemas/FilePath" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /files/links:
+    get:
+      tags: [files]
+      operationId: listFileLinks
+      summary: Freigabelinks (ohne Kennung, die kennt nur der Empfänger)
+      responses:
+        "200":
+          description: Links, die noch nicht abgelaufen oder widerrufen sind
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/FileLink" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [files]
+      operationId: createFileLink
+      summary: Freigabelink für genau eine Datei anlegen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, expiresAt]
+              additionalProperties: false
+              properties:
+                path: { type: string }
+                password: { type: string, description: Leer für einen Link ohne Passwort }
+                expiresAt: { type: string, format: date-time, description: Höchstens ein Jahr entfernt }
+      responses:
+        "201":
+          description: Angelegt. Die Kennung kommt nur in dieser Antwort vor.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [link, token]
+                properties:
+                  link: { $ref: "#/components/schemas/FileLink" }
+                  token: { type: string, description: "Gehört hinter /share#" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/links/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    delete:
+      tags: [files]
+      operationId: revokeFileLink
+      summary: Freigabelink widerrufen (laufende Downloads brechen ab)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Widerrufen }
+        default: { $ref: "#/components/responses/Error" }
+  /public/share:
+    post:
+      tags: [files]
+      operationId: openSharedFile
+      summary: Name und Größe einer freigegebenen Datei
+      description: Ohne Anmeldung, je IP-Adresse und Link begrenzt.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: Freigegebene Datei
+          content: { application/json: { schema: { $ref: "#/components/schemas/SharedFile" } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /public/share/download:
+    post:
+      tags: [files]
+      operationId: downloadSharedFile
+      summary: Freigegebene Datei herunterladen (Content-Disposition attachment)
+      description: Ohne Anmeldung. Als Formular, damit Kennung und Passwort in keiner Adresse stehen.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: Dateiinhalt
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
         default: { $ref: "#/components/responses/Error" }
   /files/favorites:
     post:
@@ -2495,7 +2784,7 @@ components:
         lanInterface: { type: string, description: Leerer Name für NAT oder kabelgebundene Schnittstelle für direkten LAN-Zugriff }
         template:
           type: string
-          enum: [custom, debian13, windows11]
+          enum: [custom, debian13, ubuntu2604, almalinux10, windows11]
           description: Hardwareprofil und mögliche ISO-Quellen. Ohne Angabe gilt custom.
         cpus: { type: integer, minimum: 1, maximum: 64 }
         memoryMiB: { type: integer, minimum: 256 }
@@ -2503,8 +2792,8 @@ components:
         iso:
           type: string
           description: >-
-            Pfad aus Dateien oder beim Anlegen mit Vorlage „auto“ für Debian 13
-            bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und
+            Pfad aus Dateien oder beim Anlegen mit Vorlage „auto“ für Debian 13,
+            Ubuntu Server 26.04 LTS, AlmaLinux 10 bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und
             temporäre Microsoft-Downloadlinks für x64. Bei Downloads enthält
             die Antwort nur den Dateinamen. Nach dem Auswerfen leer.
     ResourceUsage:
@@ -2543,6 +2832,7 @@ components:
             id: { type: string }
             mac: { type: string }
             state: { type: string, enum: [stopped, running, unknown, starting, stopping, failed, broken] }
+            devices: { type: array, items: { type: string }, description: Durchgereichte Geräte (fehlt ohne Geräte) }
             usage:
               description: Nur in der Liste laufender VMs. RAM umfasst den anonymen Speicher des VM-Dienstes einschließlich QEMU.
               allOf:
@@ -2550,6 +2840,24 @@ components:
                 - type: object
                   properties:
                     cpuPending: { type: boolean, description: Für die CPU-Last fehlt noch der zweite Messpunkt. }
+    VMDevice:
+      type: object
+      required: [id, kind, name, address, ready]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [usb, gpu] }
+        name: { type: string }
+        address: { type: string, description: USB-Anschluss oder PCI-Adresse }
+        ready: { type: boolean, description: Lässt sich jetzt gefahrlos durchreichen }
+        reason: { type: string, description: Grund, wenn ready falsch ist }
+        vmId: { type: string, description: VM, der das Gerät schon zugewiesen ist }
+    VMDeviceList:
+      type: object
+      required: [kvm, iommu, items]
+      properties:
+        kvm: { type: boolean }
+        iommu: { type: boolean }
+        items: { type: array, items: { $ref: "#/components/schemas/VMDevice" } }
     FileRoot:
       type: object
       required: [path, name, kind, totalBytes, availableBytes]
@@ -2577,6 +2885,53 @@ components:
         root: { $ref: "#/components/schemas/FileRoot" }
         entries: { type: array, items: { $ref: "#/components/schemas/FileEntry" } }
         truncated: { type: boolean }
+    FilePreview:
+      type: object
+      required: [name, kind, size, modifiedAt]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [text, image, video, audio, none] }
+        size: { type: integer, format: int64 }
+        modifiedAt: { type: string }
+        text: { type: string, description: Anfang der Textdatei }
+        truncated: { type: boolean, description: Der Text geht weiter }
+        reason: { type: string, description: Warum es keine Vorschau gibt }
+    FileVersion:
+      type: object
+      required: [snapshot, snapshotAt, modifiedAt, size]
+      properties:
+        snapshot: { type: string }
+        snapshotAt: { type: string }
+        modifiedAt: { type: string }
+        size: { type: integer, format: int64 }
+    FileVersionList:
+      type: object
+      required: [items, skipped, truncated]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/FileVersion" } }
+        reason: { type: string, description: Warum es hier keinen Verlauf geben kann }
+        skipped: { type: integer, description: Nicht lesbare Snapshots }
+        truncated: { type: boolean, description: Ältere Snapshots wurden nicht durchsucht }
+    FileLink:
+      type: object
+      required: [id, path, name, password, createdAt, expiresAt, createdBy, active]
+      properties:
+        id: { type: string }
+        path: { type: string }
+        name: { type: string }
+        password: { type: boolean }
+        createdAt: { type: string }
+        expiresAt: { type: string }
+        createdBy: { type: string }
+        active: { type: boolean, description: "Falsch, wenn der Link gerade nichts liefert (siehe problem)" }
+        problem: { type: string }
+    SharedFile:
+      type: object
+      required: [name, size, expiresAt]
+      properties:
+        name: { type: string }
+        size: { type: integer, format: int64 }
+        expiresAt: { type: string, format: date-time }
     FileNameRequest:
       type: object
       required: [path, name]
@@ -3266,6 +3621,65 @@ components:
               name: { type: string }
               title: { type: string }
               active: { type: boolean }
+    PowerDevice:
+      type: object
+      required: [id, name, failed]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        failed: { type: boolean }
+    EnergyView:
+      type: object
+      required: [time, zone, ups, shutdown, status, dev, cards, disks, scanError, wake, sleep]
+      properties:
+        time: { type: string }
+        zone: { type: string }
+        ups: { type: string }
+        shutdown: { type: boolean }
+        status: { type: string }
+        charge: { type: integer }
+        dev: { type: boolean }
+        cards: { type: array, items: { $ref: "#/components/schemas/PowerDevice" } }
+        disks: { type: array, items: { $ref: "#/components/schemas/PowerDevice" } }
+        scanError: { type: boolean }
+        wake: { type: object, additionalProperties: { type: boolean } }
+        sleep: { type: object, additionalProperties: { type: integer } }
+    EnergyInput:
+      type: object
+      required: [action, confirm]
+      properties:
+        action: { type: string, enum: [schedule, ups, wake, standby] }
+        confirm: { type: boolean, const: true }
+        time: { type: string }
+        id: { type: string }
+        enabled: { type: boolean }
+        minutes: { type: integer }
+    UsageSeries:
+      type: object
+      required: [sources, points, from, until, interval]
+      properties:
+        sources:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        points:
+          type: array
+          items:
+            type: object
+            required: [at]
+            properties:
+              at: { type: integer, description: Unix-Sekunden }
+              cpu: { type: number }
+              ram: { type: number }
+              rx: { type: number }
+              tx: { type: number }
+        from: { type: integer }
+        until: { type: integer }
+        interval: { type: integer }
     SystemStats:
       type: object
       required: [at, cpuPercent, load, memUsedBytes, memTotalBytes, swapUsedBytes, swapTotalBytes, temps, net, uptimeSeconds]

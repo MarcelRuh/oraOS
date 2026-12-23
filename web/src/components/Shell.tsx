@@ -1,3 +1,4 @@
+import { Personalization } from './Personalization'
 // Die Desktop-Oberfläche von oraOS: obere Leiste, Dock, Fenster und Startmenü.
 // Jeder Bereich (Speicher, Freigaben, …) öffnet sich als eigenes Fenster;
 // geöffnete Fenster bleiben erhalten, bis man sie schließt.
@@ -6,7 +7,7 @@ import type { S } from '../api/client'
 import { appForPath, type SystemApp } from '../lib/apps'
 import { dockMenu, sysKey, useDock, type Dock as DockModel, type DockEntry } from '../lib/dock'
 import { useEvents } from '../lib/events'
-import { usePrefs, wallpapers, type Theme, type Wallpaper as WallpaperName } from '../lib/prefs'
+import { usePrefs, type Theme, type Wallpaper as WallpaperName } from '../lib/prefs'
 import { Link, navigate, useHref } from '../lib/router'
 import { useSession } from '../lib/session'
 import { useApi } from '../lib/useApi'
@@ -124,7 +125,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
   const selPath = sel?.app?.path
 
   return (
-    <Wallpaper fixed className="flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+    <Wallpaper fixed className="ora-desktop flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       <a
         href="#content"
         onClick={(e) => {
@@ -533,7 +534,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
 }
 
 function ControlCenter() {
-  const { t, lang, setLang, theme, setTheme, wallpaper, setWallpaper } = usePrefs()
+  const { t, lang, setLang, theme, setTheme } = usePrefs()
   const { user, isAdmin, logout } = useSession()
   const id = useId()
   const panel = useRef<HTMLDivElement>(null)
@@ -592,29 +593,7 @@ function ControlCenter() {
               onChange={setLang}
             />
           </div>
-          <div className="space-y-1.5">
-            <p className="ora-kicker text-[0.65rem]">{t('Hintergrund', 'Wallpaper')}</p>
-            <div role="group" aria-label={t('Hintergrund', 'Wallpaper')} className="flex gap-3">
-              {wallpapers.map((w) => {
-                const name = t(...wallpaperNames[w])
-                return (
-                  <button
-                    key={w}
-                    type="button"
-                    aria-pressed={wallpaper === w}
-                    aria-label={name}
-                    title={name}
-                    onClick={() => setWallpaper(w)}
-                    className={cx(
-                      `swatch-${w}`,
-                      'ora-press size-11 rounded-md shadow-inner ring-offset-2 ring-offset-white dark:ring-offset-card',
-                      wallpaper === w ? 'ring-2 ring-brand-500 shadow-[0_0_14px_rgb(255_0_110/0.6)]' : 'ring-1 ring-stone-900/10 hover:ring-ora-purple/60 dark:ring-ora-purple/30',
-                    )}
-                  />
-                )
-              })}
-            </div>
-          </div>
+          <Personalization key={user.id} account={user.id} names={wallpaperNames} />
         </div>
 
         <div className="flex flex-wrap gap-1 border-t border-stone-900/5 px-3 py-1.5 dark:border-ora-purple/15">

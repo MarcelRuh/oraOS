@@ -1,5 +1,5 @@
 // Einstieg: Ersteinrichtung → Anmeldung → Desktop-Oberfläche mit Fenstern.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Component, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { api, setCsrf, setUnauthorizedHandler, type S } from './api/client'
 import { startEvents, stopEvents } from './lib/events'
 import { usePrefs } from './lib/prefs'
@@ -7,23 +7,25 @@ import { navigate, Link } from './lib/router'
 import { SessionContext, type SessionCtx } from './lib/session'
 import { Shell } from './components/Shell'
 import { BootScreen, MessageScreen } from './components/Screen'
-import { Button, Empty } from './components/ui'
+import { Button, Empty, Loading } from './components/ui'
 import { LoginPage, SetupPage } from './pages/Auth'
-import { WelcomePage } from './pages/Welcome'
-import { DisksPage } from './pages/Disks'
-import { StoragePage } from './pages/Storage'
-import { SharesPage } from './pages/Shares'
-import { AccountsPage } from './pages/Accounts'
-import { AppsPage } from './pages/Apps'
-import { TasksPage } from './pages/Tasks'
-import { VmsPage } from './pages/Vms'
-import { TerminalPage } from './pages/Terminal'
-import { FilesPage } from './pages/Files'
-import { NotificationsPage } from './pages/Notifications'
-import { SystemPage } from './pages/System'
-import { BackupPage } from './pages/Backup'
-import { MePage } from './pages/Me'
-import { NetworkConfirmPage } from './pages/Network'
+
+// Große Fenster erst beim Öffnen laden. Der Schreibtisch bleibt währenddessen bedienbar.
+const WelcomePage = lazy(() => import('./pages/Welcome').then((m) => ({ default: m.WelcomePage })))
+const DisksPage = lazy(() => import('./pages/Disks').then((m) => ({ default: m.DisksPage })))
+const StoragePage = lazy(() => import('./pages/Storage').then((m) => ({ default: m.StoragePage })))
+const SharesPage = lazy(() => import('./pages/Shares').then((m) => ({ default: m.SharesPage })))
+const AccountsPage = lazy(() => import('./pages/Accounts').then((m) => ({ default: m.AccountsPage })))
+const AppsPage = lazy(() => import('./pages/Apps').then((m) => ({ default: m.AppsPage })))
+const TasksPage = lazy(() => import('./pages/Tasks').then((m) => ({ default: m.TasksPage })))
+const VmsPage = lazy(() => import('./pages/Vms').then((m) => ({ default: m.VmsPage })))
+const TerminalPage = lazy(() => import('./pages/Terminal').then((m) => ({ default: m.TerminalPage })))
+const FilesPage = lazy(() => import('./pages/Files').then((m) => ({ default: m.FilesPage })))
+const NotificationsPage = lazy(() => import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })))
+const SystemPage = lazy(() => import('./pages/System').then((m) => ({ default: m.SystemPage })))
+const BackupPage = lazy(() => import('./pages/Backup').then((m) => ({ default: m.BackupPage })))
+const MePage = lazy(() => import('./pages/Me').then((m) => ({ default: m.MePage })))
+const NetworkConfirmPage = lazy(() => import('./pages/Network').then((m) => ({ default: m.NetworkConfirmPage })))
 
 // Wird beim Laden einmal festgestellt; die Seite navigiert nicht weiter.
 const confirmPage = location.pathname === '/network-confirm'
@@ -97,7 +99,7 @@ export function App() {
   const ctx = useMemo<SessionCtx | null>(() => (session ? { user: session.user, isAdmin: session.user.role === 'admin', logout } : null), [session, logout])
 
   // Öffentliche Bestätigungsseite nach einer Netzwerkänderung (ohne Anmeldung).
-  if (confirmPage) return <NetworkConfirmPage />
+  if (confirmPage) return <PageBoundary fullscreen><NetworkConfirmPage /></PageBoundary>
   if (boot.kind === 'loading') return <BootScreen />
   if (boot.kind === 'offline')
     return (
@@ -115,7 +117,40 @@ export function App() {
   if (boot.kind === 'setup') return <SetupPage onDone={enter} />
   if (boot.kind === 'login' || !ctx) return <LoginPage onDone={enter} />
 
-  return <SessionContext.Provider value={ctx}>{welcome ? <WelcomePage info={welcome} onDone={() => setWelcome(null)} /> : <Shell render={(p, apps) => pageFor(p, ctx.isAdmin, apps)} />}</SessionContext.Provider>
+  return (
+    <SessionContext.Provider value={ctx}>
+      {welcome ? (
+        <PageBoundary fullscreen><WelcomePage info={welcome} onDone={() => setWelcome(null)} /></PageBoundary>
+      ) : (
+        <Shell render={(p, apps) => <PageBoundary key={p}>{pageFor(p, ctx.isAdmin, apps)}</PageBoundary>} />
+      )}
+    </SessionContext.Provider>
+  )
+}
+
+// Fehlt nach einem Update ein Modul auch nach dem automatischen Neuladen,
+// bleiben die übrigen Fenster benutzbar. React merkt sich fehlgeschlagene Imports.
+class PageBoundary extends Component<{ children: ReactNode; fullscreen?: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (this.state.failed) return <PageFailure />
+    return <Suspense fallback={this.props.fullscreen ? <BootScreen /> : <Loading />}>{this.props.children}</Suspense>
+  }
+}
+
+function PageFailure() {
+  const { t } = usePrefs()
+  return (
+    <div role="alert" className="flex flex-col items-center gap-4 p-6 text-center">
+      <Empty icon="info" title={t('Die Ansicht konnte nicht geladen werden.', 'Could not load this view.')} />
+      <Button onClick={() => location.reload()}>{t('Seite neu laden', 'Reload page')}</Button>
+    </div>
+  )
 }
 
 // Liefert die Seite zu einem Pfad. Jede Seite läuft in ihrem eigenen Fenster.

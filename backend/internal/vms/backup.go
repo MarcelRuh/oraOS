@@ -589,8 +589,8 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 		return VM{}, backupErr(err, "Die Sicherung ist nicht lesbar.")
 	}
 	c := ar.Config
-	// Eine importierte Kopie darf weder selbst starten noch im LAN erscheinen.
-	c.Autostart, c.StartOrder, c.StartDelay, c.LAN = false, 0, 0, ""
+	// Eine importierte Kopie darf weder selbst starten noch im LAN erscheinen oder Geräte beanspruchen.
+	c.Autostart, c.StartOrder, c.StartDelay, c.LAN, c.Devices = false, 0, 0, "", ""
 	c.Name = name
 	if err := fits(c, h); err != nil {
 		return VM{}, err

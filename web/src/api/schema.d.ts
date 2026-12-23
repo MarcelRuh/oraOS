@@ -494,6 +494,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/energy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Energieeinstellungen und verfügbare Geräte (nur Admin) */
+        get: operations["getEnergy"];
+        put?: never;
+        /** Bestätigte Energieeinstellung ändern (nur Admin) */
+        post: operations["changeEnergy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Langzeitstatistik für das System, eine App oder eine VM (nur Admin) */
+        get: operations["getUsageHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Einen inaktiven Dienst nach Bestätigung starten (nur Admin) */
+        post: operations["repairService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/stats": {
         parameters: {
             query?: never;
@@ -1816,6 +1868,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vms/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * USB-Geräte und Grafikkarten mit Prüfung, ob sie sich gefahrlos durchreichen lassen
+         * @description Liest nur /sys. Es wird kein Treiber gewechselt und kein Gerät vom Host gelöst.
+         */
+        get: operations["listVMDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Geräte einer ausgeschalteten VM festlegen
+         * @description Ersetzt die bisherige Auswahl. Vor jedem Start wird erneut geprüft, ob die Geräte frei und isoliert sind.
+         */
+        put: operations["setVMDevices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ausgeschaltete VM vollständig kopieren
+         * @description Die Kopie bekommt eine neue Kennung und MAC-Adresse. Autostart, LAN-Anschluss, Geräte und Snapshots werden nicht übernommen.
+         */
+        post: operations["cloneVM"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vms/{id}/snapshots": {
         parameters: {
             query?: never;
@@ -2032,6 +2148,174 @@ export interface paths {
         get: operations["downloadFile"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Art der Vorschau und bei Textdateien der Anfang des Inhalts */
+        get: operations["previewFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bild, Video oder Ton für die Vorschau (Range möglich)
+         * @description Nur feste Formate ohne aktive Inhalte. SVG, HTML und PDF gibt es nur als Download.
+         */
+        get: operations["previewMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Frühere Stände einer Datei aus den ZFS-Snapshots */
+        get: operations["listFileVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/versions/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Früheren Stand herunterladen (Range möglich) */
+        get: operations["downloadFileVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/versions/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Früheren Stand als Kopie neben die Datei legen
+         * @description Die aktuelle Datei bleibt unverändert.
+         */
+        post: operations["restoreFileVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Freigabelinks (ohne Kennung, die kennt nur der Empfänger) */
+        get: operations["listFileLinks"];
+        put?: never;
+        /** Freigabelink für genau eine Datei anlegen */
+        post: operations["createFileLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Freigabelink widerrufen (laufende Downloads brechen ab) */
+        delete: operations["revokeFileLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Name und Größe einer freigegebenen Datei
+         * @description Ohne Anmeldung, je IP-Adresse und Link begrenzt.
+         */
+        post: operations["openSharedFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/share/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Freigegebene Datei herunterladen (Content-Disposition attachment)
+         * @description Ohne Anmeldung. Als Formular, damit Kennung und Passwort in keiner Adresse stehen.
+         */
+        post: operations["downloadSharedFile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2374,11 +2658,11 @@ export interface components {
              * @description Hardwareprofil und mögliche ISO-Quellen. Ohne Angabe gilt custom.
              * @enum {string}
              */
-            template?: "custom" | "debian13" | "windows11";
+            template?: "custom" | "debian13" | "ubuntu2604" | "almalinux10" | "windows11";
             cpus: number;
             memoryMiB: number;
             diskGiB: number;
-            /** @description Pfad aus Dateien oder beim Anlegen mit Vorlage „auto“ für Debian 13 bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und temporäre Microsoft-Downloadlinks für x64. Bei Downloads enthält die Antwort nur den Dateinamen. Nach dem Auswerfen leer. */
+            /** @description Pfad aus Dateien oder beim Anlegen mit Vorlage „auto“ für Debian 13, Ubuntu Server 26.04 LTS, AlmaLinux 10 bzw. Windows 11 auf Deutsch. Windows akzeptiert auch „auto:en“ und temporäre Microsoft-Downloadlinks für x64. Bei Downloads enthält die Antwort nur den Dateinamen. Nach dem Auswerfen leer. */
             iso: string;
         };
         ResourceUsage: {
@@ -2425,11 +2709,32 @@ export interface components {
             mac?: string;
             /** @enum {string} */
             state: "stopped" | "running" | "unknown" | "starting" | "stopping" | "failed" | "broken";
+            /** @description Durchgereichte Geräte (fehlt ohne Geräte) */
+            devices?: string[];
             /** @description Nur in der Liste laufender VMs. RAM umfasst den anonymen Speicher des VM-Dienstes einschließlich QEMU. */
             usage?: components["schemas"]["ResourceUsage"] & {
                 /** @description Für die CPU-Last fehlt noch der zweite Messpunkt. */
                 cpuPending?: boolean;
             };
+        };
+        VMDevice: {
+            id: string;
+            /** @enum {string} */
+            kind: "usb" | "gpu";
+            name: string;
+            /** @description USB-Anschluss oder PCI-Adresse */
+            address: string;
+            /** @description Lässt sich jetzt gefahrlos durchreichen */
+            ready: boolean;
+            /** @description Grund */
+            reason?: string;
+            /** @description VM */
+            vmId?: string;
+        };
+        VMDeviceList: {
+            kvm: boolean;
+            iommu: boolean;
+            items: components["schemas"]["VMDevice"][];
         };
         FileRoot: {
             path: string;
@@ -2465,6 +2770,55 @@ export interface components {
             root: components["schemas"]["FileRoot"];
             entries: components["schemas"]["FileEntry"][];
             truncated: boolean;
+        };
+        FilePreview: {
+            name: string;
+            /** @enum {string} */
+            kind: "text" | "image" | "video" | "audio" | "none";
+            /** Format: int64 */
+            size: number;
+            modifiedAt: string;
+            /** @description Anfang der Textdatei */
+            text?: string;
+            /** @description Der Text geht weiter */
+            truncated?: boolean;
+            /** @description Warum es keine Vorschau gibt */
+            reason?: string;
+        };
+        FileVersion: {
+            snapshot: string;
+            snapshotAt: string;
+            modifiedAt: string;
+            /** Format: int64 */
+            size: number;
+        };
+        FileVersionList: {
+            items: components["schemas"]["FileVersion"][];
+            /** @description Warum es hier keinen Verlauf geben kann */
+            reason?: string;
+            /** @description Nicht lesbare Snapshots */
+            skipped: number;
+            /** @description Ältere Snapshots wurden nicht durchsucht */
+            truncated: boolean;
+        };
+        FileLink: {
+            id: string;
+            path: string;
+            name: string;
+            password: boolean;
+            createdAt: string;
+            expiresAt: string;
+            createdBy: string;
+            /** @description Falsch, wenn der Link gerade nichts liefert (siehe problem) */
+            active: boolean;
+            problem?: string;
+        };
+        SharedFile: {
+            name: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            expiresAt: string;
         };
         FileNameRequest: {
             /** @description Ordner (folder) bzw. Datei/Ordner (rename) */
@@ -3055,6 +3409,56 @@ export interface components {
                 title: string;
                 active: boolean;
             }[];
+        };
+        PowerDevice: {
+            id: string;
+            name: string;
+            failed: boolean;
+        };
+        EnergyView: {
+            time: string;
+            zone: string;
+            ups: string;
+            shutdown: boolean;
+            status: string;
+            charge?: number;
+            dev: boolean;
+            cards: components["schemas"]["PowerDevice"][];
+            disks: components["schemas"]["PowerDevice"][];
+            scanError: boolean;
+            wake: {
+                [key: string]: boolean;
+            };
+            sleep: {
+                [key: string]: number;
+            };
+        };
+        EnergyInput: {
+            /** @enum {string} */
+            action: "schedule" | "ups" | "wake" | "standby";
+            /** @constant */
+            confirm: true;
+            time?: string;
+            id?: string;
+            enabled?: boolean;
+            minutes?: number;
+        };
+        UsageSeries: {
+            sources: {
+                id: string;
+                name: string;
+            }[];
+            points: {
+                /** @description Unix-Sekunden */
+                at: number;
+                cpu?: number;
+                ram?: number;
+                rx?: number;
+                tx?: number;
+            }[];
+            from: number;
+            until: number;
+            interval: number;
         };
         SystemStats: {
             /** Format: date-time */
@@ -4535,6 +4939,103 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getEnergy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeEnergy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnergyInput"];
+            };
+        };
+        responses: {
+            /** @description Übernommen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getUsageHistory: {
+        parameters: {
+            query: {
+                days: 1 | 7 | 30;
+                /** @description host, app:<id> oder vm:<id> */
+                source?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSeries"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    repairService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    service: "smbd" | "docker" | "avahi-daemon" | "zfs-zed";
+                    /** @description Name des Dienstes zur Bestätigung */
+                    confirm: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Dienst aktiv */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -7081,6 +7582,86 @@ export interface operations {
             };
         };
     };
+    listVMDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gefundene Geräte */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMDeviceList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setVMDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Kennungen aus /vms/devices */
+                    devices: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Gespeicherte VM */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VM"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    cloneVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Neue VM (ausgeschaltet) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VM"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listVMSnapshots: {
         parameters: {
             query?: never;
@@ -7488,6 +8069,290 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewFile: {
+        parameters: {
+            query: {
+                path: string;
+                /** @description Name des Snapshots */
+                version?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vorschau (kind=none, wenn es keine gibt) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilePreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewMedia: {
+        parameters: {
+            query: {
+                path: string;
+                /** @description Name des Snapshots */
+                version?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dateiinhalt mit dem passenden Medientyp */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Teil der Datei (Range) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listFileVersions: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verschiedene Stände, neueste zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileVersionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadFileVersion: {
+        parameters: {
+            query: {
+                path: string;
+                /** @description Name des Snapshots */
+                version: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dateiinhalt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Teil der Datei (Range) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreFileVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    path: string;
+                    version: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Pfad der Kopie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilePath"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listFileLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Links, die noch nicht abgelaufen oder widerrufen sind */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["FileLink"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createFileLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    path: string;
+                    /** @description Leer für einen Link ohne Passwort */
+                    password?: string;
+                    /**
+                     * Format: date-time
+                     * @description Höchstens ein Jahr entfernt
+                     */
+                    expiresAt: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Angelegt. Die Kennung kommt nur in dieser Antwort vor. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        link: components["schemas"]["FileLink"];
+                        /** @description Gehört hinter /share# */
+                        token: string;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    revokeFileLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Widerrufen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    openSharedFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Freigegebene Datei */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedFile"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadSharedFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Dateiinhalt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            429: components["responses"]["RateLimited"];
             default: components["responses"]["Error"];
         };
     };

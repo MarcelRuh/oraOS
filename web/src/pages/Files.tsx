@@ -2,6 +2,7 @@
 // hoch- und herunterladen, Ordner anlegen, umbenennen, in den Papierkorb legen.
 // Nur für Admins. Was oraOS selbst verwaltet (Einhängepunkte, Datenordner der
 // Apps), ist geschützt. Aufbau: Seitenleiste (Orte), Kopfzeile, Inhalt, Fußzeile.
+// Vorschau, Freigabelinks und frühere Versionen liegen in files/.
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { api, ApiError, enc, errorText, upload, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
@@ -10,8 +11,11 @@ import { Link, navigate, useQuery } from '../lib/router'
 import { bytes, dateTime } from '../lib/format'
 import { Alert, Badge, Button, cx, Empty, ErrorText, IconButton, Input, Loading, Modal, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
-import { CountChip, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
+import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { baseName, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
+import { PreviewDialog } from './files/Preview'
+import { LinksDialog, ShareLinkDialog } from './files/ShareLinks'
+import { VersionsDialog } from './files/Versions'
 
 type Entry = S['FileEntry']
 type TrashItem = S['TrashItem']
@@ -176,6 +180,10 @@ export function FilesPage() {
       trashBytes={trash.data?.totalBytes}
       favBusy={favBusy}
       onFav={toggleFav}
+      onLinks={() => {
+        onNav?.()
+        setDialog({ kind: 'links' })
+      }}
       onNav={onNav}
       onClose={onNav}
       t={t}
@@ -353,6 +361,18 @@ export function FilesPage() {
       )}
       {dialog?.kind === 'rename' && <NameDialog mode="rename" dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={() => void listing.reload()} />}
       {dialog?.kind === 'delete' && <DeleteDialog dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={reloadAll} />}
+      {dialog?.kind === 'preview' && (
+        <PreviewDialog
+          path={join(cur, dialog.entry.name)}
+          name={dialog.entry.name}
+          onShare={() => setDialog({ kind: 'share', entry: dialog.entry })}
+          onVersions={() => setDialog({ kind: 'versions', entry: dialog.entry })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'share' && <ShareLinkDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onList={() => setDialog({ kind: 'links' })} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'versions' && <VersionsDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onRestored={() => void listing.reload()} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'links' && <LinksDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'purge' && (
         <ConfirmDialog
           title={t(`„${dialog.item.name}“ endgültig löschen?`, `Delete “${dialog.item.name}” permanently?`)}
@@ -379,7 +399,7 @@ export function FilesPage() {
   )
 }
 
-type Dialog = { kind: 'mkdir' } | { kind: 'actions'; entry: Entry } | { kind: 'rename'; entry: Entry } | { kind: 'delete'; entry: Entry } | { kind: 'purge'; item: TrashItem } | { kind: 'empty' }
+type Dialog = { kind: 'mkdir' | 'empty' | 'links' } | { kind: 'actions' | 'rename' | 'delete' | 'preview' | 'share' | 'versions'; entry: Entry } | { kind: 'purge'; item: TrashItem }
 
 /* ---------------------------------------------------------------- Seitenleiste */
 
@@ -390,6 +410,7 @@ function Sidebar({
   trashBytes,
   favBusy,
   onFav,
+  onLinks,
   onNav,
   onClose,
   t,
@@ -400,6 +421,7 @@ function Sidebar({
   trashBytes?: number
   favBusy: string
   onFav: FavToggle
+  onLinks: () => void
   onNav?: () => void
   onClose?: () => void
   t: T
@@ -419,6 +441,9 @@ function Sidebar({
       <ul className="space-y-0.5">
         <li>
           <NavItem to="/shares" icon="network" tone="text-ora-cyan" label={t('Geteilt', 'Shared')} onNav={onNav} />
+        </li>
+        <li>
+          <NavButton icon="link" tone="text-ora-purple dark:text-[#a98bff]" label={t('Freigabelinks', 'Share links')} onClick={onLinks} />
         </li>
         <li>
           <NavItem
@@ -875,11 +900,21 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps)
               </div>
             )}
             <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+              {e.kind === 'file' && (
+                <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden">
+                  <button type="button" className={smallBtn} aria-label={t(`Aktionen für „${e.name}“`, `Actions for “${e.name}”`)} title={t('Vorschau, Link, Versionen …', 'Preview, link, versions …')} aria-haspopup="dialog" onClick={() => onDialog({ kind: 'actions', entry: e })}>
+                    <Icon name="more" className="size-4" />
+                  </button>
+                </div>
+              )}
               {!e.protected && (
                 <div className="flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden">
-                  <button type="button" className={smallBtn} aria-label={t(`„${e.name}“ umbenennen`, `Rename “${e.name}”`)} title={t('Umbenennen', 'Rename')} onClick={() => onDialog({ kind: 'rename', entry: e })}>
-                    <Icon name="edit" className="size-4" />
-                  </button>
+                  {/* Bei Dateien steckt Umbenennen im Aktionsblatt, sonst wird die Kachel zu voll. */}
+                  {e.kind !== 'file' && (
+                    <button type="button" className={smallBtn} aria-label={t(`„${e.name}“ umbenennen`, `Rename “${e.name}”`)} title={t('Umbenennen', 'Rename')} onClick={() => onDialog({ kind: 'rename', entry: e })}>
+                      <Icon name="edit" className="size-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={cx(smallBtn, 'hover:text-red-600! dark:hover:text-red-400!')}
@@ -1008,6 +1043,9 @@ function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog }: EntryProps
                     aria-haspopup="dialog" onClick={() => onDialog({ kind: 'actions', entry: e })} />
                 )}
                 <div className="hidden sm:inline-flex">
+                  {e.kind === 'file' && (
+                    <IconButton icon="more" label={t(`Aktionen für „${e.name}“`, `Actions for “${e.name}”`)} title={t('Vorschau, Link, Versionen …', 'Preview, link, versions …')} aria-haspopup="dialog" onClick={() => onDialog({ kind: 'actions', entry: e })} />
+                  )}
                   {e.kind === 'dir' && <StarButton on={!!fav} name={e.name} disabled={!!favBusy} onClick={() => onFav(p, !fav)} />}
                   {e.kind === 'file' && (
                     <a href={downloadUrl(p)} download={e.name} className={iconLink} aria-label={t(`„${e.name}“ herunterladen`, `Download “${e.name}”`)} title={t('Herunterladen', 'Download')}>
@@ -1186,12 +1224,32 @@ function ActionsDialog({ dir, entry, fav, favBusy, onFav, onDialog, onClose }: {
           </li>
         )}
         {entry.kind === 'file' && (
-          <li>
-            <a href={downloadUrl(p)} download={entry.name} className={row} onClick={onClose}>
-              <Icon name="download" className="size-5 text-stone-500 dark:text-stone-400" />
-              {t('Herunterladen', 'Download')}
-            </a>
-          </li>
+          <>
+            <li>
+              <button type="button" className={row} onClick={() => onDialog({ kind: 'preview', entry })}>
+                <Icon name="image" className="size-5 text-stone-500 dark:text-stone-400" />
+                {t('Vorschau', 'Preview')}
+              </button>
+            </li>
+            <li>
+              <a href={downloadUrl(p)} download={entry.name} className={row} onClick={onClose}>
+                <Icon name="download" className="size-5 text-stone-500 dark:text-stone-400" />
+                {t('Herunterladen', 'Download')}
+              </a>
+            </li>
+            <li>
+              <button type="button" className={row} onClick={() => onDialog({ kind: 'share', entry })}>
+                <Icon name="link" className="size-5 text-stone-500 dark:text-stone-400" />
+                {t('Link teilen', 'Share link')}
+              </button>
+            </li>
+            <li>
+              <button type="button" className={row} onClick={() => onDialog({ kind: 'versions', entry })}>
+                <Icon name="undo" className="size-5 text-stone-500 dark:text-stone-400" />
+                {t('Frühere Versionen', 'Earlier versions')}
+              </button>
+            </li>
+          </>
         )}
         {entry.kind === 'dir' && (
           <li>

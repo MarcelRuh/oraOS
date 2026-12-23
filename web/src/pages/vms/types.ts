@@ -65,16 +65,17 @@ export type Size = { cpus: number; memoryMiB: number; diskGiB: number }
 export const TEMPLATES: Record<VmTemplate, { min: Size; suggest?: Size; machine: string }> = {
   custom: { min: { cpus: 1, memoryMiB: MIN_MEMORY, diskGiB: 1 }, machine: 'BIOS, VirtIO' },
   debian13: { min: { cpus: 1, memoryMiB: 512, diskGiB: 4 }, suggest: { cpus: 2, memoryMiB: 2048, diskGiB: 20 }, machine: 'BIOS, VirtIO' },
+  ubuntu2604: { min: { cpus: 1, memoryMiB: 2048, diskGiB: 10 }, suggest: { cpus: 2, memoryMiB: 4096, diskGiB: 25 }, machine: 'BIOS, VirtIO' },
+  almalinux10: { min: { cpus: 1, memoryMiB: 2048, diskGiB: 10 }, suggest: { cpus: 2, memoryMiB: 4096, diskGiB: 25 }, machine: 'BIOS, VirtIO' },
   windows11: { min: { cpus: 2, memoryMiB: 4096, diskGiB: 64 }, suggest: { cpus: 4, memoryMiB: 8192, diskGiB: 80 }, machine: 'UEFI, Secure Boot, TPM 2.0' },
 }
-export const TEMPLATE_ORDER: VmTemplate[] = ['custom', 'debian13', 'windows11']
+export const TEMPLATE_ORDER: VmTemplate[] = ['custom', 'debian13', 'ubuntu2604', 'almalinux10', 'windows11']
 
 // profileOf: VMs ohne oder mit unbekannter Vorlage gelten als benutzerdefiniert.
 export const profileOf = (vm: Vm): VmTemplate => (vm.template && vm.template in TEMPLATES ? vm.template : 'custom')
 
-export function templateName(v: VmTemplate, t: T): string {
-  return v === 'windows11' ? 'Windows 11' : v === 'debian13' ? 'Debian 13' : t('Benutzerdefiniert', 'Custom')
-}
+const TEMPLATE_NAMES: Partial<Record<VmTemplate, string>> = { debian13: 'Debian 13', ubuntu2604: 'Ubuntu Server 26.04', almalinux10: 'AlmaLinux 10', windows11: 'Windows 11' }
+export const templateName = (v: VmTemplate, t: T): string => TEMPLATE_NAMES[v] ?? t('Benutzerdefiniert', 'Custom')
 
 // blocked nennt den Grund, wenn das Gerät die Untergrenze der Vorlage nicht schafft.
 export function blocked(v: VmTemplate, l: VmList, t: T, lang: Lang): string {

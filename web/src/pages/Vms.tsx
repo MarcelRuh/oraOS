@@ -9,8 +9,10 @@ import { bytes, cpuUsage, ramUsage } from '../lib/format'
 import { baseName } from '../lib/fileRoots'
 import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, PageHeader, Spinner } from '../components/ui'
 import { VmBackupDialog } from './vms/Backups'
+import { CloneVm } from './vms/CloneVm'
 import { CreateVm } from './vms/CreateVm'
 import { ConfirmVm } from './vms/ConfirmVm'
+import { DevicesDialog } from './vms/Devices'
 import { EditVm } from './vms/EditVm'
 import { SnapshotsDialog } from './vms/Snapshots'
 import { useLeaveWarning } from './vms/useLeaveWarning'
@@ -82,6 +84,12 @@ export function VmsPage() {
   const saved = (vm: Vm) => {
     setFailed((f) => without(f, vm.id))
     setNotice(t(`„${vm.name}“ wurde gespeichert.`, `“${vm.name}” was saved.`))
+    void list.reload()
+  }
+
+  const cloned = (from: Vm, vm: Vm) => {
+    setNotice(t(`„${from.name}“ wurde als „${vm.name}“ geklont.`, `“${from.name}” was cloned as “${vm.name}”.`))
+    refocus.current = vm.id
     void list.reload()
   }
 
@@ -206,8 +214,8 @@ export function VmsPage() {
           <Empty icon="vm" title={t('Noch keine virtuelle Maschine', 'No virtual machines yet')}>
             <p>
               {t(
-                'Wähle Debian 13 oder Windows 11 für den automatischen ISO-Download oder bringe deine eigene ISO mit.',
-                'Choose Debian 13 or Windows 11 for an automatic ISO download or supply your own ISO.',
+                'Wähle Debian, Ubuntu, AlmaLinux oder Windows 11 für den automatischen ISO-Download oder bringe deine eigene ISO mit.',
+                'Choose Debian, Ubuntu, AlmaLinux or Windows 11 for an automatic ISO download or supply your own ISO.',
               )}
             </p>
           </Empty>
@@ -226,6 +234,7 @@ export function VmsPage() {
                   onAsk={(a) => confirm.ask(vm, a)}
                   onConsole={() => setConsoleVm(vm)}
                   onSaved={saved}
+                  onCloned={(v) => cloned(vm, v)}
                   onChanged={() => void list.reload()}
                 />
               </li>
@@ -304,6 +313,7 @@ function VmCard({
   onAsk,
   onConsole,
   onSaved,
+  onCloned,
   onChanged,
 }: {
   vm: Vm
@@ -315,10 +325,11 @@ function VmCard({
   onAsk: (a: AskAction) => void
   onConsole: () => void
   onSaved: (vm: Vm) => void
+  onCloned: (vm: Vm) => void
   onChanged: () => void
 }) {
   const { t, lang } = usePrefs()
-  const [dialog, setDialog] = useState<'' | 'edit' | 'snapshots' | 'backup'>('')
+  const [dialog, setDialog] = useState<'' | 'edit' | 'devices' | 'clone' | 'snapshots' | 'backup'>('')
   const closeDialog = () => setDialog('')
   const view = stateView(vm.state, t)
   if (vm.state === 'broken') {
@@ -358,6 +369,7 @@ function VmCard({
             ['ISO', vm.iso ? <span className="break-all">{baseName(vm.iso)}</span> : t('Keine eingelegt', 'None inserted')],
             [t('Netzwerk', 'Network'), vm.lanInterface ? t(`LAN über ${vm.lanInterface}`, `LAN via ${vm.lanInterface}`) : 'NAT'],
             ...(vm.mac ? [[t('MAC-Adresse', 'MAC address'), <span className="font-mono">{vm.mac}</span>] satisfies [string, ReactNode]] : []),
+            ...(vm.devices?.length ? [[t('Durchgereicht', 'Passed through'), t(`${vm.devices.length} ${vm.devices.length === 1 ? 'Gerät' : 'Geräte'}`, `${vm.devices.length} device${vm.devices.length === 1 ? '' : 's'}`)] satisfies [string, ReactNode]] : []),
             [
               t('Autostart', 'Autostart'),
               vm.autostart ? t(`An · Reihenfolge ${vm.startOrder ?? 0} · Wartezeit ${vm.startDelay ?? 0} s`, `On · order ${vm.startOrder ?? 0} · delay ${vm.startDelay ?? 0} s`) : t('Aus', 'Off'),
@@ -401,6 +413,12 @@ function VmCard({
               <Button size="sm" icon="edit" disabled={locked} onClick={() => setDialog('edit')}>
                 {t('Bearbeiten', 'Edit')}
               </Button>
+              <Button size="sm" icon="cpu" disabled={locked} onClick={() => setDialog('devices')}>
+                {t('Geräte', 'Devices')}
+              </Button>
+              <Button size="sm" icon="copy" disabled={locked} onClick={() => setDialog('clone')}>
+                {t('Klonen', 'Clone')}
+              </Button>
               <Button size="sm" icon="camera" disabled={locked} onClick={() => setDialog('snapshots')}>
                 {t('Snapshots', 'Snapshots')}
               </Button>
@@ -434,6 +452,28 @@ function VmCard({
           onSaved={(v) => {
             closeDialog()
             onSaved(v)
+          }}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'devices' && (
+        <DevicesDialog
+          vm={vm}
+          list={list}
+          onSaved={(v) => {
+            closeDialog()
+            onSaved(v)
+          }}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'clone' && (
+        <CloneVm
+          vm={vm}
+          list={list}
+          onCloned={(v) => {
+            closeDialog()
+            onCloned(v)
           }}
           onClose={closeDialog}
         />

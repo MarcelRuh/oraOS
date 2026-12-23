@@ -339,6 +339,11 @@ func TestBackupRestore(t *testing.T) {
 	write(t, dir, "apps/jellyfin/.oraos-changes.json", `{"ports":[]}`)
 	write(t, dir, "apps/jellyfin/run.sh", "geheim")
 	write(t, dir, "apps/Bad Name/compose.yaml", "x")
+	for _, key := range []string{energyKey, "power.lastDate"} {
+		if err := s.Store.SetSetting(ctx, key, "vorher"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := s.Store.SetSetting(ctx, "marker", "vorher"); err != nil {
 		t.Fatal(err)
 	}
@@ -434,6 +439,11 @@ func TestBackupRestore(t *testing.T) {
 	}
 	if keys, err := st.Passkeys(ctx, admin.UserID); err != nil || len(keys) != 0 {
 		t.Fatalf("Passkeys wiederhergestellt: %v", err)
+	}
+	for _, key := range []string{energyKey, "power.lastDate"} {
+		if _, ok, err := st.Setting(ctx, key); err != nil || ok {
+			t.Fatalf("Geräteeinstellung %s übernommen: %v", key, err)
+		}
 	}
 	if v, _, _ := st.Setting(ctx, "marker"); v != "vorher" {
 		t.Fatalf("marker = %q", v)

@@ -65,6 +65,27 @@ func (s *Server) handleVMEdit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// POST /vms/{id}/clone
+func (s *Server) handleVMClone(w http.ResponseWriter, r *http.Request) {
+	if s.VMs == nil {
+		unavailable(w)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	vmCopyDeadline(w)
+	v, err := s.VMs.Clone(r.Context(), actorOf(r), r.PathValue("id"), req.Name)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, v)
+}
+
 func (s *Server) handleVMSnapshots(w http.ResponseWriter, r *http.Request) {
 	if s.VMs == nil {
 		unavailable(w)

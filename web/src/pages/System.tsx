@@ -7,11 +7,13 @@ import { checkUi, reloadUi, useUiStale } from '../lib/uiVersion'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, dateTime, duration } from '../lib/format'
+import { Diagnostics } from './Diagnostics'
+import { Energy } from './Energy'
 import { NetworkTab } from './Network'
 import { openPower } from '../components/Power'
 import { Alert, Badge, Button, Card, CopyText, Details, ErrorText, Field, KV, Loading, PageHeader, Select, Spinner, Tabs, TextField } from '../components/ui'
 
-type Tab = 'device' | 'network' | 'update' | 'audit' | 'about'
+type Tab = 'diagnostics' | 'energy' | 'device' | 'network' | 'update' | 'audit' | 'about'
 
 export function SystemPage() {
   const { t } = usePrefs()
@@ -24,6 +26,8 @@ export function SystemPage() {
         onChange={setTab}
         tabs={[
           { id: 'device', label: t('Gerät', 'Device') },
+          { id: 'diagnostics', label: t('Diagnose', 'Diagnostics') },
+          { id: 'energy', label: t('Energie', 'Power') },
           { id: 'network', label: t('Netzwerk', 'Network') },
           { id: 'update', label: t('Updates', 'Updates') },
           { id: 'audit', label: t('Protokoll', 'Log') },
@@ -31,6 +35,8 @@ export function SystemPage() {
         ]}
       />
       {tab === 'device' && <Device />}
+      {tab === 'diagnostics' && <Diagnostics />}
+      {tab === 'energy' && <Energy />}
       {tab === 'network' && <NetworkTab />}
       {tab === 'update' && <Update />}
       {tab === 'audit' && <Audit />}

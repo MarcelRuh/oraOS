@@ -31,11 +31,13 @@ const SettingWizardDone = "wizard.done"
 
 // Service bündelt Systeminfo, Einstellungen und Energieaktionen.
 type Service struct {
-	Store  *store.Store
-	Run    sysexec.Runner
-	Log    *slog.Logger
-	Events svc.Publisher
-	Dev    bool
+	History *History
+	Energy  *Energy
+	Store   *store.Store
+	Run     sysexec.Runner
+	Log     *slog.Logger
+	Events  svc.Publisher
+	Dev     bool
 	// Version ist die laufende oraOS-Version.
 	Version string
 	// ProcRoot und SysRoot sind austauschbar für Tests ("/proc", "/sys").
@@ -318,6 +320,9 @@ func (s *Service) services(ctx context.Context) []ServiceState {
 	// Ausgabe (eine Zeile je Dienst) ist trotzdem gültig.
 	res, _ := s.Run.Run(ctx, c)
 	lines := strings.Split(strings.TrimSpace(string(res.Stdout)), "\n")
+	if len(lines) != len(watched) {
+		return nil
+	}
 	out := make([]ServiceState, len(watched))
 	for i, w := range watched {
 		w.Active = i < len(lines) && strings.TrimSpace(lines[i]) == "active"

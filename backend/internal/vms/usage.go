@@ -84,6 +84,10 @@ func cgroupValue(root, unit, file, key string) (uint64, bool) {
 // Nur bei Abfrage der VM-Liste messen. Gleichzeitige Tabs teilen sich den
 // letzten Messpunkt, ohne die Sperre für Start/Stopp zu belegen.
 func (s *usageSampler) measure(list []VM) {
+	s.measureInterval(list, 30*time.Second)
+}
+
+func (s *usageSampler) measureInterval(list []VM, maxGap time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	root := s.root
@@ -120,7 +124,7 @@ func (s *usageSampler) measure(list []VM) {
 			elapsed := now.Sub(old.at)
 			// Nach Neustart, Zählerrücklauf oder längerer Pause von vorn
 			// beginnen. Sehr kurze Intervalle verfälschen die Anzeige.
-			if old.invocation == v.invocation && n >= old.micros && elapsed <= 30*time.Second {
+			if old.invocation == v.invocation && n >= old.micros && elapsed <= maxGap {
 				if elapsed < time.Second {
 					sample = old
 				} else {

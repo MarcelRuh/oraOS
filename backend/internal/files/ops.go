@@ -202,9 +202,14 @@ func (s *srcReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// Uploading schützt laufende Schreibvorgänge vor automatischen Neustarts und Abschaltungen.
+func (s *Service) Uploading() bool { return s.uploads.Load() > 0 }
+
 // Upload speichert src als Datei name im Ordner p. Gibt es den Namen schon,
 // wird „name (2).ext“ usw. gewählt. Liefert den Pfad und die Größe.
 func (s *Service) Upload(ctx context.Context, a plans.Actor, p, name string, src io.Reader) (string, int64, error) {
+	s.uploads.Add(1)
+	defer s.uploads.Add(-1)
 	if !ValidName(name) {
 		return "", 0, badName()
 	}

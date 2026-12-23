@@ -41,6 +41,16 @@ func classify(p Program, args []string) Class {
 		first = args[0]
 	}
 	switch p {
+	case Ethtool:
+		if len(args) == 4 && first == "-s" && args[1] != "lo" && energyNIC.MatchString(args[1]) && args[2] == "wol" && (args[3] == "g" || args[3] == "d") {
+			return Change
+		}
+	case Hdparm:
+		if len(args) == 3 && first == "-S" && slices.Contains([]string{"0", "120", "240", "241", "242"}, args[1]) {
+			if _, err := ParseByID(args[2]); err == nil {
+				return Change
+			}
+		}
 	case Lsblk, Findmnt:
 		return ReadOnly
 	case Udevadm:
@@ -96,6 +106,9 @@ func classify(p Program, args []string) Class {
 			return Change
 		}
 	case Systemctl:
+		if len(args) == 1 && first == "daemon-reload" {
+			return Change
+		}
 		switch first {
 		case "is-active", "show", "status":
 			return ReadOnly

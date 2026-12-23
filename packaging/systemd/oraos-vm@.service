@@ -39,11 +39,14 @@ ExecStart=/usr/lib/oraos/oraos-vm \
     -accel ${ACCEL} -cpu ${CPU} -smp sockets=1,cores=${CORES},threads=1 -m ${RAM} \
     $MACHINE -drive file=/run/oraos-vm-%i/disk.raw,if=${DRIVE},format=raw \
     $CDROM \
+    $DEVICES \
     -vnc unix:/run/oraos-vm-%i/vnc -qmp unix:/run/oraos-vm-%i/qmp,server=on,wait=off \
     -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny
 Restart=no
 NoNewPrivileges=yes
 CapabilityBoundingSet=
+# Durchgereichte Geräte erlaubt oraOS nur der einzelnen Instanz, siehe
+# /run/systemd/system/oraos-vm@<Kennung>.service.d/devices.conf
 DevicePolicy=closed
 DeviceAllow=/dev/kvm rw
 DeviceAllow=char-macvtap rw

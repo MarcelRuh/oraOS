@@ -48,6 +48,8 @@ const (
 	Timedatectl Program = "timedatectl"
 	Docker      Program = "docker"
 	Rclone      Program = "rclone"
+	Ethtool     Program = "ethtool"
+	Hdparm      Program = "hdparm"
 
 	// Nur im separaten Terminaldienst, kein Cmd für die Verwaltungs-API.
 	terminalLogin Program = "login"
@@ -81,6 +83,8 @@ var programs = map[Program]string{
 	Timedatectl: "/usr/bin/timedatectl",
 	Docker:      "/usr/bin/docker",
 	Rclone:      "/usr/bin/rclone",
+	Ethtool:     "/usr/sbin/ethtool",
+	Hdparm:      "/usr/sbin/hdparm",
 
 	terminalLogin: "/usr/bin/login",
 

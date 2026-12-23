@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
 import { AppLogo } from '../components/AppLogo'
 import { Icon } from '../components/icons'
@@ -14,7 +14,9 @@ import { useAppUsage, useUsage } from '../lib/useAppUsage'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { stateView, type Vm, type T } from './vms/types'
 
-type Tab = 'apps' | 'vms' | 'processes'
+const UsageHistory = lazy(() => import('./UsageHistory'))
+
+type Tab = 'history' | 'apps' | 'vms' | 'processes'
 type Row = S['ResourceUsage'] & {
   id: string
   name: string
@@ -84,7 +86,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
   const app = useAppUsage(active && tab === 'apps')
   const vm = useUsage<Vm>('/vms', active && tab === 'vms', 4000)
   const processes = useUsage<S['ProcessUsage']>('/system/processes', active && tab === 'processes', 3000)
-  const reading = { apps: app, vms: vm, processes }[tab]
+  const reading = { history: app, apps: app, vms: vm, processes }[tab]
   const metrics = tab === 'apps' ? withNetwork : base
   const labels = {
     name: 'Name',
@@ -98,6 +100,8 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
   }
   const rows = useMemo<Row[]>(() => {
     switch (tab) {
+      case 'history':
+        return []
       case 'apps':
         return (app.items ?? apps ?? []).map((item) => ({
           ...item,
@@ -155,6 +159,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
           { id: 'apps', label: 'Apps' },
           { id: 'vms', label: 'VMs' },
           { id: 'processes', label: t('Prozesse', 'Processes') },
+          { id: 'history', label: t('Verlauf', 'History') },
         ]}
         value={tab}
         onChange={(next) => {
@@ -165,6 +170,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
           if (sort === 'pid' || sort === 'rxBytes' || sort === 'txBytes') chooseSort('cpuPercent')
         }}
       />
+      {tab === 'history' ? <Suspense fallback={<Loading />}><UsageHistory active={active} /></Suspense> : <>
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 basis-full @xl:flex-1">
           <Input
@@ -268,6 +274,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
           )}
         </div>
       )}
+      </>}
     </div>
   )
 }

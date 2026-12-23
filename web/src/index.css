@@ -295,6 +295,11 @@
   background-size: cover;
   overflow: hidden;
 }
+/* Der Fokus auf einen Reiter darf nur dessen Leiste scrollen.
+   Bei overflow: hidden kann der Browser den ganzen Schreibtisch verschieben. */
+.wallpaper.ora-desktop {
+  overflow: clip;
+}
 /* feines Raster wie auf einem Kontrollmonitor */
 .wallpaper::before {
   content: "";
@@ -671,4 +676,17 @@ dialog:not(.launcher)::backdrop {
     animation-iteration-count: 1 !important;
     animation-delay: 0s !important;
   }
+}
+
+.ora-desktop.with-photo {
+  background-image: linear-gradient(var(--veil), var(--veil)), var(--desktop-photo);
+  background-position: center;
+  --veil: rgb(248 248 255 / 0.65);
+}
+.dark .ora-desktop.with-photo {
+  --veil: rgb(6 6 16 / 0.64);
+}
+.ora-desktop.with-photo::before,
+.ora-desktop.with-photo::after {
+  content: none;
 }

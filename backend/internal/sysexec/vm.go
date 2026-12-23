@@ -44,3 +44,9 @@ func VMCommand(id, action string) (Cmd, error) {
 	}
 	return newCmd(Systemctl, 30*time.Second, action, u)
 }
+
+// VMReload lässt systemd geänderte Geräterechte einer VM-Instanz einlesen.
+// Laufende Dienste bleiben davon unberührt.
+func VMReload() (Cmd, error) {
+	return newCmd(Systemctl, 30*time.Second, "daemon-reload")
+}

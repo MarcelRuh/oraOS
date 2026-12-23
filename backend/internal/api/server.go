@@ -114,6 +114,7 @@ type Server struct {
 	writeLimit *limiter // verändernde Anfragen je Sitzung
 	planLimit  *limiter // Trockenläufe (volle Inventur) je Sitzung
 	execLimit  *limiter // Ausführen von Plänen je Sitzung
+	sharing    *sharing // öffentliche Freigabelinks
 }
 
 // New erzeugt den API-Server mit allen Routen.
@@ -130,6 +131,7 @@ func New(d Deps) *Server {
 		writeLimit: newLimiter(120, time.Minute, d.Now),
 		planLimit:  newLimiter(30, time.Minute, d.Now),
 		execLimit:  newLimiter(10, time.Minute, d.Now),
+		sharing:    newSharing(d.Now),
 	}
 	s.register()
 	return s
@@ -173,6 +175,10 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/ws", s.authed(s.handleWS))
 	s.handle("GET /api/v1/system/info", s.authed(s.handleSystemInfo))
 	s.handle("GET /api/v1/system/stats", s.authed(s.handleSystemStats))
+	s.handle("GET /api/v1/system/energy", s.admin(s.handleEnergy))
+	s.handle("POST /api/v1/system/energy", s.admin(s.limited(s.writeLimit, s.handleEnergy)))
+	s.handle("GET /api/v1/system/history", s.admin(s.handleHistory))
+	s.handle("POST /api/v1/system/repair", s.admin(s.limited(s.writeLimit, s.handleRepair)))
 	s.handle("GET /api/v1/system/processes", s.admin(s.handleProcesses))
 	s.handle("GET /api/v1/system/timezones", s.authed(s.handleTimezones))
 	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
@@ -281,6 +287,9 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/vms", s.admin(s.handleVMs))
 	s.handle("POST /api/v1/vms", s.admin(s.limited(s.execLimit, s.handleVMCreate)))
 	s.handle("PUT /api/v1/vms/{id}", s.admin(s.limited(s.execLimit, s.handleVMEdit)))
+	s.handle("GET /api/v1/vms/devices", s.admin(s.handleVMDevices))
+	s.handle("PUT /api/v1/vms/{id}/devices", s.admin(s.limited(s.execLimit, s.handleVMSetDevices)))
+	s.handle("POST /api/v1/vms/{id}/clone", s.admin(s.limited(s.execLimit, s.handleVMClone)))
 	s.handle("GET /api/v1/vms/{id}/snapshots", s.admin(s.handleVMSnapshots))
 	s.handle("POST /api/v1/vms/{id}/snapshots", s.admin(s.limited(s.execLimit, s.handleVMSnapshotCreate)))
 	s.handle("POST /api/v1/vms/{id}/preview", s.admin(s.limited(s.planLimit, s.handleVMPreview)))
@@ -298,6 +307,14 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/files/favorites/remove", s.admin(s.handleFileFavorite(false)))
 	s.handle("GET /api/v1/files", s.admin(s.handleFiles))
 	s.handle("GET /api/v1/files/download", s.admin(s.handleFileDownload))
+	s.handle("GET /api/v1/files/preview", s.admin(s.handleFilePreview))
+	s.handle("GET /api/v1/files/media", s.admin(s.handleFileMedia))
+	s.handle("GET /api/v1/files/versions", s.admin(s.handleFileVersions))
+	s.handle("GET /api/v1/files/versions/download", s.admin(s.handleFileVersionDownload))
+	s.handle("POST /api/v1/files/versions/restore", s.admin(s.limited(s.execLimit, s.handleFileVersionRestore)))
+	s.handle("GET /api/v1/files/links", s.admin(s.handleFileLinks))
+	s.handle("POST /api/v1/files/links", s.admin(s.limited(s.execLimit, s.handleFileLinkCreate)))
+	s.handle("DELETE /api/v1/files/links/{id}", s.admin(s.handleFileLinkRevoke))
 	s.handle("POST /api/v1/files/folder", s.admin(s.handleFileMkdir))
 	s.handle("POST /api/v1/files/upload", s.admin(s.handleFileUpload))
 	s.handle("POST /api/v1/files/rename", s.admin(s.handleFileRename))
@@ -306,6 +323,10 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/files/trash/restore", s.admin(s.handleTrashRestore))
 	s.handle("POST /api/v1/files/trash/delete", s.admin(s.handleTrashDelete))
 	s.handle("POST /api/v1/files/trash/empty", s.admin(s.limited(s.execLimit, s.handleTrashEmpty)))
+	// Freigabelinks: ohne Anmeldung, dafür je IP und Link begrenzt.
+	s.handle("POST /api/v1/public/share", s.shared(s.handleShareInfo))
+	s.handle("POST /api/v1/public/share/download", s.shared(s.handleShareDownload))
+	s.mux.HandleFunc("GET /share", s.handleSharePage)
 	// Unbekannte Pfade (404) und falsche Methoden (405) beantwortet ServeMux
 	// selbst; plainErrorsToJSON wandelt diese Antworten ins JSON-Format um.
 

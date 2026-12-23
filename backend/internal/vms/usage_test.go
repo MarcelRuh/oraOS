@@ -57,6 +57,40 @@ func TestListUsage(t *testing.T) {
 	}
 }
 
+func TestHistoryCPUWithoutDesktop(t *testing.T) {
+	s, runner, c := setup(t)
+	fixture(t, s, c)
+	cmd, _ := sysexec.VMStatus(testID)
+	runner.On(cmd, status("active", "a")).On(cmd, status("active", "a")).On(cmd, status("active", "b"))
+	unit, _ := sysexec.VMUnit(testID)
+	s.history.root = t.TempDir()
+	dir := filepath.Join(s.history.root, unit)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(500, 0)
+	s.history.now = func() time.Time { return now }
+	sample := func(value string) *Usage {
+		t.Helper()
+		writeCounter(t, dir, "cpu.stat", "usage_usec "+value+"\n")
+		list, err := s.HistorySample(t.Context())
+		if err != nil || len(list.Items) != 1 || list.Items[0].Usage == nil {
+			t.Fatalf("Verlauf fehlt: %+v %v", list, err)
+		}
+		now = now.Add(5 * time.Minute)
+		return list.Items[0].Usage
+	}
+	if !sample("1000000").CPUPending {
+		t.Fatal("Erste Messung muss den Zähler vormerken")
+	}
+	if u := sample("151000000"); u.CPUPercent == nil || *u.CPUPercent != 50 {
+		t.Fatalf("Erwarte 50 Prozent nach fünf Minuten, erhalten %+v", u)
+	}
+	if !sample("301000000").CPUPending {
+		t.Fatal("Neue Instanz braucht eigenen Anfangswert")
+	}
+}
+
 func TestUsageIntervals(t *testing.T) {
 	for _, tt := range []struct {
 		name, invocation, counter string

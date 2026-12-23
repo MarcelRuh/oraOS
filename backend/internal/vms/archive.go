@@ -93,9 +93,11 @@ func (m manifest) check() error {
 		return errors.New("ungültige Kennung")
 	}
 	switch c.Template {
-	case "", "custom", "debian13", "windows11":
+	case "", "custom", "windows11":
 	default:
-		return errors.New("unbekannte Vorlage")
+		if _, ok := distros[c.Template]; !ok {
+			return errors.New("unbekannte Vorlage")
+		}
 	}
 	names := guestFiles(c)
 	if len(m.Files) != len(names) {

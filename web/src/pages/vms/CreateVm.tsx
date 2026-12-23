@@ -32,6 +32,7 @@ import {
 
 const PREFIX = 'vm-'
 const ISO_ID = PREFIX + 'iso'
+const AUTO_ISO: Partial<Record<VmTemplate, string>> = { debian13: 'Debian 13 Netinst (amd64)', ubuntu2604: 'Ubuntu Server 26.04 LTS (amd64)', almalinux10: 'AlmaLinux 10 Minimal (x86_64)' }
 
 export function CreateVm({
   open,
@@ -182,7 +183,9 @@ export function CreateVm({
                     <option value="link">{t('Microsoft-Downloadlink', 'Microsoft download link')}</option>
                   </>
                 ) : (
-                  <option value="auto">{t('Automatisch · Debian 13 Netinst (amd64)', 'Automatic · Debian 13 netinst (amd64)')}</option>
+                  <option value="auto">
+                    {t('Automatisch', 'Automatic')} · {AUTO_ISO[form.template]}
+                  </option>
                 )}
                 <option value="file">{t('Eigene ISO aus „Dateien“', 'My ISO from “Files”')}</option>
               </Select>
@@ -331,6 +334,24 @@ function TemplateInfo({ template }: { template: VmTemplate }) {
         {t(
           'Starte die VM und öffne die Konsole, um Debian 13 (amd64) zu installieren. Für Netinst brauchst du Internet. Debian bringt die VirtIO-Treiber mit.',
           'Start the VM and open the console to install Debian 13 (amd64). Netinst needs internet access. Debian includes the VirtIO drivers.',
+        )}
+      </Alert>
+    )
+  if (template === 'ubuntu2604')
+    return (
+      <Alert tone="info" title={t('Ubuntu Server selbst installieren', 'Installing Ubuntu Server')}>
+        {t(
+          'Starte die VM und öffne die Konsole, um Ubuntu Server 26.04 LTS (amd64) zu installieren. Ubuntu bringt die VirtIO-Treiber mit.',
+          'Start the VM and open the console to install Ubuntu Server 26.04 LTS (amd64). Ubuntu includes the VirtIO drivers.',
+        )}
+      </Alert>
+    )
+  if (template === 'almalinux10')
+    return (
+      <Alert tone="info" title={t('AlmaLinux 10 selbst installieren', 'Installing AlmaLinux 10')}>
+        {t(
+          'Starte die VM und öffne die Konsole, um AlmaLinux 10 (x86_64) zu installieren. Der Prozessor des Servers muss x86-64-v3 (AVX2) beherrschen, und KVM muss verfügbar sein. AlmaLinux bringt die VirtIO-Treiber mit.',
+          'Start the VM and open the console to install AlmaLinux 10 (x86_64). The server processor must support x86-64-v3 (AVX2), and KVM must be available. AlmaLinux includes the VirtIO drivers.',
         )}
       </Alert>
     )

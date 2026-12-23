@@ -150,7 +150,7 @@ func TestPrivateCopyAndEject(t *testing.T) {
 		t.Errorf("Original verändert: %v", err)
 	}
 	v, err := s.load(testID)
-	if err != nil || v.ISO != "" || strings.Contains(v.hardware(false), "cdrom") {
+	if err != nil || v.ISO != "" || strings.Contains(v.hardware(false, ""), "cdrom") {
 		t.Fatalf("ISO noch eingelegt: %+v %v", v, err)
 	}
 }
@@ -225,7 +225,7 @@ func TestHardware(t *testing.T) {
 	c.ISO = "/DATA/Linux.iso\nCORES=45"
 	v := VM{ID: testID, Config: c}
 	for _, kvm := range []bool{false, true} {
-		env := v.hardware(kvm)
+		env := v.hardware(kvm, "")
 		if strings.Contains(env, "Linux") || strings.Contains(env, c.Name) || strings.Count(env, "CORES=") != 1 || !strings.Contains(env, "readonly=on") || strings.Contains(env, "ACCEL=kvm") != kvm {
 			t.Fatalf("Unerwartete Umgebung: %q", env)
 		}

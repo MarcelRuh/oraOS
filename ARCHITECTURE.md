@@ -431,6 +431,24 @@ und `.env`-Dateien. Import im Einrichtungsassistenten („Ich habe ein Backup“
 
 ## 7. Aufträge, Live-Status, Ereignisse
 
+### Energie und Überwachung
+
+- Die [Energieautomatik](docs/energie-diagnose.md) bleibt ohne Einrichtung aus.
+  oraOS liest den lokalen NUT-Status über Loopback. Abschaltzeit und kritischer
+  Akkustand nutzen die Abschaltprüfung für Aufträge und VMs. Eine Wiederherstellung
+  löscht die gerätegebundenen Optionen aus der übernommenen Konfiguration.
+  Die Freigaben für `hdparm` und `ethtool` sind auf ATA-Timer bzw. Wake-on-LAN
+  beschränkt. Vor jedem ATA-Befehl wird die Platte unter Sperre neu geprüft.
+- `usage.sqlite` enthält höchstens 30 Tage Messwerte für Gerät, Apps und VMs
+  in fünfminütigen Abständen und bleibt außerhalb der Systemsicherung.
+  Die Abfrage nutzt je nach Zeitraum Mittelwerte in 15-, 60- oder 360-Minuten-Intervallen.
+- `WatchServices` meldet ausgefallene Dienste, sobald zwei aufeinanderfolgende
+  Prüfungen einen zuvor aktiven Dienst als inaktiv erkennen. Die Reparatur
+  prüft den Zustand erneut und startet nur einen bestätigten Dienst aus der
+  festen Liste. Die Aktion wird im Audit protokolliert.
+
+### Aufträge und Ereignisse
+
 - **Aufträge (`jobs`)**: Alles, was länger als ~1 s dauert (Pool anlegen,
   Scrub, Resilver beobachten, App installieren, Images laden, Update), ist ein
   Auftrag mit ID, Status und Fortschritt. Die API antwortet sofort mit der
@@ -791,7 +809,8 @@ schreibt ein komprimiertes Archiv in einen Zielordner aus „Dateien“.
 Die Wiederherstellung prüft das Manifest, die vorgegebenen Dateinamen,
 Größen und Prüfsummen und veröffentlicht eine neue ausgeschaltete VM.
 Ein Archiv enthält gegebenenfalls auch ISO, TPM und UEFI. Die Prüfsummen
-erkennen Schäden. Die Archive sind weder signiert noch verschlüsselt.
+erkennen Schäden. Der optionale [Schutz der Sicherungen](docs/backup-protection.md)
+verschlüsselt auch VM-Archive beim Schreiben.
 `internal/vmbackup` plant die täglichen Läufe und räumt je VM erst nach
 einer erfolgreichen Sicherung im Zielordner auf.
 

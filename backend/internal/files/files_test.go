@@ -123,6 +123,29 @@ func TestResolveStaysInside(t *testing.T) {
 	}
 }
 
+func TestUploading(t *testing.T) {
+	s := newEnv(t).s
+	r, w := io.Pipe()
+	defer r.Close()
+	defer w.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := s.Upload(t.Context(), actor, "/DATA", "test.txt", r)
+		_ = r.CloseWithError(err)
+		done <- err
+	}()
+	if _, err := io.WriteString(w, "Daten"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Uploading() {
+		t.Error("Aktiver Upload fehlt")
+	}
+	_ = w.CloseWithError(io.ErrUnexpectedEOF)
+	if err := <-done; err == nil || s.Uploading() {
+		t.Fatal("Upload nach Abbruch noch aktiv oder Fehler fehlt")
+	}
+}
+
 func TestListAndOps(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

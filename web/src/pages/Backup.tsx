@@ -119,7 +119,7 @@ function SettingsBackup() {
       <Card title={t('Einstellungen sichern', 'Back up settings')} icon="download">
         <div className="space-y-4">
           <p className="text-sm text-stone-600 dark:text-stone-400">
-            {t('Lädt eine verschlüsselte Datei mit allen Einstellungen herunter: Benutzer, Freigaben, Apps, Benachrichtigungen und den Schlüssel für verschlüsselte App- und VM-Sicherungen. Deine Dateien selbst sind nicht enthalten – die bleiben auf den Festplatten.', 'Downloads an encrypted file with all settings: users, shares, apps, notifications and the key for encrypted app and VM backups. Your files themselves are not included – they stay on the disks.')}
+            {t('Die verschlüsselte Sicherungsdatei enthält Konten, Freigaben, App-Einstellungen, Benachrichtigungen und die Schlüssel für App- und VM-Sicherungen. Deine Dateien bleiben auf den Festplatten.', 'The encrypted backup includes accounts, shares, app settings, notifications and the keys for app and VM backups. Your files stay on the disks.')}
           </p>
           <TextField label={t('Passwort für die Sicherung', 'Backup password')} type="password" autoComplete="new-password" hint={t('Mindestens 8 Zeichen. Ohne dieses Passwort lässt sich die Sicherung nicht öffnen – gut aufheben!', 'At least 8 characters. The backup cannot be opened without it – keep it safe!')} value={pass} onChange={(e) => setPass(e.target.value)} />
           <TextField label={t('Passwort wiederholen', 'Repeat password')} type="password" autoComplete="new-password" value={pass2} error={pass2 && pass2 !== pass ? t('Die Passwörter stimmen nicht überein.', 'Passwords do not match.') : undefined} onChange={(e) => setPass2(e.target.value)} />
@@ -138,7 +138,7 @@ function SettingsBackup() {
           </Alert>
         ) : (
           <div className="space-y-4">
-            <p className="text-sm text-stone-600 dark:text-stone-400">{t('Ersetzt alle aktuellen Einstellungen durch die aus der Sicherung. Dateien auf den Festplatten bleiben unverändert.', 'Replaces all current settings with those from the backup. Files on the disks stay unchanged.')}</p>
+            <p className="text-sm text-stone-600 dark:text-stone-400">{t('Übernimmt die Einstellungen aus der Sicherung. Dateien auf den Festplatten bleiben unverändert. Passkeys und Energieoptionen musst du danach neu einrichten.', 'Applies settings from the backup. Files on the disks stay unchanged. Set up passkeys and power options again afterwards.')}</p>
             <Field label={t('Sicherungsdatei (.oraosbak)', 'Backup file (.oraosbak)')} htmlFor="restore-file">
               <Input id="restore-file" type="file" accept=".oraosbak,application/octet-stream" disabled={rbusy !== ''} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null) }} />
             </Field>

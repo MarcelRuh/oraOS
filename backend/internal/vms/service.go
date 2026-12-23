@@ -37,16 +37,17 @@ const (
 )
 
 type Config struct {
-	Template   string `json:"template,omitempty"`
-	Name       string `json:"name"`
-	CPUs       int    `json:"cpus"`
-	Memory     int    `json:"memoryMiB"`
-	Disk       int    `json:"diskGiB"`
-	ISO        string `json:"iso"`
-	Autostart  bool   `json:"autostart,omitempty"`
-	StartOrder int    `json:"startOrder,omitempty"`
-	StartDelay int    `json:"startDelay,omitempty"`
-	LAN        string `json:"lanInterface,omitempty"`
+	Template   string    `json:"template,omitempty"`
+	Name       string    `json:"name"`
+	CPUs       int       `json:"cpus"`
+	Memory     int       `json:"memoryMiB"`
+	Disk       int       `json:"diskGiB"`
+	ISO        string    `json:"iso"`
+	Autostart  bool      `json:"autostart,omitempty"`
+	StartOrder int       `json:"startOrder,omitempty"`
+	StartDelay int       `json:"startDelay,omitempty"`
+	LAN        string    `json:"lanInterface,omitempty"`
+	Devices    DeviceIDs `json:"devices,omitempty"`
 }
 
 type VM struct {
@@ -73,6 +74,7 @@ type Overview struct {
 type Service struct {
 	Crypt *backupcrypt.Service // nil: Sicherungen bleiben unverschlüsselt
 
+	host       hostPaths
 	dir        string
 	run        sysexec.Runner
 	store      *store.Store
@@ -85,6 +87,7 @@ type Service struct {
 	powerUntil time.Time // kein Start zwischen Ein/Aus-Bestätigung und systemctl
 	dev        bool
 	usage      usageSampler
+	history    usageSampler
 	pending    map[string]Config // noch ausstehende automatische Starts, unter mu
 }
 
@@ -98,7 +101,7 @@ func (s *Service) Busy() bool {
 }
 
 func New(run sysexec.Runner, st *store.Store, f *files.Service, dev bool) *Service {
-	s := &Service{dir: base, dev: dev, run: run, store: st, files: f, previews: make(map[string]preview)}
+	s := &Service{host: realHost(), dir: base, dev: dev, run: run, store: st, files: f, previews: make(map[string]preview)}
 	var recoverStorage sync.Once
 	s.probe = func() Overview {
 		if dev {
@@ -183,16 +186,18 @@ func (c Config) validate(h Overview) error {
 	}
 	switch c.Template {
 	case "", "custom": // auch bereits angelegte VMs ohne Profil
-	case "debian13":
-		if c.Memory < 512 || c.Disk < 4 {
-			return svc.Bad("vm_size", "Die Debian-13-Vorlage benötigt mindestens 512 MiB RAM und 4 GiB Speicher.")
-		}
 	case "windows11":
 		if c.CPUs < 2 || c.Memory < 4096 || c.Disk < 64 {
 			return svc.Bad("vm_size", "Windows 11 benötigt mindestens 2 Kerne, 4096 MiB RAM und 64 GiB Speicher.")
 		}
 	default:
-		return svc.Bad("vm_template", "Unbekannte VM-Vorlage.")
+		d, ok := distros[c.Template]
+		if !ok {
+			return svc.Bad("vm_template", "Unbekannte VM-Vorlage.")
+		}
+		if c.Memory < d.memory || c.Disk < d.disk {
+			return svc.Bad("vm_size", fmt.Sprintf("%s benötigt mindestens %d MiB RAM und %d GiB Speicher.", d.name, d.memory, d.disk))
+		}
 	}
 	return nil
 }
@@ -292,6 +297,19 @@ func (s *Service) states(ctx context.Context, list []VM) {
 }
 
 func (s *Service) List(ctx context.Context) (Overview, error) {
+	return s.listWithUsage(ctx, s.usage.measure)
+}
+
+// HistorySample hält die Zähler unabhängig von offenen Browserfenstern.
+// Der Verlauf misst über das ganze Intervall zwischen zwei Stichproben.
+func (s *Service) HistorySample(ctx context.Context) (Overview, error) {
+	return s.listWithUsage(ctx, func(list []VM) {
+		// Fünf Minuten und eine Minute Toleranz für die übrigen Messungen.
+		s.history.measureInterval(list, 6*time.Minute)
+	})
+}
+
+func (s *Service) listWithUsage(ctx context.Context, measure func([]VM)) (Overview, error) {
 	h := s.probe()
 	h.Items = []VM{}
 	h.LANInterfaces = lanInterfaces()
@@ -310,7 +328,7 @@ func (s *Service) List(ctx context.Context) (Overview, error) {
 			list[i].State = "broken"
 		}
 	}
-	s.usage.measure(list)
+	measure(list)
 	h.Items = list
 	return h, nil
 }
@@ -352,7 +370,7 @@ func (s *Service) audit(ctx context.Context, a plans.Actor, v VM, op, plan strin
 	return err
 }
 
-func (v VM) hardware(kvm bool) string {
+func (v VM) hardware(kvm bool, devices string) string {
 	accel, cpu := "tcg", "max"
 	if kvm {
 		accel, cpu = "kvm", "host"
@@ -377,5 +395,5 @@ func (v VM) hardware(kvm bool) string {
 	if interfaceName.MatchString(v.LAN) {
 		lan = v.LAN
 	}
-	return fmt.Sprintf("PROFILE=%s\nMACHINE=%q\nDRIVE=%s\nNIC=%s\n", profile, machine, drive, nic) + fmt.Sprintf("ACCEL=%s\nCPU=%s\nCORES=%d\nRAM=%d\nMAC=%s\nLAN=%s\nCDROM=%q\n", accel, cpu, v.CPUs, v.Memory, macAddress(v.ID), lan, cd)
+	return fmt.Sprintf("PROFILE=%s\nMACHINE=%q\nDRIVE=%s\nNIC=%s\n", profile, machine, drive, nic) + fmt.Sprintf("ACCEL=%s\nCPU=%s\nCORES=%d\nRAM=%d\nMAC=%s\nLAN=%s\nCDROM=%q\nDEVICES=%q\n", accel, cpu, v.CPUs, v.Memory, macAddress(v.ID), lan, cd, devices)
 }

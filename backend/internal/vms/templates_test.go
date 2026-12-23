@@ -61,7 +61,7 @@ func TestTemplateHardware(t *testing.T) {
 		}
 	}
 	for _, kvm := range []bool{false, true} {
-		env := v.hardware(kvm)
+		env := v.hardware(kvm, "")
 		for _, part := range []string{"q35,smm=on", "secure,value=on", firmware, socket(v.ID, "uefi.fd"), socket(v.ID, "tpm.sock"), "tpm-tis", "DRIVE=ide,index=0", "NIC=e1000e"} {
 			if !strings.Contains(env, part) {
 				t.Errorf("%q fehlt in %s", part, env)
@@ -72,7 +72,7 @@ func TestTemplateHardware(t *testing.T) {
 		}
 	}
 	v.Template = "debian13"
-	env := v.hardware(false)
+	env := v.hardware(false, "")
 	if strings.Contains(env, "tpm") || strings.Contains(env, "pflash") || !strings.Contains(env, "DRIVE=virtio") || !strings.Contains(env, "NIC=virtio-net-pci") {
 		t.Fatalf("Debian-Hardware: %s", env)
 	}

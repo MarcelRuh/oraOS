@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -58,6 +59,8 @@ type Service struct {
 	// Datasets liefert die ZFS-Datasets; ihre Einhängepunkte werden zu
 	// Hauptordnern.
 	Datasets func(ctx context.Context) ([]storage.Dataset, error)
+	// Snapshots liefert die Snapshots eines Datasets für den Versionsverlauf.
+	Snapshots func(ctx context.Context, dataset string) ([]storage.Snapshot, error)
 	// HostPath bildet einen Einhängepunkt auf den Pfad auf dem Rechner ab
 	// (nur im Entwicklermodus gesetzt).
 	HostPath func(string) string
@@ -70,8 +73,12 @@ type Service struct {
 
 	Store *store.Store
 	Log   *slog.Logger
+	Now   func() time.Time // nil: time.Now
 
-	favMu sync.Mutex // schützt das Lesen-Ändern-Schreiben der Favoriten
+	uploads  atomic.Int64 // inkl. Wiederherstellung aus einem Snapshot
+	favMu    sync.Mutex   // schützt das Lesen-Ändern-Schreiben der Favoriten
+	linkMu   sync.Mutex   // dasselbe für die Freigabelinks
+	linkHash sync.Mutex   // Link-Passwörter werden nur nacheinander geprüft
 }
 
 // Root ist ein freigegebener Hauptordner.

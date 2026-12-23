@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -35,11 +36,27 @@ const (
 )
 
 var (
-	debianImage = regexp.MustCompile(`(?m)^([a-fA-F0-9]{64})[ \t]+\*?(debian-13\.[0-9]+\.[0-9]+-amd64-netinst\.iso)\r?$`)
-	winImage    = regexp.MustCompile(`(?i)^/(?:[a-z0-9_.-]+/)*win11_[a-z0-9_.-]+_x64[a-z0-9_.-]*\.iso$`)
-	winHash     = regexp.MustCompile(`(?i)<td[^>]*>\s*([^<>]{1,70}?)\s+64-bit\s*</td>\s*<td[^>]*>\s*([0-9a-f]{64})\s*</td>`)
-	winEdition  = regexp.MustCompile(`(?i)<option[^>]*value=["']([0-9]{3,8})["'][^>]*>[^<]{0,150}Windows 11[^<]{0,100}x64`)
+	winImage   = regexp.MustCompile(`(?i)^/(?:[a-z0-9_.-]+/)*win11_[a-z0-9_.-]+_x64[a-z0-9_.-]*\.iso$`)
+	winHash    = regexp.MustCompile(`(?i)<td[^>]*>\s*([^<>]{1,70}?)\s+64-bit\s*</td>\s*<td[^>]*>\s*([0-9a-f]{64})\s*</td>`)
+	winEdition = regexp.MustCompile(`(?i)<option[^>]*value=["']([0-9]{3,8})["'][^>]*>[^<]{0,150}Windows 11[^<]{0,100}x64`)
 )
+
+// distro ist ein Linux, dessen Abbild samt Prüfsumme beim Hersteller liegt.
+type distro struct {
+	name         string
+	memory, disk int // MiB und GiB, darunter bricht die Installation ab
+	base, sums   string
+	image        *regexp.Regexp // Gruppen: sum, file und optional point
+}
+
+var distros = map[string]distro{
+	"debian13": {"Debian 13", 512, 4, debianCD, "SHA256SUMS",
+		regexp.MustCompile(`(?m)^(?P<sum>[a-fA-F0-9]{64})[ \t]+\*?(?P<file>debian-13\.[0-9]+\.[0-9]+-amd64-netinst\.iso)\r?$`)},
+	"ubuntu2604": {"Ubuntu Server 26.04 LTS", 2048, 10, "https://releases.ubuntu.com/26.04/", "SHA256SUMS",
+		regexp.MustCompile(`(?m)^(?P<sum>[a-fA-F0-9]{64})[ \t]+\*?(?P<file>ubuntu-26\.04(?:\.(?P<point>[0-9]{1,2}))?-live-server-amd64\.iso)\r?$`)},
+	"almalinux10": {"AlmaLinux 10", 2048, 10, "https://repo.almalinux.org/almalinux/10/isos/x86_64/", "CHECKSUM",
+		regexp.MustCompile(`(?m)^SHA256 \((?P<file>AlmaLinux-10-latest-x86_64-minimal\.iso)\) = (?P<sum>[a-fA-F0-9]{64})\r?$`)},
+}
 
 type medium struct {
 	link, name string
@@ -69,8 +86,11 @@ func mediaClient() *http.Client {
 			req.Header.Del("Referer")
 			return nil
 		}
-		if (first.Host == "cdimage.debian.org" || first.Host == "ftp.fau.de" || first.Host == "www.microsoft.com") && first.Host == u.Host {
-			return nil
+		switch first.Host {
+		case "cdimage.debian.org", "ftp.fau.de", "releases.ubuntu.com", "repo.almalinux.org", "www.microsoft.com":
+			if first.Host == u.Host {
+				return nil
+			}
 		}
 		return http.ErrUseLastResponse
 	}}
@@ -112,16 +132,28 @@ func metadata(ctx context.Context, client *http.Client, link string) ([]byte, er
 	return b, nil
 }
 
-func resolveDebian(ctx context.Context, client *http.Client) (medium, error) {
-	data, err := metadata(ctx, client, debianCD+"SHA256SUMS")
+func (d distro) resolve(ctx context.Context, client *http.Client) (medium, error) {
+	data, err := metadata(ctx, client, d.base+d.sums)
 	if err != nil {
 		return medium{}, err
 	}
-	m := debianImage.FindStringSubmatch(string(data))
-	if m == nil {
-		return medium{}, errors.New("kein Debian-13-Netinst-Abbild gefunden")
+	var found medium
+	newest := -1
+	for _, m := range d.image.FindAllStringSubmatch(string(data), -1) {
+		point := 0
+		if i := d.image.SubexpIndex("point"); i > 0 && m[i] != "" {
+			point, _ = strconv.Atoi(m[i])
+		}
+		if point > newest {
+			file := m[d.image.SubexpIndex("file")]
+			found = medium{d.base + file, file, map[string]bool{strings.ToLower(m[d.image.SubexpIndex("sum")]): true}}
+			newest = point
+		}
 	}
-	return medium{debianCD + m[2], m[2], map[string]bool{strings.ToLower(m[1]): true}}, nil
+	if newest < 0 {
+		return medium{}, errors.New("kein passendes Abbild in der Prüfsummenliste")
+	}
+	return found, nil
 }
 
 // Der Microsoft-Download ist an eine Sitzung gebunden. Die Produktnummer
@@ -211,8 +243,6 @@ func resolveWindows(ctx context.Context, client *http.Client, source string) (me
 
 func remoteISO(c Config) bool {
 	switch c.Template {
-	case "debian13":
-		return c.ISO == "auto"
 	case "windows11":
 		if c.ISO == "auto" || c.ISO == "auto:en" {
 			return true
@@ -220,7 +250,8 @@ func remoteISO(c Config) bool {
 		u, err := url.Parse(c.ISO)
 		return err == nil && microsoftISO(u)
 	}
-	return false
+	_, ok := distros[c.Template]
+	return ok && c.ISO == "auto"
 }
 
 // isoStream verlängert die Wartezeit nur, wenn Daten angekommen sind.
@@ -250,16 +281,17 @@ func downloadISO(ctx context.Context, client *http.Client, c Config, dest string
 	var media medium
 	var err error
 	win := c.Template == "windows11"
+	linux := distros[c.Template]
 	if !remoteISO(c) {
 		return "", svc.Bad("vm_iso", "Ungültige ISO-Quelle.")
 	}
 	if win {
 		media, err = resolveWindows(ctx, client, c.ISO)
 	} else {
-		media, err = resolveDebian(ctx, client)
+		media, err = linux.resolve(ctx, client)
 	}
 	failure := func(err error) error {
-		msg := "Debian 13 konnte nicht geladen werden. Versuche es erneut oder wähle eine eigene ISO."
+		msg := linux.name + " konnte nicht geladen werden. Versuche es erneut oder wähle eine eigene ISO."
 		if win {
 			msg = "Windows 11 konnte nicht geladen werden. Verwende einen frischen Microsoft-Downloadlink oder eine eigene ISO."
 		}
@@ -273,7 +305,7 @@ func downloadISO(ctx context.Context, client *http.Client, c Config, dest string
 	idle := time.AfterFunc(isoIdle, cancel)
 	defer idle.Stop()
 	res, err := fetchMedia(ctx, client, media.link)
-	if err != nil && !win && ctx.Err() == nil {
+	if err != nil && c.Template == "debian13" && ctx.Err() == nil {
 		// Das Debian-CDN leitet teilweise auf wechselnde Spiegelserver um.
 		res, err = fetchMedia(ctx, client, debianMirror+media.name)
 	}

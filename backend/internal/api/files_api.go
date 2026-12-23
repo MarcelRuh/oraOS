@@ -93,16 +93,93 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	disp := mime.FormatMediaType("attachment", map[string]string{"filename": fi.Name()})
-	if disp == "" {
-		disp = "attachment"
-	}
-	h := w.Header()
-	h.Set("Content-Type", "application/octet-stream")
-	h.Set("Content-Disposition", disp)
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	attachment(w, fi.Name())
 	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+// GET /files/preview?path=&version=
+func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	q := r.URL.Query()
+	p, err := s.Files.Preview(r.Context(), q.Get("path"), q.Get("version"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, p)
+}
+
+// GET /files/media?path=&version= – nur Bild-, Video- und Tonformate, die im
+// Browser keinen Code ausführen können.
+func (s *Server) handleFileMedia(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	q := r.URL.Query()
+	f, fi, typ, err := s.Files.Media(r.Context(), q.Get("path"), q.Get("version"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer f.Close()
+	attachment(w, fi.Name())
+	w.Header().Set("Content-Type", typ)
+	w.Header().Set("Content-Disposition", "inline")
+	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+// GET /files/versions?path=
+func (s *Server) handleFileVersions(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	list, err := s.Files.Versions(r.Context(), r.URL.Query().Get("path"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// GET /files/versions/download?path=&version=
+func (s *Server) handleFileVersionDownload(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	q := r.URL.Query()
+	f, fi, err := s.Files.OpenVersion(r.Context(), q.Get("path"), q.Get("version"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer f.Close()
+	attachment(w, fi.Name())
+	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+// POST /files/versions/restore
+func (s *Server) handleFileVersionRestore(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	var req struct {
+		Path    string `json:"path"`
+		Version string `json:"version"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	// Auch große Dateien werden vor der Antwort kopiert.
+	vmCopyDeadline(w)
+	saved, err := s.Files.RestoreVersion(r.Context(), actorOf(r), req.Path, req.Version)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": saved})
 }
 
 type fileNameReq struct {

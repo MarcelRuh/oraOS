@@ -250,7 +250,11 @@ func (s *Service) start(ctx context.Context, v VM) error {
 			}
 		}
 	}
-	if err := save(dir, "hardware", []byte(v.hardware(h.KVM))); err != nil {
+	devices, err := s.prepareDevices(ctx, v, h)
+	if err != nil {
+		return err
+	}
+	if err := save(dir, "hardware", []byte(v.hardware(h.KVM, devices))); err != nil {
 		return err
 	}
 	cmd, err := sysexec.VMCommand(v.ID, "start")

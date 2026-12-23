@@ -4,8 +4,7 @@
 Debian 13 „Trixie“ (amd64) mit OpenZFS, Docker-App-Store und einer
 Weboberfläche, die ohne Fachwissen bedienbar ist.
 
-> **Status: Testversion 0.2.** Alle geplanten Bausteine sind enthalten und in
-> VMs getestet. Bitte noch nicht für wichtige Daten ohne Sicherung verwenden –
+> **Status: Testversion 0.50.** Bitte noch nicht für wichtige Daten ohne Sicherung verwenden –
 > Fehler gern als [Issue](https://github.com/MarcelRuh/oraOS/issues) melden.
 
 ## Was oraOS kann
@@ -44,6 +43,9 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Home-Bildschirm hinzufügen**. Der Server muss erreichbar bleiben. Bei
   einem Netzausfall kannst du die Seite erneut laden. Der Service Worker
   speichert keine Dateien oder Kontodaten.
+- **[Dateien und virtuelle Maschinen](docs/vm-files.md)** – Freigabelinks mit
+  Ablaufdatum und Passwort, Vorschauen, Dateiversionen, VM-Klone und die
+  Durchreichung geeigneter USB-Geräte und Grafikkarten.
 - **Dateien sortieren** – Über **Ansicht und Sortierung** wechselst du
   zwischen Liste und Symbolen und sortierst nach Name, Änderungsdatum oder
   Größe. Ordner stehen immer oben. Die Auswahl bleibt im Browser gespeichert.
@@ -52,6 +54,16 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Auslastung des Geräts und die aktuellen Netzwerkraten. In den Listen
   entsprechen 100 % CPU einem Kern. Datenmengen für Datenträger und
   App-Netzwerk sind Zählerstände, fehlende Werte erscheinen als Strich.
+  Im Verlauf siehst du die Messwerte für einen Tag, eine Woche oder 30 Tage.
+- **[Energie und Diagnose](docs/energie-diagnose.md)** – Abschaltzeit, lokale
+  USV über NUT, Wake-on-LAN, Ruhezustand für Datenplatten, Diagnosebericht und
+  geführter Start ausgefallener Dienste.
+- **[Sicherungen schützen](docs/backup-protection.md)** – App- und VM-Sicherungen
+  und die Systemeinstellungen lassen sich verschlüsseln.
+- **[Externe Speicher](#externe-sicherungsziele-und-update-schutz)** – USB, SMB, NFS und WebDAV als
+  Sicherungsziele für Apps und VMs einrichten.
+- **[Eigene Domains und HTTPS](#eigene-domains-und-https)** – Apps über einen
+  gemeinsamen HTTPS-Port mit eigenen Zertifikaten oder Let's Encrypt aufrufen.
 - **Passkeys** – Melde dich auf der Weboberfläche mit deinem Gerät an.
   Unter **Mein Konto** kannst du bis zu zehn Passkeys verwalten. Verwende
   dafür denselben Hostnamen und Port über HTTPS mit einem vertrauenswürdigen
