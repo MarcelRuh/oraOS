@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -107,7 +108,7 @@ type Service struct {
 	// Reserved sind Ports, die orad selbst nutzt.
 	Reserved []PortUse
 	// Listening liefert die gerade belegten Ports (nil = keine).
-	Listening func() map[PortUse]bool
+	Listening func() Listeners
 	// DeviceExists prüft, ob ein Gerät vorhanden ist (nil = Dateisystem).
 	DeviceExists func(string) bool
 	// Folder wandelt einen Ordner aus „Dateien“ (z. B. /DATA/Media) in den
@@ -553,10 +554,7 @@ func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
 		}
 		ca.Notes, ca.NotesEn = localized(m.Notes)
 		// Vorschläge innerhalb einer App dürfen sich nicht überschneiden.
-		local := &portPlan{used: map[PortUse]string{}}
-		for k, v := range pp.used {
-			local.used[k] = v
-		}
+		local := &portPlan{used: maps.Clone(pp.used), localDNS: maps.Clone(pp.localDNS)}
 		for _, p := range m.Ports {
 			cp := CatalogPort{Name: p.Name, Container: p.Container, Default: p.Default, Protocol: p.Protocol,
 				Fixed: p.Fixed, Link: p.Link, Web: m.Web != nil && m.Web.Port == p.Name}
@@ -567,7 +565,7 @@ func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
 			pu := PortUse{p.Default, p.Protocol}
 			if p.Fixed {
 				cp.Suggested = p.Default
-				if who, taken := local.used[pu]; taken {
+				if who, taken := local.conflict(p, pu); taken {
 					cp.TakenBy = who
 				}
 			} else {
@@ -1484,12 +1482,22 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 		}
 		vars[key] = dir
 	}
+	dnsHost := sync.OnceValue(func() string {
+		if s.Listening == nil {
+			return ""
+		}
+		return s.dnsHost(s.Listening())
+	})
 	for _, p := range m.Ports {
 		port, ok := app.Ports[portKey(p)]
 		if !ok {
 			return Policy{}, fmt.Errorf("Port %s nicht zugewiesen", p.Name)
 		}
-		vars["ORAOS_PORT_"+strings.ToUpper(p.Name)] = strconv.Itoa(port)
+		binding := strconv.Itoa(port)
+		if fixedDNS(p) && port == 53 && dnsHost() != "" {
+			binding = dnsHost() + ":" + binding
+		}
+		vars["ORAOS_PORT_"+strings.ToUpper(p.Name)] = binding
 	}
 	secrets, err := loadSecrets(hostMount, m.Secrets())
 	if err != nil {
@@ -2108,7 +2116,7 @@ func (s *Service) Remove(ctx context.Context, a plans.Actor, id string) (store.J
 	s.publish(id)
 	return s.startJob(ctx, a, JobRemove, id, func(ctx context.Context, progress progressFn) (any, error) {
 		progress(0.2, "App wird angehalten und entfernt …")
-		if err := s.composeDown(ctx, id); err != nil {
+		if err := s.removeProject(ctx, id); err != nil {
 			st := prev
 			if st == StateInstalling || st == StateUpdating || st == StateRemoving {
 				st = StateError
@@ -2119,6 +2127,32 @@ func (s *Service) Remove(ctx context.Context, a plans.Actor, id string) (store.J
 		progress(0.8, "Aufräumen …")
 		return nil, s.forget(ctx, id)
 	}, "Die App konnte nicht entfernt werden. Details stehen im Systemprotokoll.")
+}
+
+// Vor dem Freigeben der Portreservierungen alle Container des Projekts
+// prüfen, auch wenn die Compose-Datei oder einzelne Dienste fehlen.
+func (s *Service) removeProject(ctx context.Context, id string) error {
+	if err := s.composeDown(ctx, id); err != nil {
+		return err
+	}
+	p, err := s.project(id)
+	if err != nil {
+		return err
+	}
+	res, err := s.Run.Run(ctx, sysexec.ContainerList())
+	if err != nil {
+		return err
+	}
+	list, err := parseLines[listedContainer](res.Stdout)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		if c.Project == p.Name {
+			return fmt.Errorf("Zum Projekt %s gehören noch Container", p.Name)
+		}
+	}
+	return nil
 }
 
 // composeDown hält die Container an und entfernt sie. Fehlen die Dateien

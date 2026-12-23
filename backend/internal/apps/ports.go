@@ -3,7 +3,9 @@ package apps
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -17,9 +19,12 @@ var systemPorts = []PortUse{
 	{139, "tcp"}, {445, "tcp"}, {137, "udp"}, {138, "udp"}, {5353, "udp"},
 }
 
+// Listeners enthält alle lokalen Bindungen je Port und Protokoll.
+type Listeners map[PortUse][]netip.Addr
+
 // ListeningPorts liest die belegten Ports aus /proc/net.
-func ListeningPorts() map[PortUse]bool {
-	out := map[PortUse]bool{}
+func ListeningPorts() Listeners {
+	out := Listeners{}
 	for _, f := range []struct{ file, proto, state string }{
 		{"/proc/net/tcp", "tcp", "0A"}, {"/proc/net/tcp6", "tcp", "0A"},
 		{"/proc/net/udp", "udp", "07"}, {"/proc/net/udp6", "udp", "07"},
@@ -29,7 +34,7 @@ func ListeningPorts() map[PortUse]bool {
 	return out
 }
 
-func readProcNet(file, proto, state string, out map[PortUse]bool) {
+func readProcNet(file, proto, state string, out Listeners) {
 	fh, err := os.Open(file)
 	if err != nil {
 		return
@@ -42,32 +47,93 @@ func readProcNet(file, proto, state string, out map[PortUse]bool) {
 		if len(f) < 4 || f[3] != state {
 			continue
 		}
-		_, port, ok := strings.Cut(f[1], ":")
+		host, port, ok := strings.Cut(f[1], ":")
 		if !ok {
 			continue
 		}
 		if p, err := strconv.ParseUint(port, 16, 16); err == nil && p > 0 {
-			out[PortUse{int(p), proto}] = true
+			u := PortUse{int(p), proto}
+			out[u] = append(out[u], procAddr(host))
 		}
 	}
 }
 
+// /proc/net schreibt IPv4 und IPv6 in 32-Bit-Worten in Host-Bytefolge.
+// Unbekannte Bindungen zählen weiterhin als belegt.
+func procAddr(raw string) netip.Addr {
+	if len(raw) != 8 && len(raw) != 32 {
+		return netip.Addr{}
+	}
+	var buf [16]byte
+	for i := 0; i < len(raw); i += 8 {
+		word, err := strconv.ParseUint(raw[i:i+8], 16, 32)
+		if err != nil {
+			return netip.Addr{}
+		}
+		binary.NativeEndian.PutUint32(buf[i/2:], uint32(word))
+	}
+	ip, _ := netip.AddrFromSlice(buf[:len(raw)/2])
+	return ip.Unmap()
+}
+
+func internalDNS(ip netip.Addr) bool {
+	return ip.IsLoopback() || ip.String() == "10.77.70.1" // DNS der privaten oraosbr0
+}
+
+// Nur bei einem lokalen DNS-Dienst und einer eindeutigen privaten IPv4
+// darf ein fester DNS-Port gezielt an die Heimnetzadresse gebunden werden.
+func (s *Service) dnsHost(listening Listeners) string {
+	if s.Addresses == nil {
+		return ""
+	}
+	found := false
+	for u, addrs := range listening {
+		if u.Port == 53 {
+			for _, a := range addrs {
+				if internalDNS(a) {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		return ""
+	}
+	host := ""
+	for _, a := range s.Addresses() {
+		ip, err := netip.ParseAddr(a)
+		if err != nil || !ip.Is4() || !ip.IsPrivate() || internalDNS(ip) {
+			continue
+		}
+		if host != "" && host != a {
+			return ""
+		}
+		host = a
+	}
+	return host
+}
+
+func fixedDNS(spec PortSpec) bool {
+	return spec.Fixed && spec.Container == 53 && spec.Default == 53
+}
+
 // portPlan ordnet den Ports einer App Host-Ports zu.
 type portPlan struct {
-	used map[PortUse]string // belegt → von wem
+	used     map[PortUse]string // belegt → von wem
+	localDNS map[PortUse]bool
 }
 
 // usedPorts sammelt alle belegten Ports (System, andere Apps, Rechner).
 // Die App selbst (self) zählt nicht mit.
 func (s *Service) usedPorts(ctx context.Context, self string) (*portPlan, error) {
-	pp := &portPlan{used: map[PortUse]string{}}
+	pp := &portPlan{used: map[PortUse]string{}, localDNS: map[PortUse]bool{}}
 	for _, p := range systemPorts {
 		pp.used[p] = "oraOS"
 	}
 	for _, p := range s.reservedPorts() {
 		pp.used[p] = "oraOS"
 	}
-	listening := map[PortUse]bool{}
+	var listening Listeners
 	if s.Listening != nil {
 		listening = s.Listening()
 	}
@@ -86,9 +152,23 @@ func (s *Service) usedPorts(ctx context.Context, self string) (*portPlan, error)
 			pp.used[pu] = a.Name
 		}
 	}
-	for p := range listening {
+	host := s.dnsHost(listening)
+	for p, addrs := range listening {
 		if _, ok := pp.used[p]; !ok && !own[p] {
 			pp.used[p] = "ein anderes Programm"
+			if p.Port == 53 && len(addrs) > 0 {
+				local := true
+				for _, a := range addrs {
+					if !internalDNS(a) {
+						local = false
+						break
+					}
+				}
+				if local {
+					pp.used[p] = "lokaler DNS-Dienst"
+					pp.localDNS[p] = host != ""
+				}
+			}
 		}
 	}
 	return pp, nil
@@ -170,7 +250,18 @@ func (pp *portPlan) suggest(start int, proto string) int {
 	return 0
 }
 
-func (pp *portPlan) take(p PortUse, who string) { pp.used[p] = who }
+func (pp *portPlan) take(p PortUse, who string) {
+	pp.used[p] = who
+	delete(pp.localDNS, p)
+}
+
+func (pp *portPlan) conflict(spec PortSpec, u PortUse) (string, bool) {
+	if fixedDNS(spec) && pp.localDNS[u] {
+		return "", false
+	}
+	who, taken := pp.used[u]
+	return who, taken
+}
 
 // assign verteilt die Ports. wanted sind Wünsche (Name → Port).
 func (pp *portPlan) assign(m *Manifest, wanted map[string]int) (map[string]int, error) {
@@ -199,7 +290,7 @@ func (pp *portPlan) assign(m *Manifest, wanted map[string]int) (map[string]int, 
 				return nil, &InputError{Msg: "Ports müssen zwischen 1 und 65535 liegen."}
 			}
 			pu := PortUse{want, p.Protocol}
-			if who, taken := pp.used[pu]; taken {
+			if who, taken := pp.conflict(p, pu); taken {
 				msg := fmt.Sprintf("Port %d ist schon belegt (%s).", want, who)
 				if !p.Fixed {
 					if alt := pp.suggest(want+1, p.Protocol); alt > 0 {

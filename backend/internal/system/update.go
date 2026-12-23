@@ -84,6 +84,9 @@ type scriptResult struct {
 // Updater sucht und installiert neue oraOS-Versionen.
 type Updater struct {
 	S *Service
+	// Busy prüft vor dem Download und unmittelbar vor der Installation,
+	// ob der Neustart von orad einen laufenden Auftrag unterbrechen würde.
+	Busy func(context.Context) string
 	// Dir ist DataDir/updates (Download und Ergebnis des Skripts).
 	Dir string
 	// API ist die Adresse der Release-Abfrage (Tests: httptest).
@@ -442,6 +445,12 @@ func (u *Updater) startInstall(ctx context.Context, a plans.Actor, expected stri
 	if u.S.Dev {
 		return UpdateStatus{}, svc.Forbidden("dev_mode", "Im Entwicklungsmodus werden keine Updates installiert.")
 	}
+	// Der Zeitplan prüft bereits vor dem Aufruf. Die Abfrage kann
+	// auf die Datenbank zugreifen, deshalb außerhalb von u.mu.
+	var blocked string
+	if expected == "" && u.Busy != nil {
+		blocked = u.Busy(ctx)
+	}
 	u.mu.Lock()
 	if expected != "" && (u.busy() || u.st.Latest != expected || !u.st.Available) {
 		u.mu.Unlock()
@@ -456,6 +465,10 @@ func (u *Updater) startInstall(ctx context.Context, a plans.Actor, expected stri
 	if rel == nil || !u.st.Available {
 		u.mu.Unlock()
 		return UpdateStatus{}, svc.Conflict("no_update", "Es ist kein Update verfügbar. Bitte zuerst nach Updates suchen.")
+	}
+	if blocked != "" {
+		u.mu.Unlock()
+		return UpdateStatus{}, svc.Conflict("update_busy", blocked+" Versuche das Update danach erneut.")
 	}
 	u.st.State, u.st.Message = UpdateDownloading, "Das Update wird geladen …"
 	st := u.st
@@ -538,6 +551,15 @@ func (u *Updater) install(rel *release) {
 		u.fail("Das geladene Update ist beschädigt (Prüfsumme passt nicht). Es wurde nichts installiert.",
 			fmt.Errorf("sha256 %s != %s", got, want))
 		return
+	}
+	// Auch während eines längeren Downloads können neue Sicherungen
+	// beginnen. In diesem Fall kein Paket für den Installer bereitstellen.
+	if u.Busy != nil {
+		if why := u.Busy(ctx); why != "" {
+			_ = os.Remove(part)
+			u.fail("Das Update wurde nicht installiert. "+why+" Versuche es danach erneut.", errors.New(why))
+			return
+		}
 	}
 	pending := filepath.Join(u.Dir, PendingDeb)
 	if err := os.Rename(part, pending); err != nil {

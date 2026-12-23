@@ -736,8 +736,15 @@ function Dock({ dock, current, open, onLauncher, onMenu }: { dock: DockModel; cu
     )
   }
   return (
-    <nav aria-label={t('Dock', 'Dock')} className="relative z-20 hidden shrink-0 justify-center px-3 pt-2 pb-3 md:flex">
-      <ul className="glass flex max-w-full items-end gap-1.5 overflow-x-auto rounded-xl p-2 [scrollbar-width:none]">
+    // Rollt bei vielen Einträgen waagerecht. Der Rollbereich reicht oben über das
+    // Dock hinaus, sonst schneidet er die Namen beim Überfahren ab.
+    <nav
+      aria-label={t('Dock', 'Dock')}
+      // Einen nur angeschnittenen Eintrag rollt der Browser bei Tastaturfokus nicht selbst ganz ins Bild.
+      onFocus={(e) => e.target.matches(':focus-visible') && e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
+      className="pointer-events-none relative z-20 -mt-12 hidden shrink-0 scroll-px-3 overflow-x-auto px-3 pt-14 pb-3 [scrollbar-width:none] md:flex"
+    >
+      <ul className="glass pointer-events-auto mx-auto flex w-max shrink-0 items-end gap-1.5 rounded-xl p-2">
         <li>
           <DockItem tile={{ icon: 'grid', tile: 'graphite' }} label={t('Alle Programme', 'All programs')} onClick={onLauncher} />
         </li>

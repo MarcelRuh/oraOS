@@ -15,14 +15,14 @@ import { BackupProtection } from './BackupProtection'
 import { FolderBackups } from './FolderBackups'
 import { Migration } from './Migration'
 
-type Tab = 'move' | 'folders' | 'apps' | 'vms' | 'protection' | 'settings'
+type Tab = 'apps' | 'vms' | 'folders' | 'move' | 'protection' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
   const [tab, setTab] = useState<Tab>('apps')
   return (
     <>
-      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Ordner, Apps, virtuelle Maschinen und Einstellungen sichern.', 'Back up folders, apps, virtual machines and settings.')} />
+      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen, Ordner und Einstellungen sichern.', 'Back up apps, virtual machines, folders and settings.')} />
       <Tabs<Tab>
         value={tab}
         onChange={setTab}

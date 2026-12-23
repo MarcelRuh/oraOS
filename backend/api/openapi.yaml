@@ -717,6 +717,7 @@ paths:
         content: { application/json: { schema: { type: object, required: [action], additionalProperties: false, properties: { action: { type: string, enum: [reboot, poweroff] } } } } }
       responses:
         "202": { description: Wird ausgeführt }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /system/update:
     get:
@@ -736,6 +737,7 @@ paths:
         content: { application/json: { schema: { type: object, required: [action], additionalProperties: false, properties: { action: { type: string, enum: [check, install] } } } } }
       responses:
         "202": { description: Gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /system/update/schedule:
     get:
@@ -1954,7 +1956,9 @@ paths:
                   ok: { type: boolean }
                   confirm: { type: string }
                   warning: { type: string }
-        "409": { description: Vorschau abgelaufen, Aktion läuft oder Zustand hat sich geändert }
+        "400": { description: Ungültige Eingabe oder für Host oder Router reservierte IP-Adresse }
+        "409": { description: IP-Adresse belegt, Vorschau abgelaufen, Aktion läuft oder Zustand hat sich geändert }
+        "503": { description: Adressprüfung oder Incus-Dienst nicht verfügbar }
   /lxc/{name}/terminal:
     parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
     get:

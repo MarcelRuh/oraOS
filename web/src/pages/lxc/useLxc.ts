@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, errorText } from '../../api/client'
+import { api, ApiError, errorText } from '../../api/client'
 import { useApi, useInterval } from '../../lib/useApi'
 import { usePrefs } from '../../lib/prefs'
 import { useLeaveWarning } from '../vms/useLeaveWarning'
-import { type Body, doneText, type LxcList, normalize, ownerOf, progressText } from './types'
+import { type Body, doneText, type Failure, type LxcList, normalize, ownerOf, progressText } from './types'
 
 const FAST = 3000
 const SLOW = 8000
-
-export type Failure = { body: Body; owner: string | null; text: string }
 
 // Eine Stelle für Liste, laufende Aktion und Fehler. Der Server arbeitet Aktionen nacheinander ab,
 // deshalb gibt es auch hier immer nur eine. wanted = LXC wurde schon geöffnet, shown = gerade zu sehen.
@@ -49,8 +47,11 @@ export function useLxc(wanted: boolean, shown: boolean) {
       await api.post('/lxc', { ...body, ...extra })
       if (alive.current) setNotice(doneText(body, text.current))
     } catch (e) {
+      const code = e instanceof ApiError ? e.code : ''
       problem = errorText(e)
-      if (alive.current) setFailure({ body, owner: ownerOf(body), text: problem })
+      // Der Dienst antwortet nur auf Deutsch. Die Adresse soll man auch auf Englisch selbst korrigieren können.
+      if (code === 'ip') problem = text.current(problem, 'This address cannot be used, most likely because it is already taken. Please enter a different one.')
+      if (alive.current) setFailure({ body, owner: ownerOf(body), code, text: problem })
     }
     // Erst den neuen Stand holen, dann die Knöpfe wieder freigeben.
     if (alive.current) await reload()

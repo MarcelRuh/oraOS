@@ -101,11 +101,18 @@ function numberError(value: string, [min, max]: readonly [number, number], t: T)
   return /^\d+$/.test(value) && n >= min && n <= max ? '' : t(`Bitte eine ganze Zahl von ${min} bis ${max} eingeben.`, `Please enter a whole number from ${min} to ${max}.`)
 }
 
-export function ipError(ip: string, used: string[], t: T): string {
+// Vergeben ist eine Adresse, wenn ein anderer Container sie fest eingetragen hat oder gerade nutzt, egal in welchem Netz.
+function takenError(ip: string, containers: Container[], t: T, name?: string): string {
+  const other = containers.find(c => c.name !== name && (c.ip === ip || c.address === ip))
+  return other ? t(`Diese Adresse nutzt schon ein anderer Container: ${other.name}.`, `Another container already uses this address: ${other.name}.`) : ''
+}
+
+// name ist der Container, der geändert wird. Seine eigene Adresse darf er behalten.
+export function ipError(ip: string, containers: Container[], t: T, name?: string): string {
   if (!ip) return ''
   const last = /^10\.77\.70\.([1-9]\d{0,2})$/.exec(ip)?.[1]
   if (!last || Number(last) < 2 || Number(last) > 254) return t('Bitte eine Adresse von 10.77.70.2 bis 10.77.70.254 eingeben oder das Feld leer lassen.', 'Please enter an address from 10.77.70.2 to 10.77.70.254 or leave the field empty.')
-  return used.includes(ip) ? t('Diese Adresse nutzt schon ein anderer Container.', 'Another container already uses this address.') : ''
+  return takenError(ip, containers, t, name)
 }
 
 // IPv4 als Zahl, sonst null. Führende Nullen und Zusätze wie „/24“ gelten nicht.
@@ -133,7 +140,7 @@ export function lanIpError(ip: string, lan: Lan, list: Pick<LxcList, 'lans' | 'c
   if (n < (ipNumber(first) ?? 0) || n > (ipNumber(last) ?? 0)) return t(`Die Adresse muss zwischen ${first} und ${last} liegen.`, `The address must be between ${first} and ${last}.`)
   if (list.lans.some(l => l.host === ip)) return t('Diese Adresse nutzt dieses Gerät selbst.', 'This device itself uses this address.')
   if (list.lans.some(l => l.gateway === ip)) return t('Diese Adresse nutzt der Router.', 'The router uses this address.')
-  return list.containers.some(c => c.name !== name && (c.ip === ip || c.address === ip)) ? t('Diese Adresse nutzt schon ein anderer Container.', 'Another container already uses this address.') : ''
+  return takenError(ip, list.containers, t, name)
 }
 
 // Formularwerte bleiben Text, damit halbe Eingaben nicht umspringen.
@@ -182,7 +189,7 @@ export function formErrors(form: Form, list: LxcList, t: T, ct?: Container): For
   }
   const lan = list.lans.find(l => l.network === form.network)
   if (form.network !== NAT && !lan && !list.bridges.includes(form.network)) add('network', t('Dieses Netzwerk gibt es nicht mehr. Bitte ein anderes auswählen.', 'This network no longer exists. Please choose another one.'))
-  if (form.network === NAT) add('ip', ipError(form.ip, list.containers.filter(c => c.name !== ct?.name && c.network === NAT).map(c => c.ip), t))
+  if (form.network === NAT) add('ip', ipError(form.ip, list.containers, t, ct?.name))
   if (lan) add('ip', lanIpError(form.ip, lan, list, t, ct?.name))
   return errors
 }
@@ -285,6 +292,19 @@ export function doneText(body: Body, t: T): string {
     case 'restore': return t(`„${target}“ ist wiederhergestellt und noch aus.`, `“${target}” has been restored and is still off.`)
     case 'delete-backup': return t('Die Sicherung ist gelöscht.', 'The backup has been deleted.')
   }
+}
+
+// Was der Dienst abgelehnt hat. code „ip“ heißt: Es liegt an der festen Adresse.
+export type Failure = { body: Body; owner: string | null; code: string; text: string }
+
+// Meldung des Dienstes für das Adressfeld. Sie gilt, bis Netzwerk oder Adresse geändert sind. Dieselbe Adresse darf
+// trotzdem noch einmal gespeichert werden, denn das andere Gerät kann inzwischen weg sein. Beim Bearbeiten zählt auch
+// ein gescheiterter Start mit der gespeicherten Adresse.
+export function ipRejected(form: Form, failure: Failure | null, ct?: Container): string {
+  if (failure?.code !== 'ip') return ''
+  const { action, name, network = ct?.network, ip = ct?.ip } = failure.body
+  const mine = ct ? name === ct.name && (action === 'edit' || action === 'start' || action === 'restart') : action === 'create'
+  return mine && form.network === network && form.ip === ip ? failure.text : ''
 }
 
 // Fehler gehören an die Karte des Containers, wenn es ihn schon gibt.

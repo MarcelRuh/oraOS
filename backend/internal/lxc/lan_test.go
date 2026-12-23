@@ -1,6 +1,7 @@
 package lxc
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -20,11 +21,11 @@ func TestLANConflict(t *testing.T) {
 
 func TestRollbackAfterLANChange(t *testing.T) {
 	snap := instance{Devices: devices{"lan0": fields{"nictype": "routed", "parent": "old", "ipv4.address": "192.168.178.253"}}}
-	if err := snap.checkRollback("db", nil); err != nil {
+	if err := new(Service).checkStoredIP(context.Background(), snap, instance{Name: "db"}, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	snap.Name = "other"
-	if err := snap.checkRollback("db", []instance{snap}); err == nil {
+	if err := new(Service).checkStoredIP(context.Background(), snap, instance{Name: "db"}, []instance{snap}, true); err == nil {
 		t.Fatal("Doppelte IP beim Rollback")
 	}
 }
@@ -65,11 +66,11 @@ func TestLANInterfaces(t *testing.T) {
 		t.Fatal(gw, info.reserved)
 	}
 	for _, name := range []string{"docker0", "vethor123", "oraosbr0", "br-123", "incusbr0", "../eth0", "eth0+", "-o", "tap0"} {
-		if lanPort(net.Interface{Name: name, Flags: net.FlagBroadcast | net.FlagUp}) {
+		if lanPort(net.Interface{Name: name, Flags: net.FlagBroadcast | net.FlagUp | net.FlagRunning}) {
 			t.Errorf("%q akzeptiert", name)
 		}
 	}
-	if !lanPort(net.Interface{Name: "bond0.20", Flags: net.FlagBroadcast | net.FlagUp}) || lanPort(net.Interface{Name: "eth0", Flags: net.FlagBroadcast}) {
+	if !lanPort(net.Interface{Name: "bond0.20", Flags: net.FlagBroadcast | net.FlagUp | net.FlagRunning}) || lanPort(net.Interface{Name: "eth0", Flags: net.FlagBroadcast | net.FlagUp}) {
 		t.Fatal("Aktive und inaktive Karten verwechselt")
 	}
 }

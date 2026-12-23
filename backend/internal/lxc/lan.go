@@ -30,7 +30,7 @@ var interfaceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
 
 func lanPort(i net.Interface) bool {
 	if i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 ||
-		i.Flags&(net.FlagUp|net.FlagBroadcast) != net.FlagUp|net.FlagBroadcast ||
+		i.Flags&(net.FlagUp|net.FlagRunning|net.FlagBroadcast) != net.FlagUp|net.FlagRunning|net.FlagBroadcast ||
 		!interfaceName.MatchString(i.Name) || i.Name == bridge {
 		return false
 	}
@@ -118,35 +118,47 @@ func (l lanInfo) validate(network, ip, except string, all []instance) error {
 	return svc.Bad("network", "Das gewählte Heimnetz ist nicht verfügbar. Aktualisiere die Übersicht.")
 }
 
+func validateIP(network, ip, except string, all []instance) error {
+	if strings.HasPrefix(network, lanPrefix) {
+		return hostLANs().validate(network, ip, except, all)
+	}
+	if network != "nat" || ip == "" {
+		return nil
+	}
+	a, err := netip.ParseAddr(ip)
+	if err != nil || !subnet.Contains(a) || a.As4()[3] < 2 || a.As4()[3] > 254 {
+		return svc.Bad("ip", "Die Adresse muss zwischen 10.77.70.2 und 10.77.70.254 liegen.")
+	}
+	if hostLANs().reserved[ip] {
+		return svc.Bad("ip", "Diese Adresse nutzt bereits der Host oder ein Router.")
+	}
+	return checkDuplicate(ip, except, all)
+}
+
+// Die Anzeige enthält nur eine Adresse. Für die Vergabe zählen auch die
+// private Karte eines LAN-Gasts, weitere Adressen und gestoppte Gäste.
 func checkDuplicate(ip, except string, all []instance) error {
+	if ip == "" {
+		return nil
+	}
 	for _, x := range all {
-		if x.Name == except {
+		if except != "" && x.Name == except {
 			continue
 		}
-		c := x.view()
-		if ip == c.IP || ip == c.Address {
-			return svc.Conflict("ip", "Diese Adresse nutzt bereits ein anderer Container.")
+		for _, dev := range x.Devices {
+			if dev["ipv4.address"] == ip {
+				return svc.Conflict("ip", "Diese Adresse nutzt bereits ein anderer Container.")
+			}
+		}
+		for _, nic := range x.State.Network {
+			for _, a := range nic.Addresses {
+				if a.Family == "inet" && a.Address == ip {
+					return svc.Conflict("ip", "Diese Adresse nutzt bereits ein anderer Container.")
+				}
+			}
 		}
 	}
 	return nil
-}
-
-// Eine alte Karte darf beim Rollback fehlen. Der Container bleibt gestoppt,
-// bis die Adresse für das aktuelle Heimnetz gültig ist.
-func (x instance) checkRollback(name string, all []instance) error {
-	n := x.Devices["lan0"]
-	if n["nictype"] != "routed" {
-		return nil
-	}
-	return checkDuplicate(n["ipv4.address"], name, all)
-}
-
-func (x instance) checkLAN(name string, all []instance) error {
-	n := x.Devices["lan0"]
-	if n["nictype"] != "routed" {
-		return nil
-	}
-	return hostLANs().validate(lanPrefix+n["parent"], n["ipv4.address"], name, all)
 }
 
 // eth0 bleibt für DHCP und DNS privat. Die vom Host gesetzte Adresse

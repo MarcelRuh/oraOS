@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDirectoryBudget(t *testing.T) {
@@ -117,5 +118,42 @@ func TestCleanOnlyMarkedImports(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.dir, markerPrefix+other)); err != nil {
 		t.Fatal("unbekannter Eintrag entfernt")
+	}
+}
+
+func TestScheduledRequiresArchive(t *testing.T) {
+	s := New(nil, nil, nil, false)
+	s.dir = t.TempDir()
+	now := time.Now()
+	x := instance{Name: "web", Config: fields{"volatile.uuid": "orig"}}
+	id := token()
+	dir := filepath.Join(s.dir, id)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m := manifest{Backup: Backup{ID: id, Name: x.Name, Size: 4, Created: now}, Pool: "oraos-local", Instance: "orig", Auto: true, SHA256: strings.Repeat("0", 64)}
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "info.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{"", "ab", "abcd"} {
+		if data != "" {
+			if err = os.WriteFile(filepath.Join(dir, "backup.tar.gz"), []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h, err := s.scheduledHistory()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if old, due := retention(h, x, now); len(old) != 0 || due != (len(data) != 4) {
+			t.Fatalf("Archivgröße %d, fällig %v, Löschliste %v", len(data), due, old)
+		}
+		if listed, err := s.backups(); err != nil || len(listed) != 1 {
+			t.Fatal("Eintrag nicht mehr löschbar", listed, err)
+		}
 	}
 }

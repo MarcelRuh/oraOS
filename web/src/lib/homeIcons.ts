@@ -55,30 +55,32 @@ export async function setHomeIcon(key: string, image: string | null): Promise<vo
 
 const MAX_BYTES = 38_000
 
-function readAsDataUrl(file: File): Promise<string> {
+type T = (de: string, en: string) => string
+
+function readAsDataUrl(file: File, t: T): Promise<string> {
   return new Promise((resolve, reject) => {
     const fr = new FileReader()
     fr.onload = () => resolve(String(fr.result))
-    fr.onerror = () => reject(new Error('Die Datei konnte nicht gelesen werden.'))
+    fr.onerror = () => reject(new Error(t('Die Datei konnte nicht gelesen werden.', 'The file could not be read.')))
     fr.readAsDataURL(file)
   })
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, t: T): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Das ist kein Bild, das der Browser lesen kann.'))
+    img.onerror = () => reject(new Error(t('Das ist kein Bild, das der Browser lesen kann.', 'This is not an image the browser can read.')))
     img.src = src
   })
 }
 
-function render(img: HTMLImageElement, size: number, type: string, quality: number): string {
+function render(img: HTMLImageElement, size: number, type: string, quality: number, t: T): string {
   const c = document.createElement('canvas')
   c.width = size
   c.height = size
   const ctx = c.getContext('2d')
-  if (!ctx) throw new Error('Das Bild konnte nicht verkleinert werden.')
+  if (!ctx) throw new Error(t('Das Bild konnte nicht verkleinert werden.', 'The image could not be resized.'))
   const w = img.naturalWidth || size
   const h = img.naturalHeight || size
   const scale = Math.min(size / w, size / h)
@@ -94,10 +96,10 @@ const bytesOf = (dataUrl: string) => Math.floor(((dataUrl.length - dataUrl.index
 
 // prepareIcon verkleinert ein gewähltes Bild auf eine quadratische Kachel
 // (transparenter Rand, kein Zuschnitt) und liefert eine data:-Adresse.
-export async function prepareIcon(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) throw new Error('Bitte eine Bilddatei wählen (PNG, JPEG, WebP, SVG …).')
-  if (file.size > 20 << 20) throw new Error('Die Datei ist zu groß (höchstens 20 MB).')
-  const img = await loadImage(await readAsDataUrl(file))
+export async function prepareIcon(file: File, t: T): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error(t('Bitte eine Bilddatei wählen (PNG, JPEG, WebP, SVG …).', 'Please choose an image file (PNG, JPEG, WebP, SVG …).'))
+  if (file.size > 20 << 20) throw new Error(t('Die Datei ist zu groß (höchstens 20 MB).', 'The file is too large (20 MB at most).'))
+  const img = await loadImage(await readAsDataUrl(file, t), t)
   const tries: [number, string, number][] = [
     [128, 'image/webp', 0.9],
     [128, 'image/png', 1],
@@ -106,10 +108,10 @@ export async function prepareIcon(file: File): Promise<string> {
     [96, 'image/jpeg', 0.8],
   ]
   for (const [size, type, q] of tries) {
-    const out = render(img, size, type, q)
+    const out = render(img, size, type, q, t)
     // Manche Browser können kein WebP schreiben und liefern dann PNG.
     if (!/^data:image\/(png|jpeg|webp);base64,/.test(out)) continue
     if (bytesOf(out) <= MAX_BYTES) return out
   }
-  throw new Error('Das Bild lässt sich nicht klein genug speichern.')
+  throw new Error(t('Das Bild lässt sich nicht klein genug speichern.', 'The image cannot be saved small enough.'))
 }

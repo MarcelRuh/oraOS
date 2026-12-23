@@ -1,11 +1,12 @@
 // Container erstellen (ct fehlt) oder ändern. Beim Erstellen bleibt der Dialog eingehängt, damit nach
 // „Im Hintergrund weiter“ oder einem Fehler keine Eingabe verloren geht.
 import { useId, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Alert, Button, ErrorText, Field, Modal, Select, Spinner, TextField, Toggle, cx } from '../../components/ui'
 import { usePrefs } from '../../lib/prefs'
 import { memory } from '../vms/types'
 import { LxcIcon } from './LxcIcon'
-import { type Container, CUSTOM, editForm, type Form, formBody, formErrors, isLan, lanRange, LIMITS, LOCAL, type LxcList, NAT, networkLabel, newForm, poolLabel, progressText, withNetwork } from './types'
+import { type Container, CUSTOM, editForm, type Form, formBody, formErrors, ipRejected, isLan, lanRange, LIMITS, LOCAL, type LxcList, NAT, networkLabel, newForm, poolLabel, progressText, withNetwork } from './types'
 import type { Lxc } from './useLxc'
 
 const ORDER: (keyof Form)[] = ['template', 'name', 'cores', 'memory', 'pool', 'disk', 'network', 'ip']
@@ -20,6 +21,9 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
   const field = (key: keyof Form) => `${id}-${key}`
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }))
   const errors = checked && !running ? formErrors(form, list, t, ct) : {}
+  // Hat der Dienst die Adresse abgelehnt, steht das am Feld statt über dem Formular.
+  const rejected = running ? '' : ipRejected(form, lxc.failure, ct)
+  const ipProblem = errors.ip || rejected
   const local = form.pool === LOCAL
   // Ein inzwischen fehlendes Netz bleibt sichtbar, statt still zu einem anderen zu werden.
   const known = [...list.lans.map((l) => l.network), ...list.bridges]
@@ -45,12 +49,17 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
     setRunning(true)
     setError('')
     const failure = await lxc.run(formBody(form, ct !== undefined))
-    setRunning(false)
+    // Sofort anzeigen, damit das abgelehnte Feld wieder bedienbar ist und den Fokus bekommen kann.
+    flushSync(() => {
+      setRunning(false)
+      setError(failure ?? '')
+    })
     if (failure === null) onDone()
-    else setError(failure)
+    else document.getElementById(`${id}-form`)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }
   const close = () => {
     if (error) lxc.dismiss()
+    setError('')
     onClose()
   }
 
@@ -89,7 +98,7 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
             </p>
           </div>
         )}
-        <ErrorText error={error} />
+        <ErrorText error={lxc.failure?.code === 'ip' ? '' : error} />
         <fieldset disabled={running} className="min-w-0 space-y-6">
           {!ct && (
             <>
@@ -115,7 +124,7 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
                 </div>
                 {errors.template && <p id={`${id}-template-error`} className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{errors.template}</p>}
               </fieldset>
-              <TextField id={field('name')} label="Name" hint={t('Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel „webserver“', 'Lowercase letters, digits and hyphens, for example “webserver”')} error={errors.name} value={form.name} onChange={(e) => set('name', e.target.value)} required maxLength={40} autoComplete="off" autoCapitalize="off" spellCheck={false} data-autofocus />
+              <TextField id={field('name')} label="Name" hint={t('Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel „webserver“', 'Lowercase letters, digits and hyphens, for example “webserver”')} error={errors.name} value={form.name} onChange={(e) => set('name', e.target.value)} required maxLength={40} autoComplete="off" autoCapitalize="off" spellCheck={false} data-autofocus={rejected ? undefined : true} />
             </>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -167,7 +176,7 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
               </Select>
             </Field>
             {form.network === NAT && (
-              <TextField id={field('ip')} label={t('Feste Adresse (freiwillig)', 'Fixed address (optional)')} hint={t('10.77.70.2 bis 10.77.70.254, leer für automatisch', '10.77.70.2 to 10.77.70.254, empty for automatic')} error={errors.ip} value={form.ip} onChange={(e) => set('ip', e.target.value.trim())} placeholder="10.77.70.20" autoComplete="off" />
+              <TextField id={field('ip')} label={t('Feste Adresse (freiwillig)', 'Fixed address (optional)')} hint={t('10.77.70.2 bis 10.77.70.254, leer für automatisch', '10.77.70.2 to 10.77.70.254, empty for automatic')} error={ipProblem} value={form.ip} onChange={(e) => set('ip', e.target.value.trim())} placeholder="10.77.70.20" autoComplete="off" autoCapitalize="off" spellCheck={false} data-autofocus={rejected ? true : undefined} />
             )}
             {isLan(form.network) && (
               <TextField
@@ -183,15 +192,19 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
                         {t(`Vergeben: ${lan.host} (dieses Gerät)`, `In use: ${lan.host} (this device)`)}
                         {lan.gateway && lan.gateway !== lan.host && t(`, ${lan.gateway} (Router)`, `, ${lan.gateway} (router)`)}
                       </span>
+                      <span className="mt-1 block">
+                        {t('oraOS prüft die Adresse beim Speichern und beim Start über die Oberfläche. Ausgeschaltete Geräte können unentdeckt bleiben.', 'oraOS checks the address when you save or start the container here. Devices that are switched off may go undetected.')}
+                      </span>
                     </>
                   )
                 }
-                error={errors.ip}
+                error={ipProblem}
                 value={form.ip}
                 onChange={(e) => set('ip', e.target.value.trim())}
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck={false}
+                data-autofocus={rejected ? true : undefined}
               />
             )}
           </div>

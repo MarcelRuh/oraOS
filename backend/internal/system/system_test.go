@@ -262,10 +262,42 @@ func TestUpdater(t *testing.T) {
 	if !st.Available || st.Latest != "0.2.0" || st.Notes == "" || st.CheckedAt == nil {
 		t.Fatalf("Status = %+v", st)
 	}
+	// Ein laufender Auftrag muss schon vor dem Download auffallen.
+	u.Busy = func(context.Context) string { return "Eine Sicherung läuft." }
+	if _, err := u.StartInstall(ctx, admin); status(err) != 409 || !strings.Contains(err.Error(), "Sicherung") {
+		t.Fatalf("Sicherung ignoriert: %v", err)
+	}
+	// Beginnt er erst während des Downloads, darf der Dienst auch nach
+	// erfolgreicher Signatur- und Prüfsummenkontrolle nicht neu starten.
+	u.Busy = func(context.Context) string {
+		if u.Status().State == UpdateDownloading {
+			return "Eine Sicherung läuft."
+		}
+		return ""
+	}
 	if _, err := u.StartInstall(ctx, admin); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
+	for u.Status().State != UpdateFailed {
+		if time.Now().After(deadline) {
+			t.Fatalf("Status = %+v", u.Status())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(u.Status().Message, "Sicherung") || strings.Contains(strings.Join(fs.Calls(), " "), "oraos-update.service") {
+		t.Fatalf("Auftrag während Download übersehen: %+v", u.Status())
+	}
+	for _, name := range []string{PendingDeb, "oraos_0.2.0_amd64.deb.part"} {
+		if _, err := os.Stat(filepath.Join(u.Dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("Datei übrig: %s (%v)", name, err)
+		}
+	}
+	u.Busy = nil
+	if _, err := u.StartInstall(ctx, admin); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
 	for u.Status().State != UpdateInstalling {
 		if time.Now().After(deadline) {
 			t.Fatalf("Status = %+v", u.Status())

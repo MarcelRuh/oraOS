@@ -22,6 +22,7 @@ ifupdown
 dhcpcd-base
 iproute2
 iputils-ping
+iputils-arping
 systemd-timesyncd
 util-linux
 udev

@@ -226,9 +226,22 @@ func overlaps() bool {
 	return false
 }
 
-func (s *Service) instances(ctx context.Context) ([]instance, error) {
+// Fremde Gäste im Projekt belegen ebenfalls Adressen. Nur eigene Gäste
+// dürfen in der Oberfläche erscheinen oder ein Aktionsziel werden.
+func (s *Service) projectInstances(ctx context.Context) ([]instance, error) {
 	var all []instance
 	if err := s.get(ctx, scoped("/instances?recursion=2"), &all); err != nil {
+		return nil, err
+	}
+	if all == nil {
+		return nil, errors.New("Incus hat keine Instanzliste geliefert")
+	}
+	return all, nil
+}
+
+func (s *Service) instances(ctx context.Context) ([]instance, error) {
+	all, err := s.projectInstances(ctx)
+	if err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(all, func(i instance) bool { return !i.owned() }), nil
@@ -294,20 +307,14 @@ func (q Request) validate(pools, bridges []string, others []instance) error {
 	if !slices.Contains(pools, q.Pool) || (q.Pool == "local" && q.Disk != 0) || (q.Pool != "local" && (q.Disk < 2 || q.Disk > 2048)) {
 		return svc.Bad("pool", "Der Speicher oder die Plattengröße ist ungültig.")
 	}
-	if q.Network == "nat" {
-		if q.IP != "" {
-			a, err := netip.ParseAddr(q.IP)
-			if err != nil || !subnet.Contains(a) || a.As4()[3] < 2 || a.As4()[3] > 254 {
-				return svc.Bad("ip", "Die Adresse muss zwischen 10.77.70.2 und 10.77.70.254 liegen.")
-			}
-		}
-	} else if strings.HasPrefix(q.Network, lanPrefix) {
+	if q.Network == "nat" || strings.HasPrefix(q.Network, lanPrefix) {
 		except := ""
 		if q.Action == "edit" {
 			except = q.Name
 		}
-		return hostLANs().validate(q.Network, q.IP, except, others)
-	} else if !slices.Contains(bridges, q.Network) || q.IP != "" {
+		return validateIP(q.Network, q.IP, except, others)
+	}
+	if !slices.Contains(bridges, q.Network) || q.IP != "" {
 		return svc.Bad("bridge", "Wähle eine vorhandene Brücke. Feste Adressen richtest du dort im Container ein.")
 	}
 	return nil

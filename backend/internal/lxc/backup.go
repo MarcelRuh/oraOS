@@ -334,6 +334,31 @@ func (s *Service) Run(ctx context.Context, location func(context.Context) *time.
 	}
 }
 
+// Für den Tageslauf zählt eine Metadatei allein nicht als Sicherung.
+// Beschädigte Einträge bleiben über die Liste löschbar. Die vollständige
+// Prüfsumme wird wie bisher vor einem Import geprüft.
+func (s *Service) scheduledHistory() ([]manifest, error) {
+	history, err := s.history()
+	if err != nil {
+		return nil, err
+	}
+	valid := make([]manifest, 0, len(history))
+	for _, m := range history {
+		if !m.Auto {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(s.dir, m.ID, "backup.tar.gz"))
+		if err != nil || !info.Mode().IsRegular() || info.Size() != m.Size {
+			if s.log != nil {
+				s.log.Warn("Unvollständige automatische LXC-Sicherung", "id", m.ID, "error", err)
+			}
+			continue
+		}
+		valid = append(valid, m)
+	}
+	return valid, nil
+}
+
 // history ist nach Erstellungszeit absteigend sortiert. Sicherungen
 // früherer gleichnamiger Gäste und manuelle Exporte immer behalten.
 func retention(history []manifest, x instance, now time.Time) ([]string, bool) {
@@ -367,14 +392,19 @@ func (s *Service) scheduled(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// Der Dienst hält die Aktionssperre. Jeder Gast wird genau einmal
+	// verarbeitet, deshalb genügt eine gemeinsame Bestandsaufnahme.
+	var history []manifest
 	var problems []error
 	for _, x := range all {
 		if !x.view().Daily {
 			continue
 		}
-		history, err := s.history()
-		if err != nil {
-			return err
+		if history == nil {
+			history, err = s.scheduledHistory()
+			if err != nil {
+				return err
+			}
 		}
 		old, due := retention(history, x, now)
 		if !due {

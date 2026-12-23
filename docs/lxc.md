@@ -60,6 +60,27 @@ die aktuellen Werte einblenden.
   zwei Regeln für den Standard-Uplink. Nach einem Wechsel des Uplinks
   kannst du sie mit `sudo systemctl restart oraos-lxc-forward.service` erneuern.
 
+### So prüft oraOS die IP-Adresse
+
+Beim Anlegen und Bearbeiten von Containern berücksichtigt oraOS feste IPs
+im Incus-Projekt auch bei gestoppten Containern. Bei laufenden Containern
+zählen außerdem die gemeldeten Adressen aller Netzwerkkarten. Beim Start,
+Neustart und Zurücksetzen über die Oberfläche prüft oraOS die gespeicherte
+Adresse erneut. Den automatischen Start beim Hochfahren übernimmt Incus.
+Die zusätzliche Prüfung durch oraOS läuft dabei nicht.
+
+- Im privaten Netz prüft oraOS zusätzlich die DHCP-Reservierungen und
+  laufenden Zuteilungen von Incus. Eine Adresse kann nach dem Stoppen bis
+  zum Ablauf der Zuteilung für die bisherige MAC-Adresse reserviert bleiben.
+- Im Heimnetz sendet oraOS auf der gewählten Karte ARP-Anfragen für genau
+  die gewählte IP. Antwortet ein anderes Gerät oder schlägt die Prüfung
+  fehl, bricht oraOS den Vorgang ab. Geräte, die gerade ausgeschaltet
+  sind oder nicht antworten, lassen sich so nicht erkennen. Prüfe deshalb
+  auch die Reservierungen und den DHCP-Bereich deines Routers.
+
+Für Adressen, die du selbst im Gast oder per LAN-Brücke im Router
+einrichtest, verwaltest du die Vergabe dort.
+
 ### Beispiel für eine feste IP im Heimnetz
 
 1. Erstelle einen Container oder stoppe einen vorhandenen und öffne
@@ -93,7 +114,9 @@ Daten externer Dienste sind nicht enthalten.
 
 - Mit täglicher Sicherung prüft oraOS zwischen 03 und 04 Uhr Ortszeit
   alle zehn Minuten, ob für den Tag noch eine Sicherung fehlt. Sieben
-  erfolgreiche automatische Stände bleiben je Container erhalten.
+  automatische Stände bleiben je Container erhalten. Fehlende Archive
+  und Dateien mit abweichender Größe zählen dabei weder als heutige
+  Sicherung noch zu den sieben Ständen.
   Manuelle Sicherungen löschst du selbst. Bei einem Fehler erhältst du
   einmal pro Nacht eine Meldung.
 - Die Archive liegen unverschlüsselt unter `/var/lib/oraos-lxc/backups`

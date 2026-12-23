@@ -21,8 +21,8 @@ export function SharesPage() {
   return (
     <>
       <PageHeader
-        title={t('Netzlaufwerke', 'Network drives')}
-        subtitle={t('Ordner, die im Heimnetz auf Windows, Mac, Linux und Handy erscheinen.', 'Folders that appear on Windows, Mac, Linux and phones in your home network.')}
+        title={t('Freigaben', 'Shares')}
+        subtitle={t('Ordner, die im Heimnetz als Netzlaufwerk auf Windows, Mac, Linux und Handy erscheinen.', 'Folders that appear as network drives on Windows, Mac, Linux and phones in your home network.')}
         actions={
           isAdmin && (
             <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>

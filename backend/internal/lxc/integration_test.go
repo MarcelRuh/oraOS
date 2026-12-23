@@ -5,12 +5,14 @@ package lxc
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"oraos/internal/plans"
+	"oraos/internal/svc"
 	"oraos/internal/sysexec"
 )
 
@@ -64,9 +66,36 @@ func TestGuest(t *testing.T) {
 		q.Disk = 3
 	}
 	q.Daily = os.Getenv("DAILY") == "yes"
+	conflict := func(other Request) {
+		t.Helper()
+		_, err := s.Action(ctx, a, other)
+		var e *svc.Error
+		if !errors.As(err, &e) || e.Status != 409 || e.Code != "ip" {
+			t.Fatalf("Adresskonflikt für %s übersehen: %v", other.IP, err)
+		}
+		t.Log("Konflikt erkannt", other.Action, other.IP)
+	}
+	if taken := os.Getenv("LAN_TAKEN"); taken != "" && strings.HasPrefix(q.Network, lanPrefix) {
+		other := q
+		other.Name, other.IP = "konflikt", taken
+		conflict(other)
+	}
 	act(q)
+	if taken := os.Getenv("LAN_TAKEN"); taken != "" && strings.HasPrefix(q.Network, lanPrefix) {
+		edit := q
+		edit.Action, edit.IP = "edit", taken
+		conflict(edit)
+	}
+	if q.IP != "" {
+		other := q
+		other.Name = "konflikt"
+		conflict(other)
+	}
 	run := func(action, target string) { act(Request{Action: action, Name: name, Target: target}) }
 	run("start", "")
+	if os.Getenv("RESTART") == "yes" {
+		run("restart", "")
+	}
 	for deadline := time.Now().Add(95 * time.Second); ; {
 		list, err := s.List(ctx)
 		if err != nil {
@@ -85,6 +114,23 @@ func TestGuest(t *testing.T) {
 			t.Fatal("Keine IP", list.Containers)
 		}
 		time.Sleep(3 * time.Second)
+	}
+	if q.Network == "nat" {
+		all, err := s.instances(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range all {
+			if x.Name != name {
+				continue
+			}
+			addr := x.view().Address
+			expectIPError(t, s.checkUse(ctx, "nat", addr, instance{}), 409, "ip")
+			if err := s.checkUse(ctx, "nat", addr, x); err != nil {
+				t.Fatal("Eigene Reservierung gesperrt", err)
+			}
+			t.Log("Private Adresse nur für den Besitzer verfügbar", addr)
+		}
 	}
 	tty, err := s.Console(ctx, name)
 	if err != nil {
@@ -174,20 +220,24 @@ func TestGuest(t *testing.T) {
 	run("stop", "")
 	q.Action = "edit"
 	q.Memory = 384
-	if !strings.HasPrefix(q.Network, lanPrefix) {
-		q.IP = ""
-	}
 	act(q)
+	if q.Network == "nat" && q.IP != "" {
+		// Nach dem Stoppen kann der DHCP-Server die zuvor ausgelieferte
+		// Adresse weiter für die MAC des Originals reservieren. Für den
+		// Rollback-Test eine noch nie ausgelieferte Adresse nehmen.
+		q.IP = "10.77.70.77"
+		act(q)
+	}
 	run("snapshot", "erstes")
 	run("rollback", "erstes")
 	run("clone", "kopie")
-	if strings.HasPrefix(q.Network, lanPrefix) {
+	if q.IP != "" {
 		var clone instance
 		if err := s.get(ctx, scoped("/instances/kopie"), &clone); err != nil {
 			t.Fatal(err)
 		}
 		if c := clone.view(); c.Network != "nat" || c.IP != "" {
-			t.Fatalf("Klon mit fremder LAN-IP: %+v", c)
+			t.Fatalf("Klon mit fremder IP: %+v", c)
 		}
 		act(Request{Action: "start", Name: "kopie"})
 		act(Request{Action: "force", Name: "kopie"})

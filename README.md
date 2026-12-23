@@ -4,36 +4,23 @@
 Debian 13 „Trixie“ (amd64) mit OpenZFS, Docker-App-Store und einer
 Weboberfläche, die ohne Fachwissen bedienbar ist.
 
-> **Status: Testversion 0.60.** Bitte noch nicht für wichtige Daten ohne Sicherung verwenden –
-> Fehler gern als [Issue](https://github.com/MarcelRuh/oraOS/issues) melden.
+> **oraOS ist eine Testversion.** Bewahre von wichtigen Daten immer eine
+> unabhängige Sicherung auf. Fehler kannst du als [Issue](https://github.com/MarcelRuh/oraOS/issues) melden.
 
 ## Was oraOS kann
 
+### Einrichtung und Bedienung
+
 - **Einrichtung in wenigen Minuten** – im Browser unter `https://oraos.local`:
   Einrichtungs-Code eingeben, Konto anlegen, Platten auswählen, fertig.
-- **Speicher in Alltagssprache** – „Spiegeln“, „Eine Platte darf ausfallen“,
-  „Zwei Platten dürfen ausfallen“, „Paare“. Der Assistent zeigt die Zuordnung
-  der Platten, den nutzbaren Platz und die SMART-Werte vor dem Anlegen.
-  Beim Plattentausch führt er durch die Auswahl der Ersatzplatte. Während
-  einer Prüfung oder Wiederherstellung siehst du den Fortschritt und bei
-  ausreichenden Messwerten die Geschwindigkeit und die geschätzte Restzeit.
-  Schnappschüsse lassen sich nach Zeitplan anlegen.
-- **Daten-Sicherheit zuerst** – die Systemplatte ist gesperrt, jede
-  zerstörerische Aktion zeigt vorher genau, was passiert, und muss durch
-  Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
-- **Freigaben & Benutzer** – Netzlaufwerke für Windows, macOS und Linux
-  (Samba), Time Machine, eigene Konten mit Rechten.
-- **App-Store** – unter **Alle** findest du alle 335 Apps, unter **ora**
-  den Musikserver **ora-music**. Weitere Apps sind z. B. Jellyfin, Plex,
-  Nextcloud, Immich, Vaultwarden, Home Assistant, AdGuard Home, Paperless-ngx,
-  Syncthing, die *arr-Familie, qBittorrent, Gitea, Uptime Kuma, Stirling-PDF,
-  Nginx Proxy Manager, frp (Server und Client), Outline, Penpot, Vikunja und
-  viele mehr. Unter **Start → App-Verbrauch** siehst du als Verwalter die
-  CPU-Last und den RAM-Verbrauch insgesamt und je App mit Symbol und Namen.
-  Mehrere Container derselben App werden zusammengezählt.
+- **Schreibtisch** – mit Dock,
+  Fenstern, Startmenü (`Strg+K`), Mitteilungen und Kontrollzentrum direkt im
+  Browser. Helles und dunkles Design, mehrere Hintergründe und große
+  Kacheln stehen am PC und am Handy zur Verfügung.
 - **Home anpassen** – Karten pro Konto ausblenden, über die volle Breite
   oder in einer der beiden Spalten anzeigen und dort sortieren. Als Verwalter
   kannst du den VM- und den LXC-Verbrauch einblenden.
+- **Energieprofil für Home** – Sparsam, Ausgeglichen oder Echtzeit im eigenen Profil wählen.
 - **Schnellsuche** – Öffne auf dem Handy **Mehr** und suche nach einem
   Programm oder einer Einstellung. Bei einem Treffer wie „Updates“ kannst
   du direkt zum passenden Reiter springen. Du siehst nur Ziele, die für
@@ -44,32 +31,11 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Home-Bildschirm hinzufügen**. Der Server muss erreichbar bleiben. Bei
   einem Netzausfall kannst du die Seite erneut laden. Der Service Worker
   speichert keine Dateien oder Kontodaten.
-- **[Dateien und virtuelle Maschinen](docs/vm-files.md)** – Freigabelinks mit
-  Ablaufdatum und Passwort, Vorschauen, Dateiversionen, VM-Klone und die
-  Durchreichung geeigneter USB-Geräte und Grafikkarten.
-- **[Linux-Container (LXC)](docs/lxc.md)** – Vorlagen, Terminal, Netzwerk, ZFS, Klone und tägliche Sicherungen neben deinen VMs.
-- **[Docker, App-Überwachung und VM-Sicherungen](docs/docker-live.md)** – Container verwalten, Ressourcen begrenzen und laufende VMs sichern.
-- **[Ordnersicherung und Serverumzug](docs/ordner-umzug.md)** – Eigene Ordner täglich sichern, Archive getrennt wiederherstellen und den Umzug Schritt für Schritt prüfen.
-- **Speicher → Analyse** zeigt große Ordner, Dateien und Duplikate. In **Dateien** gibt es Reiter, zwei Ansichten und fortsetzbare Uploads.
-- **Energieprofil für Home** – Sparsam, Ausgeglichen oder Echtzeit im eigenen Profil wählen.
-- **Dateien sortieren** – Über **Ansicht und Sortierung** wechselst du
-  zwischen Liste und Symbolen und sortierst nach Name, Änderungsdatum oder
-  Größe. Ordner stehen immer oben. Die Auswahl bleibt im Browser gespeichert.
-- **Aufgabenmanager** – als Verwalter nach Apps, VMs, LXC-Containern und
-  Prozessen suchen und sie nach Verbrauch sortieren. Oben siehst du die
-  Auslastung des Geräts und die aktuellen Netzwerkraten. In den Listen
-  entsprechen 100 % CPU einem Kern. Datenmengen für Datenträger und
-  Netzwerk sind Zählerstände. Fehlende Werte erscheinen als Strich.
-  Im Verlauf siehst du die Messwerte für einen Tag, eine Woche oder 30 Tage.
-- **[Energie und Diagnose](docs/energie-diagnose.md)** – Abschaltzeit, lokale
-  USV über NUT, Wake-on-LAN, Ruhezustand für Datenplatten, Diagnosebericht und
-  geführter Start ausgefallener Dienste.
-- **[Sicherungen schützen](docs/backup-protection.md)** – Ordner-, App- und VM-Sicherungen
-  und die Systemeinstellungen lassen sich verschlüsseln.
-- **[Externe Speicher](#externe-sicherungsziele-und-update-schutz)** – USB, SMB, NFS und WebDAV als
-  Sicherungsziele für Ordner, Apps und VMs einrichten.
-- **[Eigene Domains und HTTPS](#eigene-domains-und-https)** – Apps über einen
-  gemeinsamen HTTPS-Port mit eigenen Zertifikaten oder Let's Encrypt aufrufen.
+
+### Zugriff und Konten
+
+- **Alles lokal** – keine Telemetrie, keine Cloud-Pflicht, keine Schriften
+  oder Skripte von fremden Servern.
 - **Passkeys** – Melde dich auf der Weboberfläche mit deinem Gerät an.
   Unter **Mein Konto** kannst du bis zu zehn Passkeys verwalten. Verwende
   dafür denselben Hostnamen und Port über HTTPS mit einem vertrauenswürdigen
@@ -77,22 +43,75 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Bei einer IP-Adresse bleibt die Passwortanmeldung verfügbar. Ein neues
   Passwort oder eine Wiederherstellung der Einstellungen entfernt alle
   betroffenen Passkeys. Die Anmeldung an Samba nutzt weiter das Passwort.
-- **Terminal** – mit einem Linux-Konto am Server im Browser anmelden.
+- **Freigaben & Benutzer** – Netzlaufwerke für Windows, macOS und Linux
+  (Samba), Time Machine, eigene Konten mit Rechten.
+- **[Eigene Domains und HTTPS](#eigene-domains-und-https)** – Apps über einen
+  gemeinsamen HTTPS-Port mit eigenen Zertifikaten oder Let's Encrypt aufrufen.
+
+### Speicher und Dateien
+
+- **Speicher in Alltagssprache** – „Spiegeln“, „Eine Platte darf ausfallen“,
+  „Zwei Platten dürfen ausfallen“, „Paare“. Der Assistent zeigt die Zuordnung
+  der Platten, den nutzbaren Platz und die SMART-Werte vor dem Anlegen.
+  Beim Plattentausch führt er durch die Auswahl der Ersatzplatte. Während
+  einer Prüfung oder Wiederherstellung siehst du den Fortschritt und bei
+  ausreichenden Messwerten die Geschwindigkeit und die geschätzte Restzeit.
+  Schnappschüsse lassen sich nach Zeitplan anlegen.
+- **Schutz der Systemplatte** – die Systemplatte ist gesperrt, jede
+  zerstörerische Aktion zeigt vorher genau, was passiert, und muss durch
+  Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
+- **Speicher → Analyse** zeigt große Ordner, Dateien und Duplikate. In **Dateien** gibt es Reiter, zwei Ansichten und fortsetzbare Uploads.
+- **Dateien sortieren** – Über **Ansicht und Sortierung** wechselst du
+  zwischen Liste und Symbolen und sortierst nach Name, Änderungsdatum oder
+  Größe. Ordner stehen immer oben. Die Auswahl bleibt im Browser gespeichert.
+- **[Dateien und virtuelle Maschinen](docs/vm-files.md)** – Freigabelinks mit
+  Ablaufdatum und Passwort, Vorschauen, Dateiversionen, VM-Klone und die
+  Durchreichung geeigneter USB-Geräte und Grafikkarten.
+
+### Apps und Virtualisierung
+
+- **App-Store** – unter **Alle** findest du alle 335 Apps, unter **ora**
+  den Musikserver **ora-music**. Weitere Apps sind z. B. Jellyfin, Plex,
+  Nextcloud, Immich, Vaultwarden, Home Assistant, AdGuard Home, Paperless-ngx,
+  Syncthing, die *arr-Familie, qBittorrent, Gitea, Uptime Kuma, Stirling-PDF,
+  Nginx Proxy Manager, frp (Server und Client), Outline, Penpot, Vikunja und
+  viele mehr. Unter **Start → App-Verbrauch** siehst du als Verwalter die
+  CPU-Last und den RAM-Verbrauch insgesamt und je App mit Symbol und Namen.
+  Mehrere Container derselben App werden zusammengezählt.
 - **Virtuelle Maschinen** – x86-64-Gäste von einer ISO installieren und
   im Browser bedienen. QEMU nutzt KVM, wenn es verfügbar ist.
+- **[Linux-Container (LXC)](docs/lxc.md)** – Vorlagen, Terminal, feste IPs mit Adressprüfung, ZFS, Klone und tägliche Sicherungen neben deinen VMs.
+- **[Docker, App-Überwachung und VM-Sicherungen](docs/docker-live.md)** – Container verwalten, Ressourcen begrenzen und laufende VMs sichern.
+
+### Sicherung und Wiederherstellung
+
+- **[Ordnersicherung und Serverumzug](docs/ordner-umzug.md)** – Eigene Ordner täglich sichern, Archive getrennt wiederherstellen und den Umzug Schritt für Schritt prüfen.
+- **[Externe Speicher](#externe-sicherungsziele-und-update-schutz)** – USB, SMB, NFS und WebDAV als
+  Sicherungsziele für Ordner, Apps und VMs einrichten.
+- **[Sicherungen schützen](docs/backup-protection.md)** – Ordner-, App- und VM-Sicherungen
+  und die Systemeinstellungen lassen sich verschlüsseln.
+
+### Überwachung und Systempflege
+
+- **System** – Gerät, Netzwerk, Updates, Energie, Diagnose, Protokoll und Über.
+  Auf Englisch findest du die Energieeinstellungen unter **Energy**.
+- **Aufgabenmanager** – als Verwalter nach Apps, VMs, LXC-Containern und
+  Prozessen suchen und sie nach Verbrauch sortieren. Oben siehst du die
+  Auslastung des Geräts und die aktuellen Netzwerkraten. In den Listen
+  entsprechen 100 % CPU einem Kern. Datenmengen für Datenträger und
+  Netzwerk sind Zählerstände. Fehlende Werte erscheinen als Strich.
+  Im Verlauf siehst du die Messwerte für einen Tag, eine Woche oder 30 Tage.
 - **Benachrichtigungen** – E-Mail, ntfy oder Telegram, z. B. wenn eine Platte
   ausfällt oder der Speicher voll wird.
+- **[Energie und Diagnose](docs/energie-diagnose.md)** – Abschaltzeit, lokale
+  USV über NUT, Wake-on-LAN, Ruhezustand für Datenplatten, Diagnosebericht und
+  geführter Start ausgefallener Dienste.
+- **Terminal** – mit einem Linux-Konto am Server im Browser anmelden.
 - **Updates & Sicherung** – oraOS-Updates per Knopf (mit Signatur und Prüfsumme),
   Debian-Sicherheitsupdates automatisch, Sicherung der Einstellungen zum
-  Herunterladen. Apps laufen auf `latest` bzw. dem Tag des Herstellers;
+  Herunterladen. Apps laufen auf `latest` bzw. dem Tag des Herstellers.
   oraOS prüft täglich, ob es eine neue Version gibt, und aktualisiert per
   Knopf oder auf Wunsch automatisch.
-- **Fühlt sich an wie ein eigenes System** – Schreibtisch mit Dock,
-  Fenstern, Startmenü (`Strg+K`), Mitteilungen und Kontrollzentrum direkt im
-  Browser; hell/dunkel, mehrere Hintergründe, große Kacheln, am PC wie am
-  Handy bedienbar.
-- **Alles lokal** – keine Telemetrie, keine Cloud-Pflicht, keine Schriften
-  oder Skripte von fremden Servern.
 
 Wie das alles gebaut ist, steht in [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -109,7 +128,7 @@ Eingabe trennt oraOS die Verbindung auch bei laufender Ausgabe.
 
 ## Eine virtuelle Maschine einrichten
 
-1. Öffne als Verwalter **Virtuelle Maschinen → Neue VM**. Wähle Debian 13
+1. Öffne als Verwalter **Virtualisierung → Virtuelle Maschinen → Neue VM**. Wähle Debian 13
    (Netinst für amd64) oder Windows 11 (x64, Deutsch oder Englisch). oraOS
    lädt die ISO beim Erstellen und prüft sie mit der SHA-256-Prüfsumme des
    Anbieters. Die Installation führst du anschließend in der VM aus.
@@ -255,6 +274,18 @@ der Images. Fehlen die Images lokal, müssen sie noch in der Registry
 verfügbar sein. Automatische Updates der wiederhergestellten
 App bleiben aus, bis du sie wieder einschaltest.
 
+### Belegte Ports nach einer Deinstallation
+
+oraOS prüft beim Entfernen einer App, ob noch Container des Docker-Projekts
+vorhanden sind. Ist das Projekt entfernt, kann eine andere App seine Ports
+nutzen. Bei lediglich gestoppten Apps bleiben die Ports reserviert.
+
+Wenn der lokale DNS-Dienst des Hosts oder die private LXC-Brücke Port 53
+belegt, kann AdGuard Home die einzelne private IPv4-Adresse des Hosts für
+DNS nutzen. Halte diese Adresse stabil. Bei mehreren privaten Host-Adressen
+oder einem Dienst, der bereits im LAN auf Port 53 lauscht, bleibt der Port
+gesperrt.
+
 ## Eigene Domains und HTTPS
 
 Unter **System → Netzwerk → Domains & Zertifikate** verbindest du eine Domain mit
@@ -360,8 +391,11 @@ Maschine mit durchgereichten Festplatten** installieren.
 3. Konto anlegen, dann unter **Speicher** die Datenplatten einrichten,
    unter **Freigaben** Netzlaufwerke anlegen und unter **Apps** loslegen.
 
-**Aktualisieren:** in der Oberfläche unter *System → Updates* (oder das
-Installationsskript erneut ausführen).
+**Aktualisieren** kannst du oraOS unter *System → Updates* oder über das
+Installationsskript. Warte, bis Sicherungen und Wiederherstellungen
+abgeschlossen sind. Die Oberfläche blockiert Installation, Neustart und
+Ausschalten, wenn oraOS noch solche Aufträge erkennt.
+
 **Entfernen:** `sudo apt remove oraos` (bzw. `purge` inkl. `/etc/default/orad`).
 Speicherpools und `/var/lib/oraos` bleiben erhalten.
 

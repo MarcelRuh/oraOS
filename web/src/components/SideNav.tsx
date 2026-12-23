@@ -1,31 +1,49 @@
 // Zweispaltige App-Ansicht wie bei Dateien und App-Store: Seitenleiste links
 // (auf kleinen Bildschirmen als ausklappbare Schublade), Inhalt rechts.
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useT } from '../lib/prefs'
 import { Link } from '../lib/router'
 import { Icon, type IconName } from './icons'
 import { cx } from './ui'
 
 // side(close) liefert die Seitenleiste; close ist nur in der Schublade gesetzt.
 export function SplitLayout({ side, drawer, onDrawerClose, children, compact }: { compact?: boolean; side: (close?: () => void) => ReactNode; drawer: boolean; onDrawerClose: () => void; children: ReactNode }) {
+  const t = useT()
+  const box = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onDrawerClose)
   useEffect(() => {
     closeRef.current = onDrawerClose
   })
   useEffect(() => {
     if (!drawer) return
+    // Wie ein Dialog: Fokus hinein, Tab bleibt darin, danach zurück zum Menüknopf.
+    const opener = document.activeElement
+    const items = () => [...(box.current?.querySelectorAll<HTMLElement>('aside a[href], aside button:enabled') ?? [])]
+    const first = items()
+    ;(first.find((el) => el.ariaCurrent === 'page') ?? first[0])?.focus()
     const on = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeRef.current()
+      if (e.key !== 'Tab' || !box.current?.contains(document.activeElement)) return
+      const all = items()
+      const edge = e.shiftKey ? all[0] : all.at(-1)
+      if (document.activeElement !== edge) return
+      e.preventDefault()
+      ;(e.shiftKey ? all.at(-1) : all[0])?.focus()
     }
     window.addEventListener('keydown', on)
-    return () => window.removeEventListener('keydown', on)
+    return () => {
+      window.removeEventListener('keydown', on)
+      const lost = !document.activeElement || document.activeElement === document.body
+      if (lost && opener instanceof HTMLElement) opener.focus({ preventScroll: true })
+    }
   }, [drawer])
 
   return (
     <div className="relative flex min-h-0 flex-1">
       {!compact && <aside className="hidden w-60 shrink-0 border-r border-stone-200/80 bg-white/55 lg:block dark:border-ora-purple/15 dark:bg-black/25">{side()}</aside>}
       {drawer && (
-        <div className={cx('absolute inset-0 z-30 flex', !compact && 'lg:hidden')}>
-          <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 animate-fade-in bg-black/40 backdrop-blur-[2px]" onClick={onDrawerClose} />
+        <div ref={box} role="dialog" aria-modal="true" aria-label={t('Bereiche', 'Sections')} className={cx('absolute inset-0 z-30 flex', !compact && 'lg:hidden')}>
+          <button type="button" tabIndex={-1} aria-label={t('Schließen', 'Close')} className="absolute inset-0 animate-fade-in bg-black/40 backdrop-blur-[2px]" onClick={onDrawerClose} />
           <aside className="relative w-72 max-w-[85%] animate-fade-in border-r border-stone-200 bg-stone-50 shadow-2xl dark:border-ora-purple/25 dark:bg-[#0f0c1c]">{side(onDrawerClose)}</aside>
         </div>
       )}

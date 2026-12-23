@@ -277,7 +277,7 @@ function StoreSidebar({
     <nav aria-label={t('App-Store', 'App store')} className="scroll-thin flex h-full flex-col gap-5 overflow-y-auto px-3 pt-4 pb-6">
       <div className="flex min-h-10 items-center justify-between gap-2 pl-2">
         <h2 className="font-display text-base font-bold tracking-wider">{t('App-Store', 'App Store')}</h2>
-        {onNav && <IconButton icon="x" label={t('Schließen', 'Close')} autoFocus onClick={onNav} />}
+        {onNav && <IconButton icon="x" label={t('Schließen', 'Close')} onClick={onNav} />}
       </div>
 
       <ul className="space-y-0.5">

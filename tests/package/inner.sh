@@ -24,9 +24,10 @@ ORAOS_BASE_URL=file:///tmp/oraos ORAOS_NO_ZFS=1 bash install.sh
 
 step "Paket und Abhängigkeiten"
 dpkg-query -W -f='${Status}\n' oraos | grep -q 'install ok installed' || fail "oraos nicht installiert"
-for p in qemu-system-x86 ovmf swtpm incus-base uidmap dnsmasq-base nftables apparmor login cifs-utils nfs-common rclone hdparm ethtool fuse3 samba avahi-daemon smartmontools unattended-upgrades docker.io docker-cli docker-compose libnss-mdns; do
+for p in qemu-system-x86 ovmf swtpm iputils-arping incus-base uidmap dnsmasq-base nftables apparmor login cifs-utils nfs-common rclone hdparm ethtool fuse3 samba avahi-daemon smartmontools unattended-upgrades docker.io docker-cli docker-compose libnss-mdns; do
 	dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q 'install ok installed' || fail "$p fehlt"
 done
+[[ -x /usr/bin/arping && -x /usr/bin/systemd-run ]] || fail "LXC-IP-Prüfung fehlt"
 test -x /usr/sbin/hdparm || fail "hdparm fehlt"
 test -x /usr/sbin/ethtool || fail "ethtool fehlt"
 test -s /usr/share/doc/oraos/energie-diagnose.md || fail "Energieanleitung fehlt"

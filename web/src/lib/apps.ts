@@ -17,6 +17,8 @@ export type SystemApp = {
   bleed?: boolean
 }
 
+// Reihenfolge im Standard-Dock und im Startmenü: Daten, Programme, Verwaltung.
+// Ein selbst angepasstes Dock behält seine eigene Reihenfolge (lib/dock.ts).
 export const systemApps: SystemApp[] = [
   {
     path: '/storage',
@@ -24,7 +26,7 @@ export const systemApps: SystemApp[] = [
     de: 'Speicher',
     en: 'Storage',
     descDe: 'Speicherbereiche, Ordner und Sicherungspunkte',
-    descEn: 'Storage pools, folders and snapshots',
+    descEn: 'Storage pools, folders and restore points',
     tile: 'teal',
     adminOnly: true,
   },
@@ -60,6 +62,16 @@ export const systemApps: SystemApp[] = [
     adminOnly: false,
   },
   {
+    path: '/backup',
+    icon: 'backup',
+    de: 'Sicherung',
+    en: 'Backup',
+    descDe: 'Apps, VMs, Ordner und Einstellungen sichern',
+    descEn: 'Back up apps, VMs, folders and settings',
+    tile: 'green',
+    adminOnly: true,
+  },
+  {
     path: '/apps',
     icon: 'apps',
     de: 'Apps',
@@ -71,16 +83,6 @@ export const systemApps: SystemApp[] = [
     bleed: true,
   },
   {
-    path: '/tasks',
-    icon: 'cpu',
-    de: 'Aufgabenmanager',
-    en: 'Task manager',
-    descDe: 'Verbrauch von Apps, VMs, LXC-Containern und Prozessen',
-    descEn: 'Resource usage by apps, VMs, LXC containers and processes',
-    tile: 'teal',
-    adminOnly: true,
-  },
-  {
     path: '/vms',
     icon: 'vm',
     de: 'Virtualisierung',
@@ -88,6 +90,16 @@ export const systemApps: SystemApp[] = [
     descDe: 'VMs und LXC-Container starten und bedienen',
     descEn: 'Run and control VMs and LXC containers',
     tile: 'graphite',
+    adminOnly: true,
+  },
+  {
+    path: '/tasks',
+    icon: 'cpu',
+    de: 'Aufgabenmanager',
+    en: 'Task manager',
+    descDe: 'Verbrauch von Apps, VMs, LXC-Containern und Prozessen',
+    descEn: 'Resource usage by apps, VMs, LXC containers and processes',
+    tile: 'teal',
     adminOnly: true,
   },
   {
@@ -116,19 +128,9 @@ export const systemApps: SystemApp[] = [
     icon: 'bell',
     de: 'Benachrichtigungen',
     en: 'Notifications',
-    descDe: 'Hinweise per E-Mail und Verlauf',
-    descEn: 'E-mail alerts and history',
+    descDe: 'Meldungen per E-Mail, ntfy oder Telegram',
+    descEn: 'Alerts by e-mail, ntfy or Telegram',
     tile: 'rose',
-    adminOnly: true,
-  },
-  {
-    path: '/backup',
-    icon: 'backup',
-    de: 'Sicherung',
-    en: 'Backup',
-    descDe: 'Apps, VMs und Einstellungen sichern',
-    descEn: 'Back up apps, VMs and settings',
-    tile: 'green',
     adminOnly: true,
   },
   {
@@ -136,8 +138,8 @@ export const systemApps: SystemApp[] = [
     icon: 'settings',
     de: 'System',
     en: 'System',
-    descDe: 'Name, Updates, Protokoll, Neustart',
-    descEn: 'Name, updates, log, restart',
+    descDe: 'Netzwerk, Updates, Energie, Neustart',
+    descEn: 'Network, updates, energy, restart',
     tile: 'stone',
     adminOnly: true,
   },
@@ -146,8 +148,8 @@ export const systemApps: SystemApp[] = [
     icon: 'key',
     de: 'Mein Konto',
     en: 'My account',
-    descDe: 'Passwort und Anmeldungen',
-    descEn: 'Password and sign-ins',
+    descDe: 'Passwort, Passkeys und Darstellung',
+    descEn: 'Password, passkeys and appearance',
     tile: 'fuchsia',
     adminOnly: false,
   },

@@ -86,6 +86,7 @@ export function LxcPanel({ lxc, onTerminal }: { lxc: Lxc; onTerminal: (name: str
             <ul className="list-disc space-y-1.5 pl-5 text-stone-600 dark:text-stone-400">
               <li>{t('Container teilen sich den Linux-Kern mit diesem Gerät. Für fremde oder unsichere Software ist eine VM besser abgeschottet.', 'Containers share the Linux kernel with this device. A VM isolates unknown or unsafe software better.')}</li>
               <li>{t('Bearbeiten, Klonen, Snapshots und Vorlagen gehen nur, wenn der Container aus ist. Sichern geht immer.', 'Editing, cloning, snapshots and templates only work while the container is off. Backups always work.')}</li>
+              <li>{t('Beim Speichern und beim Start über die Oberfläche prüft oraOS feste IPs auch bei gestoppten Containern. Im Heimnetz fragt es zusätzlich die gewünschte Adresse ab. Geräte, die nicht antworten, können unentdeckt bleiben. Nimm eine freie Adresse außerhalb des DHCP-Bereichs deines Routers.', 'When you save or start a container here, oraOS checks for fixed IPs even on stopped containers. It also checks the requested address on the home network. Devices that do not respond may go undetected. Choose an unused address outside your router’s DHCP range.')}</li>
               <li>{t('Sicherungen liegen unverschlüsselt auf der Systemplatte dieses Geräts. Sie schützen nicht, wenn diese Platte ausfällt.', 'Backups are stored unencrypted on this device’s system disk. They do not protect you if that disk fails.')}</li>
             </ul>
           </Details>
@@ -151,14 +152,22 @@ export function LxcStatus({ lxc }: { lxc: Lxc }) {
   )
 }
 
-function Failure({ lxc }: { lxc: Lxc }) {
+// Liegt es an der festen Adresse, führt onEdit direkt zu ihrem Feld.
+function Failure({ lxc, onEdit }: { lxc: Lxc; onEdit?: () => void }) {
   const { t } = usePrefs()
   return (
     <Alert tone="crit" title={t('Das hat nicht geklappt', 'That did not work')}>
       <p>{lxc.failure?.text}</p>
-      <Button size="sm" variant="ghost" className="mt-2" onClick={lxc.dismiss}>
-        {t('Ausblenden', 'Dismiss')}
-      </Button>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {onEdit && lxc.failure?.code === 'ip' && (
+          <Button size="sm" onClick={onEdit}>
+            {t('Adresse ändern', 'Change address')}
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={lxc.dismiss}>
+          {t('Ausblenden', 'Dismiss')}
+        </Button>
+      </div>
     </Alert>
   )
 }
@@ -213,7 +222,7 @@ function LxcCard({ ct, list, lxc, onTerminal }: { ct: Container; list: LxcList; 
         <div className="flex-1 space-y-4">
           <KV items={items} />
           {ct.running && <Usage ct={ct} />}
-          {lxc.failure?.owner === ct.name && dialog === null && <Failure lxc={lxc} />}
+          {lxc.failure?.owner === ct.name && dialog === null && <Failure lxc={lxc} onEdit={off && !locked ? () => setDialog('edit') : undefined} />}
         </div>
         <div role="group" aria-label={t(`Aktionen für ${ct.name}`, `Actions for ${ct.name}`)} className="mt-5 flex flex-wrap gap-2">
           {off ? (

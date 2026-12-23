@@ -343,35 +343,61 @@ export function Details({ summary, children }: { summary: string; children: Reac
 
 export function CopyText({ text, mono = true }: { text: string; mono?: boolean }) {
   const t = useT()
-  const [done, setDone] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  const [state, setState] = useState<'' | 'done' | 'failed'>('')
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text)
-      setDone(true)
-      window.setTimeout(() => setDone(false), 1500)
+      setState('done')
     } catch {
-      // ohne HTTPS evtl. nicht erlaubt – Text bleibt markierbar
+      // Ohne HTTPS evtl. nicht erlaubt: Text markieren, damit Kopieren von Hand geht.
+      if (ref.current) window.getSelection()?.selectAllChildren(ref.current)
+      setState('failed')
     }
+    window.setTimeout(() => setState(''), 2500)
   }
+  const label = state === 'done' ? t('Kopiert', 'Copied') : state === 'failed' ? t('Bitte von Hand kopieren', 'Please copy manually') : t('Kopieren', 'Copy')
   return (
     <span className="inline-flex max-w-full items-center gap-1">
-      <span className={cx('truncate select-all', mono && 'font-mono text-sm')}>{text}</span>
+      <span ref={ref} className={cx('truncate select-all', mono && 'font-mono text-sm')}>
+        {text}
+      </span>
       <button
         type="button"
         onClick={copy}
         aria-label={t('Kopieren', 'Copy')}
-        title={t('Kopieren', 'Copy')}
-        className="ora-press rounded-sm p-1.5 text-stone-500 hover:bg-stone-200 hover:text-brand-600 dark:hover:bg-ora-purple/15 dark:hover:text-brand-400"
+        title={label}
+        className="ora-press grid shrink-0 place-items-center rounded-sm p-1.5 text-stone-500 hover:bg-stone-200 hover:text-brand-600 pointer-coarse:-my-1 pointer-coarse:size-11 dark:hover:bg-ora-purple/15 dark:hover:text-brand-400"
       >
-        <Icon name={done ? 'check' : 'copy'} className="size-4" />
+        <Icon name={state === 'done' ? 'check' : state === 'failed' ? 'alert' : 'copy'} className="size-4" />
       </button>
+      <span role="status" className="sr-only">
+        {state && label}
+      </span>
     </span>
   )
 }
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void }) {
+  const t = useT()
+  const list = useRef<HTMLDivElement>(null)
+  // Auf dem Handy passen nicht alle Reiter nebeneinander: den gewählten in den
+  // Blick holen. Nur waagerecht, damit die Seite selbst nicht springt.
+  useLayoutEffect(() => {
+    const bar = list.current
+    const on = bar?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!bar || !on) return
+    const b = bar.getBoundingClientRect()
+    const r = on.getBoundingClientRect()
+    if (r.left < b.left || r.right > b.right) bar.scrollLeft += r.left + r.width / 2 - b.left - b.width / 2
+  }, [value])
   return (
-    <div role="tablist" className="mb-6 flex gap-1 overflow-x-auto rounded-md bg-stone-200/70 p-1 ring-1 ring-stone-300/60 dark:bg-white/[0.03] dark:ring-ora-purple/20">
+    <div
+      ref={list}
+      role="tablist"
+      aria-label={t('Bereiche', 'Sections')}
+      className="mb-6 flex gap-1 overflow-x-auto rounded-md bg-stone-200/70 p-1 ring-1 ring-stone-300/60 dark:bg-white/[0.03] dark:ring-ora-purple/20"
+    >
       {tabs.map((tab, index) => (
         <button
           key={tab.id}

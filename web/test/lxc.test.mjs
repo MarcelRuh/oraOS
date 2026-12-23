@@ -34,7 +34,45 @@ test('Containernamen folgen der Regel des Dienstes', () => {
 test('Feste Adressen liegen im privaten Netz und sind frei', () => {
   for (const good of ['', '10.77.70.2', '10.77.70.254']) assert.equal(x.ipError(good, [], t), '', good)
   for (const bad of ['10.77.70.1', '10.77.70.255', '10.77.71.5', '10.77.70.02', '10.77.70', 'abc']) assert.notEqual(x.ipError(bad, [], t), '', bad)
-  assert.notEqual(x.ipError('10.77.70.20', ['10.77.70.20'], t), '')
+  // Zuerst fest eingetragen, dann nur gerade in Benutzung, dann die eigene Adresse
+  assert.match(x.ipError('10.77.70.20', [ct()], t), /anderer Container: web/)
+  assert.match(x.ipError('10.77.70.30', [ct({ ip: '', address: '10.77.70.30', running: true })], t), /anderer Container: web/)
+  assert.equal(x.ipError('10.77.70.20', [ct({ address: '10.77.70.20' })], t, 'web'), '')
+  assert.equal(x.ipError('', [ct({ ip: '', address: '' })], t), '') // leer heißt automatisch und ist nie vergeben
+})
+
+test('Das Formular gleicht Adressen über alle Netze ab', () => {
+  const guests = [ct({ name: 'auto', ip: '', address: '10.77.70.31' }), ct({ name: 'bridge', network: 'br0', ip: '', address: '10.77.70.32' }), ct({ name: 'home', network: 'lan:enp3s0', ip: '192.168.178.250' })]
+  const all = list({ containers: guests })
+  const nat = { ...x.newForm(all), name: 'neu', ip: '10.77.70.31' }
+  assert.match(x.formErrors(nat, all, t).ip, /auto/)
+  assert.match(x.formErrors({ ...nat, ip: '10.77.70.32' }, all, t).ip, /bridge/)
+  assert.equal(x.formErrors({ ...nat, ip: '10.77.70.33' }, all, t).ip, undefined)
+  assert.match(x.formErrors({ ...nat, network: 'lan:enp3s0', ip: '192.168.178.250' }, all, t).ip, /home/)
+  assert.equal(x.formErrors({ ...x.editForm(guests[0]), ip: '10.77.70.31' }, all, t, guests[0]).ip, undefined)
+  assert.match(x.formErrors({ ...x.editForm(guests[0]), ip: '10.77.70.32' }, all, t, guests[0]).ip, /bridge/)
+})
+
+test('Vom Dienst abgelehnte Adresse steht am Feld, bis sie geändert ist', () => {
+  const failure = (body, code = 'ip') => ({ body, owner: x.ownerOf(body), code, text: 'belegt' })
+  const form = { ...x.newForm(list()), name: 'neu', network: 'lan:enp3s0', ip: '192.168.178.50' }
+  const created = failure(x.formBody(form, false))
+  assert.equal(x.ipRejected(form, created), 'belegt')
+  assert.equal(x.ipRejected({ ...form, name: 'neu-2', cores: '4' }, created), 'belegt') // andere Felder ändern nichts an der Adresse
+  assert.equal(x.ipRejected({ ...form, ip: '192.168.178.51' }, created), '')
+  assert.equal(x.ipRejected(x.withNetwork(form, 'nat'), created), '')
+  assert.equal(x.ipRejected(form, failure(x.formBody(form, false), 'busy')), '')
+  assert.equal(x.ipRejected(form, null), '')
+  assert.deepEqual(x.formErrors(form, list(), t), {}) // erneut speichern bleibt möglich
+
+  const home = ct({ name: 'home', network: 'lan:enp3s0', ip: '192.168.178.50' })
+  const edit = x.editForm(home)
+  for (const action of ['start', 'restart']) assert.equal(x.ipRejected(edit, failure({ action, name: 'home' }), home), 'belegt', action)
+  assert.equal(x.ipRejected({ ...edit, ip: '192.168.178.51' }, failure({ action: 'start', name: 'home' }), home), '')
+  assert.equal(x.ipRejected(edit, failure(x.formBody(edit, true)), home), 'belegt')
+  assert.equal(x.ipRejected(edit, failure({ action: 'start', name: 'web' }), home), '') // Fehler eines anderen Containers
+  assert.equal(x.ipRejected(edit, created, home), '')
+  assert.equal(x.ipRejected(form, failure({ action: 'start', name: 'home' })), '')
 })
 
 test('Feste IP im Heimnetz passt ins Subnetz und ist frei', () => {

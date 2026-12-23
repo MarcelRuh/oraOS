@@ -32,7 +32,7 @@ export function TileImageModal({ target, onClose }: { target: TileImageTarget | 
     setPreview(null)
     setErr('')
     try {
-      const img = await prepareIcon(f)
+      const img = await prepareIcon(f, t)
       if (id === selection.current) setPreview(img)
     } catch (e) {
       if (id === selection.current) setErr(errorText(e))

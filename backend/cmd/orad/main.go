@@ -340,6 +340,9 @@ func run(args []string) int {
 			if backupSched.Running() {
 				return "Es läuft gerade eine Sicherung."
 			}
+			if appsSvc.Busy() {
+				return "Eine App wird gerade geändert, gesichert oder wiederhergestellt."
+			}
 			if folders.Running() {
 				return "Ein Ordner wird gesichert oder wiederhergestellt."
 			}
@@ -360,6 +363,7 @@ func run(args []string) int {
 			}
 			return ""
 		}}
+	updater.Busy = autoUpdate.Busy
 	switch {
 	case cfg.Dev:
 		autoUpdate.Disabled = "dev"
@@ -426,15 +430,20 @@ func run(args []string) int {
 		}
 	}()
 
-	sysSvc.BeforePower = vmSvc.PreparePower
-	sysSvc.Energy = &system.Energy{S: sysSvc, Network: network, Notify: notifySvc, Identify: scanner.Identify, LockDisk: planSvc.MountUSB,
-		Busy: func(ctx context.Context) string {
-			state := updater.Status().State
-			if state == system.UpdateDownloading || state == system.UpdateInstalling {
-				return "Systemupdate läuft."
-			}
-			return autoUpdate.Busy(ctx)
-		}}
+	powerBusy := func(ctx context.Context) string {
+		state := updater.Status().State
+		if state == system.UpdateDownloading || state == system.UpdateInstalling {
+			return "Systemupdate läuft."
+		}
+		return autoUpdate.Busy(ctx)
+	}
+	sysSvc.BeforePower = func(ctx context.Context) error {
+		if why := powerBusy(ctx); why != "" {
+			return svc.Conflict("power_busy", why+" Warte vor dem Ausschalten oder Neustart, bis der Vorgang abgeschlossen ist.")
+		}
+		return vmSvc.PreparePower(ctx)
+	}
+	sysSvc.Energy = &system.Energy{S: sysSvc, Network: network, Notify: notifySvc, Identify: scanner.Identify, LockDisk: planSvc.MountUSB, Busy: powerBusy}
 	if history, err := system.OpenHistory(ctx, cfg.DataDir); err != nil {
 		log.Warn("Langzeitstatistik nicht verfügbar", "err", err)
 	} else {

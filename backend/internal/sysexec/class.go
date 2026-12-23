@@ -41,6 +41,10 @@ func classify(p Program, args []string) Class {
 		first = args[0]
 	}
 	switch p {
+	case arpProbe:
+		if validARPProbe(args) {
+			return ReadOnly
+		}
 	case Ethtool:
 		if len(args) == 4 && first == "-s" && args[1] != "lo" && energyNIC.MatchString(args[1]) && args[2] == "wol" && (args[3] == "g" || args[3] == "d") {
 			return Change

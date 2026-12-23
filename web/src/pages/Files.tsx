@@ -556,7 +556,7 @@ function Sidebar({
         <h2 className="font-display text-base font-bold tracking-wider">{t('Dateien', 'Files')}</h2>
         <div className="flex items-center gap-1">
           <ThemeSwitch t={t} />
-          {onClose && <IconButton icon="x" label={t('Schließen', 'Close')} autoFocus onClick={onClose} />}
+          {onClose && <IconButton icon="x" label={t('Schließen', 'Close')} onClick={onClose} />}
         </div>
       </div>
 

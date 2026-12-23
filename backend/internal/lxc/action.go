@@ -140,9 +140,9 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 			return "", nil, invalid()
 		}
 		var others []instance
-		if strings.HasPrefix(q.Network, lanPrefix) {
+		if q.IP != "" {
 			if err := s.project(ctx, false); err == nil {
-				others, err = s.instances(ctx)
+				others, err = s.projectInstances(ctx)
 				if err != nil {
 					return "", nil, err
 				}
@@ -152,6 +152,12 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 		}
 		if err := q.validate(s.pools(ctx), bridges(), others); err != nil {
 			return "", nil, err
+		}
+		// Bei einer belegten LAN-IP noch kein Projekt und keinen ZFS-Speicher anlegen.
+		if strings.HasPrefix(q.Network, lanPrefix) {
+			if err := s.checkUse(ctx, q.Network, q.IP, instance{}); err != nil {
+				return "", nil, err
+			}
 		}
 		return "", func() error {
 			if err := s.project(ctx, true); err != nil {
@@ -176,6 +182,12 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 			if err := s.setup(ctx, q, true); err != nil {
 				return err
 			}
+			// DHCP-Zuteilungen sind erst nach Einrichtung der Brücke abrufbar.
+			if q.Network == "nat" {
+				if err := s.checkUse(ctx, q.Network, q.IP, instance{}); err != nil {
+					return err
+				}
+			}
 			body := q.spec(fields{}, devices{})
 			body["name"] = q.Name
 			body["type"] = "container"
@@ -186,11 +198,11 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 	if err := s.project(ctx, false); err != nil {
 		return "", nil, err
 	}
-	all, err := s.instances(ctx)
+	all, err := s.projectInstances(ctx)
 	if err != nil {
 		return "", nil, err
 	}
-	i := slices.IndexFunc(all, func(x instance) bool { return x.Name == q.Name })
+	i := slices.IndexFunc(all, func(x instance) bool { return x.Name == q.Name && x.owned() })
 	if i < 0 {
 		return "", nil, absent()
 	}
@@ -214,7 +226,7 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 	case "start", "stop", "restart", "force":
 		action := q.Action
 		if action == "start" || action == "restart" {
-			if err := x.checkLAN(x.Name, all); err != nil {
+			if err := s.checkStoredIP(ctx, x, x, all, false); err != nil {
 				return "", nil, err
 			}
 		}
@@ -236,6 +248,9 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 		}
 		return id, func() error {
 			if err := s.setup(ctx, q, false); err != nil {
+				return err
+			}
+			if err := s.checkUse(ctx, q.Network, q.IP, x); err != nil {
 				return err
 			}
 			return s.change(ctx, "PUT", scoped(path), q.spec(x.Config, x.Devices))
@@ -263,12 +278,12 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 		if q.Action == "delete-snapshot" {
 			return change("DELETE", path+"/snapshots/"+q.Target, nil)
 		}
-		// Ein Schnappschuss kann eine inzwischen anderweitig vergebene LAN-IP enthalten.
+		// Ein Schnappschuss kann eine inzwischen anderweitig vergebene IP enthalten.
 		var snap instance
 		if err := s.get(ctx, scoped(path+"/snapshots/"+q.Target), &snap); err != nil {
 			return "", nil, err
 		}
-		if err := snap.checkRollback(x.Name, all); err != nil {
+		if err := s.checkStoredIP(ctx, snap, x, all, true); err != nil {
 			return "", nil, err
 		}
 		return change("PUT", path, object{"restore": q.Target})

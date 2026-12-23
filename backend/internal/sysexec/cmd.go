@@ -49,6 +49,7 @@ const (
 	Docker      Program = "docker"
 	Rclone      Program = "rclone"
 	Ethtool     Program = "ethtool"
+	arpProbe    Program = "systemd-run"
 	Hdparm      Program = "hdparm"
 
 	// Nur im separaten Terminaldienst, kein Cmd für die Verwaltungs-API.
@@ -84,6 +85,7 @@ var programs = map[Program]string{
 	Docker:      "/usr/bin/docker",
 	Rclone:      "/usr/bin/rclone",
 	Ethtool:     "/usr/sbin/ethtool",
+	arpProbe:    "/usr/bin/systemd-run",
 	Hdparm:      "/usr/sbin/hdparm",
 
 	terminalLogin: "/usr/bin/login",
@@ -225,6 +227,9 @@ func (c Cmd) validate() error {
 				return err
 			}
 		}
+	}
+	if c.prog == arpProbe && !validARPProbe(c.args) {
+		return invalid("Ungültige IPv4-Prüfung")
 	}
 	if c.prog == Chroot {
 		if err := validateChroot(c.args); err != nil {

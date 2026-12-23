@@ -5645,6 +5645,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -5694,6 +5695,7 @@ export interface operations {
                     "application/json": components["schemas"]["UpdateStatus"];
                 };
             };
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -8097,8 +8099,22 @@ export interface operations {
                     };
                 };
             };
-            /** @description Vorschau abgelaufen */
+            /** @description Ungültige Eingabe oder für Host oder Router reservierte IP-Adresse */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IP-Adresse belegt */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Adressprüfung oder Incus-Dienst nicht verfügbar */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

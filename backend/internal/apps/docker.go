@@ -525,7 +525,7 @@ func (s *Service) DockerAction(ctx context.Context, a plans.Actor, r DockerReque
 			return svc.Conflict("docker_preview", "Die Bestätigung stimmt nicht mehr. Prüfe die Aktion erneut.")
 		}
 		// Eine App wird vielleicht gerade eingerichtet und braucht das Objekt gleich.
-		if s.anyBusy() {
+		if s.Busy() {
 			return svc.Conflict("app_busy", "Gerade wird eine App eingerichtet oder geändert. Bitte warte, bis das fertig ist.")
 		}
 		plan = "docker-" + dockerToken()[:24]
@@ -574,7 +574,9 @@ func (s *Service) DockerAction(ctx context.Context, a plans.Actor, r DockerReque
 	return nil
 }
 
-func (s *Service) anyBusy() bool {
+// Busy schließt manuelle Sicherungen und Wiederherstellungen ein,
+// die nicht in der Warteschlange des Auftragsdiensts stehen.
+func (s *Service) Busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.busy) > 0
