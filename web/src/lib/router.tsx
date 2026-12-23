@@ -1,6 +1,6 @@
 // Minimaler Router über die History-API (orad liefert für unbekannte Pfade
 // index.html aus).
-import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from 'react'
+import { createContext, useContext, useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from 'react'
 
 const EVENT = 'oraos:navigate'
 
@@ -63,14 +63,19 @@ export function useQuery(name: string): string {
   return value
 }
 
+// Ein geteiltes Fenster kann seine internen Links unabhängig öffnen.
+export const LocalNavigation = createContext<((to: string) => void) | null>(null)
+
 type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }
 
 export function Link({ to, onClick, ...rest }: LinkProps) {
+  const local = useContext(LocalNavigation)
   const handle = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e)
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
-    navigate(to)
+    if (local) local(to)
+    else navigate(to)
   }
   return <a href={to} onClick={handle} {...rest} />
 }

@@ -4,7 +4,7 @@
 Debian 13 „Trixie“ (amd64) mit OpenZFS, Docker-App-Store und einer
 Weboberfläche, die ohne Fachwissen bedienbar ist.
 
-> **Status: Testversion 0.50.** Bitte noch nicht für wichtige Daten ohne Sicherung verwenden –
+> **Status: Testversion 0.60.** Bitte noch nicht für wichtige Daten ohne Sicherung verwenden –
 > Fehler gern als [Issue](https://github.com/MarcelRuh/oraOS/issues) melden.
 
 ## Was oraOS kann
@@ -46,6 +46,10 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 - **[Dateien und virtuelle Maschinen](docs/vm-files.md)** – Freigabelinks mit
   Ablaufdatum und Passwort, Vorschauen, Dateiversionen, VM-Klone und die
   Durchreichung geeigneter USB-Geräte und Grafikkarten.
+- **[Docker, App-Überwachung und VM-Sicherungen](docs/docker-live.md)** – Container verwalten, Ressourcen begrenzen und laufende VMs sichern.
+- **[Ordnersicherung und Serverumzug](docs/ordner-umzug.md)** – Eigene Ordner täglich sichern, Archive getrennt wiederherstellen und den Umzug Schritt für Schritt prüfen.
+- **Speicher → Analyse** zeigt große Ordner, Dateien und Duplikate. In **Dateien** gibt es Reiter, zwei Ansichten und fortsetzbare Uploads.
+- **Energieprofil für Home** – Sparsam, Ausgeglichen oder Echtzeit im eigenen Profil wählen.
 - **Dateien sortieren** – Über **Ansicht und Sortierung** wechselst du
   zwischen Liste und Symbolen und sortierst nach Name, Änderungsdatum oder
   Größe. Ordner stehen immer oben. Die Auswahl bleibt im Browser gespeichert.
@@ -58,10 +62,10 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 - **[Energie und Diagnose](docs/energie-diagnose.md)** – Abschaltzeit, lokale
   USV über NUT, Wake-on-LAN, Ruhezustand für Datenplatten, Diagnosebericht und
   geführter Start ausgefallener Dienste.
-- **[Sicherungen schützen](docs/backup-protection.md)** – App- und VM-Sicherungen
+- **[Sicherungen schützen](docs/backup-protection.md)** – Ordner-, App- und VM-Sicherungen
   und die Systemeinstellungen lassen sich verschlüsseln.
 - **[Externe Speicher](#externe-sicherungsziele-und-update-schutz)** – USB, SMB, NFS und WebDAV als
-  Sicherungsziele für Apps und VMs einrichten.
+  Sicherungsziele für Ordner, Apps und VMs einrichten.
 - **[Eigene Domains und HTTPS](#eigene-domains-und-https)** – Apps über einen
   gemeinsamen HTTPS-Port mit eigenen Zertifikaten oder Let's Encrypt aufrufen.
 - **Passkeys** – Melde dich auf der Weboberfläche mit deinem Gerät an.
@@ -166,12 +170,11 @@ zwei Messungen.
 
 ### Virtuelle Maschinen sichern und wiederherstellen
 
-- Fahre die VM herunter und wähle **Sichern** an der VM. Verwende einen
+- Wähle **Sichern** an der VM. Das geht auch bei laufenden Gästen. Verwende einen
   geschützten Ordner auf einem anderen Laufwerk. Das Archiv enthält die virtuelle Platte, die Konfiguration, eine noch eingelegte ISO
   und bei Windows auch die UEFI-Variablen und den TPM-Zustand.
 - Unter **Sicherung → VMs** legst du Ziel, Uhrzeit und Aufbewahrung je VM fest.
-  Ohne Auswahl gilt der Plan für alle VMs. Laufende Gäste werden ausgelassen
-  und gemeldet. Auch **Jetzt sichern** führt den gespeicherten Plan aus.
+  Ohne Auswahl gilt der Plan für alle VMs. Bei laufenden Gästen sichert QEMU den Plattenstand ohne Arbeitsspeicher. Für einen sauber beendeten Anwendungsstand fahre die VM vor der Sicherung herunter. Auch **Jetzt sichern** führt den gespeicherten Plan aus.
   Nach erfolgreicher Sicherung räumt er ältere Archive im Zielordner auf.
   Dazu zählen auch manuelle Sicherungen derselben VM.
 - Zur Wiederherstellung öffnest du dort den Sicherungsordner. Wähle ein

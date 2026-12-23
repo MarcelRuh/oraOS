@@ -12,25 +12,30 @@ import { Backups } from './apps/Backups'
 import { VmBackups } from './vms/Backups'
 import { BackupProtection } from './BackupProtection'
 
-type Tab = 'apps' | 'vms' | 'protection' | 'settings'
+import { FolderBackups } from './FolderBackups'
+import { Migration } from './Migration'
+
+type Tab = 'move' | 'folders' | 'apps' | 'vms' | 'protection' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
   const [tab, setTab] = useState<Tab>('apps')
   return (
     <>
-      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen und die Einstellungen von oraOS sichern.', 'Back up apps, virtual machines and oraOS settings.')} />
+      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Ordner, Apps, virtuelle Maschinen und Einstellungen sichern.', 'Back up folders, apps, virtual machines and settings.')} />
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         tabs={[
           { id: 'apps', label: t('App-Daten', 'App data') },
           { id: 'vms', label: 'VMs' },
+          { id: 'folders', label: t('Ordner', 'Folders') },
+          { id: 'move', label: t('Serverumzug', 'Migration') },
           { id: 'protection', label: t('Schutz', 'Protection') },
           { id: 'settings', label: t('Einstellungen', 'Settings') },
         ]}
       />
-      <div className="@container">{tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
+      <div className="@container">{tab === 'move' ? <Migration settings={<SettingsBackup />} apps={<AppData />} /> : tab === 'folders' ? <FolderBackups /> : tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
     </>
   )
 }

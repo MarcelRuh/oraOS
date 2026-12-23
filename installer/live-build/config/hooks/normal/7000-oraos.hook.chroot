@@ -30,6 +30,10 @@ for k in /lib/modules/*; do depmod "$(basename "$k")"; done
 #    Übersetzen ein Schlüsselpaar. Jede Installation bekommt ihr eigenes.
 rm -f /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
 
+# Ohne empfohlene Pakete fehlt live-config sonst die Kontoanlage für oraos.
+[ -x /usr/lib/user-setup/user-setup-apply ] || fail "user-setup fehlt"
+apt-mark auto user-setup >/dev/null
+
 # 3) Auf der ISO (Kernel-Parameter boot=live) starten weder orad noch SSH –
 #    weder im Installer noch im Rettungssystem. Ausnahme für Tests:
 #    Kernel-Parameter oraos.live (dann läuft orad im Rettungssystem, aber
@@ -130,10 +134,11 @@ RestartSec=2
 WantedBy=multi-user.target
 EOF
 
-# Beide Dienste beim Start einschalten (wirken nur mit oraos.install).
+# Nur das Installationsmenü fordert den Kiosk per systemd.wants an.
+# Sonst blockiert Conflicts=getty@tty1.service auch bei übersprungener
+# Startbedingung die erste Konsole des Rettungssystems.
 mkdir -p /etc/systemd/system/multi-user.target.wants
 ln -sf ../oraos-installer.service /etc/systemd/system/multi-user.target.wants/oraos-installer.service
-ln -sf ../oraos-kiosk.service /etc/systemd/system/multi-user.target.wants/oraos-kiosk.service
 
 [ -x /usr/sbin/orad ] || fail "/usr/sbin/orad fehlt (oraos-Paket nicht installiert?)"
 [ -x /usr/bin/cage ] || fail "cage fehlt"

@@ -15,10 +15,12 @@ import { CreateVm } from './vms/CreateVm'
 import { ConfirmVm } from './vms/ConfirmVm'
 import { DevicesDialog } from './vms/Devices'
 import { EditVm } from './vms/EditVm'
+import { VmLimitsDialog } from './vms/Limits'
 import { SnapshotsDialog } from './vms/Snapshots'
 import { useLeaveWarning } from './vms/useLeaveWarning'
 import { useVmConfirm, type AskAction } from './vms/useVmConfirm'
 import { TemplateIcon } from './vms/TemplateIcon'
+import { limitsLine } from './apps/limitFields'
 import { VmConsole } from './vms/VmConsole'
 import { ACTION_ICON, inTransit, isOff, memory, profileOf, stateView, TEMPLATES, templateName, type Vm, type VmDraft, type VmList } from './vms/types'
 
@@ -258,7 +260,7 @@ export function VmsPage() {
                 <li>{t('Mit NAT erreichen VMs das Netzwerk und das Internet, sind von außen aber nicht erreichbar. Mit LAN haben sie eine eigene IP-Adresse vom Router.', 'With NAT, VMs can reach the network and the internet but cannot be reached from outside. With LAN they get their own IP address from the router.')}</li>
                 <li>{t('Dateien und Freigaben des Geräts sind in der VM nicht eingebunden.', 'Files and shares of this device are not mounted in the VM.')}</li>
                 <li>{t('Bearbeiten und Snapshots gehen nur bei ausgeschalteten VMs. Snapshots liegen auf diesem Server, ersetzen keine Sicherung und werden mit der VM gelöscht.', 'Editing and snapshots require the VM to be off. Snapshots stay on this server, do not replace a backup and are deleted with the VM.')}</li>
-                <li>{t('Sichere ausgeschaltete VMs hier oder nach Zeitplan unter „Sicherung → VMs“. Dort kannst du sie auch wiederherstellen.', 'Back up powered-off VMs here or schedule and restore backups under “Backup → VMs”.')}</li>
+                <li>{t('Sichere VMs hier oder nach Zeitplan unter „Sicherung → VMs“, auch im laufenden Betrieb. Dort kannst du sie auch wiederherstellen.', 'Back up VMs here or on a schedule under “Backup → VMs”, even while they are running. You can restore them there too.')}</li>
                 <li>{t('Fahre alle VMs vor dem Ausschalten oder Neustart des Servers herunter. VMs mit Autostart starten danach von selbst, alle anderen startest du von Hand.', 'Shut down all VMs before powering off or restarting the server. VMs with autostart then start on their own, all others are started manually.')}</li>
               </ul>
             </div>
@@ -332,7 +334,7 @@ function VmCard({
   onChanged: () => void
 }) {
   const { t, lang } = usePrefs()
-  const [dialog, setDialog] = useState<'' | 'edit' | 'devices' | 'clone' | 'snapshots' | 'backup'>('')
+  const [dialog, setDialog] = useState<'' | 'edit' | 'devices' | 'clone' | 'snapshots' | 'backup' | 'limits'>('')
   const closeDialog = () => setDialog('')
   const view = stateView(vm.state, t)
   if (vm.state === 'broken') {
@@ -348,6 +350,7 @@ function VmCard({
   const running = vm.state === 'running'
   const locked = Boolean(pending)
   const profile = profileOf(vm)
+  const limits = limitsLine({ cpuLimit: vm.cpuLimit, cpuPriority: vm.cpuPriority }, t)
   return (
     <Card
       title={
@@ -369,6 +372,7 @@ function VmCard({
           items={[
             [t('Profil', 'Profile'), `${templateName(profile, t)} · ${TEMPLATES[profile].machine}`],
             [t('Ausstattung', 'Hardware'), t(`${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} RAM · ${vm.diskGiB} GiB Platte`, `${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} memory · ${vm.diskGiB} GiB disk`)],
+            ...(limits ? [[t('Grenzen', 'Limits'), limits] satisfies [string, ReactNode]] : []),
             ['ISO', vm.iso ? <span className="break-all">{baseName(vm.iso)}</span> : t('Keine eingelegt', 'None inserted')],
             [t('Netzwerk', 'Network'), vm.lanInterface ? t(`LAN über ${vm.lanInterface}`, `LAN via ${vm.lanInterface}`) : 'NAT'],
             ...(vm.mac ? [[t('MAC-Adresse', 'MAC address'), <span className="font-mono">{vm.mac}</span>] satisfies [string, ReactNode]] : []),
@@ -428,6 +432,9 @@ function VmCard({
               <Button size="sm" icon="backup" disabled={locked} onClick={() => setDialog('backup')}>
                 {t('Sichern', 'Back up')}
               </Button>
+              <Button size="sm" icon="sort" disabled={locked} onClick={() => setDialog('limits')}>
+                {t('Grenzen', 'Limits')}
+              </Button>
               <Button size="sm" icon={ACTION_ICON.delete} disabled={locked} onClick={() => onAsk('delete')}>
                 {t('Löschen', 'Delete')}
               </Button>
@@ -443,6 +450,12 @@ function VmCard({
               </Button>
               <Button size="sm" icon={ACTION_ICON.stop} disabled={locked} onClick={() => onAsk('stop')}>
                 {t('Sofort ausschalten', 'Switch off immediately')}
+              </Button>
+              <Button size="sm" icon="backup" disabled={locked} onClick={() => setDialog('backup')}>
+                {t('Sichern', 'Back up')}
+              </Button>
+              <Button size="sm" icon="sort" disabled={locked} onClick={() => setDialog('limits')}>
+                {t('Grenzen', 'Limits')}
               </Button>
             </>
           )}
@@ -483,6 +496,17 @@ function VmCard({
       )}
       {dialog === 'snapshots' && <SnapshotsDialog vm={vm} onChanged={onChanged} onClose={closeDialog} />}
       {dialog === 'backup' && <VmBackupDialog vm={vm} onClose={closeDialog} />}
+      {dialog === 'limits' && (
+        <VmLimitsDialog
+          vm={vm}
+          maxCpus={list.maxCpus}
+          onSaved={(v) => {
+            closeDialog()
+            onSaved(v)
+          }}
+          onClose={closeDialog}
+        />
+      )}
     </Card>
   )
 }

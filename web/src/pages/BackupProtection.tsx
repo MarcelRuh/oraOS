@@ -240,8 +240,8 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
       <div className="space-y-4">
         <p className="text-sm text-stone-600 dark:text-stone-400">
           {t(
-            'Verschlüsselt neue Sicherungen von Apps und VMs, bevor sie den Speicherort erreichen. Vorhandene Sicherungen bleiben, wie sie sind, und lassen sich weiter wiederherstellen.',
-            'Encrypts new app and VM backups before they reach the storage location. Existing backups stay as they are and can still be restored.',
+            'Verschlüsselt neue Sicherungen von Ordnern, Apps und VMs, bevor sie den Speicherort erreichen. Vorhandene Sicherungen bleiben, wie sie sind, und lassen sich weiter wiederherstellen.',
+            'Encrypts new folder, app and VM backups before they reach the storage location. Existing backups stay as they are and can still be restored.',
           )}
         </p>
         {data.keyError && (
@@ -310,7 +310,7 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
           <ol className="list-decimal space-y-1 pl-5 text-stone-600 dark:text-stone-400">
             <li>{t('oraOS installieren und den Speicherort mit den Sicherungen einhängen.', 'Install oraOS and mount the storage location with the backups.')}</li>
             <li>{t('Hier die Schlüsseldatei einlesen. Alternativ unter „Einstellungen“ die Sicherungsdatei von oraOS einspielen – sie enthält den Schlüssel ebenfalls.', 'Import the key file here. Or restore the oraOS backup file under “Settings”, which also contains the key.')}</li>
-            <li>{t('Unter „App-Daten“ oder „VMs“ den Ordner öffnen und wiederherstellen.', 'Open the folder under “App data” or “VMs” and restore.')}</li>
+            <li>{t('Unter „Ordner“, „App-Daten“ oder „VMs“ die Quelle öffnen und wiederherstellen.', 'Open the source under “Folders”, “App data” or “VMs” and restore.')}</li>
           </ol>
         </Details>
       </div>

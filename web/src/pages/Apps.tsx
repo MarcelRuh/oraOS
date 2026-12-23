@@ -19,12 +19,16 @@ import { JobProgress } from '../components/JobProgress'
 import { AppRemoveModal } from '../components/AppRemove'
 import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
+import { DockerView } from './apps/Docker'
+import { type AppLimits, AppLimitsModal } from './apps/Limits'
+import { limitsLine } from './apps/limitFields'
 
-type App = S['App']
+type AppHealth = { enabled: boolean; restarts: number; lastRestart: number; gaveUp: boolean }
+type App = S['App'] & { limits?: AppLimits; healthCheck?: AppHealth }
 type CatalogApp = S['CatalogApp']
 type ConfigPort = S['AppConfig']['ports'][number]
 type ConfigSetting = S['AppConfig']['settings'][number]
-type View = 'discover' | 'installed' | 'updates' | 'cat'
+type View = 'discover' | 'installed' | 'updates' | 'cat' | 'docker'
 type Cat = CatalogApp['category'][number]
 type EditTab = 'settings' | 'compose'
 
@@ -54,6 +58,7 @@ const INSTALLED_HREF = '/apps?view=installed'
 
 export function AppsPage() {
   const { t, lang } = usePrefs()
+  const { isAdmin } = useSession()
   const apps = useApi<{ apps: App[]; updates?: S['AppUpdates'] }>('/apps')
   const catalog = useApi<{ apps: CatalogApp[] }>('/apps/catalog')
   useEvents(['apps.changed', 'apps.updates', 'job'], (m) => {
@@ -85,7 +90,7 @@ export function AppsPage() {
     }
     return counts
   }, [catalog.data])
-  const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : isCat(catQ) ? 'cat' : 'discover'
+  const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : viewQ === 'docker' && isAdmin ? 'docker' : isCat(catQ) ? 'cat' : 'discover'
   const cat = view === 'cat' ? (catQ as Cat) : undefined
   const byCatalogId = useMemo(() => {
     const byId = new Map<string, App>()
@@ -101,13 +106,14 @@ export function AppsPage() {
   const storeShown = store.filter((a) => (!cat || a.category.includes(cat)) && hit(a.name, a.description, a.descriptionEn))
   const appsShown = (view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId))
 
-  const title = view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
-  const shownCount = view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
+  const title = view === 'docker' ? 'Docker' : view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
+  const shownCount = view === 'docker' ? undefined : view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
 
   const reload = () => {
     void apps.reload()
     void catalog.reload()
   }
+  const searchLabel = view === 'docker' ? t('Docker durchsuchen', 'Search Docker') : t('Apps suchen', 'Search apps')
   const installedDone = () => {
     reload()
     navigate(INSTALLED_HREF)
@@ -125,6 +131,7 @@ export function AppsPage() {
         setCustom(true)
       }}
       onNav={close}
+      docker={isAdmin}
       t={t}
     />
   )
@@ -139,7 +146,7 @@ export function AppsPage() {
             {shownCount !== undefined && <CountChip>{shownCount === 1 ? t('1 App', '1 app') : t(`${shownCount} Apps`, `${shownCount} apps`)}</CountChip>}
           </div>
           <div className="flex items-center gap-1">
-            <IconButton icon="refresh" label={t('Neu laden', 'Reload')} onClick={reload} />
+            {view !== 'docker' && <IconButton icon="refresh" label={t('Neu laden', 'Reload')} onClick={reload} />}
             <Button variant="primary" size="sm" icon="plus" className="ml-1" onClick={() => setCustom(true)} aria-label={t('Eigene App installieren', 'Install custom app')}>
               <span className="hidden sm:inline">{t('Eigene App', 'Custom app')}</span>
             </Button>
@@ -149,8 +156,8 @@ export function AppsPage() {
             <Input
               type="search"
               className="min-h-10! pl-9"
-              placeholder={t('Apps suchen', 'Search apps')}
-              aria-label={t('Apps suchen', 'Search apps')}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -194,6 +201,8 @@ export function AppsPage() {
                 )}
               </>
             )}
+
+            {view === 'docker' && <DockerView search={search} />}
 
             {(view === 'discover' || view === 'cat') && (
               <>
@@ -246,6 +255,7 @@ function StoreSidebar({
   updateCount,
   onCustom,
   onNav,
+  docker,
   t,
 }: {
   view: View
@@ -255,6 +265,7 @@ function StoreSidebar({
   updateCount: number
   onCustom: () => void
   onNav?: () => void
+  docker: boolean
   t: T
 }) {
   return (
@@ -306,6 +317,11 @@ function StoreSidebar({
         <li>
           <NavButton icon="plus" tone="text-brand-500" label={t('Compose installieren', 'Install Compose')} sub="docker-compose.yml" onClick={onCustom} />
         </li>
+        {docker && (
+          <li>
+            <NavItem to="/apps?view=docker" icon="server" tone="text-sky-500" label="Docker" sub={t('Container, Images, Volumes', 'Containers, images, volumes')} active={view === 'docker'} onNav={onNav} />
+          </li>
+        )}
       </NavGroup>
     </nav>
   )
@@ -494,6 +510,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
   const [logs, setLogs] = useState<App | null>(null)
   const [remove, setRemove] = useState<App | null>(null)
   const [edit, setEdit] = useState<App | null>(null)
+  const [limits, setLimits] = useState<App | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState('')
 
@@ -510,11 +527,11 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
     }
   }
 
-  const setAuto = async (a: App, enabled: boolean) => {
-    setBusy(a.id + 'auto')
+  const setSwitch = async (a: App, what: 'autoupdate' | 'health', enabled: boolean) => {
+    setBusy(a.id + what)
     setErr('')
     try {
-      await api.put(`/apps/${enc(a.id)}/autoupdate`, { enabled })
+      await api.put(`/apps/${enc(a.id)}/${what}`, { enabled })
       reload()
     } catch (e) {
       setErr(errorText(e))
@@ -561,17 +578,33 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                       <dt className="text-stone-500 dark:text-stone-400">{t('Speicher', 'Storage')}</dt>
                       <dd className="truncate font-medium">{storageName(a.pool, t)}</dd>
                     </div>
+                    {limitsLine(a.limits, t) && (
+                      <div className="col-span-2 min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
+                        <dt className="text-stone-500 dark:text-stone-400">{t('Grenzen je Container', 'Limits per container')}</dt>
+                        <dd className="font-medium">{limitsLine(a.limits, t)}</dd>
+                      </div>
+                    )}
                   </dl>
                   {a.message && <p className="text-sm text-amber-700 dark:text-amber-400">{a.message}</p>}
                   {isAdmin && (
                     <Toggle
                       checked={!!a.autoUpdate}
                       disabled={off}
-                      onChange={(v) => void setAuto(a, v)}
+                      onChange={(v) => void setSwitch(a, 'autoupdate', v)}
                       label={t('Automatisch aktualisieren', 'Update automatically')}
                       hint={t('Neue Versionen spielt oraOS bei der täglichen Prüfung selbst ein.', 'oraOS installs new versions itself during the daily check.')}
                     />
                   )}
+                  {isAdmin && (
+                    <Toggle
+                      checked={!!a.healthCheck?.enabled}
+                      disabled={off}
+                      onChange={(v) => void setSwitch(a, 'health', v)}
+                      label={t('Bei Störung neu starten', 'Restart on failure')}
+                      hint={t('oraOS prüft die App jede Minute und startet sie höchstens dreimal neu. Gestoppte Apps bleiben aus.', 'oraOS checks the app every minute and restarts it three times at most. Stopped apps stay off.')}
+                    />
+                  )}
+                  {a.healthCheck?.enabled && a.healthCheck.restarts > 0 && <HealthNote h={a.healthCheck} />}
                   {a.links.some((l) => l.url !== a.webUrl) && (
                     <div className="flex flex-wrap gap-1.5">
                       {a.links
@@ -602,6 +635,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                     )}
                     <IconButton icon="refresh" label={t('Neu starten', 'Restart')} disabled={off} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))} />
                     <IconButton icon="edit" label={t('Bearbeiten', 'Edit')} disabled={off} onClick={() => setEdit(a)} />
+                    {isAdmin && <IconButton icon="cpu" label={t('Grenzen', 'Limits')} disabled={off} onClick={() => setLimits(a)} />}
                     <IconButton icon="log" label={t('Protokoll', 'Log')} onClick={() => setLogs(a)} />
                     <IconButton icon="trash" label={t('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
                   </div>
@@ -632,6 +666,18 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
       </Modal>
       {logs && <LogsModal app={logs} onClose={() => setLogs(null)} />}
       {edit && <EditModal app={edit} onClose={() => setEdit(null)} onDone={reload} />}
+      {limits && (
+        <AppLimitsModal
+          app={limits}
+          limits={limits.limits}
+          running={limits.state === 'running' || limits.state === 'partial'}
+          onClose={() => setLimits(null)}
+          onJob={(id) => {
+            setLimits(null)
+            setJob({ id, title: t(`Grenzen für ${limits.name} werden gesetzt`, `Setting limits for ${limits.name}`) })
+          }}
+        />
+      )}
       {remove && (
         <AppRemoveModal
           app={remove}
@@ -644,6 +690,24 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
         />
       )}
     </div>
+  )
+}
+
+// Was die automatische Prüfung zuletzt getan hat.
+function HealthNote({ h }: { h: AppHealth }) {
+  const { t, lang } = usePrefs()
+  const last = h.lastRestart ? dateTime(new Date(h.lastRestart * 1000).toISOString(), lang) : ''
+  return h.gaveUp ? (
+    <Alert tone="warn">
+      {t(
+        `${h.restarts} Neustarts haben nicht geholfen, zuletzt ${last}. oraOS versucht es nicht weiter. Sieh ins Protokoll und starte die App danach selbst neu.`,
+        `${h.restarts} restarts did not help, the last one ${last}. oraOS has stopped trying. Check the log, then restart the app yourself.`,
+      )}
+    </Alert>
+  ) : (
+    <p className="text-xs text-stone-600 dark:text-stone-400">
+      {t(`Von selbst neu gestartet: ${h.restarts}-mal, zuletzt ${last}.`, `Restarted automatically: ${h.restarts} time${h.restarts === 1 ? '' : 's'}, last ${last}.`)}
+    </p>
   )
 }
 

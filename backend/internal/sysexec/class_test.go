@@ -110,6 +110,28 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	}
 	c, err = ComposeUp(app)
 	add("up", Change, c, err)
+	c, err = ComposeCreate(app, false)
+	add("up no-start", Change, c, err)
+	c, err = ComposeCreate(app, true)
+	add("up no-start pinned", Change, c, err)
+	for _, kind := range []string{DockerContainer, DockerImage, DockerVolume, DockerNetwork} {
+		c, err = DockerList(kind)
+		add("docker list "+kind, ReadOnly, c, err)
+		ref := strings.Repeat("a", 64)
+		if kind == DockerImage {
+			ref = "sha256:" + ref
+		}
+		c, err = DockerRemove(kind, ref)
+		add("docker rm "+kind, Destroy, c, err)
+	}
+	c, err = ContainerDetails([]string{strings.Repeat("a", 64)})
+	add("container details", ReadOnly, c, err)
+	c, err = ContainerLogs(strings.Repeat("a", 64), 200)
+	add("container logs", ReadOnly, c, err)
+	for _, action := range []string{"start", "stop", "restart"} {
+		c, err = ContainerAction(strings.Repeat("a", 64), action)
+		add("container "+action, Change, c, err)
+	}
 	c, err = ComposeDown(app)
 	add("down", Change, c, err)
 	c, err = ComposeAction(app, "restart")
@@ -382,6 +404,89 @@ func TestSmbCloseShareNames(t *testing.T) {
 	for _, n := range []string{"", "*", "-x", " a", "a/b", "a;b", "a\nb", "IPC$", strings.Repeat("a", 49)} {
 		if _, err := SmbCloseShare(n); err == nil {
 			t.Errorf("%q angenommen", n)
+		}
+	}
+}
+
+// Die Docker-Verwaltung nimmt nur vollständige Kennungen und keine Schalter an.
+func TestDockerBuilders(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, bad := range []string{"", "--force", "abc", id + "\n", "-f", "../x", "a b"} {
+		for _, kind := range []string{DockerContainer, DockerNetwork} {
+			if _, err := DockerRemove(kind, bad); err == nil {
+				t.Errorf("%s rm %q angenommen", kind, bad)
+			}
+		}
+		if _, err := ContainerAction(bad, "stop"); err == nil {
+			t.Errorf("stop %q angenommen", bad)
+		}
+		if _, err := ContainerLogs(bad, 10); err == nil {
+			t.Errorf("logs %q angenommen", bad)
+		}
+		if bad == "abc" {
+			continue // als Name gültig
+		}
+		for _, kind := range []string{DockerImage, DockerVolume} {
+			if _, err := DockerRemove(kind, bad); err == nil {
+				t.Errorf("%s rm %q angenommen", kind, bad)
+			}
+		}
+	}
+	for _, action := range []string{"", "rm", "kill", "prune", "exec"} {
+		if _, err := ContainerAction(id, action); err == nil {
+			t.Errorf("Aktion %q angenommen", action)
+		}
+	}
+	for _, kind := range []string{"", "system", "builder", "compose"} {
+		if _, err := DockerList(kind); err == nil {
+			t.Errorf("Liste %q angenommen", kind)
+		}
+		if _, err := DockerRemove(kind, id); err == nil {
+			t.Errorf("Entfernen %q angenommen", kind)
+		}
+	}
+	if _, err := ContainerLogs(id, MaxContainerLogLines+1); err == nil {
+		t.Error("zu viele Zeilen angenommen")
+	}
+	// Alles, was von der festen Form abweicht, gilt als zerstörend.
+	for _, args := range [][]string{
+		{"container", "rm", "--force", id}, {"container", "stop", id, id}, {"container", "kill", id},
+		{"container", "inspect", "--format", "{{json .}}", id}, {"container", "inspect", id},
+		{"container", "logs", "--timestamps", "--tail", "all", id}, {"container", "logs", "--follow", id},
+		{"volume", "ls"}, {"volume", "prune", "--force"}, {"volume", "inspect", "x"},
+		{"network", "ls", "--format", "{{json .}}"}, {"network", "prune", "--force"},
+		{"image", "ls"}, {"image", "prune", "--all", "--force"}, {"container", "prune", "--force"},
+	} {
+		if got := classify(Docker, args); got != Destroy {
+			t.Errorf("docker %v ist %v", args, got)
+		}
+	}
+}
+
+func TestVMLimits(t *testing.T) {
+	const id = "0123456789abcdef"
+	unit := "oraos-vm@" + id + ".service"
+	c := must(VMLimits(id, 150, CPUWeightHigh))(t)
+	if want := []string{"set-property", "--runtime", unit, "CPUQuota=150%", "CPUWeight=400"}; !slices.Equal(c.Args(), want) || c.Class() != Change {
+		t.Fatalf("%v %v", c.Args(), c.Class())
+	}
+	if c := must(VMLimits(id, 0, CPUWeightNormal))(t); c.Args()[3] != "CPUQuota=" || c.Class() != Change {
+		t.Fatalf("ohne Grenze: %v", c.Args())
+	}
+	for _, bad := range [][2]int{{-1, 100}, {10_000_000, 100}, {100, 0}, {100, 10000}} {
+		if _, err := VMLimits(id, bad[0], bad[1]); err == nil {
+			t.Errorf("%v angenommen", bad)
+		}
+	}
+	for _, args := range [][]string{
+		{"set-property", unit, "CPUQuota=50%", "CPUWeight=100"},
+		{"set-property", "--runtime", "smbd.service", "CPUQuota=50%", "CPUWeight=100"},
+		{"set-property", "--runtime", unit, "CPUQuota=50%", "User=root"},
+		{"set-property", "--runtime", unit, "DeviceAllow=/dev/sda", "CPUWeight=100"},
+		{"set-property", "--runtime", unit, "CPUQuota=50%", "CPUWeight=100", "MemoryMax=1"},
+	} {
+		if got := classify(Systemctl, args); got != Destroy {
+			t.Errorf("%v ist %v", args, got)
 		}
 	}
 }

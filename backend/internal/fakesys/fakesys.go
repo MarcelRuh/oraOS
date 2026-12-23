@@ -66,6 +66,7 @@ type System struct {
 	timezone  string
 	power     string
 	projects  map[string]string // Compose-Projekt → Zustand
+	dock      dockerState
 	clock     int64
 
 	// Clock ersetzt optional die Uhr für Erstellzeiten (Tests mit fester Zeit).
@@ -99,7 +100,7 @@ func NewWith(ds ...*Disk) *System {
 	return &System{disks: ds, pools: map[string]*pool{},
 		datasets: map[string]*dataset{}, snapshots: map[string]*snapshot{},
 		accounts: map[string]bool{}, samba: map[string]bool{}, units: map[string]string{},
-		hostname: "oraos", timezone: "Europe/Berlin", projects: map[string]string{}}
+		hostname: "oraos", timezone: "Europe/Berlin", projects: map[string]string{}, dock: newDockerState()}
 }
 
 // Disk liefert die Platte mit dem Kernel-Namen (z. B. "/dev/sdb").

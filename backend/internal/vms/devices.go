@@ -95,12 +95,13 @@ type DeviceList struct {
 // hostPaths sind die Orte des Kernels und von systemd; Tests setzen eigene.
 type hostPaths struct {
 	sys, dev, cmdline, units string
+	control                  string // Vorgaben aus „systemctl set-property --runtime“
 	grant                    func(node string) error
 	reload                   func(context.Context, sysexec.Runner) error
 }
 
 func realHost() hostPaths {
-	return hostPaths{sys: "/sys", dev: "/dev", cmdline: "/proc/cmdline", units: "/run/systemd/system", grant: grantNode, reload: reloadUnits}
+	return hostPaths{sys: "/sys", dev: "/dev", cmdline: "/proc/cmdline", units: "/run/systemd/system", control: "/run/systemd/system.control", grant: grantNode, reload: reloadUnits}
 }
 
 func reloadUnits(ctx context.Context, run sysexec.Runner) error {

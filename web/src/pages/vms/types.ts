@@ -7,7 +7,8 @@ import type { components, operations } from '../../api/schema'
 
 export type VmDraft = components['schemas']['VMConfig']
 export type VmTemplate = NonNullable<VmDraft['template']>
-export type Vm = components['schemas']['VM']
+// Grenzen: siehe apps/limitFields.tsx; fehlende Angaben heißen „keine“.
+export type Vm = components['schemas']['VM'] & { cpuLimit?: number; cpuPriority?: string }
 export type VmState = Vm['state']
 export type VmList = operations['listVMs']['responses'][200]['content']['application/json']
 export type VmPreview = operations['previewVM']['responses'][200]['content']['application/json']

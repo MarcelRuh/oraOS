@@ -120,11 +120,15 @@ type Service struct {
 	FolderRoots func(ctx context.Context) []string
 	// Registry fragt die Image-Registries ab (nil = öffentliches Internet).
 	Registry *Registry
-	Now      func() time.Time
+	// Notify meldet Neustarts der Gesundheitsprüfung (optional).
+	Notify Notifier
+	Now    func() time.Time
 
 	resMu    sync.RWMutex
 	reserved []PortUse
 	resSet   bool
+	health   healthState
+	docker   dockerState
 
 	once    sync.Once
 	catErr  error
@@ -240,6 +244,10 @@ type App struct {
 	// AutoUpdate: Die App wird nach der täglichen Prüfung automatisch
 	// aktualisiert.
 	AutoUpdate bool `json:"autoUpdate"`
+	// Limits sind die eingestellten Grenzen für Prozessor und Arbeitsspeicher.
+	Limits Limits `json:"limits"`
+	// HealthCheck ist die automatische Gesundheitsprüfung.
+	HealthCheck AutoHealth `json:"healthCheck"`
 }
 
 // InstallInput ist die Eingabe für eine App aus dem Katalog.
@@ -780,6 +788,7 @@ func (s *Service) view(ctx context.Context, a store.App, h string, cs []Containe
 	}
 	u, auto := s.appUpdate(ctx, a.ID)
 	v.ImageVersion, v.NewVersion, v.ImageUpdate, v.AutoUpdate = u.Current, u.New, u.Available, auto
+	v.Limits, v.HealthCheck = s.limitsOf(a.ID), s.autoHealth(ctx, a.ID)
 	v.UpdateAvailable = u.Available
 	var m *Manifest
 	if !a.Custom {
@@ -1533,16 +1542,21 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 			return Policy{}, err
 		}
 	}
-	if err := s.writeProject(app.ID, compose, vars); err != nil {
+	if err := s.writeProject(app.ID, compose, vars, true); err != nil {
 		return Policy{}, err
 	}
 	return Policy{Project: "oraos-" + app.ID, Dir: filepath.Join(s.Dir, app.ID), Roots: roots,
 		Devices: devices, HostNetwork: m.Requirements.HostNetwork, NetAdmin: m.Requirements.NetAdmin}, nil
 }
 
-func (s *Service) writeProject(id string, compose []byte, vars map[string]string) error {
+// writeProject schreibt die Dateien einer App. Ihre bisherigen Grenzen gelten
+// weiter; final = false heißt: compose wird gleich noch aufgelöst.
+func (s *Service) writeProject(id string, compose []byte, vars map[string]string, final bool) error {
 	env, err := envFile(vars)
 	if err != nil {
+		return err
+	}
+	if compose, err = withLimits(compose, s.limitsOf(id), final); err != nil {
 		return err
 	}
 	if err := ensureDir(s.Dir, 0o700); err != nil {
@@ -1788,7 +1802,7 @@ func (s *Service) renderCustom(ctx context.Context, a plans.Actor, app store.App
 		return nil, err
 	}
 	vars := s.customVars(ctx, app.ID, hostMount, userEnv)
-	if err := s.writeProject(app.ID, compose, vars); err != nil {
+	if err := s.writeProject(app.ID, compose, vars, false); err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(s.Dir, app.ID)
@@ -1826,6 +1840,9 @@ func (s *Service) renderCustom(ctx context.Context, a plans.Actor, app store.App
 	pol := Policy{Project: "oraos-" + app.ID, Dir: dir, Roots: roots, Custom: true,
 		Shared: s.sharedRoots(ctx), Deny: s.denyDirs(ctx)}
 	normalized, moved, err := NormalizeCustom(cfg, pol, hostMount)
+	if err == nil {
+		normalized, err = withLimits(normalized, s.limitsOf(app.ID), true)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -2135,6 +2152,7 @@ func (s *Service) forget(ctx context.Context, id string) error {
 		return err
 	}
 	s.forgetUpdates(ctx, id)
+	s.forgetHealth(ctx, id)
 	if err := os.RemoveAll(filepath.Join(s.Dir, id)); err != nil {
 		s.log().Error("App-Ordner konnte nicht entfernt werden", "app", id, "err", err)
 	}

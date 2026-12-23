@@ -803,7 +803,9 @@ beschränkt Quellen und Weiterleitungen auf festgelegte HTTPS-Hosts. Er prüft
 Länge, freien Platz, SHA-256 und das ISO/UDF-Format vor der Freigabe. Von
 der Downloadadresse bleibt nur der Dateiname im Gastprofil.
 
-`internal/vms` sichert nur ausgeschaltete Gäste. `POST /vms/{id}/backup`
+`internal/files` sichert mit `FolderJobs` die gewählten Ordner über dieselben Ziele und Schlüssel. Der Dienst liest die temporäre Datei zur Prüfung vollständig zurück. Beim Wiederherstellen wird erst nach erfolgreicher Prüfung ein neuer Ordner sichtbar. `/files/chunk` bindet Teilsendungen an die Sitzung und reicht sie an den regulären Upload weiter. Nach 30 Minuten ohne Aktivität verwirft der Dienst den Zwischenstand.
+
+`internal/vms` sichert laufende Gäste über QMP und ausgeschaltete direkt aus deren Verzeichnis. `POST /vms/{id}/backup`
 schreibt ein komprimiertes Archiv in einen Zielordner aus „Dateien“.
 `/vm-backups` verwaltet die Archive unabhängig vom aktuellen Inventar.
 Die Wiederherstellung prüft das Manifest, die vorgegebenen Dateinamen,

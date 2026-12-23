@@ -1,7 +1,6 @@
 package fakesys
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -558,7 +557,7 @@ func (s *System) systemctl(args []string) (sysexec.Result, error) {
 	case "stop":
 		s.units[args[len(args)-1]] = "inactive"
 		return sysexec.Result{}, nil
-	case "enable", "disable":
+	case "enable", "disable", "set-property", "daemon-reload":
 		return sysexec.Result{}, nil
 	}
 	return fail(1, "systemctl: unbekannte Aktion "+args[0])
@@ -567,6 +566,11 @@ func (s *System) systemctl(args []string) (sysexec.Result, error) {
 func (s *System) docker(args []string) (sysexec.Result, error) {
 	if len(args) > 0 && args[0] == "version" {
 		return okText("27.5.1\n")
+	}
+	if len(args) > 1 {
+		if res, ok, err := s.dockerObjects(args); ok {
+			return res, err
+		}
 	}
 	if len(args) >= 2 && args[0] == "image" {
 		switch args[1] {
@@ -590,19 +594,29 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 	}
 	name := args[2]
 	sub := args[7:]
+	if len(sub) > 2 && sub[0] == "--file" { // festgehaltene Images
+		sub = sub[2:]
+	}
 	switch sub[0] {
 	case "pull":
 		return sysexec.Result{}, nil
 	case "up", "start", "restart":
-		s.projects[name] = "running"
+		if slices.Contains(sub, "--no-start") {
+			if s.projects[name] != "running" {
+				s.setProject(name, "created")
+			}
+			return sysexec.Result{}, nil
+		}
+		s.setProject(name, "running")
 		return sysexec.Result{}, nil
 	case "stop":
 		if s.projects[name] != "" {
-			s.projects[name] = "exited"
+			s.setProject(name, "exited")
 		}
 		return sysexec.Result{}, nil
 	case "down":
 		delete(s.projects, name)
+		delete(s.dock.apps, name)
 		return sysexec.Result{}, nil
 	case "ps":
 		st := s.projects[name]
@@ -610,7 +624,7 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 			return sysexec.Result{}, nil
 		}
 		b, _ := json.Marshal(map[string]any{"Name": name + "-app-1", "Service": "app", "State": st,
-			"Status": containerStatus(st), "Health": "", "ExitCode": 0})
+			"Status": s.projectContainer(name).status(), "Health": s.dock.apps[name].Health, "ExitCode": s.dock.apps[name].ExitCode})
 		return sysexec.Result{Stdout: append(b, '\n')}, nil
 	case "config":
 		return composeConfig(name, args[4])
@@ -623,15 +637,7 @@ func (s *System) docker(args []string) (sysexec.Result, error) {
 
 // containerID liefert die feste ID des simulierten Containers eines Projekts.
 func containerID(project string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(project+"-app-1")))
-}
-
-// containerStatus liefert die Statusangabe von Docker zu einem Zustand.
-func containerStatus(state string) string {
-	if state == "running" {
-		return "Up 5 minutes"
-	}
-	return "Exited (0) 1 minute ago"
+	return hexID(project + "-app-1")
 }
 
 // containerList ahmt docker ps im Format sysexec.ContainerListFormat nach.
@@ -640,7 +646,7 @@ func (s *System) containerList() (sysexec.Result, error) {
 	for _, name := range slices.Sorted(maps.Keys(s.projects)) {
 		st := s.projects[name]
 		b, _ := json.Marshal(map[string]string{"id": containerID(name), "name": name + "-app-1", "image": "",
-			"state": st, "status": containerStatus(st), "project": name, "networks": name + "_default"})
+			"state": st, "status": s.projectContainer(name).status(), "project": name, "networks": name + "_default"})
 		out = append(append(out, b...), '\n')
 	}
 	return sysexec.Result{Stdout: out}, nil

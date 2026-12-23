@@ -1,5 +1,5 @@
 // Package vmbackup sichert virtuelle Maschinen täglich zu einer Uhrzeit in
-// einen Ordner aus „Dateien“. Laufende Maschinen werden gemeldet, nie gestoppt.
+// einen Ordner aus „Dateien“. Laufende Maschinen laufen dabei weiter.
 package vmbackup
 
 import (

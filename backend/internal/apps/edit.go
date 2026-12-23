@@ -180,6 +180,10 @@ func (s *Service) editableFrom(app store.App, read func(name string) ([]byte, er
 	if err != nil {
 		return "", ""
 	}
+	// Grenzen haben ein eigenes Feld und überstehen das Bearbeiten.
+	if plain, err := withLimits(raw, Limits{}, false); err == nil {
+		raw = plain
+	}
 	envRaw, _ := read(".env")
 	if !app.Custom {
 		// Der Hinweis „wird überschrieben“ gilt nach dem Umwandeln in eine

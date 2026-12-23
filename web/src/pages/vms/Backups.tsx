@@ -1,4 +1,4 @@
-// Sicherungen von ausgeschalteten VMs. Bei der Wiederherstellung bleibt die
+// Sicherungen von VMs, auch im laufenden Betrieb. Bei der Wiederherstellung bleibt die
 // ursprüngliche Maschine unverändert, auch wenn sie noch vorhanden ist.
 import { useState } from 'react'
 import { api, enc, errorText, type S } from '../../api/client'
@@ -8,7 +8,7 @@ import { bytes, dateTime } from '../../lib/format'
 import { Alert, Button, Card, Empty, ErrorText, IconButton, Loading, Modal, TextField, Toggle } from '../../components/ui'
 import { BackupBadges, BackupCheckButton, BackupCheckDialog, BackupCheckLine, useBackupChecks, type BackupChecks } from '../BackupProtection'
 import { folderPath, SourceField, TargetField, targetMissing, useBackupTargets, type Targets } from '../BackupTarget'
-import type { Vm, VmList } from './types'
+import { isOff, type Vm, type VmList } from './types'
 
 type Settings = S['VMBackupSettings']
 type Plan = S['VMBackupUpdate']
@@ -92,6 +92,16 @@ export function VmBackupDialog({ vm, onClose }: { vm: Vm; onClose: () => void })
       ) : (
         <>
           <p>{t('Die Sicherung umfasst die virtuelle Platte, Einstellungen und gegebenenfalls ISO, UEFI und TPM.', 'The backup includes the virtual disk, settings and, if present, ISO, UEFI and TPM.')}</p>
+          {!isOff(vm.state) && (
+            <Alert tone="info" title={t('Die VM läuft weiter', 'The VM keeps running')}>
+              <p>
+                {t(
+                  `Gesichert wird der Stand der Platte in einem einzigen Moment, wie nach einem Stromausfall. Für Datenbanken ist eine Sicherung bei ausgeschalteter VM sicherer. Solange die Sicherung läuft, braucht der Speicher der VMs zusätzlich ${vm.diskGiB + 2} GiB freien Platz, und die VM lässt sich zeitweise nicht über oraOS steuern.`,
+                  `The disk is saved as it is at one single moment, as after a power cut. For databases, backing up a powered-off VM is safer. While the backup runs, the VM storage needs another ${vm.diskGiB + 2} GiB of free space, and at times the VM cannot be controlled through oraOS.`,
+                )}
+              </p>
+            </Alert>
+          )}
           <ErrorText error={settings.error} />
           <Folder value={folder} onChange={setPath} disabled={busy} targets={targets} />
           {settings.data?.running && <Alert>{t('Der Sicherungsplan läuft gerade. Versuche es danach erneut.', 'The scheduled backup is running. Please try again later.')}</Alert>}
@@ -185,7 +195,7 @@ function Schedule({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
           disabled={locked}
           onChange={(enabled) => set({ enabled })}
           label={t('Jeden Tag automatisch sichern', 'Back up automatically every day')}
-          hint={t('Fahre die VMs vorher herunter. Laufende Maschinen bleiben an und werden übersprungen.', 'Shut down the VMs first. Running machines stay on and are skipped.')}
+          hint={t('Laufende Maschinen bleiben an und werden im Betrieb gesichert. Dafür braucht der Speicher der VMs vorübergehend so viel freien Platz, wie die größte Platte groß ist, plus 2 GiB.', 'Running machines stay on and are backed up live. For this, the VM storage temporarily needs as much free space as the largest disk plus 2 GiB.')}
         />
         <Folder value={f.folder} onChange={(folder) => set({ folder })} disabled={locked} targets={targets} />
         <div className="grid gap-4 @md:grid-cols-2">

@@ -109,13 +109,23 @@ func (s *Service) endSaving() {
 
 func off(v VM) error {
 	if v.State != "stopped" && v.State != "failed" {
-		return svc.Conflict("vm_running", "„"+v.Name+"“ ist noch aktiv. Fahre die VM zuerst herunter. Gesichert wird nur im ausgeschalteten Zustand.")
+		return svc.Conflict("vm_running", "„"+v.Name+"“ ist noch aktiv. Fahre die VM zuerst herunter.")
 	}
 	return nil
 }
 
-// Backup sichert eine ausgeschaltete VM nach dir (aus BackupFolder). Bis zum
-// Ende sind Start, Löschen, Auswerfen und Ein/Aus des Geräts gesperrt.
+// savable lässt auch eine laufende VM zu. Während sie startet oder sich
+// beendet, gibt es keinen Stand, auf den sich QEMU festlegen ließe.
+func savable(v VM) error {
+	if v.State == "running" && v.invocation != "" || off(v) == nil {
+		return nil
+	}
+	return svc.Conflict("vm_state", "„"+v.Name+"“ startet oder beendet sich gerade. Versuche es gleich noch einmal.")
+}
+
+// Backup sichert eine VM nach dir (aus BackupFolder). Eine ausgeschaltete VM
+// ist bis zum Ende gesperrt, eine laufende nur, bis QEMU ihren Stand kopiert
+// hat (siehe live.go). Ein/Aus des Geräts bleibt bis zum Ende gesperrt.
 func (s *Service) Backup(ctx context.Context, a plans.Actor, id, dir string) (BackupFile, error) {
 	if err := adminOnly(a); err != nil {
 		return BackupFile{}, err
@@ -129,13 +139,23 @@ func (s *Service) Backup(ctx context.Context, a plans.Actor, id, dir string) (Ba
 	if err != nil {
 		return BackupFile{}, err
 	}
-	v, err := s.beginBackup(ctx, id)
+	v, err := s.lockGuest(ctx, id, savable)
 	if err != nil {
 		return BackupFile{}, err
 	}
 	defer s.endSaving()
 	var out BackupFile
 	err = s.audit(ctx, a, v, "backup", "", func() (err error) {
+		if v.State == "running" {
+			stage, err := s.liveCopy(ctx, v)
+			// Die Kopie gehört nicht mehr zur VM, die ab hier frei ist.
+			s.endSaving()
+			if err == nil {
+				defer os.RemoveAll(stage)
+				out, err = writeBackup(ctx, dir, stage, v, keepFree, s.Crypt, plan, func() error { return nil })
+			}
+			return backupErr(err, "Die VM konnte nicht gesichert werden.")
+		}
 		out, err = writeBackup(ctx, dir, filepath.Join(s.dir, id), v, keepFree, s.Crypt, plan, func() error {
 			// Ein Start außerhalb von oraOS umgeht die Sperre. Dann passen die
 			// gelesenen Dateien womöglich nicht zusammen.
@@ -154,6 +174,10 @@ func (s *Service) Backup(ctx context.Context, a plans.Actor, id, dir string) (Ba
 }
 
 func (s *Service) beginBackup(ctx context.Context, id string) (VM, error) {
+	return s.lockGuest(ctx, id, off)
+}
+
+func (s *Service) lockGuest(ctx context.Context, id string, ready func(VM) error) (VM, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkPower(); err != nil {
@@ -163,7 +187,7 @@ func (s *Service) beginBackup(ctx context.Context, id string) (VM, error) {
 	if err != nil {
 		return VM{}, err
 	}
-	if err := off(v); err != nil {
+	if err := ready(v); err != nil {
 		return VM{}, err
 	}
 	s.saving = id

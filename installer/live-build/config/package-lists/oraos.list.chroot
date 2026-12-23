@@ -6,6 +6,7 @@
 # Grundsystem
 systemd-sysv
 sudo
+user-setup
 locales
 console-setup
 keyboard-configuration

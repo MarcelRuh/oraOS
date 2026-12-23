@@ -69,6 +69,7 @@ type Deps struct {
 	Apps *apps.Service
 	// Files: Dateien-Modul (Ordner durchsuchen, hoch- und herunterladen).
 	Files          *files.Service
+	Folders        *files.FolderJobs
 	VMs            *vms.Service
 	TerminalSocket string // leer im Entwicklungsmodus
 	// System: Geräteangaben und Einstellungen; Sampler: Auslastung;
@@ -103,6 +104,7 @@ type Deps struct {
 
 // Server bündelt die Abhängigkeiten der HTTP-Handler.
 type Server struct {
+	chunks chunkStore
 	Deps
 	log     *slog.Logger
 	mux     *http.ServeMux
@@ -111,6 +113,7 @@ type Server struct {
 
 	passkeys   passkeyChallenges
 	loginLimit *limiter // Login und Einrichtung je IP
+	chunkLimit *limiter // Abschnitte großer Uploads je Sitzung
 	writeLimit *limiter // verändernde Anfragen je Sitzung
 	planLimit  *limiter // Trockenläufe (volle Inventur) je Sitzung
 	execLimit  *limiter // Ausführen von Plänen je Sitzung
@@ -128,6 +131,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		Deps: d, log: d.Log, mux: http.NewServeMux(), started: d.Now(),
 		loginLimit: newLimiter(10, time.Minute, d.Now),
+		chunkLimit: newLimiter(3600, time.Minute, d.Now),
 		writeLimit: newLimiter(120, time.Minute, d.Now),
 		planLimit:  newLimiter(30, time.Minute, d.Now),
 		execLimit:  newLimiter(10, time.Minute, d.Now),
@@ -251,6 +255,7 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/system/restore", s.admin(s.limited(s.execLimit, s.handleRestore)))
 	s.handle("GET /api/v1/apps/catalog", s.admin(s.handleAppCatalog))
 	s.handle("GET /api/v1/apps/catalog/{id}/icon", s.admin(s.handleAppIcon))
+	s.registerDocker()
 	s.handle("GET /api/v1/apps", s.admin(s.handleApps))
 	s.handle("GET /api/v1/apps/metrics/usage", s.admin(s.handleAppsUsage))
 	s.handle("POST /api/v1/apps", s.admin(s.limited(s.execLimit, s.handleInstallApp)))
@@ -302,6 +307,12 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/vm-backups/settings", s.admin(s.limited(s.writeLimit, s.handlePutVMBackupSettings)))
 	s.handle("POST /api/v1/vm-backups/run", s.admin(s.limited(s.execLimit, s.handleRunVMBackups)))
 	s.handle("GET /api/v1/vms/{id}/console", s.admin(s.limited(s.planLimit, s.handleVMConsole)))
+	s.handle("POST /api/v1/files/analysis", s.admin(s.limited(s.execLimit, s.handleAnalysis)))
+	s.handle("GET /api/v1/folder-backups", s.admin(s.handleFolderList))
+	s.handle("GET /api/v1/folder-backups/settings", s.admin(s.handleFolderSettings))
+	s.handle("PUT /api/v1/folder-backups/settings", s.admin(s.limited(s.writeLimit, s.handleFolderSettings)))
+	s.handle("POST /api/v1/folder-backups/run", s.admin(s.limited(s.execLimit, s.handleFolderRun)))
+	s.handle("POST /api/v1/folder-backups/restore", s.admin(s.limited(s.execLimit, s.handleFolderRun)))
 	s.handle("GET /api/v1/files/roots", s.admin(s.handleFileRoots))
 	s.handle("POST /api/v1/files/favorites", s.admin(s.handleFileFavorite(true)))
 	s.handle("POST /api/v1/files/favorites/remove", s.admin(s.handleFileFavorite(false)))
@@ -316,6 +327,7 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/files/links", s.admin(s.limited(s.execLimit, s.handleFileLinkCreate)))
 	s.handle("DELETE /api/v1/files/links/{id}", s.admin(s.handleFileLinkRevoke))
 	s.handle("POST /api/v1/files/folder", s.admin(s.handleFileMkdir))
+	s.handle("POST /api/v1/files/chunk", s.admin(s.handleFileChunk))
 	s.handle("POST /api/v1/files/upload", s.admin(s.handleFileUpload))
 	s.handle("POST /api/v1/files/rename", s.admin(s.handleFileRename))
 	s.handle("POST /api/v1/files/delete", s.admin(s.handleFileDelete))

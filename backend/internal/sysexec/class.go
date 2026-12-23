@@ -109,6 +109,9 @@ func classify(p Program, args []string) Class {
 		if len(args) == 1 && first == "daemon-reload" {
 			return Change
 		}
+		if vmLimits(args) {
+			return Change
+		}
 		switch first {
 		case "is-active", "show", "status":
 			return ReadOnly
@@ -195,6 +198,12 @@ var composeFlagsWithValue = map[string]bool{
 func classifyDocker(args []string) Class {
 	if len(args) == 0 {
 		return Destroy
+	}
+	if dockerReadOnly(args) {
+		return ReadOnly
+	}
+	if containerChange(args) {
+		return Change
 	}
 	switch args[0] {
 	case "version", "info":

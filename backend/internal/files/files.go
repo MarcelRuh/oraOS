@@ -401,7 +401,7 @@ func (s *Service) List(ctx context.Context, p string) (Listing, error) {
 	for {
 		batch, err := d.ReadDir(256)
 		for _, de := range batch {
-			if reserved(de.Name()) {
+			if reserved(de.Name()) || temporaryEntry(de.Name()) {
 				continue
 			}
 			if len(out.Entries) >= MaxEntries {

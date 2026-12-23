@@ -302,10 +302,12 @@ func run(args []string) int {
 		KeyPath:  filepath.Join(cfg.DataDir, "secret.key"),
 		HTTP:     &http.Client{Timeout: 20 * time.Second},
 		Hostname: hostname}
+	appsSvc.Notify = notifySvc
 	backupSched := &backup.Scheduler{Store: st, Apps: appsSvc, Notify: notifySvc, Log: log, Events: hub}
 	appsSvc.UpdateFolder = backupSched.UpdateFolder
 	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
 	vmSvc.Crypt = backupCrypt
+	folders := &files.FolderJobs{Files: filesSvc, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
 	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}
 	backupChecks := &backup.Checker{Store: st, Protection: backupCrypt, Location: appsSvc.Location,
 		Sources: []backup.Source{backup.AppSource(appsSvc, backupSched), vmbackup.Source(vmSvc, vmBackupSched)},
@@ -330,6 +332,9 @@ func run(args []string) int {
 		Busy: func(ctx context.Context) string {
 			if backupSched.Running() {
 				return "Es läuft gerade eine Sicherung."
+			}
+			if folders.Running() {
+				return "Ein Ordner wird gesichert oder wiederhergestellt."
 			}
 			if filesSvc.Uploading() {
 				return "Es wird gerade eine Datei hochgeladen oder wiederhergestellt."
@@ -385,6 +390,7 @@ func run(args []string) int {
 	go storageSvc.RunScheduler(ctx, notifySvc)
 	go backupSched.Run(ctx)
 	vmSvc.Autostart(ctx)
+	go folders.Run(ctx)
 	go vmBackupSched.Run(ctx)
 	go backupChecks.Run(ctx)
 	go shareSvc.RunRetry(ctx, time.Minute)
@@ -394,6 +400,7 @@ func run(args []string) int {
 	// Abschaltbar: ORAD_UPDATE_CHECK=off; im Entwicklungsmodus immer aus.
 	go autoUpdate.Run(ctx, 5*time.Minute)
 	go appUpdates.Run(ctx, 10*time.Minute)
+	go appsSvc.RunHealth(ctx)
 	// Eine unbestätigte Netzwerk-Umstellung (z. B. vor einem Neustart) weiter
 	// überwachen und nach Ablauf der Frist zurücksetzen.
 	network.Resume(ctx)
@@ -449,6 +456,7 @@ func run(args []string) int {
 		Notify:         notifySvc,
 		Apps:           appsSvc,
 		Files:          filesSvc,
+		Folders:        folders,
 		VMs:            vmSvc,
 		System:         sysSvc,
 		Sampler:        sampler,
@@ -551,6 +559,10 @@ func run(args []string) int {
 	// bis sie fertig sind. systemd gibt dafür TimeoutStopSec Zeit.
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancelWait()
+	if err := apiSrv.DrainFiles(waitCtx); err != nil {
+		log.Error("Dateiaufträge nicht rechtzeitig beendet", "err", err)
+		code = 1
+	}
 	if err := planSvc.Wait(waitCtx); err != nil {
 		log.Error("Laufende Aufträge nicht rechtzeitig fertig – Zustand nach dem Neustart prüfen", "err", err)
 		code = 1

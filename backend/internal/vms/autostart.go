@@ -17,6 +17,7 @@ func (s *Service) Autostart(ctx context.Context) {
 	if s.dev {
 		return
 	}
+	go s.releaseAllLive(ctx)
 	queue, err := s.bootQueue("/run/oraos-vm-autostart")
 	if err != nil {
 		slog.Warn("VM-Autostart nicht vorbereitet", "err", err)

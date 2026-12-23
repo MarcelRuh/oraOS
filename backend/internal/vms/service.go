@@ -48,6 +48,9 @@ type Config struct {
 	StartDelay int       `json:"startDelay,omitempty"`
 	LAN        string    `json:"lanInterface,omitempty"`
 	Devices    DeviceIDs `json:"devices,omitempty"`
+	// CPULimit ist die Grenze in Prozent eines Kerns, siehe Limits.
+	CPULimit    int    `json:"cpuLimit,omitempty"`
+	CPUPriority string `json:"cpuPriority,omitempty"`
 }
 
 type VM struct {
@@ -80,9 +83,10 @@ type Service struct {
 	store      *store.Store
 	files      *files.Service
 	probe      func() Overview
-	mu         sync.Mutex // Status prüfen und Änderung bzw. Bestätigung übernehmen
-	create     sync.Mutex // nur eine Speicheraktion gleichzeitig, blockiert keinen Stopp
-	saving     string     // ID der für eine Speicheraktion gesperrten VM, unter mu
+	monitor    func(id string) string // Pfad des QMP-Anschlusses
+	mu         sync.Mutex             // Status prüfen und Änderung bzw. Bestätigung übernehmen
+	create     sync.Mutex             // nur eine Speicheraktion gleichzeitig, blockiert keinen Stopp
+	saving     string                 // ID der für eine Speicheraktion gesperrten VM, unter mu
 	previews   map[string]preview
 	powerUntil time.Time // kein Start zwischen Ein/Aus-Bestätigung und systemctl
 	dev        bool
@@ -101,7 +105,7 @@ func (s *Service) Busy() bool {
 }
 
 func New(run sysexec.Runner, st *store.Store, f *files.Service, dev bool) *Service {
-	s := &Service{host: realHost(), dir: base, dev: dev, run: run, store: st, files: f, previews: make(map[string]preview)}
+	s := &Service{host: realHost(), monitor: func(id string) string { return socket(id, "qmp") }, dir: base, dev: dev, run: run, store: st, files: f, previews: make(map[string]preview)}
 	var recoverStorage sync.Once
 	s.probe = func() Overview {
 		if dev {
@@ -179,6 +183,8 @@ func (c Config) validate(h Overview) error {
 		return svc.Bad("vm_name", "Wähle einen Namen mit bis zu 40 Zeichen. Beginne mit einem Buchstaben oder einer Ziffer.")
 	case c.StartOrder < 0 || c.StartOrder > 99 || c.StartDelay < 0 || c.StartDelay > 600:
 		return svc.Bad("vm_autostart", "Wähle eine Startreihenfolge von 0 bis 99 und eine Wartezeit von 0 bis 600 Sekunden.")
+	case !c.limits().valid():
+		return svc.Bad("vm_limits", "Prüfe die CPU-Grenze und die CPU-Priorität.")
 	case c.LAN != "" && !wired(c.LAN):
 		return svc.Bad("vm_lan", "Wähle eine verfügbare kabelgebundene Schnittstelle oder NAT.")
 	case c.CPUs < 1 || c.CPUs > h.MaxCPUs || c.Memory < 256 || c.Memory > h.MaxMemory || c.Disk < 1 || c.Disk > 2048:

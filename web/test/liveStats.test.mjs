@@ -38,7 +38,7 @@ globalThis.fetch = () => new Promise((resolve) => { answer = (s) => resolve(Resp
 const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { startEvents } = await import('../src/lib/events.ts')
-const { HISTORY, useLiveHealth, useLiveStats } = await import('../src/lib/liveStats.ts')
+const { HISTORY, setEnergy, useLiveHealth, useLiveStats } = await import('../src/lib/liveStats.ts')
 const { useNow } = await import('../src/lib/useNow.ts')
 
 const stats = (cpuPercent, more) => ({ cpuPercent, memTotalBytes: 100, memUsedBytes: 10, temps: [], net: [], ...more })
@@ -216,6 +216,31 @@ test('Mit der letzten Komponente enden Messung und Beobachtung', async () => {
   const again = await mount(useLiveStats)
   assert.equal(again.seen[0].s.cpuPercent, 14)
   await again.unmount()
+})
+
+test('Sparsam bündelt trotz Bewegung und Echtzeit zeichnet auch im Leerlauf', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  const panel = await mount(() => useLiveStats(undefined, true, 'home'))
+  const cpu = () => panel.seen.at(-1).s.cpuPercent
+  try {
+    await receive(stats(10))
+    await act(async () => setEnergy('eco'))
+    for (let i = 11; i < 20; i++) await receive(stats(i))
+    await act(async () => document.dispatchEvent(new Event('pointermove')))
+    assert.equal(cpu(), 10)
+    await receive(stats(20))
+    assert.equal(cpu(), 20)
+    await receive(stats(21, { memUsedBytes: 92 }))
+    assert.equal(cpu(), 21)
+    await act(async () => setEnergy('live'))
+    t.mock.timers.tick(60_000)
+    await receive(stats(22))
+    await receive(stats(23))
+    assert.equal(cpu(), 23)
+  } finally {
+    await panel.unmount()
+    setEnergy('balanced')
+  }
 })
 
 test('Die Uhr steht im versteckten Tab und stimmt sofort bei der Rückkehr', async () => {

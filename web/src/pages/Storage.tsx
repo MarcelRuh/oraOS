@@ -18,7 +18,9 @@ import { Icon } from '../components/icons'
 import { diskLabel } from './Disks'
 import { ExternalStorage } from './ExternalStorage'
 
-type Tab = 'external' | 'pools' | 'folders' | 'snapshots' | 'schedules'
+import { Analysis } from './Analysis'
+
+type Tab = 'analysis' | 'external' | 'pools' | 'folders' | 'snapshots' | 'schedules'
 type T = (de: string, en: string) => string
 
 const encPath = (name: string) => name.split('/').map(enc).join('/')
@@ -37,10 +39,12 @@ export function StoragePage() {
           { id: 'folders', label: t('Ordner', 'Folders') },
           { id: 'snapshots', label: t('Sicherungspunkte', 'Restore points') },
           { id: 'schedules', label: t('Automatik', 'Automation') },
+          { id: 'analysis', label: t('Analyse', 'Analysis') },
           { id: 'external', label: t('Externe Speicher', 'External storage') },
         ]}
       />
       {tab === 'pools' && <PoolsTab />}
+      {tab === 'analysis' && <Analysis />}
       {tab === 'external' && <ExternalStorage />}
       {tab === 'folders' && <FoldersTab />}
       {tab === 'snapshots' && <SnapshotsTab />}

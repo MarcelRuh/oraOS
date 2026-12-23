@@ -60,11 +60,15 @@ run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
 
 # --- Tests & Prüfungen -------------------------------------------------------------
 .PHONY: test
-test: test-go lint ## Alle Tests und Prüfungen ausführen
+test: test-go test-qmp lint ## Alle Tests und Prüfungen ausführen
 
 .PHONY: test-go
 test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)
 	cd $(BACKEND) && $(GO) test $(RACE) -count=1 ./...
+
+.PHONY: test-qmp
+test-qmp: check-go ## Laufende VMs sichern (mit QEMU, falls installiert)
+	cd $(BACKEND) && $(GO) test -tags integration -count=1 -run '^TestLiveBackup' ./internal/vms
 
 .PHONY: test-integration itest-image itest-clean
 test-integration: check-go ## Integrationstest mit echtem ZFS in Wegwerf-VM (QEMU, auch ohne KVM)

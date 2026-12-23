@@ -1623,7 +1623,7 @@ paths:
     get:
       tags: [backups]
       operationId: getBackupProtection
-      summary: Verschlüsselung, Schlüssel (nur öffentlicher Teil) und Prüfplan der App- und VM-Sicherungen
+      summary: Verschlüsselung, Schlüssel (nur öffentlicher Teil) und Prüfplan für Apps und VMs, Verschlüsselung auch für Ordnerarchive
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BackupProtection" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -2006,7 +2006,7 @@ paths:
     post:
       operationId: backupVM
       tags: [vms]
-      summary: Ausgeschaltete VM sichern
+      summary: Ausgeschaltete oder laufende VM sichern
       security: [{sessionCookie: [], csrfHeader: []}]
       requestBody:
         required: true
@@ -2553,6 +2553,217 @@ paths:
       responses:
         "204": { description: Geleert }
         default: { $ref: "#/components/responses/Error" }
+  /files/analysis:
+    post:
+      operationId: analyzeFolder
+      summary: Größe von Unterordnern und Dateien sowie auf Wunsch Duplikate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string }
+                duplicates: { type: boolean }
+      responses:
+        "200":
+          description: Bis zu 20 Ergebnisse pro Kategorie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FolderAnalysis" }
+  /folder-backups/settings:
+    get:
+      operationId: getFolderPlan
+      responses:
+        "200":
+          description: Zeitplan und letzter Lauf
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FolderView" }
+    put:
+      operationId: setFolderPlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FolderPlan" }
+      responses:
+        "200":
+          description: Gespeichert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FolderView" }
+  /folder-backups:
+    get:
+      operationId: listFolderBackups
+      parameters:
+        - { name: folder, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Ordnersicherungen
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SizeEntry" } }
+  /folder-backups/run:
+    post:
+      operationId: runFolderBackup
+      responses:
+        "202": { description: Sicherung im Hintergrund gestartet }
+  /folder-backups/restore:
+    post:
+      operationId: restoreFolderBackup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folder, name, destination]
+              properties:
+                folder: { type: string }
+                name: { type: string }
+                destination: { type: string }
+      responses:
+        "202": { description: Wiederherstellung in neuem Ordner gestartet }
+  /files/chunk:
+    post:
+      summary: Datei in Abschnitten fortsetzen, Stand abfragen oder abbrechen (Admin)
+      operationId: fileChunk
+      parameters:
+        - {in: query, name: id, required: true, schema: {type: string, pattern: '^[a-f0-9]{32}$'}}
+        - {in: query, name: path, required: true, schema: {type: string}}
+        - {in: query, name: name, required: true, schema: {type: string}}
+        - {in: query, name: size, required: true, schema: {type: integer, format: int64}}
+        - {in: query, name: offset, schema: {type: integer, format: int64}}
+        - {in: query, name: op, schema: {type: string, enum: [status, cancel]}}
+      requestBody:
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Empfangene Bytes und ggf. endgültiger Pfad
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offset]
+                properties:
+                  offset: {type: integer, format: int64}
+                  path: {type: string}
+        '409': {description: Ungültige Position, Upload beschäftigt oder abgelaufen}
+  /apps/{id}/limits:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [apps]
+      operationId: setAppLimits
+      summary: Grenzen für CPU und Arbeitsspeicher der App setzen (Verwalter)
+      description: >-
+        Gilt je Container der App und bleibt bei Updates, Änderungen und nach dem
+        Wiederherstellen bestehen. Eine laufende App startet dafür kurz neu, eine
+        gestoppte bleibt gestoppt.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AppLimits" } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/health:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [apps]
+      operationId: setAppAutoHealth
+      summary: App bei einer Störung automatisch neu starten (Verwalter)
+      description: >-
+        Höchstens drei Neustarts mit Pausen dazwischen, danach nur noch eine
+        Meldung. Von Hand gestoppte Apps startet oraOS nie. Einschalten setzt
+        die Zähler zurück.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /docker:
+    get:
+      tags: [apps]
+      operationId: getDocker
+      summary: Container, Images, Volumes und Netzwerke auf dem Server (Verwalter)
+      description: >-
+        Umgebungsvariablen, Startbefehle und Treiberoptionen fragt oraOS nicht ab,
+        weil darin Zugangsdaten stehen können.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DockerOverview" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /docker/preview:
+    post:
+      tags: [apps]
+      operationId: previewDockerRemove
+      summary: Entfernen eines Docker-Objekts vorbereiten (Verwalter)
+      description: >-
+        Nur für action „remove“. Der Schlüssel gilt fünf Minuten, einmal, für diese
+        Sitzung und nur, solange sich das Objekt nicht ändert.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DockerRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DockerPreview" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /docker/action:
+    post:
+      tags: [apps]
+      operationId: runDockerAction
+      summary: Container starten, stoppen, neu starten oder ein unbenutztes Objekt entfernen (Verwalter)
+      description: >-
+        Erlaubt ist nur, was die Übersicht beim Objekt unter actions nennt.
+        „remove“ braucht den Schlüssel aus /docker/preview.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DockerRequest" } } }
+      responses:
+        "204": { description: Erfolgreich }
+        default: { $ref: "#/components/responses/Error" }
+  /docker/containers/{id}/logs:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getDockerLogs
+      summary: Letzte Protokollzeilen eines Containers (Verwalter)
+      parameters:
+        - { name: lines, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [lines], properties: { lines: { type: array, items: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /vms/{id}/limits:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [vms]
+      operationId: setVMLimits
+      summary: CPU-Grenze und CPU-Vorrang der VM setzen (Verwalter)
+      description: Wirkt bei einer laufenden VM sofort und bleibt gespeichert.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/VMLimits" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VM" } } } }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     sessionCookie:
@@ -2627,6 +2838,145 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    AppLimits:
+      type: object
+      required: [cpuLimit, memoryMiB, cpuPriority]
+      properties:
+        cpuLimit: { type: integer, minimum: 0, maximum: 100000, description: "Prozent eines CPU-Kerns je Container (100 = ein Kern), mindestens 10; 0 = keine Grenze" }
+        memoryMiB: { type: integer, minimum: 0, maximum: 4194304, description: "Arbeitsspeicher je Container in MiB, mindestens 32; 0 = keine Grenze" }
+        cpuPriority: { type: string, enum: ["", low, high], description: Vorrang bei ausgelasteter CPU; leer = normal }
+    AppHealth:
+      type: object
+      required: [enabled, restarts, lastRestart, gaveUp]
+      properties:
+        enabled: { type: boolean, description: oraOS startet die App bei einer Störung neu }
+        restarts: { type: integer, description: Automatische Neustarts seit der letzten stabilen Phase }
+        lastRestart: { type: integer, format: int64, description: "Unix-Sekunden, 0 = noch keiner" }
+        gaveUp: { type: boolean, description: Nach drei Neustarts ohne Erfolg versucht oraOS es nicht weiter }
+    VMLimits:
+      type: object
+      required: [cpuLimit, cpuPriority]
+      properties:
+        cpuLimit: { type: integer, minimum: 0, maximum: 100000, description: "Prozent eines CPU-Kerns für die ganze VM (100 = ein Kern), mindestens 10, höchstens alle Kerne des Servers; 0 = keine Grenze" }
+        cpuPriority: { type: string, enum: ["", low, high], description: Vorrang bei ausgelasteter CPU; leer = normal }
+    DockerObject:
+      type: object
+      required: [id, name, app, appName, usedBy, actions, hint]
+      properties:
+        id: { type: string, description: Docker-Kennung; bei Volumes der Name }
+        name: { type: string }
+        app: { type: string, description: "Kennung der oraOS-App, der das Objekt gehört, sonst leer" }
+        appName: { type: string }
+        usedBy: { type: array, items: { type: string }, description: "Namen der Container, die das Objekt benutzen" }
+        actions: { type: array, items: { type: string, enum: [start, stop, restart, remove] }, description: Gerade erlaubte Aktionen }
+        hint: { type: string, description: Warum eine Aktion fehlt }
+    DockerContainer:
+      allOf:
+        - $ref: "#/components/schemas/DockerObject"
+        - type: object
+          required: [image, state, health, project, ports, created]
+          properties:
+            image: { type: string }
+            state: { type: string, description: "Zustand laut Docker, z. B. running oder exited" }
+            health: { type: string, description: "Ergebnis der Gesundheitsprüfung laut Docker, leer ohne Prüfung" }
+            project: { type: string, description: "Compose-Projekt, sonst leer" }
+            ports: { type: string }
+            created: { type: integer, format: int64, description: "Unix-Sekunden, 0 = unbekannt" }
+    DockerImage:
+      allOf:
+        - $ref: "#/components/schemas/DockerObject"
+        - type: object
+          required: [tags, size, created]
+          properties:
+            tags: { type: array, items: { type: string } }
+            size: { type: string, description: "Größe laut Docker, z. B. 187MB" }
+            created: { type: integer, format: int64, description: "Unix-Sekunden, 0 = unbekannt" }
+    DockerVolume:
+      allOf:
+        - $ref: "#/components/schemas/DockerObject"
+        - type: object
+          required: [driver, project]
+          properties:
+            driver: { type: string }
+            project: { type: string }
+    DockerNetwork:
+      allOf:
+        - $ref: "#/components/schemas/DockerObject"
+        - type: object
+          required: [driver, internal, project]
+          properties:
+            driver: { type: string }
+            internal: { type: boolean, description: Netzwerk ohne Verbindung nach außen }
+            project: { type: string }
+    DockerOverview:
+      type: object
+      required: [containers, images, volumes, networks]
+      properties:
+        containers: { type: array, items: { $ref: "#/components/schemas/DockerContainer" } }
+        images: { type: array, items: { $ref: "#/components/schemas/DockerImage" } }
+        volumes: { type: array, items: { $ref: "#/components/schemas/DockerVolume" } }
+        networks: { type: array, items: { $ref: "#/components/schemas/DockerNetwork" } }
+    DockerRequest:
+      type: object
+      required: [kind, id, action]
+      properties:
+        kind: { type: string, enum: [container, image, volume, network] }
+        id: { type: string }
+        action: { type: string, enum: [start, stop, restart, remove] }
+        token: { type: string, description: "Schlüssel aus /docker/preview, nur bei remove" }
+        confirm: { type: string, description: "Abgetippter Name, wenn die Vorschau einen verlangt" }
+    DockerPreview:
+      type: object
+      required: [token, message, confirm]
+      properties:
+        token: { type: string }
+        message: { type: string, description: Was entfernt wird }
+        confirm: { type: string, description: "Name, den die Person abtippen muss; leer = nicht nötig" }
+    SizeEntry:
+      type: object
+      required: [path, bytes]
+      properties:
+        path: { type: string }
+        bytes: { type: integer, format: int64 }
+    FolderAnalysis:
+      type: object
+      required: [bytes, count, files, folders, duplicates, limited]
+      properties:
+        bytes: { type: integer, format: int64 }
+        count: { type: integer }
+        limited: { type: boolean }
+        files: { type: array, items: { $ref: "#/components/schemas/SizeEntry" } }
+        folders: { type: array, items: { $ref: "#/components/schemas/SizeEntry" } }
+        duplicates:
+          type: array
+          items:
+            type: object
+            required: [paths, bytes]
+            properties:
+              paths: { type: array, items: { type: string } }
+              bytes: { type: integer, format: int64 }
+    FolderPlan:
+      type: object
+      required: [paths, folder, time, enabled]
+      properties:
+        paths: { type: array, maxItems: 32, items: { type: string } }
+        folder: { type: string }
+        time: { type: string }
+        enabled: { type: boolean }
+    FolderView:
+      type: object
+      required: [plan, status, running]
+      properties:
+        plan: { $ref: "#/components/schemas/FolderPlan" }
+        running: { type: boolean }
+        status:
+          type: object
+          required: [day, last, error, result]
+          properties:
+            day: { type: string }
+            last: { type: string }
+            error: { type: string }
+            result: { type: string }
     VMBackupResult:
       type: object
       required: [file, size]
@@ -2654,7 +3004,7 @@ components:
         hostname: { type: string }
         version: { type: string }
         apps: { type: array, items: { type: string } }
-        backupKey: { type: boolean, description: Enthält den Schlüssel für App- und VM-Sicherungen }
+        backupKey: { type: boolean, description: Enthält den Schlüssel für App-, VM- und Ordnersicherungen }
     BackupProtection:
       type: object
       required: [encrypt, key, checkDays, checkTime, checkRestore, keys]
@@ -2777,6 +3127,8 @@ components:
       type: object
       required: [name, cpus, memoryMiB, diskGiB, iso]
       properties:
+        cpuLimit: { $ref: "#/components/schemas/VMLimits/properties/cpuLimit" }
+        cpuPriority: { $ref: "#/components/schemas/VMLimits/properties/cpuPriority" }
         name: { type: string, minLength: 1, maxLength: 40 }
         autostart: { type: boolean }
         startOrder: { type: integer, minimum: 0, maximum: 99 }
@@ -4148,6 +4500,8 @@ components:
       type: object
       required: [id, name, custom, state, pool, dataset, version, updateAvailable, ports, links, containers, busy, createdAt, hasIcon]
       properties:
+        limits: { $ref: "#/components/schemas/AppLimits" }
+        healthCheck: { $ref: "#/components/schemas/AppHealth" }
         id: { type: string }
         catalogId: { type: string }
         name: { type: string }

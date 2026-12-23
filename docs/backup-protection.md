@@ -1,6 +1,6 @@
 # Schutz der Sicherungen
 
-Stand: 0.41. Betrifft die Sicherungen von Apps und VMs (von Hand, nach Zeitplan
+Stand 0.60. Betrifft die Sicherungen von Ordnern, Apps und VMs (von Hand, nach Zeitplan
 und vor Updates) sowie die Sicherungsdatei von oraOS. Bedienung in der
 Web-Oberfläche: **Sicherung → Schutz**.
 
@@ -31,7 +31,7 @@ erhalten, und die Schlüsseldatei enthält immer alle.
 1. oraOS installieren und den Speicherort mit den Sicherungen einhängen.
 2. Unter „Schutz“ die Schlüsseldatei einlesen – oder unter „Einstellungen“ die
    Sicherungsdatei von oraOS einspielen, die den Schlüssel ebenfalls enthält.
-3. Unter „App-Daten“ oder „VMs“ den Ordner öffnen und wiederherstellen.
+3. Unter „Ordner“, „App-Daten“ oder „VMs“ den Sicherungsort öffnen und wiederherstellen.
 
 ## Prüfung und Testwiederherstellung
 

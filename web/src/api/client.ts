@@ -119,7 +119,7 @@ export const api = {
 
 // upload schickt Formulardaten per XHR, damit der Fortschritt sichtbar ist
 // (fetch kann das beim Hochladen nicht). Abbruch über signal.
-export function upload<T>(path: string, form: FormData, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<T> {
+export function upload<T>(path: string, form: FormData | Blob, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<T> {
   const once = async (retry: boolean): Promise<T> => {
     if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
     const token = await ensureCsrf()

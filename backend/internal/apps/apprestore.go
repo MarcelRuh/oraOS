@@ -176,6 +176,9 @@ func (s *Service) acquireChange(ctx context.Context, app store.App, op string) e
 			return err
 		}
 	}
+	if op != healthOp {
+		s.resetHealth(ctx, app.ID)
+	}
 	return nil
 }
 

@@ -112,6 +112,9 @@ func (s *Server) checkOrigin(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/files/upload" {
 			limit = maxUploadBody
 		}
+		if r.URL.Path == "/api/v1/files/chunk" {
+			limit = chunkSize
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if !safeMethod(r.Method) {
 			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
@@ -178,7 +181,11 @@ func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 					"Sicherheitsprüfung fehlgeschlagen (CSRF). Bitte Seite neu laden.")
 				return
 			}
-			if ok, wait := s.writeLimit.allow("s:" + strconv.FormatInt(sess.ID, 10)); !ok {
+			limit := s.writeLimit
+			if r.URL.Path == "/api/v1/files/chunk" {
+				limit = s.chunkLimit
+			}
+			if ok, wait := limit.allow("s:" + strconv.FormatInt(sess.ID, 10)); !ok {
 				writeRateLimited(w, wait)
 				return
 			}

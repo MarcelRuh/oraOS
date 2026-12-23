@@ -19,7 +19,7 @@ import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
-import { HISTORY, health as sysHealth, hottest, memPercent, nics, useLiveStats, type HomePools, type Sample } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, nics, useEnergy, useLiveStats, type HomePools, type Sample } from '../lib/liveStats'
 
 type T = (de: string, en: string) => string
 /* ---------------------------------------------------------------- Bausteine */
@@ -308,7 +308,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S[
   const icons = useMemo(() => new Map(apps?.map((app) => [app.id, appIconUrl(app)] as const)), [apps])
   const { t, lang } = usePrefs()
   // Der Schreibtisch bleibt hinter geöffneten Fenstern gemountet.
-  const usage = useAppUsage(active)
+  const usage = useAppUsage(active, useEnergy() === 'eco' ? 20000 : 8000)
   const [expanded, setExpanded] = useState(false)
   if (!active) return null
 
@@ -437,7 +437,7 @@ function UpdateBanner() {
 
 const VmUsageWidget = memo(function VmUsageWidget({ active }: { active: boolean }) {
   const { t, lang } = usePrefs()
-  const { items, reload, error } = useUsage<Vm>('/vms', active, 5000)
+  const { items, reload, error } = useUsage<Vm>('/vms', active, useEnergy() === 'eco' ? 20000 : 5000)
   if (!active) return null
   return (
     <Widget title={t('VM-Verbrauch', 'VM usage')} icon="vm" action={<WidgetLink to="/vms">{t('Verwalten', 'Manage')}</WidgetLink>}>

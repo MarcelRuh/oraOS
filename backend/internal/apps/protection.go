@@ -234,6 +234,16 @@ func (s *Service) recoveryImages(id string) (map[string]string, error) {
 // Nach einem Abbruch keine aktuellen Tags aus dem Netz über die alten
 // Daten installieren. Wenn verfügbar, die vorigen Digests erzwingen.
 func (s *Service) localUp(ctx context.Context, id string) error {
+	if err := s.localCompose(ctx, id, "app.start", sysexec.ComposeLocalUp, sysexec.RestoreUp); err != nil {
+		return err
+	}
+	_ = os.Remove(s.recoveryFile(id))
+	return nil
+}
+
+// localCompose legt die Container aus den vorhandenen Images an: mit pinned
+// aus genau den bisherigen, ohne bekannte Digests mit plain.
+func (s *Service) localCompose(ctx context.Context, id, op string, plain, pinned func(sysexec.ComposeProject) (sysexec.Cmd, error)) error {
 	p, err := s.project(id)
 	if err != nil {
 		return err
@@ -245,23 +255,20 @@ func (s *Service) localUp(ctx context.Context, id string) error {
 	if len(pins) == 0 {
 		pins, _, _ = s.installedImages(ctx, id)
 	}
-	up := sysexec.ComposeLocalUp
+	build := plain
 	if len(pins) > 0 {
 		if err := s.pinImages(ctx, id, p, pins); err != nil {
 			return err
 		}
 		defer os.Remove(p.PinFile())
-		up = sysexec.RestoreUp
+		build = pinned
 	}
-	c, err := up(p)
+	c, err := build(p)
 	if err != nil {
 		return err
 	}
-	if _, err := svc.Do(ctx, s.Run, "app.start", c); err != nil {
-		return err
-	}
-	_ = os.Remove(s.recoveryFile(id))
-	return nil
+	_, err = svc.Do(ctx, s.Run, op, c)
+	return err
 }
 
 func (s *Service) projectEntries(ctx context.Context, id string) ([]psEntry, error) {

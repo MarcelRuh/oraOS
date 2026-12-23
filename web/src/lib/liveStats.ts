@@ -140,8 +140,41 @@ function subscribe(fn: () => void) {
 const snapshot = () => state
 const paused = () => () => {}
 
-// Nach 30 s ohne Eingabe beide Home-Kurven zusammen nur bei jeder fünften
-// Messung zeichnen. Kein zusätzlicher Timer, alle Punkte bleiben im Verlauf.
+export type Energy = 'eco' | 'balanced' | 'live'
+
+function readEnergy(): Energy {
+  try {
+    const value = localStorage.getItem('oraos.energy')
+    if (value === 'eco' || value === 'live') return value
+  } catch {
+    // Im privaten Modus gilt die Wahl bis zum Neuladen.
+  }
+  return 'balanced'
+}
+
+let energy = readEnergy()
+export const getEnergy = () => energy
+function watchEnergy(fn: () => void) {
+  document.addEventListener('oraos:energy', fn)
+  return () => document.removeEventListener('oraos:energy', fn)
+}
+
+export function useEnergy() {
+  return useSyncExternalStore(watchEnergy, getEnergy)
+}
+
+export function setEnergy(value: Energy) {
+  energy = value
+  try {
+    localStorage.setItem('oraos.energy', value)
+  } catch {
+    // Ohne lokalen Speicher funktioniert die Auswahl ebenfalls.
+  }
+  document.dispatchEvent(new Event('oraos:energy'))
+}
+
+// Beide Home-Kurven gemeinsam zeichnen. Kein zusätzlicher Timer,
+// alle Punkte bleiben im Verlauf, der Aufgabenmanager bleibt live.
 const homeListeners = new Set<() => void>()
 let homeState = state
 let stopHome: (() => void) | undefined
@@ -157,15 +190,17 @@ function watchHome() {
     skipped = 0
     for (const fn of homeListeners) fn()
   }
-  const wake = () => {
+  const wake = (event: Event) => {
+    if (energy === 'eco' && event.type !== 'visibilitychange' && event.type !== 'oraos:energy') return
     if (document.visibilityState !== 'visible') return
     lastInput = Date.now()
     draw()
   }
-  const events = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'visibilitychange']
+  const events = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'visibilitychange', 'oraos:energy']
   for (const type of events) document.addEventListener(type, wake, { passive: true })
   const stop = subscribe(() => {
-    if (Date.now() - lastInput >= 30_000 && homeState.s && state.s && !state.error && ++skipped < 5) {
+    const stride = energy === 'eco' ? 10 : energy === 'balanced' && Date.now() - lastInput >= 30_000 ? 5 : 1
+    if (homeState.s && state.s && !state.error && !homeState.error && ++skipped < stride) {
       // Warnungen und Entwarnungen nie verzögern. Pooländerungen kommen separat per Props.
       const prev = health(homeState.s, homeState.hist)
       const next = health(state.s, state.hist)

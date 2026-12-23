@@ -3,13 +3,13 @@ label oraos-install
 	menu default
 	linux @LINUX@
 	initrd @INITRD@
-	append @APPEND_LIVE@ oraos.install quiet
+	append @APPEND_LIVE@ oraos.install systemd.wants=oraos-kiosk.service quiet
 
 label oraos-install-safe
 	menu label oraOS installieren (sicherer ^Grafikmodus)
 	linux @LINUX@
 	initrd @INITRD@
-	append @APPEND_LIVE@ oraos.install nomodeset
+	append @APPEND_LIVE@ oraos.install systemd.wants=oraos-kiosk.service nomodeset
 
 label oraos-rescue
 	menu label ^Rettungssystem (ohne Installation)

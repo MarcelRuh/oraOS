@@ -3,11 +3,11 @@
 // Nur für Admins. Was oraOS selbst verwaltet (Einhängepunkte, Datenordner der
 // Apps), ist geschützt. Aufbau: Seitenleiste (Orte), Kopfzeile, Inhalt, Fußzeile.
 // Vorschau, Freigabelinks und frühere Versionen liegen in files/.
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useImperativeHandle, type Ref, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { api, ApiError, enc, errorText, upload, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs, type Theme } from '../lib/prefs'
-import { Link, navigate, useQuery } from '../lib/router'
+import { Link, LocalNavigation, navigate, useQuery } from '../lib/router'
 import { bytes, dateTime } from '../lib/format'
 import { Alert, Badge, Button, cx, Empty, ErrorText, IconButton, Input, Loading, Modal, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
@@ -76,22 +76,147 @@ function saveView(v: ViewMode) {
   }
 }
 
+type FileTab = { id: number; href: string }
+
+function tabPath(href: string) {
+  return new URLSearchParams(href.split('?')[1]).get('path') ?? ''
+}
+
 export function FilesPage() {
   const { t } = usePrefs()
+  const q = useQuery('path')
+  const href = useQuery('view') === 'trash' ? TRASH_HREF : q ? hrefFor(q) : '/files'
+  const [tabs, setTabs] = useState<FileTab[]>([{ id: 1, href }])
+  const [active, setActive] = useState(1)
+  const [split, setSplit] = useState(false)
+  const next = useRef(2)
+  const side = split ? tabs.find((tab) => tab.id !== active)?.id : undefined
+  const enqueue = useRef<Uploads['add']>(null)
+  // Auch externe Links und den Verlauf des Browsers im aktiven Tab merken.
+  if (tabs.some((tab) => tab.id === active && tab.href !== href)) {
+    setTabs(tabs.map((tab) => (tab.id === active ? { ...tab, href } : tab)))
+  }
+
+  const select = (tab: FileTab) => {
+    setActive(tab.id)
+    navigate(tab.href, true)
+  }
+  const add = (focus: boolean) => {
+    const tab = { id: next.current++, href }
+    setTabs([...tabs, tab])
+    if (focus) select(tab)
+  }
+  const close = (id: number) => {
+    const rest = tabs.filter((tab) => tab.id !== id)
+    if (!rest.length) return
+    if (id === active) select(rest[0])
+    if (rest.length === 1) setSplit(false)
+    setTabs(rest)
+  }
+  const local = (id: number, to: string) => {
+    if (id === active || !to.startsWith('/files?')) navigate(to)
+    else setTabs((all) => all.map((tab) => (tab.id === id ? { ...tab, href: to } : tab)))
+  }
+
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex items-center gap-1 border-b border-stone-200/80 px-2 py-1 dark:border-ora-purple/15">
+        <nav className="scroll-thin flex min-w-0 items-center gap-1 overflow-x-auto" aria-label={t('Offene Ordner', 'Open folders')}>
+          {tabs.map((tab, i) => {
+            const path = tabPath(tab.href)
+            const label = tab.href === TRASH_HREF ? t('Papierkorb', 'Trash') : baseName(path) || t('Dateien', 'Files')
+            return (
+              <div
+                key={tab.id}
+                className={cx(
+                  'flex shrink-0 items-center rounded-lg',
+                  active === tab.id && 'bg-brand-500/15 text-brand-700 dark:text-brand-300',
+                  side === tab.id && 'bg-stone-500/10',
+                )}
+              >
+                <button
+                  type="button"
+                  className="max-w-40 truncate px-3 py-2 text-sm font-medium pointer-coarse:min-h-11"
+                  title={path || label}
+                  aria-pressed={tab.id === active}
+                  onClick={(e) => {
+                    select(tab)
+                    e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                  }}
+                >
+                  {label}
+                </button>
+                {tabs.length > 1 && <IconButton icon="x" label={t(`Tab ${i + 1} schließen`, `Close tab ${i + 1}`)} onClick={() => close(tab.id)} />}
+              </div>
+            )
+          })}
+        </nav>
+        <IconButton icon="plus" label={t('Neuer Tab', 'New tab')} disabled={tabs.length >= 8} onClick={() => add(true)} />
+        <Button
+          size="sm"
+          className="ml-auto shrink-0"
+          aria-pressed={split}
+          onClick={() => {
+            if (!split && tabs.length === 1) add(false)
+            setSplit(!split)
+          }}
+        >
+          {split ? t('Einzelansicht', 'Single view') : t('Ansicht teilen', 'Split view')}
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-px bg-stone-200/40 md:flex-row dark:bg-ora-purple/5">
+        {tabs.map((tab) => (
+          <div
+            key={tab.id}
+            className={cx(
+              'min-h-0 min-w-0 flex-1 flex-col',
+              tab.id === active || tab.id === side ? 'flex' : 'hidden',
+              tab.id === side && 'order-last border-t border-stone-300 md:border-t-0 md:border-l dark:border-ora-purple/30',
+            )}
+          >
+            <LocalNavigation value={(to) => local(tab.id, to)}>
+              <FilePane compact={split} q={tabPath(tab.href)} trashMode={tab.href === TRASH_HREF} onAdd={(dir, files) => enqueue.current?.(dir, files)} />
+            </LocalNavigation>
+          </div>
+        ))}
+      </div>
+      <UploadQueue ref={enqueue} cur={q} />
+    </div>
+  )
+}
+
+// Fortschrittsmeldungen sollen keine großen Dateilisten neu zeichnen.
+function UploadQueue({ ref, cur }: { ref: Ref<Uploads['add']>; cur: string }) {
+  const uploads = useUploads(updatePanes)
+  useImperativeHandle(ref, () => uploads.add)
+  return <UploadList uploads={uploads} cur={cur} />
+}
+
+function updatePanes(dir?: string) {
+  document.dispatchEvent(new CustomEvent('oraos:files-changed', { detail: dir }))
+}
+
+function FilePane({ q, trashMode, compact, onAdd }: { q:string; trashMode:boolean; compact:boolean; onAdd: Uploads['add'] }) {
+  const { t } = usePrefs()
+  const goTo = useContext(LocalNavigation) ?? navigate
   const roots = useApi<RootsResponse>('/files/roots')
   const rootList = roots.data?.roots ?? []
   const favs = roots.data?.favorites ?? []
-  const q = useQuery('path')
-  const trashMode = useQuery('view') === 'trash'
   const cur = trashMode ? '' : q || rootList[0]?.path || ''
   const root = rootFor(cur, rootList)
   const listing = useApi<S['FileListing']>(cur ? '/files?path=' + enc(cur) : null)
   const trash = useApi<S['TrashListing']>('/files/trash')
-  const reloadRef = useRef(listing.reload)
+  const reloadFiles = listing.reload
+  const reloadTrash = trash.reload
   useEffect(() => {
-    reloadRef.current = listing.reload
-  })
-  const uploads = useUploads(() => void reloadRef.current())
+    const changed = (event: Event) => {
+      const dir = (event as CustomEvent<string>).detail
+      if (!dir || dir === cur) void reloadFiles()
+      if (!dir) void reloadTrash()
+    }
+    document.addEventListener('oraos:files-changed', changed)
+    return () => document.removeEventListener('oraos:files-changed', changed)
+  }, [cur, reloadFiles, reloadTrash])
   const [filter, setFilter] = useState({ path: '', text: '' })
   const [search, setSearch] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -114,7 +239,7 @@ export function FilesPage() {
     const i = trail.i + d
     if (i < 0 || i >= trail.list.length) return
     setTrail({ ...trail, i })
-    navigate(trail.list[i])
+    goTo(trail.list[i])
   }
 
   const setView = (v: ViewMode) => {
@@ -147,14 +272,11 @@ export function FilesPage() {
       .finally(() => setFavBusy(''))
   }
 
-  const reloadAll = () => {
-    void listing.reload()
-    void trash.reload()
-  }
+  const reloadAll = () => updatePanes()
 
   const addFiles = (files: File[], skipped = 0) => {
     setNote(skipped > 0 ? t('Ordner lassen sich nicht hochladen – nur einzelne Dateien.', 'Folders cannot be uploaded – only single files.') : '')
-    uploads.add(cur, files)
+    onAdd(cur, files)
   }
 
   const onDrop = (e: DragEvent<HTMLElement>) => {
@@ -193,7 +315,7 @@ export function FilesPage() {
   const pick = () => picker.current?.click()
 
   return (
-    <SplitLayout side={sidebar} drawer={drawer} onDrawerClose={() => setDrawer(false)}>
+    <SplitLayout compact={compact} side={sidebar} drawer={drawer} onDrawerClose={() => setDrawer(false)}>
       <input
         ref={picker}
         type="file"
@@ -210,7 +332,7 @@ export function FilesPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Kopfzeile */}
         <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-stone-200/80 px-2 py-2 sm:px-3 dark:border-ora-purple/15">
-          <IconButton icon="menu" label={t('Orte anzeigen', 'Show places')} className="lg:hidden" onClick={() => setDrawer(true)} />
+          <IconButton icon="menu" label={t('Orte anzeigen', 'Show places')} className={compact ? '' : 'lg:hidden'} onClick={() => setDrawer(true)} />
           <div className="flex items-center">
             <IconButton icon="back" label={t('Zurück', 'Back')} disabled={trail.i <= 0} onClick={() => go(-1)} />
             <IconButton icon="chevron" label={t('Vorwärts', 'Forward')} disabled={trail.i >= trail.list.length - 1} onClick={() => go(1)} />
@@ -304,7 +426,7 @@ export function FilesPage() {
                     <Alert tone="crit">{listing.error}</Alert>
                     <Button size="sm" icon="refresh" onClick={() => void listing.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
                     {home && cur !== home && (
-                      <Button size="sm" icon="back" onClick={() => navigate(hrefFor(home))}>
+                      <Button size="sm" icon="back" onClick={() => goTo(hrefFor(home))}>
                         {t('Zum Anfang', 'Back to start')}
                       </Button>
                     )}
@@ -338,7 +460,7 @@ export function FilesPage() {
               </p>
             </div>
           )}
-          <UploadList uploads={uploads} cur={cur} />
+
         </section>
 
         {/* Fußzeile: Pfad und freier Platz */}
@@ -355,11 +477,11 @@ export function FilesPage() {
         </footer>
       </div>
 
-      {dialog?.kind === 'mkdir' && <NameDialog mode="mkdir" dir={cur} onClose={() => setDialog(null)} onDone={() => void listing.reload()} />}
+      {dialog?.kind === 'mkdir' && <NameDialog mode="mkdir" dir={cur} onClose={() => setDialog(null)} onDone={() => updatePanes(cur)} />}
       {dialog?.kind === 'actions' && (
         <ActionsDialog dir={cur} entry={dialog.entry} fav={favByPath.has(join(cur, dialog.entry.name))} favBusy={!!favBusy} onFav={toggleFav} onDialog={setDialog} onClose={() => setDialog(null)} />
       )}
-      {dialog?.kind === 'rename' && <NameDialog mode="rename" dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={() => void listing.reload()} />}
+      {dialog?.kind === 'rename' && <NameDialog mode="rename" dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={() => updatePanes(cur)} />}
       {dialog?.kind === 'delete' && <DeleteDialog dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={reloadAll} />}
       {dialog?.kind === 'preview' && (
         <PreviewDialog
@@ -371,7 +493,7 @@ export function FilesPage() {
         />
       )}
       {dialog?.kind === 'share' && <ShareLinkDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onList={() => setDialog({ kind: 'links' })} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'versions' && <VersionsDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onRestored={() => void listing.reload()} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'versions' && <VersionsDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onRestored={() => updatePanes(cur)} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'links' && <LinksDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'purge' && (
         <ConfirmDialog
@@ -653,6 +775,7 @@ function ViewSwitch({ value, onChange, t }: { value: ViewMode; onChange: (v: Vie
 
 // PathBar zeigt den Pfad als Brotkrumen; der Stift macht daraus ein Eingabefeld.
 function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T }) {
+  const goTo = useContext(LocalNavigation) ?? navigate
   const [edit, setEdit] = useState(false)
   const [value, setValue] = useState(path)
   const parts = root ? path.slice(root.path.length).split('/').filter(Boolean) : []
@@ -667,7 +790,7 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
             e.preventDefault()
             const v = value.trim().replace(/\/+$/, '') || '/'
             setEdit(false)
-            navigate(hrefFor(v))
+            goTo(hrefFor(v))
           }}
         >
           <Input
@@ -1394,11 +1517,44 @@ function ConfirmDialog({ title, action, children, run, onClose, onDone }: { titl
 
 /* ---------------------------------------------------------------- Hochladen */
 
-// Eine Datei pro Anfrage, nacheinander, mit Fortschritt.
+// Große Dateien in Abschnitten senden. Eine kurze Unterbrechung verliert
+// damit höchstens die noch nicht beim Server angekommenen Bytes.
+const chunkSize = 8 * 1024 * 1024
 
-type UploadState = 'wait' | 'run' | 'done' | 'error' | 'canceled'
+function chunkURL(it: UploadItem) {
+  return '/files/chunk?' + new URLSearchParams({ id: it.token, path: it.dir, name: it.file.name, size: String(it.file.size) })
+}
+
+function discard(it: UploadItem) {
+  if (it.file.size > chunkSize) void api.post(chunkURL(it) + '&op=cancel').catch(() => undefined)
+}
+
+async function sendFile(it: UploadItem, progress: (loaded: number) => void) {
+  const { signal } = it.ctrl
+  if (it.file.size <= chunkSize) {
+    const form = new FormData()
+    form.append('file', it.file, it.file.name)
+    const result = await upload<{ files: { path: string }[] }>('/files/upload?path=' + enc(it.dir), form, progress, signal)
+    return result.files[0]?.path ?? ''
+  }
+  type Part = { offset: number; path?: string }
+  const url = chunkURL(it)
+  let part = await api.post<Part>(url + '&op=status')
+  progress(part.offset)
+  while (part.offset < it.file.size) {
+    const start = part.offset
+    const blob = it.file.slice(start, start + chunkSize, 'application/octet-stream')
+    part = await upload<Part>(url + '&offset=' + start, blob, (n) => progress(start + n), signal)
+    if (part.offset !== start + blob.size) throw new Error('Ungültiger Upload-Stand.')
+  }
+  if (!part.path) throw new Error('Datei noch nicht bestätigt.')
+  return part.path
+}
+
+type UploadState = 'paused' | 'wait' | 'run' | 'done' | 'error' | 'canceled'
 
 type UploadItem = {
+  token: string
   id: number
   dir: string
   file: File
@@ -1411,7 +1567,7 @@ type UploadItem = {
 
 type Uploads = ReturnType<typeof useUploads>
 
-function useUploads(onUploaded: () => void) {
+function useUploads(onUploaded: (dir: string) => void) {
   const [items, setItems] = useState<UploadItem[]>([])
   const pending = useRef<UploadItem[]>([])
   const running = useRef(false)
@@ -1431,17 +1587,17 @@ function useUploads(onUploaded: () => void) {
         if (it.ctrl.signal.aborted) continue
         const id = it.id
         update(id, { state: 'run' })
-        const form = new FormData()
-        form.append('file', it.file, it.file.name)
         try {
-          const r = await upload<{ files: { path: string; size: number }[] }>('/files/upload?path=' + enc(it.dir), form, (loaded) => update(id, { loaded }), it.ctrl.signal)
-          const saved = r.files[0]?.path ?? ''
+          const saved = await sendFile(it, (loaded) => update(id, { loaded }))
           const savedName = saved.slice(saved.lastIndexOf('/') + 1)
           update(id, { state: 'done', loaded: it.file.size, savedAs: savedName && savedName !== it.file.name ? savedName : undefined })
-          done.current()
+          done.current(it.dir)
         } catch (e) {
-          if (e instanceof ApiError && e.code === 'aborted') update(id, { state: 'canceled' })
-          else update(id, { state: 'error', error: errorText(e) })
+          if (it.ctrl.signal.aborted) {
+            const paused = it.ctrl.signal.reason === 'pause'
+            if (!paused) discard(it)
+            update(id, { state: paused ? 'paused' : 'canceled' })
+          } else update(id, { state: 'error', error: errorText(e) })
         }
       }
     } finally {
@@ -1451,7 +1607,15 @@ function useUploads(onUploaded: () => void) {
 
   const add = (dir: string, files: File[]) => {
     if (!dir || files.length === 0) return
-    const fresh: UploadItem[] = files.map((file) => ({ id: ++seq.current, dir, file, loaded: 0, state: 'wait', ctrl: new AbortController() }))
+    const fresh: UploadItem[] = files.map((file) => ({
+      id: ++seq.current,
+      token: Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join(''),
+      dir,
+      file,
+      loaded: 0,
+      state: 'wait',
+      ctrl: new AbortController(),
+    }))
     pending.current.push(...fresh)
     setItems((xs) => [...xs, ...fresh])
     void pump()
@@ -1459,12 +1623,25 @@ function useUploads(onUploaded: () => void) {
 
   const cancel = (it: UploadItem) => {
     it.ctrl.abort()
-    if (it.state === 'wait') update(it.id, { state: 'canceled' })
+    if (it.state !== 'run') {
+      discard(it)
+      update(it.id, { state: 'canceled', error: undefined })
+    }
   }
 
-  const clear = () => setItems((xs) => xs.filter((x) => x.state === 'wait' || x.state === 'run'))
+  const resume = (it: UploadItem) => {
+    const fresh: UploadItem = { ...it, state: 'wait', error: undefined, ctrl: new AbortController() }
+    pending.current.push(fresh)
+    update(it.id, fresh)
+    void pump()
+  }
 
-  const busy = items.some((x) => x.state === 'wait' || x.state === 'run')
+  const clear = () => {
+    for (const it of items) if (it.state === 'error') discard(it)
+    setItems([])
+  }
+
+  const busy = items.some((x) => x.state === 'wait' || x.state === 'run' || x.state === 'paused')
   useEffect(() => {
     if (!busy) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
@@ -1472,7 +1649,7 @@ function useUploads(onUploaded: () => void) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [busy])
 
-  return { items, add, cancel, clear, busy }
+  return { items, add, cancel, resume, clear, busy }
 }
 
 // UploadList schwebt unten rechts über dem Inhalt.
@@ -1481,6 +1658,8 @@ function UploadList({ uploads, cur }: { uploads: Uploads; cur: string }) {
   if (uploads.items.length === 0) return null
   const status = (it: UploadItem): ReactNode => {
     switch (it.state) {
+      case 'paused':
+        return t('Pausiert', 'Paused')
       case 'wait':
         return t('Wartet', 'Waiting')
       case 'run':
@@ -1515,12 +1694,31 @@ function UploadList({ uploads, cur }: { uploads: Uploads; cur: string }) {
                 <span className="truncate">{it.file.name}</span>
                 <span className="shrink-0 text-xs text-stone-500 tabular-nums">{status(it)}</span>
               </div>
-              {(it.state === 'run' || it.state === 'wait') && <progress className="bar mt-1.5" value={it.loaded} max={Math.max(it.file.size, 1)} aria-label={it.file.name} />}
+              {(it.state === 'run' || it.state === 'wait') && (
+                <progress className="bar mt-1.5" value={it.loaded} max={Math.max(it.file.size, 1)} aria-label={it.file.name} />
+              )}
               {it.dir !== cur && <p className="truncate text-xs text-stone-500">{t(`nach ${it.dir}`, `to ${it.dir}`)}</p>}
-              {it.savedAs && <p className="truncate text-xs text-stone-500">{t(`Gespeichert als „${it.savedAs}“ (Name war schon vergeben)`, `Saved as “${it.savedAs}” (name was taken)`)}</p>}
+              {it.savedAs && (
+                <p className="truncate text-xs text-stone-500">
+                  {t(`Gespeichert als „${it.savedAs}“ (Name war schon vergeben)`, `Saved as “${it.savedAs}” (name was taken)`)}
+                </p>
+              )}
+              {it.state === 'paused' && (
+                <p className="text-xs">{t('Bis zu 30 Minuten fortsetzbar. Fenster offen lassen.', 'Resume within 30 minutes. Keep this window open.')}</p>
+              )}
               {it.error && <p className="text-xs text-red-700 dark:text-red-300">{it.error}</p>}
             </div>
-            {(it.state === 'run' || it.state === 'wait') && <IconButton icon="x" label={t(`„${it.file.name}“ abbrechen`, `Cancel “${it.file.name}”`)} onClick={() => uploads.cancel(it)} />}
+            {it.file.size > chunkSize && it.state === 'run' && (
+              <Button size="sm" onClick={() => it.ctrl.abort('pause')}>
+                {t('Pause', 'Pause')}
+              </Button>
+            )}
+            {(it.state === 'paused' || (it.file.size > chunkSize && it.state === 'error')) && (
+              <IconButton icon="play" label={t('Fortsetzen', 'Resume')} onClick={() => uploads.resume(it)} />
+            )}
+            {(it.state === 'run' || it.state === 'wait' || it.state === 'paused') && (
+              <IconButton icon="x" label={t(`„${it.file.name}“ abbrechen`, `Cancel “${it.file.name}”`)} onClick={() => uploads.cancel(it)} />
+            )}
           </li>
         ))}
       </ul>

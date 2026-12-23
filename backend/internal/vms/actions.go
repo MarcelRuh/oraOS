@@ -257,6 +257,9 @@ func (s *Service) start(ctx context.Context, v VM) error {
 	if err := save(dir, "hardware", []byte(v.hardware(h.KVM, devices))); err != nil {
 		return err
 	}
+	if err := s.startLimits(ctx, v); err != nil {
+		return err
+	}
 	cmd, err := sysexec.VMCommand(v.ID, "start")
 	if err != nil {
 		return err

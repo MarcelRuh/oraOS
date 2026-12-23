@@ -17,12 +17,12 @@ need() { # need DATEI TEXT
 
 # UEFI (und BIOS-Rückfall): GRUB
 need boot/grub/grub.cfg "--id oraos-install "
-need boot/grub/grub.cfg "oraos.install"
+need boot/grub/grub.cfg "oraos.install systemd.wants=oraos-kiosk.service"
 need boot/grub/config.cfg "set default=oraos-install"
 [ -f boot/grub/splash.png ] || fail "boot/grub/splash.png fehlt (Startbild)"
 
 # BIOS: syslinux
-need isolinux/live.cfg "oraos.install"
+need isolinux/live.cfg "oraos.install systemd.wants=oraos-kiosk.service"
 need isolinux/live.cfg "menu default"
 [ -f isolinux/splash.png ] || fail "isolinux/splash.png fehlt (Startbild)"
 # Module kommen aus der live-build-Vorlage (unsere Dateien überlagern sie nur)

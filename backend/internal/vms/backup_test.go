@@ -302,7 +302,7 @@ func TestBackupDetectsChange(t *testing.T) {
 
 func TestBackupRefuses(t *testing.T) {
 	for state, code := range map[string]string{
-		"active": "vm_running", "activating": "vm_running", "deactivating": "vm_running", "seltsam": "vm_unknown",
+		"activating": "vm_state", "deactivating": "vm_state", "seltsam": "vm_unknown",
 	} {
 		t.Run(state, func(t *testing.T) {
 			s, runner, c := setup(t)

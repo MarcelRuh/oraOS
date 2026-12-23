@@ -1,6 +1,7 @@
 // Mein Konto: Passwort ändern, Passkeys, Sprache und Farbschema.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
+import { getEnergy, setEnergy, type Energy } from '../lib/liveStats'
 import { dateTime } from '../lib/format'
 import { Logo } from '../components/Screen'
 import { usePrefs, type Lang, type Theme } from '../lib/prefs'
@@ -11,6 +12,7 @@ import { Alert, Badge, Button, Card, Details, ErrorText, Field, IconButton, Load
 import { createPasskey, passkeyError, passkeySupport, supportText } from './passkeys'
 
 export function MePage() {
+  const [profile, setProfile] = useState(getEnergy)
   const { t, lang, setLang, theme, setTheme } = usePrefs()
   const { user, isAdmin } = useSession()
   const [cur, setCur] = useState('')
@@ -102,6 +104,17 @@ export function MePage() {
                   <option value="system">{t('Automatisch (wie das Gerät)', 'Automatic (like the device)')}</option>
                   <option value="light">{t('Hell', 'Light')}</option>
                   <option value="dark">{t('Dunkel', 'Dark')}</option>
+                </Select>
+              </Field>
+              <Field htmlFor="me-energy" label={t('Energieprofil für Home', 'Home energy profile')} hint={t('Bestimmt, wie oft CPU und Netzwerk neu gezeichnet werden. Sparsam aktualisiert auch App- und VM-Verbrauch seltener. Warnungen erscheinen sofort.', 'Controls CPU and network redraws. Power saver also refreshes app and VM usage less often. Alerts appear immediately.')}>
+                <Select id="me-energy" value={profile} onChange={(e) => {
+                  const value = e.target.value as Energy
+                  setEnergy(value)
+                  setProfile(value)
+                }}>
+                  <option value="eco">{t('Sparsam · alle 20 s', 'Power saver · every 20 s')}</option>
+                  <option value="balanced">{t('Ausgeglichen · im Leerlauf alle 10 s', 'Balanced · every 10 s when idle')}</option>
+                  <option value="live">{t('Echtzeit · alle 2 s', 'Real time · every 2 s')}</option>
                 </Select>
               </Field>
               <p className="text-sm text-stone-500">{t('Wird nur in diesem Browser gespeichert.', 'Stored in this browser only.')}</p>

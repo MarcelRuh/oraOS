@@ -47,8 +47,8 @@ export function useUsage<T>(path: string, enabled: boolean, interval: number) {
   return { ...reading, reload }
 }
 
-export function useAppUsage(enabled: boolean) {
-  const reading = useUsage<S['AppUsage']>('/apps/metrics/usage', enabled, 8000)
+export function useAppUsage(enabled: boolean, interval = 8000) {
+  const reading = useUsage<S['AppUsage']>('/apps/metrics/usage', enabled, interval)
   useEvents(['apps.changed'], reading.reload)
   return reading
 }

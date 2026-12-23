@@ -6,7 +6,7 @@ import { Icon, type IconName } from './icons'
 import { cx } from './ui'
 
 // side(close) liefert die Seitenleiste; close ist nur in der Schublade gesetzt.
-export function SplitLayout({ side, drawer, onDrawerClose, children }: { side: (close?: () => void) => ReactNode; drawer: boolean; onDrawerClose: () => void; children: ReactNode }) {
+export function SplitLayout({ side, drawer, onDrawerClose, children, compact }: { compact?: boolean; side: (close?: () => void) => ReactNode; drawer: boolean; onDrawerClose: () => void; children: ReactNode }) {
   const closeRef = useRef(onDrawerClose)
   useEffect(() => {
     closeRef.current = onDrawerClose
@@ -22,9 +22,9 @@ export function SplitLayout({ side, drawer, onDrawerClose, children }: { side: (
 
   return (
     <div className="relative flex min-h-0 flex-1">
-      <aside className="hidden w-60 shrink-0 border-r border-stone-200/80 bg-white/55 lg:block dark:border-ora-purple/15 dark:bg-black/25">{side()}</aside>
+      {!compact && <aside className="hidden w-60 shrink-0 border-r border-stone-200/80 bg-white/55 lg:block dark:border-ora-purple/15 dark:bg-black/25">{side()}</aside>}
       {drawer && (
-        <div className="absolute inset-0 z-30 flex lg:hidden">
+        <div className={cx('absolute inset-0 z-30 flex', !compact && 'lg:hidden')}>
           <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 animate-fade-in bg-black/40 backdrop-blur-[2px]" onClick={onDrawerClose} />
           <aside className="relative w-72 max-w-[85%] animate-fade-in border-r border-stone-200 bg-stone-50 shadow-2xl dark:border-ora-purple/25 dark:bg-[#0f0c1c]">{side(onDrawerClose)}</aside>
         </div>

@@ -1590,7 +1590,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Verschlüsselung, Schlüssel (nur öffentlicher Teil) und Prüfplan der App- und VM-Sicherungen */
+        /** Verschlüsselung, Schlüssel (nur öffentlicher Teil) und Prüfplan für Apps und VMs, Verschlüsselung auch für Ordnerarchive */
         get: operations["getBackupProtection"];
         /**
          * Verschlüsselung und Prüfplan speichern
@@ -1963,7 +1963,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ausgeschaltete VM sichern */
+        /** Ausgeschaltete oder laufende VM sichern */
         post: operations["backupVM"];
         delete?: never;
         options?: never;
@@ -2507,10 +2507,393 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Größe von Unterordnern und Dateien sowie auf Wunsch Duplikate */
+        post: operations["analyzeFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/folder-backups/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFolderPlan"];
+        put: operations["setFolderPlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/folder-backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listFolderBackups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/folder-backups/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["runFolderBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/folder-backups/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreFolderBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/chunk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Datei in Abschnitten fortsetzen, Stand abfragen oder abbrechen (Admin) */
+        post: operations["fileChunk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Grenzen für CPU und Arbeitsspeicher der App setzen (Verwalter)
+         * @description Gilt je Container der App und bleibt bei Updates, Änderungen und nach dem Wiederherstellen bestehen. Eine laufende App startet dafür kurz neu, eine gestoppte bleibt gestoppt.
+         */
+        put: operations["setAppLimits"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * App bei einer Störung automatisch neu starten (Verwalter)
+         * @description Höchstens drei Neustarts mit Pausen dazwischen, danach nur noch eine Meldung. Von Hand gestoppte Apps startet oraOS nie. Einschalten setzt die Zähler zurück.
+         */
+        put: operations["setAppAutoHealth"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/docker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Container, Images, Volumes und Netzwerke auf dem Server (Verwalter)
+         * @description Umgebungsvariablen, Startbefehle und Treiberoptionen fragt oraOS nicht ab, weil darin Zugangsdaten stehen können.
+         */
+        get: operations["getDocker"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/docker/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Entfernen eines Docker-Objekts vorbereiten (Verwalter)
+         * @description Nur für action „remove“. Der Schlüssel gilt fünf Minuten, einmal, für diese Sitzung und nur, solange sich das Objekt nicht ändert.
+         */
+        post: operations["previewDockerRemove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/docker/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Container starten, stoppen, neu starten oder ein unbenutztes Objekt entfernen (Verwalter)
+         * @description Erlaubt ist nur, was die Übersicht beim Objekt unter actions nennt. „remove“ braucht den Schlüssel aus /docker/preview.
+         */
+        post: operations["runDockerAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/docker/containers/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Letzte Protokollzeilen eines Containers (Verwalter) */
+        get: operations["getDockerLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * CPU-Grenze und CPU-Vorrang der VM setzen (Verwalter)
+         * @description Wirkt bei einer laufenden VM sofort und bleibt gespeichert.
+         */
+        put: operations["setVMLimits"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AppLimits: {
+            /** @description Prozent eines CPU-Kerns je Container (100 = ein Kern), mindestens 10; 0 = keine Grenze */
+            cpuLimit: number;
+            /** @description Arbeitsspeicher je Container in MiB, mindestens 32; 0 = keine Grenze */
+            memoryMiB: number;
+            /**
+             * @description Vorrang bei ausgelasteter CPU; leer = normal
+             * @enum {string}
+             */
+            cpuPriority: "" | "low" | "high";
+        };
+        AppHealth: {
+            /** @description oraOS startet die App bei einer Störung neu */
+            enabled: boolean;
+            /** @description Automatische Neustarts seit der letzten stabilen Phase */
+            restarts: number;
+            /**
+             * Format: int64
+             * @description Unix-Sekunden, 0 = noch keiner
+             */
+            lastRestart: number;
+            /** @description Nach drei Neustarts ohne Erfolg versucht oraOS es nicht weiter */
+            gaveUp: boolean;
+        };
+        VMLimits: {
+            /** @description Prozent eines CPU-Kerns für die ganze VM (100 = ein Kern), mindestens 10, höchstens alle Kerne des Servers; 0 = keine Grenze */
+            cpuLimit: number;
+            /**
+             * @description Vorrang bei ausgelasteter CPU; leer = normal
+             * @enum {string}
+             */
+            cpuPriority: "" | "low" | "high";
+        };
+        DockerObject: {
+            /** @description Docker-Kennung; bei Volumes der Name */
+            id: string;
+            name: string;
+            /** @description Kennung der oraOS-App, der das Objekt gehört, sonst leer */
+            app: string;
+            appName: string;
+            /** @description Namen der Container, die das Objekt benutzen */
+            usedBy: string[];
+            /** @description Gerade erlaubte Aktionen */
+            actions: ("start" | "stop" | "restart" | "remove")[];
+            /** @description Warum eine Aktion fehlt */
+            hint: string;
+        };
+        DockerContainer: components["schemas"]["DockerObject"] & {
+            image: string;
+            /** @description Zustand laut Docker, z. B. running oder exited */
+            state: string;
+            /** @description Ergebnis der Gesundheitsprüfung laut Docker, leer ohne Prüfung */
+            health: string;
+            /** @description Compose-Projekt, sonst leer */
+            project: string;
+            ports: string;
+            /**
+             * Format: int64
+             * @description Unix-Sekunden, 0 = unbekannt
+             */
+            created: number;
+        };
+        DockerImage: components["schemas"]["DockerObject"] & {
+            tags: string[];
+            /** @description Größe laut Docker, z. B. 187MB */
+            size: string;
+            /**
+             * Format: int64
+             * @description Unix-Sekunden, 0 = unbekannt
+             */
+            created: number;
+        };
+        DockerVolume: components["schemas"]["DockerObject"] & {
+            driver: string;
+            project: string;
+        };
+        DockerNetwork: components["schemas"]["DockerObject"] & {
+            driver: string;
+            /** @description Netzwerk ohne Verbindung nach außen */
+            internal: boolean;
+            project: string;
+        };
+        DockerOverview: {
+            containers: components["schemas"]["DockerContainer"][];
+            images: components["schemas"]["DockerImage"][];
+            volumes: components["schemas"]["DockerVolume"][];
+            networks: components["schemas"]["DockerNetwork"][];
+        };
+        DockerRequest: {
+            /** @enum {string} */
+            kind: "container" | "image" | "volume" | "network";
+            id: string;
+            /** @enum {string} */
+            action: "start" | "stop" | "restart" | "remove";
+            /** @description Schlüssel aus /docker/preview, nur bei remove */
+            token?: string;
+            /** @description Abgetippter Name, wenn die Vorschau einen verlangt */
+            confirm?: string;
+        };
+        DockerPreview: {
+            token: string;
+            /** @description Was entfernt wird */
+            message: string;
+            /** @description Name, den die Person abtippen muss; leer = nicht nötig */
+            confirm: string;
+        };
+        SizeEntry: {
+            path: string;
+            /** Format: int64 */
+            bytes: number;
+        };
+        FolderAnalysis: {
+            /** Format: int64 */
+            bytes: number;
+            count: number;
+            limited: boolean;
+            files: components["schemas"]["SizeEntry"][];
+            folders: components["schemas"]["SizeEntry"][];
+            duplicates: {
+                paths: string[];
+                /** Format: int64 */
+                bytes: number;
+            }[];
+        };
+        FolderPlan: {
+            paths: string[];
+            folder: string;
+            time: string;
+            enabled: boolean;
+        };
+        FolderView: {
+            plan: components["schemas"]["FolderPlan"];
+            running: boolean;
+            status: {
+                day: string;
+                last: string;
+                error: string;
+                result: string;
+            };
+        };
         VMBackupResult: {
             file: string;
             /** Format: int64 */
@@ -2533,7 +2916,7 @@ export interface components {
             hostname: string;
             version: string;
             apps: string[];
-            /** @description Enthält den Schlüssel für App- und VM-Sicherungen */
+            /** @description Enthält den Schlüssel für App- */
             backupKey: boolean;
         };
         BackupProtection: {
@@ -2647,6 +3030,8 @@ export interface components {
             lanInterface: string;
         };
         VMConfig: {
+            cpuLimit?: components["schemas"]["VMLimits"]["cpuLimit"];
+            cpuPriority?: components["schemas"]["VMLimits"]["cpuPriority"];
             name: string;
             autostart?: boolean;
             startOrder?: number;
@@ -3910,6 +4295,8 @@ export interface components {
             required: boolean;
         };
         App: {
+            limits?: components["schemas"]["AppLimits"];
+            healthCheck?: components["schemas"]["AppHealth"];
             id: string;
             catalogId?: string;
             name: string;
@@ -8602,6 +8989,368 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    analyzeFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    path: string;
+                    duplicates?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Bis zu 20 Ergebnisse pro Kategorie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderAnalysis"];
+                };
+            };
+        };
+    };
+    getFolderPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zeitplan und letzter Lauf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderView"];
+                };
+            };
+        };
+    };
+    setFolderPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderPlan"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderView"];
+                };
+            };
+        };
+    };
+    listFolderBackups: {
+        parameters: {
+            query: {
+                folder: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordnersicherungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SizeEntry"][];
+                    };
+                };
+            };
+        };
+    };
+    runFolderBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sicherung im Hintergrund gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreFolderBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    folder: string;
+                    name: string;
+                    destination: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Wiederherstellung in neuem Ordner gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fileChunk: {
+        parameters: {
+            query: {
+                id: string;
+                path: string;
+                name: string;
+                size: number;
+                offset?: number;
+                op?: "status" | "cancel";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Empfangene Bytes und ggf. endgültiger Pfad */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        offset: number;
+                        path?: string;
+                    };
+                };
+            };
+            /** @description Ungültige Position */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setAppLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppLimits"];
+            };
+        };
+        responses: {
+            /** @description Auftrag gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAppAutoHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDocker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DockerOverview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewDockerRemove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DockerRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DockerPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    runDockerAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DockerRequest"];
+            };
+        };
+        responses: {
+            /** @description Erfolgreich */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDockerLogs: {
+        parameters: {
+            query?: {
+                lines?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        lines: string[];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setVMLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VMLimits"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VM"];
+                };
             };
             default: components["responses"]["Error"];
         };

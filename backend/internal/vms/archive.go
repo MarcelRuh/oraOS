@@ -127,7 +127,8 @@ func (r contextReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-// writeArchive sichert den ausgeschalteten Gast in dir. Der Aufrufer sperrt ihn.
+// writeArchive sichert den Gast in dir: den ausgeschalteten und gesperrten Gast
+// selbst oder die mit liveCopy erstellte Kopie eines laufenden Gasts.
 func writeArchive(ctx context.Context, out io.Writer, dir string, m manifest) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
