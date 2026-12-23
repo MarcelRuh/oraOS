@@ -21,9 +21,12 @@ import (
 	"oraos/internal/apps"
 	"oraos/internal/auth"
 	"oraos/internal/backup"
+	"oraos/internal/backupcrypt"
 	"oraos/internal/disks"
 	"oraos/internal/events"
+	"oraos/internal/external"
 	"oraos/internal/files"
+	"oraos/internal/gateway"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -46,13 +49,15 @@ type DiskScanner interface {
 
 // Deps sind die Abhängigkeiten der Handler.
 type Deps struct {
-	Log   *slog.Logger
-	Store *store.Store
-	Auth  *auth.Manager
-	Plans *plans.Service
-	Disks DiskScanner
-	SMART *smart.Service
-	Run   sysexec.Runner // nur lesende Befehle (zpool list/status)
+	External *external.Service
+	Gateway  *gateway.Service
+	Log      *slog.Logger
+	Store    *store.Store
+	Auth     *auth.Manager
+	Plans    *plans.Service
+	Disks    DiskScanner
+	SMART    *smart.Service
+	Run      sysexec.Runner // nur lesende Befehle (zpool list/status)
 	// Storage: Ordner, Sicherungspunkte, Zeitpläne, Scrub, Plattentests.
 	Storage *storage.Service
 	// Accounts: Benutzer und Gruppen; Shares: Netzlaufwerke (Samba).
@@ -80,6 +85,10 @@ type Deps struct {
 	AppBackups *backup.Scheduler
 	// VMBackups sichert virtuelle Maschinen nach Zeitplan.
 	VMBackups *vmbackup.Scheduler
+	// BackupCrypt verschlüsselt App- und VM-Sicherungen und verwahrt die Schlüssel.
+	BackupCrypt *backupcrypt.Service
+	// BackupChecks prüft gespeicherte Sicherungen, auch nach Zeitplan.
+	BackupChecks *backup.Checker
 	// WebPorts: Ports der Weboberfläche (HTTPS und Umleitung von HTTP).
 	WebPorts *webport.Manager
 	// Hub verteilt Ereignisse an die Oberfläche (GET /ws).
@@ -134,6 +143,10 @@ func (s *Server) handle(pattern string, h http.HandlerFunc) {
 }
 
 func (s *Server) register() {
+	s.handle("GET /api/v1/storage/external", s.admin(s.handleExternalStorage))
+	s.handle("POST /api/v1/storage/external", s.admin(s.limited(s.writeLimit, s.handleExternalStorage)))
+	s.handle("GET /api/v1/system/domains", s.admin(s.handleDomains))
+	s.handle("POST /api/v1/system/domains", s.admin(s.limited(s.writeLimit, s.handleDomains)))
 	// Öffentlich.
 	s.handle("GET /api/v1/health", s.handleHealth)
 	s.handle("GET /api/v1/version", s.handleVersion)
@@ -250,6 +263,14 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/app-backups/settings", s.admin(s.limited(s.writeLimit, s.handleSaveBackupSettings)))
 	s.handle("POST /api/v1/app-backups/run", s.admin(s.limited(s.execLimit, s.handleRunBackups)))
 	s.handle("POST /api/v1/app-backups/test-webhook", s.admin(s.limited(s.writeLimit, s.handleTestBackupWebhook)))
+	s.handle("GET /api/v1/backup-protection", s.admin(s.handleBackupProtection))
+	s.handle("PUT /api/v1/backup-protection", s.admin(s.limited(s.writeLimit, s.handleSaveBackupProtection)))
+	s.handle("POST /api/v1/backup-protection/key", s.admin(s.limited(s.loginLimit, s.handleCreateBackupKey)))
+	s.handle("POST /api/v1/backup-protection/key/show", s.admin(s.limited(s.loginLimit, s.handleShowBackupKey)))
+	s.handle("POST /api/v1/backup-protection/key/import", s.admin(s.limited(s.loginLimit, s.handleImportBackupKey)))
+	s.handle("GET /api/v1/backup-checks", s.admin(s.handleBackupChecks))
+	s.handle("POST /api/v1/backup-checks", s.admin(s.limited(s.writeLimit, s.handleStartBackupCheck)))
+	s.handle("DELETE /api/v1/backup-checks", s.admin(s.limited(s.writeLimit, s.handleStopBackupCheck)))
 	s.handle("GET /api/v1/apps/{id}/logs", s.admin(s.handleAppLogs))
 	s.handle("GET /api/v1/apps/{id}/icon", s.admin(s.handleInstalledAppIcon))
 	s.handle("GET /api/v1/apps/{id}/config", s.admin(s.handleAppConfig))

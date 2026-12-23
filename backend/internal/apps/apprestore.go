@@ -12,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -195,19 +194,15 @@ func (s *Service) RestoreApp(ctx context.Context, a plans.Actor, dir, file strin
 	if err != nil {
 		return store.Job{}, err
 	}
-	gz, _, man, err := openBackup(f)
-	if gz != nil {
-		_ = gz.Close()
-	}
-	_ = f.Close()
+	defer f.Close()
+	ar, err := openArchive(ctx, s.Crypt, f)
 	if err != nil {
 		return store.Job{}, err
 	}
-	if strings.HasSuffix(file, ".update.tar.gz") && len(man.Images) == 0 {
-		return store.Job{}, badBackup("Image-Versionen fehlen")
-	}
-	if fid, _, _ := splitBackupFile(file); fid != man.App {
-		return store.Job{}, badBackup("gehört zu einer anderen App")
+	ar.Close()
+	man := ar.man
+	if err := man.matches(file); err != nil {
+		return store.Job{}, err
 	}
 	id := man.App
 	if !man.Custom {
@@ -472,101 +467,26 @@ type extractedBackup struct {
 }
 
 // extractBackup entpackt die Daten nach <dataDir>/.oraos-restore-new und
-// liefert die Projektdateien. Alles wird über os.Root geschrieben, damit kein
-// Eintrag aus dem Ordner herausführt. Symbolische Links entstehen erst ganz
-// am Ende, sodass beim Schreiben nie einem Link gefolgt wird.
+// liefert die Projektdateien.
 func (s *Service) extractBackup(ctx context.Context, dir, file, dataDir string, expected BackupManifest) (*extractedBackup, error) {
 	f, err := OpenBackupFile(dir, file)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	gz, tr, man, err := openBackup(f)
+	a, err := openArchive(ctx, s.Crypt, f)
 	if err != nil {
 		return nil, err
 	}
-	defer gz.Close()
-	if !reflect.DeepEqual(man, expected) {
+	defer a.Close()
+	if !reflect.DeepEqual(a.man, expected) {
 		return nil, badBackup("Die Sicherung hat sich seit dem Start verändert.")
 	}
-
 	newDir := filepath.Join(dataDir, restoreNew)
 	if err := os.RemoveAll(newDir); err != nil {
 		return nil, err
 	}
-	if err := os.Mkdir(newDir, 0o700); err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(newDir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	asRoot := os.Geteuid() == 0
-	files := map[string][]byte{}
-	var dirs []dirMeta
-	var links []dirMeta
-	var top *tar.Header
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			// gzip vergleicht die Prüfsumme erst am Ende des Stroms.
-			if _, err := io.Copy(io.Discard, gz); err != nil {
-				return nil, badBackup("Archiv beschädigt")
-			}
-			break
-		}
-		if err != nil {
-			return nil, badBackup("Archiv beschädigt")
-		}
-		switch {
-		case strings.HasPrefix(h.Name, "project/"):
-			n := strings.TrimPrefix(h.Name, "project/")
-			if !slices.Contains(backupProjectFiles, n) || h.Typeflag != tar.TypeReg || h.Size > maxProjectFile || h.Size < 0 {
-				return nil, badBackup("unerwartete Projektdatei")
-			}
-			b, err := io.ReadAll(io.LimitReader(tr, maxProjectFile+1))
-			if err != nil || int64(len(b)) != h.Size {
-				return nil, badBackup("Projektdatei unvollständig")
-			}
-			files[n] = b
-		case h.Name == "data/" || h.Name == "data":
-			if h.Typeflag != tar.TypeDir {
-				return nil, badBackup("ungültiger Datenordner")
-			}
-			top = h
-		case strings.HasPrefix(h.Name, "data/"):
-			rel := strings.TrimSuffix(strings.TrimPrefix(h.Name, "data/"), "/")
-			if !cleanRel(rel) {
-				return nil, badBackup("ungültiger Pfad")
-			}
-			first, _, _ := strings.Cut(rel, "/")
-			if skipTop(first) {
-				continue
-			}
-			if err := extractEntry(root, tr, h, rel, asRoot, &dirs, &links); err != nil {
-				return nil, err
-			}
-		default:
-			return nil, badBackup("unerwarteter Eintrag")
-		}
-	}
-	if man.HasData != (top != nil) {
-		return nil, badBackup("Datenordner und Beschreibung passen nicht zusammen")
-	}
-	// Rechte der Ordner von innen nach außen setzen, danach die Links.
-	for i := len(dirs) - 1; i >= 0; i-- {
-		applyMeta(filepath.Join(newDir, dirs[i].rel), dirs[i].h, asRoot)
-	}
-	for _, l := range links {
-		if err := makeLink(root, l.rel, l.h, asRoot); err != nil {
-			return nil, err
-		}
-	}
-	return &extractedBackup{files: files, top: top}, nil
+	return a.unpack(ctx, newDir)
 }
 
 func extractEntry(root *os.Root, tr *tar.Reader, h *tar.Header, rel string, asRoot bool, dirs, links *[]dirMeta) error {
@@ -598,10 +518,7 @@ func extractEntry(root *os.Root, tr *tar.Reader, h *tar.Header, rel string, asRo
 		}
 		if err != nil {
 			_ = out.Close()
-			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
-				return badBackup("Archiv unvollständig")
-			}
-			return err
+			return damaged(err, "Archiv unvollständig")
 		}
 		if asRoot {
 			_ = out.Chown(h.Uid, h.Gid)

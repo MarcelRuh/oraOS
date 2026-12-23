@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"oraos/internal/backupcrypt"
 	"oraos/internal/plans"
 	"oraos/internal/svc"
 )
@@ -153,7 +154,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, a plans.Actor, id, name st
 		live := filepath.Join(s.dir, id)
 		source := v
 		source.Name, source.ISO = name, ""
-		file, err := writeBackup(ctx, stage, live, source, reserve+64<<20, func() error { return s.unchanged(ctx, v) })
+		file, err := writeBackup(ctx, stage, live, source, reserve+64<<20, nil, backupcrypt.Plan{}, func() error { return s.unchanged(ctx, v) })
 		if err != nil {
 			return err
 		}

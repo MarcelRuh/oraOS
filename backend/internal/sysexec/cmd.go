@@ -47,6 +47,7 @@ const (
 	Hostnamectl Program = "hostnamectl"
 	Timedatectl Program = "timedatectl"
 	Docker      Program = "docker"
+	Rclone      Program = "rclone"
 
 	// Nur im separaten Terminaldienst, kein Cmd für die Verwaltungs-API.
 	terminalLogin Program = "login"
@@ -79,6 +80,7 @@ var programs = map[Program]string{
 	Hostnamectl: "/usr/bin/hostnamectl",
 	Timedatectl: "/usr/bin/timedatectl",
 	Docker:      "/usr/bin/docker",
+	Rclone:      "/usr/bin/rclone",
 
 	terminalLogin: "/usr/bin/login",
 

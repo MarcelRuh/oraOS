@@ -10,6 +10,7 @@ import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
 import { Alert, Badge, Button, Card, CopyText, ErrorText, Field, KV, Loading, Modal, Select, Spinner, TextField } from '../components/ui'
 import { Logo, Wallpaper } from '../components/Screen'
+import { Domains } from './Domains'
 
 type View = S['NetworkView']
 type Iface = S['NetworkInterface']
@@ -104,6 +105,7 @@ export function NetworkTab() {
       {v.pending ? <PendingCard view={v} lost={!!net.error} /> : <SettingsCard view={v} onApplied={() => void net.reload()} />}
       <OverviewCard view={v} />
       <WebPortsCard />
+      <Domains />
     </div>
   )
 }

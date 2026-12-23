@@ -682,6 +682,28 @@ Pfad, Dateisystemtyp und UUID bzw. Quelle. Bei jedem Öffnen prüft es am
 Deskriptor die Mount-ID und öffnet `oraos-backups` ohne Links oder Wechsel
 des Dateisystems. Ein fehlendes Ziel hat keinen lokalen Ersatz.
 
+**Verschlüsselung und Prüfung.** `internal/backupcrypt` verwaltet die
+Schlüssel für App- und VM-Archive. Bei aktivierter Verschlüsselung läuft der
+Archivstrom durch age. Fehlt der Schlüssel, bricht die Sicherung ab.
+Die verschlüsselte Sicherung der Einstellungen nimmt das Schlüsselmaterial
+mit auf. `internal/backup` koordiniert geplante und manuelle Prüfungen
+und den Probelauf in temporären Ordnern.
+
+**Externe Speicher.** `/storage/external` verwaltet als Admin USB, SMB 3,
+NFS 4 und WebDAV. `internal/external` trennt die Zugangsdaten unter
+`/var/lib/oraos/external/` von den Einhängungen unter `/mnt/oraos/`.
+USB-Geräte werden unter der Plattensperre erneut geprüft. Die Befehle
+laufen über `sysexec`, WebDAV zusätzlich über `oraos-cloud@.service`.
+FUSE-Dateien werden zum Prüfen nach dem Hochladen erneut geöffnet.
+
+**Domain-Proxy.** `/system/domains` verwaltet Hostnamen, Zertifikate und
+Ziel-Apps. `internal/gateway` startet erst mit der ersten Domain einen
+separaten TLS-Listener. SNI und HTTP-Host müssen übereinstimmen.
+Als Ziel sind die ausdrücklich bestätigte oraOS-Verwaltung oder der
+lokale Web-Port einer installierten HTTP-App möglich. Eigene Domains
+und Schlüssel liegen in `gateway/` unter dem Datenverzeichnis, getrennt
+von der Sicherung der Einstellungen. ACME nutzt TLS-ALPN-01.
+
 **Update-Schutz.** `protectUpdates` im App-Sicherungsplan ist optional
 und unabhängig vom Zeitplan. Vor dem Update ermittelt `internal/apps`
 unter der App-Sperre die Image-Digests der tatsächlich installierten

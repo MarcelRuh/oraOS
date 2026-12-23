@@ -6,6 +6,7 @@ import { useApi, useInterval } from '../../lib/useApi'
 import { usePrefs } from '../../lib/prefs'
 import { bytes, dateTime } from '../../lib/format'
 import { Alert, Button, Card, Empty, ErrorText, IconButton, Loading, Modal, TextField, Toggle } from '../../components/ui'
+import { BackupBadges, BackupCheckButton, BackupCheckDialog, BackupCheckLine, useBackupChecks, type BackupChecks } from '../BackupProtection'
 import { folderPath, SourceField, TargetField, targetMissing, useBackupTargets, type Targets } from '../BackupTarget'
 import type { Vm, VmList } from './types'
 
@@ -22,8 +23,8 @@ function Folder({ value, onChange, disabled, targets }: { value: string; onChang
       targets={targets}
       disabled={disabled}
       hint={t(
-        'Das Archiv enthält auch Schlüssel und ist unverschlüsselt. Wähle einen geschützten Ordner auf einem anderen Laufwerk.',
-        'Archives contain keys and are not encrypted. Choose a private folder on another drive.',
+        'Das Archiv enthält auch Schlüssel der VM. Wähle einen geschützten Ordner auf einem anderen Laufwerk oder schalte unter „Sicherung → Schutz“ die Verschlüsselung ein.',
+        'Archives also contain keys of the VM. Choose a private folder on another drive or turn on encryption under “Backup → Protection”.',
       )}
       placeholder="/DATA/Backups"
       pickTitle={t('Zielordner für VM-Sicherungen', 'VM backup folder')}
@@ -245,7 +246,7 @@ function Schedule({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
   )
 }
 
-type Action = { backup: Backup; folder: string; remove: boolean }
+type Action = { backup: Backup; folder: string; do: 'restore' | 'remove' | 'check' }
 
 function Archives({ s, items, targets, reload }: { s: Settings; items: Vm[]; targets: Targets; reload: () => void }) {
   const { t } = usePrefs()
@@ -254,6 +255,7 @@ function Archives({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
   const [action, setAction] = useState<Action>()
   const [revision, refresh] = useState(0)
   const [message, setMessage] = useState('')
+  const checks = useBackupChecks()
   return (
     <Card title={t('Vorhandene Sicherungen', 'Saved backups')} icon="folder">
       <div className="space-y-4">
@@ -271,9 +273,10 @@ function Archives({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
           }}
         />
         {message && <Alert tone="ok">{message}</Alert>}
-        {folder && <BackupList key={JSON.stringify([folder, targetMissing(folder, targets), s.running, s.lastRun, revision])} folder={folder} running={!!s.running} select={setAction} />}
+        {folder && <BackupList key={JSON.stringify([folder, targetMissing(folder, targets), s.running, s.lastRun, revision])} folder={folder} running={!!s.running} checks={checks} select={setAction} />}
       </div>
-      {action && (
+      {action?.do === 'check' && <BackupCheckDialog kind="vm" folder={action.folder} file={action.backup.file} name={action.backup.name} checks={checks} onClose={() => setAction(undefined)} />}
+      {action && action.do !== 'check' && (
         <ArchiveDialog
           action={action}
           items={items}
@@ -290,7 +293,7 @@ function Archives({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
   )
 }
 
-function BackupList({ folder, running, select }: { folder: string; running: boolean; select: (action: Action) => void }) {
+function BackupList({ folder, running, checks, select }: { folder: string; running: boolean; checks: BackupChecks; select: (action: Action) => void }) {
   const { t, lang } = usePrefs()
   const list = useApi<S['VMBackupList']>(`/vm-backups?folder=${enc(folder)}`)
   const entries = list.data?.backups ?? []
@@ -307,17 +310,22 @@ function BackupList({ folder, running, select }: { folder: string; running: bool
           {entries.map((b) => (
             <li key={b.file} className="flex flex-wrap items-center gap-2 py-3">
               <div className="min-w-0 flex-1 basis-48">
-                <p className="font-medium break-words">{b.diskGiB ? b.name : t('Beschädigte Sicherung', 'Damaged backup')}</p>
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 font-medium break-words">{b.problem === 'backup_invalid' ? t('Beschädigte Sicherung', 'Damaged backup') : b.name}</span>
+                  <BackupBadges backup={b} />
+                </p>
                 <p className="text-xs">
                   {dateTime(b.createdAt, lang)} · {bytes(b.size, lang)}
                   {b.diskGiB > 0 && ` · ${t('Platte', 'Disk')} ${b.diskGiB} GiB`}
                 </p>
+                <BackupCheckLine kind="vm" folder={folder} backup={b} checks={checks} />
               </div>
               <div className="flex items-center gap-1">
-                <Button icon="undo" size="sm" disabled={running || !b.diskGiB} onClick={() => select({ backup: b, folder, remove: false })}>
+                <Button icon="undo" size="sm" disabled={running || !b.diskGiB} onClick={() => select({ backup: b, folder, do: 'restore' })}>
                   {t('Wiederherstellen', 'Restore')}
                 </Button>
-                <IconButton icon="trash" label={t(`Sicherung von ${b.name} löschen`, `Delete backup of ${b.name}`)} disabled={running} onClick={() => select({ backup: b, folder, remove: true })} />
+                <BackupCheckButton name={b.name} date={b.createdAt} disabled={running || b.problem === 'backup_key_missing'} onClick={() => select({ backup: b, folder, do: 'check' })} />
+                <IconButton icon="trash" label={t(`Sicherung von ${b.name} löschen`, `Delete backup of ${b.name}`)} disabled={running} onClick={() => select({ backup: b, folder, do: 'remove' })} />
               </div>
             </li>
           ))}
@@ -327,8 +335,9 @@ function BackupList({ folder, running, select }: { folder: string; running: bool
   )
 }
 
-function ArchiveDialog({ action: { backup: b, folder, remove }, items, onClose, done }: { action: Action; items: Vm[]; onClose: () => void; done: (msg: string) => void }) {
+function ArchiveDialog({ action: { backup: b, folder, do: kind }, items, onClose, done }: { action: Action; items: Vm[]; onClose: () => void; done: (msg: string) => void }) {
   const { t, lang } = usePrefs()
+  const remove = kind === 'remove'
   const [name, setName] = useState(() => (items.some((vm) => vm.name.toLowerCase() === b.name.toLowerCase()) ? b.name.slice(0, 34).trimEnd() + t(' Kopie', ' Copy') : b.name))
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)

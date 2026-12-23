@@ -270,7 +270,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// POST /system/restore (multipart/form-data: file, passphrase)
+// POST /system/restore (multipart/form-data: file, passphrase, dryRun)
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	if s.Backups == nil {
 		unavailable(w)
@@ -292,6 +292,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		pass    string
 		gotFile bool
 		gotPass bool
+		dryRun  bool
 	)
 	for {
 		p, err := mr.NextPart()
@@ -322,6 +323,16 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			pass, gotPass = string(b), true
+		case "dryRun":
+			// Unbekannte Werte abweisen: Ein Schreibfehler darf nicht aus dem
+			// Probelauf eine echte Wiederherstellung machen.
+			var b []byte
+			b, err = io.ReadAll(io.LimitReader(p, 6))
+			if err == nil && string(b) != "true" && string(b) != "false" {
+				writeError(w, http.StatusBadRequest, codeBadRequest, "Ungültige Angabe zum Probelauf.")
+				return
+			}
+			dryRun = dryRun || string(b) == "true"
 		default:
 			_, err = io.Copy(io.Discard, io.LimitReader(p, 4096))
 		}
@@ -335,14 +346,18 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeBadRequest, "Bitte Sicherungsdatei und Passwort angeben.")
 		return
 	}
-	man, err := s.Backups.Restore(r.Context(), actorOf(r), data, pass)
+	apply, status := s.Backups.Restore, http.StatusAccepted
+	if dryRun {
+		apply, status = s.Backups.Verify, http.StatusOK
+	}
+	man, err := apply(r.Context(), actorOf(r), data, pass)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{
+	writeJSON(w, status, map[string]any{
 		"createdAt": man.CreatedAt.Format(time.RFC3339), "hostname": man.Hostname,
-		"version": man.Version, "apps": man.Apps,
+		"version": man.Version, "apps": man.Apps, "backupKey": man.BackupKey,
 	})
 }
 

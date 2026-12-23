@@ -25,17 +25,18 @@ const (
 
 // Disk ist eine erkannte ganze Platte.
 type Disk struct {
-	ByID       string `json:"byId"`    // gewählter /dev/disk/by-id/…-Pfad, leer wenn keiner
-	DevPath    string `json:"devPath"` // Kernel-Pfad, nur zur Anzeige (/dev/sda)
-	Serial     string `json:"serial"`  // Hersteller-Seriennummer
-	WWN        string `json:"wwn,omitempty"`
-	Model      string `json:"model"`
-	Vendor     string `json:"vendor,omitempty"`
-	SizeBytes  uint64 `json:"sizeBytes"`
-	Rotational bool   `json:"rotational"`
-	Transport  string `json:"transport,omitempty"` // sata, nvme, usb, …
-	Removable  bool   `json:"removable"`
-	Role       Role   `json:"role"`
+	USB        []USBVolume `json:"-"`
+	ByID       string      `json:"byId"`    // gewählter /dev/disk/by-id/…-Pfad, leer wenn keiner
+	DevPath    string      `json:"devPath"` // Kernel-Pfad, nur zur Anzeige (/dev/sda)
+	Serial     string      `json:"serial"`  // Hersteller-Seriennummer
+	WWN        string      `json:"wwn,omitempty"`
+	Model      string      `json:"model"`
+	Vendor     string      `json:"vendor,omitempty"`
+	SizeBytes  uint64      `json:"sizeBytes"`
+	Rotational bool        `json:"rotational"`
+	Transport  string      `json:"transport,omitempty"` // sata, nvme, usb, …
+	Removable  bool        `json:"removable"`
+	Role       Role        `json:"role"`
 	// Reasons erklärt in Alltagssprache, warum die Platte nicht frei ist.
 	Reasons []string `json:"reasons,omitempty"`
 	// HasData: Partitionstabelle, Dateisystem, RAID- oder ZFS-Kennung gefunden.

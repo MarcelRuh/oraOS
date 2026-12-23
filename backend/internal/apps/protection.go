@@ -87,7 +87,7 @@ type updateGuard struct {
 
 func (g *updateGuard) completed(s *Service, id string) {
 	if g.file != "" {
-		if _, err := pruneBackups(g.dest, id, 3, s.now(), g.file); err != nil {
+		if _, err := pruneBackups(s.Crypt, g.dest, id, 3, s.now(), g.file, nil); err != nil {
 			s.log().Warn("Alte Schutzsicherungen konnten nicht entfernt werden", "app", id, "err", err)
 		}
 	}

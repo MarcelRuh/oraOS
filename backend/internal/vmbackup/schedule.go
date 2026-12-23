@@ -37,7 +37,7 @@ type VMs interface {
 	List(ctx context.Context) (vms.Overview, error)
 	BackupFolder(ctx context.Context, folder string, create bool) (string, error)
 	Backup(ctx context.Context, a plans.Actor, id, dir string) (vms.BackupFile, error)
-	PruneBackups(dir, latest string, keep int) error
+	PruneBackups(dir, latest string, keep int, skip func(file string) bool) error
 }
 
 type Notifier interface {
@@ -79,11 +79,43 @@ type Scheduler struct {
 	Events   svc.Publisher
 	Now      func() time.Time
 	Retry    time.Duration // Abstand, wenn gerade eine andere VM-Aktion läuft
+	// Checks nennt beschädigte Sicherungen, die das Aufräumen übergeht.
+	Checks *backup.Checker
 
 	mu      sync.Mutex
 	running bool
 	base    context.Context
 	cfgMu   sync.Mutex
+}
+
+// Backups ist der Teil des VM-Dienstes, den die Prüfung der Sicherungen braucht.
+type Backups interface {
+	BackupFolder(ctx context.Context, folder string, create bool) (string, error)
+	ListBackups(ctx context.Context, dir string) ([]vms.BackupInfo, error)
+	CheckBackup(ctx context.Context, dir, file string) error
+	TestRestore(ctx context.Context, dir, file string) error
+}
+
+// Source liefert der Prüfung die Sicherungen der virtuellen Maschinen.
+func Source(b Backups, sched *Scheduler) backup.Source {
+	return backup.Source{
+		Kind: backup.KindVM,
+		Folder: func(ctx context.Context) (string, error) {
+			st, err := sched.settings(ctx)
+			return st.Folder, err
+		},
+		Dir: func(ctx context.Context, folder string) (string, error) { return b.BackupFolder(ctx, folder, false) },
+		List: func(ctx context.Context, dir string) ([]backup.Stored, error) {
+			list, err := b.ListBackups(ctx, dir)
+			out := make([]backup.Stored, 0, len(list))
+			for _, v := range list {
+				out = append(out, backup.Stored{File: v.File, Name: v.Name, Created: v.Created})
+			}
+			return out, err
+		},
+		Check:   b.CheckBackup,
+		Restore: b.TestRestore,
+	}
 }
 
 func (s *Scheduler) now() time.Time {
@@ -369,7 +401,7 @@ func (s *Scheduler) saveAll(ctx context.Context, st Settings) (saved int, failed
 		}
 		saved++
 		// Alte Sicherungen erst löschen, wenn die neue fertig geprüft ist.
-		if err := s.VMs.PruneBackups(dir, file.File, st.Keep); err != nil {
+		if err := s.VMs.PruneBackups(dir, file.File, st.Keep, s.Checks.Failed(ctx, backup.KindVM, st.Folder)); err != nil {
 			s.log().Warn("Alte VM-Sicherungen nicht aufgeräumt", "id", id, "err", err)
 			failed = append(failed, "„"+name+"“: Alte Sicherungen konnten nicht entfernt werden.")
 		}

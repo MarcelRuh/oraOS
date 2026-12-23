@@ -1,5 +1,12 @@
 # Hinweise zu fremden Inhalten
 
+## Sicherungen und Domainverwaltung
+
+Für die Verschlüsselung der Archive nutzt oraOS filippo.io/age und
+filippo.io/hpke. Für TLS, ACME und die Verarbeitung der Domainnamen
+kommen golang.org/x/crypto, golang.org/x/net und golang.org/x/text zum Einsatz.
+Die [Lizenztexte](docs/licenses/backup-gateway.txt) liegen auch im Debian-Paket.
+
 ## Webterminal
 
 Das Webterminal lädt [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0

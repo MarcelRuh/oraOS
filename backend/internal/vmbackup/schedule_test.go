@@ -57,7 +57,7 @@ func (f *fakeVMs) Backup(_ context.Context, a plans.Actor, id, dir string) (vms.
 	return vms.BackupFile{File: id + "/neu.vm.tar.gz"}, nil
 }
 
-func (f *fakeVMs) PruneBackups(_, latest string, keep int) error {
+func (f *fakeVMs) PruneBackups(_, latest string, keep int, _ func(string) bool) error {
 	id, name, _ := strings.Cut(latest, "/")
 	if keep != 3 || name != "neu.vm.tar.gz" {
 		return errors.New("falsche Aufbewahrung")

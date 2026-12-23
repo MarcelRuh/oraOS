@@ -556,6 +556,9 @@ func (st *scanState) classify(t *node, links map[string]string, devMode bool) (*
 			d.Reasons = blocked
 		}
 	}
+	if d.Available() && d.Transport == "usb" && d.ByID != "" && d.Serial != "" && !bool(t.RO) {
+		d.USB = usbVolumes(d, t, st.resolve)
+	}
 	return d, true
 }
 

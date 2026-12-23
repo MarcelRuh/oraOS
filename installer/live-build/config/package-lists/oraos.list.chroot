@@ -62,6 +62,10 @@ smartmontools
 qemu-system-x86
 ovmf
 swtpm
+cifs-utils
+nfs-common
+rclone
+fuse3
 login
 unattended-upgrades
 

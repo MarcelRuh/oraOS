@@ -37,11 +37,14 @@ import (
 	"oraos/internal/apps"
 	"oraos/internal/auth"
 	"oraos/internal/backup"
+	"oraos/internal/backupcrypt"
 	"oraos/internal/config"
 	"oraos/internal/disks"
 	"oraos/internal/events"
+	"oraos/internal/external"
 	"oraos/internal/fakesys"
 	"oraos/internal/files"
+	"oraos/internal/gateway"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -212,7 +215,9 @@ func run(args []string) int {
 	storageSvc.ShareNames = shareSvc.SharesByDataset
 
 	// App-Store.
+	backupCrypt := &backupcrypt.Service{Store: st, Path: filepath.Join(cfg.DataDir, backupcrypt.FileName)}
 	appsSvc := &apps.Service{
+		Crypt: backupCrypt,
 		Store: st, Run: runner, Storage: storageSvc, Log: log, Events: hub,
 		OnJob:           func(j store.Job) { hub.Publish("job", j) },
 		Dir:             filepath.Join(cfg.DataDir, "apps"),
@@ -299,7 +304,13 @@ func run(args []string) int {
 	backupSched := &backup.Scheduler{Store: st, Apps: appsSvc, Notify: notifySvc, Log: log, Events: hub}
 	appsSvc.UpdateFolder = backupSched.UpdateFolder
 	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
+	vmSvc.Crypt = backupCrypt
 	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}
+	backupChecks := &backup.Checker{Store: st, Protection: backupCrypt, Location: appsSvc.Location,
+		Sources: []backup.Source{backup.AppSource(appsSvc, backupSched), vmbackup.Source(vmSvc, vmBackupSched)},
+		Busy:    func() bool { return backupSched.Running() || vmBackupSched.Running() },
+		Notify:  notifySvc, Log: log, Events: hub}
+	backupSched.Checks, vmBackupSched.Checks = backupChecks, backupChecks
 	appUpdates := &apps.UpdateChecker{S: appsSvc, Notify: notifySvc,
 		Busy: func(ctx context.Context) string {
 			if backupSched.Running() {
@@ -321,6 +332,9 @@ func run(args []string) int {
 			}
 			if vmBackupSched.Running() || vmSvc.Busy() {
 				return "Es wird gerade eine virtuelle Maschine angelegt, gesichert oder wiederhergestellt."
+			}
+			if backupChecks.Running() {
+				return "Es werden gerade Sicherungen geprüft."
 			}
 			if n, err := st.ActiveJobs(ctx); err != nil || n > 0 {
 				return "Es laufen noch Aufträge (z. B. App-Installationen oder Speicher-Änderungen)."
@@ -368,6 +382,7 @@ func run(args []string) int {
 	go backupSched.Run(ctx)
 	vmSvc.Autostart(ctx)
 	go vmBackupSched.Run(ctx)
+	go backupChecks.Run(ctx)
 	go shareSvc.RunRetry(ctx, time.Minute)
 	go sampler.Run(ctx, 2*time.Second, hub.Count)
 	// Nach Zeitplan nach einer neuen Version suchen und sie melden oder
@@ -394,7 +409,15 @@ func run(args []string) int {
 	if !cfg.Dev {
 		terminalSocket = "/run/oraos-terminal.sock"
 	}
+	bindHost, _, _ := net.SplitHostPort(cfg.Listen)
+	gatewayHost := bindHost
+	if cfg.Dev {
+		gatewayHost = "127.0.0.1"
+	}
+	gatewaySvc := gateway.New(filepath.Join(cfg.DataDir, "gateway"), gatewayHost, appsSvc, st)
+	ext := external.New(runner, scanner, planSvc.MountUSB, cfg.Dev)
 	apiSrv := api.New(api.Deps{
+		External: ext, Gateway: gatewaySvc,
 		TerminalSocket: terminalSocket,
 		Log:            log,
 		Store:          st,
@@ -418,6 +441,8 @@ func run(args []string) int {
 		Backups:        backups,
 		AppBackups:     backupSched,
 		VMBackups:      vmBackupSched,
+		BackupCrypt:    backupCrypt,
+		BackupChecks:   backupChecks,
 		Hub:            hub,
 		Web:            webui.Handler(webui.FS()),
 		Spec:           apispec.Spec,
@@ -442,7 +467,6 @@ func run(args []string) int {
 	if !cfg.TLS {
 		defaults.HTTP = 0
 	}
-	bindHost, _, _ := net.SplitHostPort(cfg.Listen)
 	redirect := &http.Server{
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -477,6 +501,13 @@ func run(args []string) int {
 		return 1
 	}
 
+	if err := gatewaySvc.Start(srv.Handler); err != nil {
+		log.Warn("Domain-Proxy konnte nicht starten", "err", err)
+	}
+	defer gatewaySvc.Close()
+	go ext.Reconnect(ctx, func(id string, err error) {
+		log.Warn("Externer Speicher konnte nicht verbunden werden", "id", id, "err", err)
+	})
 	code := 0
 	select {
 	case err := <-errCh:

@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"oraos/internal/backupcrypt"
 	"oraos/internal/plans"
 	"oraos/internal/storage"
 	"oraos/internal/store"
@@ -68,6 +69,8 @@ type Service struct {
 	Storage *storage.Service
 	Log     *slog.Logger
 	Events  svc.Publisher
+	// Crypt verschlüsselt und öffnet Sicherungen (nil = unverschlüsselt).
+	Crypt *backupcrypt.Service
 	// UpdateFolder liefert den Zielordner für den Update-Schutz (leer = aus).
 	UpdateFolder func(context.Context) (string, error)
 	// OnJob wird nach jeder Änderung eines Auftrags aufgerufen (optional).
@@ -129,6 +132,9 @@ type Service struct {
 	busy    map[string]string
 	wg      sync.WaitGroup
 	closing bool
+
+	// testMu: nur eine Testwiederherstellung gleichzeitig.
+	testMu sync.Mutex
 
 	upd   updates
 	usage usageCache
@@ -482,6 +488,7 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	s.recoverRestores(ctx)
 	s.recoverBackupStops(ctx)
+	s.removeRestoreTests(ctx)
 	return nil
 }
 

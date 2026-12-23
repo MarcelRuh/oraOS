@@ -110,8 +110,8 @@ export function TargetField({
           label={t('Speicherort', 'Storage location')}
           htmlFor={id}
           hint={t(
-            'Externe Platten, NAS (SMB/NFS) und Cloud (rclone, WebDAV) vorher am Server unter /mnt oder /media einhängen. Sicherungen landen dort im Ordner „oraos-backups“. Sie sind nicht verschlüsselt: Nimm nur Ziele, denen du vertraust.',
-            'Mount external drives, NAS (SMB/NFS) and cloud storage (rclone, WebDAV) on the server under /mnt or /media first. Backups go into the “oraos-backups” folder there. They are not encrypted, so only use targets you trust.',
+            'Externe Platten, NAS (SMB/NFS) und Cloud (rclone, WebDAV) vorher am Server unter /mnt oder /media einhängen. Sicherungen landen dort im Ordner „oraos-backups“. Verschlüsseln kannst du sie unter „Sicherung → Schutz“; sonst nimm nur Ziele, denen du vertraust.',
+            'Mount external drives, NAS (SMB/NFS) and cloud storage (rclone, WebDAV) on the server under /mnt or /media first. Backups go into the “oraos-backups” folder there. You can encrypt them under “Backup → Protection”; otherwise only use targets you trust.',
           )}
         >
           <div className="flex items-center gap-2">

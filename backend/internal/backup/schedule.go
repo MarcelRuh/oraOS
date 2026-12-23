@@ -127,6 +127,8 @@ type Scheduler struct {
 	Log    *slog.Logger
 	Events svc.Publisher
 	Now    func() time.Time
+	// Checks nennt beschädigte Sicherungen, die das Aufräumen übergeht.
+	Checks *Checker
 
 	mu      sync.Mutex // schützt running und base
 	running bool
@@ -368,7 +370,7 @@ func (s *Scheduler) run(ctx context.Context, st Settings, slotUnix int64, schedu
 		}
 		res.Items = append(res.Items, Item{App: app.ID, Name: app.Name, OK: true, File: r.File, Size: r.Size})
 		res.OK++
-		n, err := apps.PruneBackups(dir, app.ID, st.Keep, s.now())
+		n, err := apps.PruneBackups(dir, app.ID, st.Keep, s.now(), s.Checks.Failed(ctx, KindApp, st.Folder))
 		if err != nil {
 			s.log().Warn("Alte Sicherungen nicht aufgeräumt", "app", app.ID, "err", err)
 		}

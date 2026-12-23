@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
+	"oraos/internal/backupcrypt"
 	"oraos/internal/plans"
 	"oraos/internal/store"
 	"oraos/internal/svc"
@@ -37,8 +39,8 @@ import (
 //
 // Der Kopf ist als zusätzliche Daten (AAD) in die Verschlüsselung
 // eingebunden. Inhalt des tar.gz: manifest.json, oraos.db (konsistente
-// Kopie per VACUUM INTO), secret.key und je App die Projektdateien aus
-// appFiles (Compose-Datei, .env, die Originale aus dem Editor und die
+// Kopie per VACUUM INTO), secret.key, backup.key (Schlüssel der App- und
+// VM-Sicherungen, falls vorhanden) und je App die Projektdateien aus appFiles (Compose-Datei, .env, die Originale aus dem Editor und die
 // Änderungen aus dem Formular).
 const (
 	backupMagic   = "ORAOSBK1"
@@ -67,6 +69,8 @@ type Manifest struct {
 	CreatedAt time.Time `json:"createdAt"`
 	Hostname  string    `json:"hostname"`
 	Apps      []string  `json:"apps,omitempty"`
+	// BackupKey: Die Schlüssel der App- und VM-Sicherungen sind enthalten.
+	BackupKey bool `json:"backupKey,omitempty"`
 }
 
 // Backups erzeugt und prüft Sicherungen der oraOS-Einstellungen.
@@ -134,6 +138,15 @@ func (b *Backups) Create(ctx context.Context, a plans.Actor, passphrase string) 
 	if key, err := os.ReadFile(filepath.Join(b.DataDir, "secret.key")); err == nil {
 		files["secret.key"] = key
 	}
+	switch key, err := os.ReadFile(filepath.Join(b.DataDir, backupcrypt.FileName)); {
+	case err == nil && backupcrypt.Valid(key):
+		files[backupcrypt.FileName] = key
+		man.BackupKey = true
+	case !errors.Is(err, fs.ErrNotExist):
+		// Nicht stillschweigend eine Sicherung ohne den Schlüssel erstellen.
+		return nil, "", svc.Conflict("backup_key_unavailable",
+			"Der Schlüssel für die verschlüsselten Sicherungen ist nicht lesbar. Deshalb wurde keine Sicherung erstellt.")
+	}
 	entries, _ := os.ReadDir(b.appsDir())
 	for _, e := range entries {
 		if !e.IsDir() || !appIDRe.MatchString(e.Name()) {
@@ -179,9 +192,30 @@ func (b *Backups) Create(ctx context.Context, a plans.Actor, passphrase string) 
 	if err != nil {
 		return nil, "", svc.Internal("", err)
 	}
+	if err := verifyExport(ctx, passphrase, out, files, dbCopy); err != nil {
+		return nil, "", svc.Internal("Die Sicherung konnte nach dem Erstellen nicht geprüft werden. Bitte noch einmal versuchen.", err)
+	}
 	_ = svc.Audit(ctx, b.S.Store, b.S.log(), a, "system.backup", "done", map[string]any{"bytes": len(out), "apps": len(man.Apps)})
 	name := "oraos-backup-" + now.Format("2006-01-02") + ".oraosbak"
 	return out, name, nil
+}
+
+// verifyExport öffnet die fertige Sicherung noch einmal wie bei einer
+// Wiederherstellung und vergleicht den Inhalt.
+func verifyExport(ctx context.Context, passphrase string, out []byte, want map[string][]byte, dbCopy string) error {
+	plain, err := open(passphrase, out)
+	if err != nil {
+		return err
+	}
+	_, got, err := unpack(plain)
+	if err != nil {
+		return err
+	}
+	delete(got, "manifest.json")
+	if !maps.EqualFunc(got, want, bytes.Equal) {
+		return errors.New("inhalt weicht ab")
+	}
+	return prepareRestoreDB(ctx, dbCopy)
 }
 
 func sortedKeys(m map[string][]byte) []string {
@@ -291,12 +325,17 @@ func unpack(plain []byte) (Manifest, map[string][]byte, error) {
 	if k, ok := files["secret.key"]; ok && len(k) != 32 {
 		return man, nil, ErrBadBackup
 	}
+	k, ok := files[backupcrypt.FileName]
+	if ok && !backupcrypt.Valid(k) {
+		return man, nil, ErrBadBackup
+	}
+	man.BackupKey = ok
 	return man, files, nil
 }
 
 func allowedEntry(name string) bool {
 	switch name {
-	case "manifest.json", store.FileName, "secret.key":
+	case "manifest.json", store.FileName, "secret.key", backupcrypt.FileName:
 		return true
 	}
 	if path.Clean(name) != name {
@@ -306,54 +345,36 @@ func allowedEntry(name string) bool {
 	return len(parts) == 3 && parts[0] == "apps" && appIDRe.MatchString(parts[1]) && slices.Contains(appFiles, parts[2])
 }
 
-// Restore prüft eine Sicherung und legt sie für den nächsten Start bereit.
-func (b *Backups) Restore(ctx context.Context, a plans.Actor, data []byte, passphrase string) (Manifest, error) {
-	if !a.Admin {
-		return Manifest{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
-	}
-	if len(data) > MaxBackupSize {
-		return Manifest{}, svc.Bad("too_large", "Die Datei ist zu groß für eine oraOS-Sicherung.")
-	}
-	plain, err := open(passphrase, data)
+// Verify ist der Probelauf: Er prüft Passwort, Archiv und Datenbank wie bei
+// einer Wiederherstellung, ändert aber nichts.
+func (b *Backups) Verify(ctx context.Context, a plans.Actor, data []byte, passphrase string) (Manifest, error) {
+	man, stage, err := b.stage(ctx, a, data, passphrase)
 	if err != nil {
-		return Manifest{}, badBackup()
+		return Manifest{}, err
 	}
-	man, files, err := unpack(plain)
-	if err != nil {
-		return Manifest{}, badBackup()
-	}
-	stage, err := os.MkdirTemp(b.DataDir, ".restore-")
-	if err != nil {
+	if err := os.RemoveAll(stage); err != nil {
 		return Manifest{}, svc.Internal("", err)
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			os.RemoveAll(stage)
-		}
-	}()
-	for name, content := range files {
-		p := filepath.Join(stage, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			return Manifest{}, svc.Internal("", err)
-		}
-		if err := os.WriteFile(p, content, 0o600); err != nil {
-			return Manifest{}, svc.Internal("", err)
-		}
-	}
-	// Die Sicherung prüfen und alte Anmeldungen bereits in der Kopie verwerfen.
-	if err := prepareRestoreDB(ctx, filepath.Join(stage, store.FileName)); err != nil {
-		b.S.log().Warn("Sicherung: Datenbank unbrauchbar", "err", err)
-		return Manifest{}, badBackup()
+	_ = svc.Audit(ctx, b.S.Store, b.S.log(), a, "system.restore", "verified",
+		map[string]any{"version": man.Version, "createdAt": man.CreatedAt, "apps": len(man.Apps)})
+	return man, nil
+}
+
+// Restore prüft eine Sicherung und legt sie für den nächsten Start bereit.
+func (b *Backups) Restore(ctx context.Context, a plans.Actor, data []byte, passphrase string) (Manifest, error) {
+	man, stage, err := b.stage(ctx, a, data, passphrase)
+	if err != nil {
+		return Manifest{}, err
 	}
 	final := filepath.Join(b.DataDir, RestoreDir)
 	if err := os.RemoveAll(final); err != nil {
+		os.RemoveAll(stage)
 		return Manifest{}, svc.Internal("", err)
 	}
 	if err := os.Rename(stage, final); err != nil {
+		os.RemoveAll(stage)
 		return Manifest{}, svc.Internal("", err)
 	}
-	ok = true
 	_ = svc.Audit(ctx, b.S.Store, b.S.log(), a, "system.restore", "staged",
 		map[string]any{"version": man.Version, "createdAt": man.CreatedAt, "apps": len(man.Apps)})
 	if b.Restart != nil {
@@ -363,6 +384,49 @@ func (b *Backups) Restore(ctx context.Context, a plans.Actor, data []byte, passp
 		}()
 	}
 	return man, nil
+}
+
+// stage entpackt und prüft eine Sicherung in einem eigenen Ordner (nur für
+// root lesbar) und gibt ihn zurück; der Aufrufer räumt ihn weg.
+func (b *Backups) stage(ctx context.Context, a plans.Actor, data []byte, passphrase string) (_ Manifest, _ string, err error) {
+	if !a.Admin {
+		return Manifest{}, "", svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	if len(data) > MaxBackupSize {
+		return Manifest{}, "", svc.Bad("too_large", "Die Datei ist zu groß für eine oraOS-Sicherung.")
+	}
+	plain, err := open(passphrase, data)
+	if err != nil {
+		return Manifest{}, "", badBackup()
+	}
+	man, files, err := unpack(plain)
+	if err != nil {
+		return Manifest{}, "", badBackup()
+	}
+	stage, err := os.MkdirTemp(b.DataDir, ".restore-")
+	if err != nil {
+		return Manifest{}, "", svc.Internal("", err)
+	}
+	defer func() {
+		if err != nil {
+			os.RemoveAll(stage)
+		}
+	}()
+	for name, content := range files {
+		p := filepath.Join(stage, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return Manifest{}, "", svc.Internal("", err)
+		}
+		if err := os.WriteFile(p, content, 0o600); err != nil {
+			return Manifest{}, "", svc.Internal("", err)
+		}
+	}
+	// Die Sicherung prüfen und alte Anmeldungen bereits in der Kopie verwerfen.
+	if err := prepareRestoreDB(ctx, filepath.Join(stage, store.FileName)); err != nil {
+		b.S.log().Warn("Sicherung: Datenbank unbrauchbar", "err", err)
+		return Manifest{}, "", badBackup()
+	}
+	return man, stage, nil
 }
 
 func prepareRestoreDB(ctx context.Context, p string) error {
@@ -421,6 +485,9 @@ func ApplyPendingRestore(dataDir string) (bool, error) {
 			return false, err
 		}
 	}
+	if err := applyBackupKey(src, dataDir, old); err != nil {
+		return false, err
+	}
 	apps, _ := os.ReadDir(filepath.Join(src, "apps"))
 	for _, e := range apps {
 		if !e.IsDir() || !appIDRe.MatchString(e.Name()) {
@@ -454,6 +521,29 @@ func ApplyPendingRestore(dataDir string) (bool, error) {
 		return true, err
 	}
 	return true, nil
+}
+
+// applyBackupKey ergänzt die Schlüssel der App- und VM-Sicherungen. Schlüssel,
+// die dieses Gerät schon hat, bleiben erhalten – sonst wären neuere
+// Sicherungen nicht mehr lesbar.
+func applyBackupKey(src, dataDir, old string) error {
+	data, err := os.ReadFile(filepath.Join(src, backupcrypt.FileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	to := filepath.Join(dataDir, backupcrypt.FileName)
+	merr := backupcrypt.Merge(to, data)
+	if merr == nil {
+		return nil
+	}
+	// Die vorhandene Datei ist unlesbar: beiseitelegen, nicht löschen.
+	if err := os.Rename(to, filepath.Join(old, backupcrypt.FileName)); err != nil {
+		return merr
+	}
+	return backupcrypt.Merge(to, data)
 }
 
 // AfterRestore legt nach der Übernahme die Systemkonten wieder an (ohne

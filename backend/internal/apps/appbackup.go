@@ -17,11 +17,13 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/backupcrypt"
 	"oraos/internal/backupdest"
 	"oraos/internal/plans"
 	"oraos/internal/store"
@@ -50,7 +52,12 @@ const (
 	maxWarnings     = 30
 )
 
-var backupNameRe = regexp.MustCompile(`^[a-z0-9-]+-\d{8}-\d{6}(-\d+)?(\.update)?\.tar\.gz$`)
+var backupNameRe = regexp.MustCompile(`^[a-z0-9-]+-(\d{8}-\d{6})(?:-\d+)?(?:\.update)?\.tar\.gz(?:\.age)?$`)
+
+// isUpdateBackup erkennt Sicherungen aus dem Update-Schutz am Namen.
+func isUpdateBackup(name string) bool {
+	return strings.HasSuffix(strings.TrimSuffix(name, backupcrypt.Ext), ".update.tar.gz")
+}
 
 // backupProjectFiles sind die Dateien aus dem Projektordner, die in eine
 // Sicherung kommen. Andere Namen werden beim Wiederherstellen abgelehnt.
@@ -104,6 +111,10 @@ type BackupInfo struct {
 	Size             int64     `json:"size"`
 	CreatedAt        time.Time `json:"createdAt"`
 	Installed        bool      `json:"installed"`
+	Encrypted        bool      `json:"encrypted"`
+	// Problem ist der Fehlercode, wenn sich die Sicherung nicht öffnen lässt
+	// (z. B. backup_key_missing oder backup_invalid).
+	Problem string `json:"problem,omitempty"`
 }
 
 type warnings struct {
@@ -261,18 +272,25 @@ func (s *Service) backupLocked(ctx context.Context, app store.App, dest string, 
 	if Overlaps(dest, []string{s.Dir}) || (hasData && Overlaps(dest, []string{dir})) || Overlaps(dest, s.denyDirs(ctx)) {
 		return BackupResult{}, svc.Bad("invalid_target", "Der Zielordner liegt in den Daten einer App. Bitte einen anderen Ordner wählen.")
 	}
+	// Fehlt der Schlüssel, soll die App dafür nicht erst anhalten.
+	plan, err := s.Crypt.Plan(ctx)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	restart := func() {}
 	if stop && app.State == StateRunning {
 		marker := filepath.Join(s.Dir, app.ID, backupStopMarker)
 		if err := writeFileAtomic(marker, []byte(s.now().UTC().Format(time.RFC3339)), 0o600); err != nil {
 			return BackupResult{}, err
 		}
-		defer s.restartAfterBackup(app)
+		restart = sync.OnceFunc(func() { s.restartAfterBackup(app) })
+		defer restart()
 		s.publish(app.ID)
 		if err := s.runSimple(ctx, app, "stop", noProgress); err != nil {
 			return BackupResult{}, svc.Failed("Die App ließ sich für die Sicherung nicht anhalten.", err)
 		}
 	}
-	return s.writeBackup(ctx, app, dir, hasData, dest, images)
+	return s.writeBackup(ctx, app, dir, hasData, dest, images, plan, restart)
 }
 
 // restartAfterBackup startet eine für die Sicherung angehaltene App wieder.
@@ -340,7 +358,9 @@ func (s *Service) location(ctx context.Context) *time.Location {
 
 // writeBackup schreibt das Archiv zuerst als versteckte .part-Datei und
 // benennt es erst fertig um – halbe Sicherungen tauchen nie in der Liste auf.
-func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string, hasData bool, dest string, images map[string]string) (BackupResult, error) {
+// written läuft, sobald alle Daten gelesen sind: Die App muss nicht warten, bis
+// die fertige Sicherung zur Kontrolle zurückgelesen ist.
+func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string, hasData bool, dest string, images map[string]string, plan backupcrypt.Plan, written func()) (BackupResult, error) {
 	now := s.now()
 	man := BackupManifest{
 		Images: images, Format: backupFormat, App: app.ID, Name: app.Name, CatalogID: app.CatalogID, Custom: app.Custom,
@@ -388,13 +408,13 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	makeName := func(n int) string {
 		name := backupName(app.ID, stamp, n)
 		if len(images) > 0 {
-			return strings.TrimSuffix(name, ".tar.gz") + ".update.tar.gz"
+			name = strings.TrimSuffix(name, ".tar.gz") + ".update.tar.gz"
 		}
-		return name
+		return name + plan.Ext()
 	}
 	name := makeName(1)
 	part := "." + name + ".part"
-	f, err := sub.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := sub.OpenFile(part, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return BackupResult{}, noSpace(err)
 	}
@@ -405,8 +425,16 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 			_ = sub.Remove(part)
 		}
 	}()
-	bw := bufio.NewWriterSize(f, 1<<20)
-	gz, _ := gzip.NewWriterLevel(bw, gzip.BestSpeed)
+	sink, err := backupdest.ArchiveWriter(dest, f)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	bw := bufio.NewWriterSize(sink, 1<<20)
+	enc, err := plan.Writer(bw)
+	if err != nil {
+		return BackupResult{}, noSpace(err)
+	}
+	gz, _ := gzip.NewWriterLevel(enc, gzip.BestSpeed)
 	tw := tar.NewWriter(gz)
 
 	raw, err := json.MarshalIndent(man, "", "  ")
@@ -450,11 +478,22 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	if err := gz.Close(); err != nil {
 		return BackupResult{}, noSpace(err)
 	}
+	if err := enc.Close(); err != nil {
+		return BackupResult{}, noSpace(err)
+	}
 	if err := bw.Flush(); err != nil {
 		return BackupResult{}, noSpace(err)
 	}
 	if err := f.Sync(); err != nil {
 		return BackupResult{}, noSpace(err)
+	}
+	written()
+	f, err = backupdest.Readback(sub, part, f)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	if err := s.verifyPart(ctx, f, app.ID); err != nil {
+		return BackupResult{}, err
 	}
 	if err := f.Close(); err != nil {
 		return BackupResult{}, noSpace(err)
@@ -653,47 +692,6 @@ func writeDataFile(tw *tar.Writer, f *os.File, name string) error {
 	return nil
 }
 
-// openBackup öffnet eine Sicherung und liest das Manifest (immer der erste
-// Eintrag). Die Datei bleibt zum Weiterlesen offen.
-func openBackup(f *os.File) (*gzip.Reader, *tar.Reader, BackupManifest, error) {
-	var man BackupManifest
-	gz, err := gzip.NewReader(bufio.NewReaderSize(f, 1<<20))
-	if err != nil {
-		return nil, nil, man, badBackup("kein gzip-Archiv")
-	}
-	gz.Multistream(false)
-	tr := tar.NewReader(gz)
-	h, err := tr.Next()
-	if err != nil || h.Name != backupManifest || h.Typeflag != tar.TypeReg || h.Size > maxManifestSize {
-		_ = gz.Close()
-		return nil, nil, man, badBackup("Beschreibung fehlt")
-	}
-	raw, err := io.ReadAll(io.LimitReader(tr, maxManifestSize+1))
-	if err != nil || len(raw) > maxManifestSize {
-		_ = gz.Close()
-		return nil, nil, man, badBackup("Beschreibung unlesbar")
-	}
-	if err := json.Unmarshal(raw, &man); err != nil {
-		_ = gz.Close()
-		return nil, nil, man, badBackup("Beschreibung unlesbar")
-	}
-	if man.Format != backupFormat {
-		_ = gz.Close()
-		return nil, nil, man, svc.Bad("backup_version", "Diese Sicherung stammt aus einer neueren oraOS-Fassung. Bitte oraOS zuerst aktualisieren.")
-	}
-	if !validID(man.App) {
-		_ = gz.Close()
-		return nil, nil, man, badBackup("ungültige App")
-	}
-	if man.Ports == nil {
-		man.Ports = map[string]int{}
-	}
-	if man.Settings == nil {
-		man.Settings = map[string]string{}
-	}
-	return gz, tr, man, nil
-}
-
 // splitBackupFile prüft eine Angabe „<app>/<datei>“.
 func splitBackupFile(file string) (string, string, bool) {
 	id, name, ok := strings.Cut(file, "/")
@@ -739,14 +737,15 @@ func (s *Service) ListBackups(ctx context.Context, dir string) ([]BackupInfo, er
 		return nil, err
 	}
 	defer root.Close()
-	installed := map[string]bool{}
+	installed := map[string]string{}
 	if s.Store != nil {
 		if list, err := s.Store.ListApps(ctx); err == nil {
 			for _, a := range list {
-				installed[a.ID] = true
+				installed[a.ID] = a.Name
 			}
 		}
 	}
+	loc := s.location(ctx)
 	dirs, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err
@@ -767,11 +766,20 @@ func (s *Service) ListBackups(ctx context.Context, dir string) ([]BackupInfo, er
 			if _, _, ok := splitBackupFile(file); !ok {
 				continue
 			}
-			info, ok := readBackupInfo(root, file)
-			if !ok || info.App != de.Name() {
+			info, err := s.readBackupInfo(ctx, root, file)
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
+			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			info.Installed = installed[info.App]
+			if err != nil {
+				info = unreadableBackup(file, info.Size, err, loc)
+				if name := installed[info.App]; name != "" {
+					info.Name = name
+				}
+			}
+			_, info.Installed = installed[info.App]
 			out = append(out, info)
 			if len(out) >= 5*maxBackupList {
 				break
@@ -793,36 +801,63 @@ func (s *Service) ListBackups(ctx context.Context, dir string) ([]BackupInfo, er
 	return out, nil
 }
 
-func readBackupInfo(root *os.Root, file string) (BackupInfo, bool) {
-	f, err := root.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+func (s *Service) readBackupInfo(ctx context.Context, root *os.Root, file string) (BackupInfo, error) {
+	f, err := root.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return BackupInfo{}, false
+		return BackupInfo{}, err
 	}
 	defer f.Close()
 	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		return BackupInfo{}, false
-	}
-	gz, _, man, err := openBackup(f)
 	if err != nil {
-		return BackupInfo{}, false
+		return BackupInfo{}, err
 	}
-	_ = gz.Close()
+	if !fi.Mode().IsRegular() {
+		return BackupInfo{}, fs.ErrNotExist
+	}
+	a, err := openArchive(ctx, s.Crypt, f)
+	if err != nil {
+		return BackupInfo{Size: fi.Size()}, err
+	}
+	defer a.Close()
+	if err := a.man.matches(file); err != nil {
+		return BackupInfo{Size: fi.Size()}, err
+	}
 	return BackupInfo{
-		UpdateProtection: len(man.Images) > 0, File: file, App: man.App, Name: man.Name, Version: man.Version, Custom: man.Custom,
-		Pool: man.Pool, HasData: man.HasData, Size: fi.Size(), CreatedAt: man.CreatedAt,
-	}, true
+		UpdateProtection: len(a.man.Images) > 0, File: file, App: a.man.App, Name: a.man.Name, Version: a.man.Version, Custom: a.man.Custom,
+		Pool: a.man.Pool, HasData: a.man.HasData, Size: fi.Size(), CreatedAt: a.man.CreatedAt, Encrypted: a.src.Encrypted,
+	}, nil
+}
+
+// unreadableBackup beschreibt eine Sicherung, die sich nicht öffnen lässt, nur
+// aus ihrem Namen. Sie bleibt sichtbar, statt unbemerkt zu fehlen.
+func unreadableBackup(file string, size int64, err error, loc *time.Location) BackupInfo {
+	id, name, _ := splitBackupFile(file)
+	info := BackupInfo{File: file, App: id, Name: id, Size: size, UpdateProtection: isUpdateBackup(name),
+		Encrypted: strings.HasSuffix(name, backupcrypt.Ext), Problem: "backup_unreadable"}
+	if m := backupNameRe.FindStringSubmatch(name); m != nil {
+		if t, err := time.ParseInLocation("20060102-150405", m[1], loc); err == nil {
+			info.CreatedAt = t.UTC()
+		}
+	}
+	var se *svc.Error
+	if errors.As(err, &se) {
+		info.Problem = se.Code
+		info.Encrypted = info.Encrypted || errors.Is(err, backupcrypt.ErrKeyMissing)
+	}
+	return info
 }
 
 // PruneBackups behält im Ordner dir je App die neuesten keep Sicherungen und
-// räumt liegengebliebene .part-Dateien (älter als einen Tag) weg.
-func PruneBackups(dir, id string, keep int, now time.Time) (int, error) {
-	return pruneBackups(dir, id, keep, now, "")
+// räumt liegengebliebene .part-Dateien (älter als einen Tag) weg. Sicherungen,
+// die skip nennt (bei einer Prüfung aufgefallen), zählen nicht mit und bleiben
+// liegen: Sie dürfen keine heile Sicherung verdrängen.
+func PruneBackups(dir, id string, keep int, now time.Time, skip func(file string) bool) (int, error) {
+	return pruneBackups(nil, dir, id, keep, now, "", skip)
 }
 
 // Schutzsicherungen und reguläre Sicherungen verdrängen einander nie.
 // Die frisch erstellte Schutzsicherung bleibt auch bei Uhrkorrekturen erhalten.
-func pruneBackups(dir, id string, keep int, now time.Time, latest string) (int, error) {
+func pruneBackups(crypt *backupcrypt.Service, dir, id string, keep int, now time.Time, latest string, skip func(file string) bool) (int, error) {
 	if !validID(id) || keep < 1 {
 		return 0, nil
 	}
@@ -853,13 +888,13 @@ func pruneBackups(dir, id string, keep int, now time.Time, latest string) (int, 
 			continue
 		}
 		n := e.Name()
-		if strings.HasPrefix(n, "."+id+"-") && strings.HasSuffix(n, ".tar.gz.part") {
+		if strings.HasPrefix(n, "."+id+"-") && (strings.HasSuffix(n, ".tar.gz.part") || strings.HasSuffix(n, ".tar.gz"+backupcrypt.Ext+".part")) {
 			if now.Sub(fi.ModTime()) > 24*time.Hour && root.Remove(id+"/"+n) == nil {
 				removed++
 			}
 			continue
 		}
-		if strings.HasSuffix(n, ".update.tar.gz") != (latest != "") {
+		if isUpdateBackup(n) != (latest != "") || (skip != nil && skip(id+"/"+n)) {
 			continue
 		}
 		if _, _, ok := splitBackupFile(id + "/" + n); ok {
@@ -878,9 +913,9 @@ func pruneBackups(dir, id string, keep int, now time.Time, latest string) (int, 
 	// Wiederholte Aktualisierungen derselben Version dürfen die letzte
 	// Rückkehrmöglichkeit zu einer anderen Version nicht verdrängen.
 	if latest != "" && keep > 1 && len(items) > keep {
-		if current := protectedImages(root, latest); len(current) > 0 {
+		if current := protectedImages(crypt, root, latest); len(current) > 0 {
 			for i := 1; i < len(items); i++ {
-				other := protectedImages(root, id+"/"+items[i].name)
+				other := protectedImages(crypt, root, id+"/"+items[i].name)
 				if len(other) > 0 && !maps.Equal(current, other) {
 					if i >= keep {
 						items[i], items[keep-1] = items[keep-1], items[i]
@@ -903,18 +938,18 @@ func pruneBackups(dir, id string, keep int, now time.Time, latest string) (int, 
 	return removed, firstErr
 }
 
-func protectedImages(root *os.Root, file string) map[string]string {
+func protectedImages(crypt *backupcrypt.Service, root *os.Root, file string) map[string]string {
 	f, err := root.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	gz, _, man, err := openBackup(f)
+	a, err := openArchive(context.Background(), crypt, f)
 	if err != nil {
 		return nil
 	}
-	_ = gz.Close()
-	return man.Images
+	defer a.Close()
+	return a.man.Images
 }
 
 // Location ist die Zeitzone von oraOS (für den Sicherungsplan).

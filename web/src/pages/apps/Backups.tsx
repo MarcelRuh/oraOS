@@ -11,6 +11,7 @@ import { bytes, dateTime } from '../../lib/format'
 import { Alert, Badge, Button, Card, cx, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Select, Toggle } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { JobProgress } from '../../components/JobProgress'
+import { BackupBadges, BackupCheckButton, BackupCheckDialog, BackupCheckLine, useBackupChecks } from '../BackupProtection'
 import { SourceField, TargetField, useBackupTargets, type Targets } from '../BackupTarget'
 import type { T } from './form'
 
@@ -404,6 +405,8 @@ function BackupList({
   // Der Ordner gehört zur Auswahl: Ein offener Dialog darf nicht auf einen anderen umspringen.
   const [restore, setRestore] = useState<Picked | null>(null)
   const [remove, setRemove] = useState<Picked | null>(null)
+  const [check, setCheck] = useState<Picked | null>(null)
+  const checks = useBackupChecks()
   const sorted = [...(list ?? [])].sort((a, b) => a.name.localeCompare(b.name) || b.createdAt.localeCompare(a.createdAt))
 
   return (
@@ -437,16 +440,19 @@ function BackupList({
                     </Badge>
                   )}
                   {b.custom && <Badge>{t('eigene App', 'custom app')}</Badge>}
+                  <BackupBadges backup={b} />
                 </p>
                 <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
                   {dateTime(b.createdAt, lang)} · {bytes(b.size, lang)}
-                  {b.hasData === false && ` · ${t('ohne Daten', 'without data')}`}
+                  {b.hasData === false && !b.problem && ` · ${t('ohne Daten', 'without data')}`}
                 </p>
+                <BackupCheckLine kind="app" folder={folder} backup={b} checks={checks} />
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button size="sm" icon="undo" disabled={s.running} onClick={() => setRestore({ b, folder })}>
+                <Button size="sm" icon="undo" disabled={s.running || !!b.problem} onClick={() => setRestore({ b, folder })}>
                   {t('Wiederherstellen', 'Restore')}
                 </Button>
+                <BackupCheckButton name={b.name} date={b.createdAt} disabled={b.problem === 'backup_key_missing'} onClick={() => setCheck({ b, folder })} />
                 <IconButton icon="trash" label={t(`Sicherung von ${b.name} löschen`, `Delete backup of ${b.name}`)} className="hover:text-red-600! dark:hover:text-red-400!" onClick={() => setRemove({ b, folder })} />
               </div>
             </li>
@@ -467,6 +473,7 @@ function BackupList({
           lang={lang}
         />
       )}
+      {check && <BackupCheckDialog kind="app" folder={check.folder} file={check.b.file} name={check.b.name} checks={checks} onClose={() => setCheck(null)} />}
       {remove && (
         <DeleteModal
           {...remove}

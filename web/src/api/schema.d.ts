@@ -661,6 +661,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/external": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Externe Speicher und freie USB-Laufwerke (nur Admin) */
+        get: operations["getExternalStorage"];
+        put?: never;
+        /** Speicher verbinden, erneut verbinden oder trennen (nur Admin) */
+        post: operations["changeExternalStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Domains, Zertifikate und HTTP-Apps (nur Admin) */
+        get: operations["getGateway"];
+        put?: never;
+        /** Domain zuweisen, Zertifikat ersetzen oder Domain entfernen (nur Admin) */
+        post: operations["changeGateway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/webports": {
         parameters: {
             query?: never;
@@ -842,6 +878,7 @@ export interface paths {
          * Einstellungen aus einer Sicherung wiederherstellen (nur Admin)
          * @description multipart/form-data mit den Feldern file und passphrase. Die Sicherung wird
          *     geprüft und beim nächsten Start von orad übernommen; orad startet danach neu.
+         *     Mit dryRun=true wird die Sicherung nur geprüft (Antwort 200), nichts wird übernommen.
          */
         post: operations["restoreBackup"];
         delete?: never;
@@ -1494,6 +1531,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verschlüsselung, Schlüssel (nur öffentlicher Teil) und Prüfplan der App- und VM-Sicherungen */
+        get: operations["getBackupProtection"];
+        /**
+         * Verschlüsselung und Prüfplan speichern
+         * @description Verschlüsselung mit einem anderen Schlüssel als bisher verlangt keySaved=true (Code backup_key_not_saved): Ohne den Schlüssel sind verschlüsselte Sicherungen verloren.
+         */
+        put: operations["saveBackupProtection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-protection/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Neuen Schlüssel für Sicherungen erstellen
+         * @description Verlangt das eigene Passwort. Die Antwort enthält die ganze Schlüsseldatei mit allen Schlüsseln. Benutzt wird der neue Schlüssel erst nach PUT /backup-protection.
+         */
+        post: operations["createBackupKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-protection/key/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Schlüsseldatei zum Aufbewahren ausgeben (verlangt das eigene Passwort) */
+        post: operations["showBackupKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-protection/key/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Aufbewahrte Schlüsseldatei einlesen, z. B. auf einem neuen Server
+         * @description Verlangt das eigene Passwort. Vorhandene Schlüssel bleiben erhalten.
+         */
+        post: operations["importBackupKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Laufende Prüfung und letzte Ergebnisse der App- und VM-Sicherungen
+         * @description Änderungen meldet das WebSocket-Thema backups.
+         */
+        get: operations["getBackupChecks"];
+        put?: never;
+        /**
+         * Sicherung prüfen oder testweise wiederherstellen (läuft im Hintergrund)
+         * @description Ohne file werden alle Sicherungen in den Ordnern beider Zeitpläne geprüft, kind und folder bleiben dann leer. Der Wiederherstellungstest überschreibt nichts, startet nichts und räumt seine Kopie wieder weg.
+         */
+        post: operations["startBackupCheck"];
+        /** Laufende Prüfung abbrechen */
+        delete: operations["stopBackupCheck"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/{id}/icon": {
         parameters: {
             query?: never;
@@ -2099,6 +2239,84 @@ export interface components {
             diskGiB: number;
             /** Format: date-time */
             createdAt: string;
+            encrypted: boolean;
+            /** @description Code, falls die Sicherung nicht lesbar ist, z. B. backup_key_missing */
+            problem?: string;
+        };
+        SystemBackupContent: {
+            /** Format: date-time */
+            createdAt: string;
+            hostname: string;
+            version: string;
+            apps: string[];
+            /** @description Enthält den Schlüssel für App- und VM-Sicherungen */
+            backupKey: boolean;
+        };
+        BackupProtection: {
+            encrypt: boolean;
+            key: string;
+            checkDays: number;
+            checkTime: string;
+            checkRestore: boolean;
+            keys: {
+                /** @description Öffentlicher Teil */
+                recipient: string;
+                active: boolean;
+            }[];
+            /** @description Die Schlüsseldatei ist nicht lesbar */
+            keyError?: string;
+        };
+        BackupKeyFile: {
+            /** @description Öffentlicher Teil des neuen Schlüssels */
+            key: string;
+            /** @description Geheimer Inhalt der Schlüsseldatei */
+            file: string;
+            name: string;
+        };
+        BackupCheck: {
+            /** @enum {string} */
+            kind: "app" | "vm";
+            folder: string;
+            file: string;
+            /**
+             * Format: int64
+             * @description Unix-Zeit in Sekunden
+             */
+            checkedAt: number;
+            /** @enum {string} */
+            mode: "check" | "restore";
+            ok: boolean;
+            code?: string;
+            error?: string;
+            /** @description In Ordnung, aber nicht testweise wiederhergestellt (z. B. zu wenig Platz) */
+            note?: string;
+        };
+        BackupChecks: {
+            running: boolean;
+            progress: {
+                kind: string;
+                folder: string;
+                file: string;
+                /** @enum {string} */
+                mode: "check" | "restore";
+                done: number;
+                total: number;
+            } | null;
+            /**
+             * Format: int64
+             * @description Unix-Zeit in Sekunden, 0 = aus
+             */
+            nextRun: number;
+            last: {
+                /** Format: int64 */
+                at: number;
+                scheduled: boolean;
+                checked: number;
+                failed: number;
+                restored: number;
+                error?: string;
+            } | null;
+            checks: components["schemas"]["BackupCheck"][];
         };
         VMBackupList: {
             folder: string;
@@ -2707,6 +2925,9 @@ export interface components {
             createdAt: string;
             installed: boolean;
             updateProtection?: boolean;
+            encrypted: boolean;
+            /** @description Code, falls die Sicherung nicht lesbar ist, z. B. backup_key_missing */
+            problem?: string;
         };
         BackupSettings: {
             protectUpdates: boolean;
@@ -2968,6 +3189,80 @@ export interface components {
         };
         NetworkConfirm: {
             token: string;
+        };
+        /** @enum {string} */
+        ExternalKind: "usb" | "smb" | "nfs" | "webdav";
+        ExternalStorageView: {
+            disabled: boolean;
+            scanFailed: boolean;
+            entries: {
+                id: string;
+                name: string;
+                kind: components["schemas"]["ExternalKind"];
+                source: string;
+                path: string;
+                online: boolean;
+            }[];
+            usb: {
+                id: string;
+                label: string;
+                fs: string;
+                bytes: number;
+            }[];
+        };
+        ExternalStorageChange: {
+            /** @enum {string} */
+            action: "connect" | "retry" | "remove";
+            /** @description ID der Verbindung für retry und remove */
+            id?: string;
+            input?: {
+                name: string;
+                kind: components["schemas"]["ExternalKind"];
+                /** @description USB-ID, SMB-Freigabe, NFS-Export oder WebDAV-URL (HTTPS) */
+                source: string;
+                user?: string;
+                password?: string;
+            };
+        };
+        /** @enum {string} */
+        CertificateMode: "local" | "import" | "acme";
+        GatewayView: {
+            port: number;
+            running: boolean;
+            routes: {
+                host: string;
+                app: string;
+                appPort?: number;
+                mode: components["schemas"]["CertificateMode"];
+                /** Format: date-time */
+                expires?: string;
+                available: boolean;
+            }[];
+            targets: {
+                id: string;
+                name: string;
+                port: number;
+            }[];
+        };
+        GatewayChange: {
+            /** @enum {string} */
+            action: "save" | "remove";
+            input: {
+                host: string;
+                /** @description ID einer HTTP-App, leer für die Verwaltung */
+                app?: string;
+                /** @description Bei einer App deren HTTP-Port aus targets */
+                appPort?: number;
+                port?: number;
+                mode?: components["schemas"]["CertificateMode"];
+                /** @description Zustimmung zu den Bedingungen von Let's Encrypt */
+                accept?: boolean;
+                /** @description Erforderliche Bestätigung bei leerer App-ID */
+                allowAdmin?: boolean;
+                replace?: boolean;
+                cert?: string;
+                key?: string;
+            };
         };
         WebPorts: {
             /** @example 8443 */
@@ -4530,6 +4825,94 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getExternalStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalStorageView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeExternalStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalStorageChange"];
+            };
+        };
+        responses: {
+            /** @description Übernommen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayChange"];
+            };
+        };
+        responses: {
+            /** @description Übernommen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getWebPorts: {
         parameters: {
             query?: never;
@@ -4913,23 +5296,31 @@ export interface operations {
                     /** Format: binary */
                     file: string;
                     passphrase: string;
+                    /**
+                     * @description Nur prüfen
+                     * @enum {string}
+                     */
+                    dryRun?: "true" | "false";
                 };
             };
         };
         responses: {
+            /** @description Probelauf bestanden, nichts geändert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemBackupContent"];
+                };
+            };
             /** @description Geprüft, wird nach dem Neustart übernommen */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** Format: date-time */
-                        createdAt: string;
-                        hostname: string;
-                        version: string;
-                        apps: string[];
-                    };
+                    "application/json": components["schemas"]["SystemBackupContent"];
                 };
             };
             default: components["responses"]["Error"];
@@ -6189,6 +6580,219 @@ export interface operations {
         };
         responses: {
             /** @description Gesendet */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBackupProtection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupProtection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveBackupProtection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    encrypt: boolean;
+                    /** @description Öffentlicher Teil des Schlüssels für neue Sicherungen */
+                    key: string;
+                    /** @description Abstand der Prüfungen in Tagen, 0 = aus */
+                    checkDays: number;
+                    checkTime: string;
+                    /** @description Bei der regelmäßigen Prüfung die neueste Sicherung jeder App und VM testweise wiederherstellen */
+                    checkRestore: boolean;
+                    /** @description Der Schlüssel liegt außerhalb des Servers */
+                    keySaved?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupProtection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBackupKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Erstellt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupKeyFile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    showBackupKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Schlüsseldatei */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupKeyFile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    importBackupKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    password: string;
+                    /** @description Inhalt der Schlüsseldatei */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Eingelesen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Neu hinzugekommene Schlüssel (öffentlicher Teil) */
+                        added: string[];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBackupChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupChecks"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startBackupCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind?: "" | "app" | "vm";
+                    folder?: string;
+                    file?: string;
+                    /** @enum {string} */
+                    mode: "check" | "restore";
+                };
+            };
+        };
+        responses: {
+            /** @description Gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    stopBackupCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Abgebrochen */
             204: {
                 headers: {
                     [name: string]: unknown;

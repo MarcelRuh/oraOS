@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"oraos/internal/backupcrypt"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
 )
@@ -224,12 +225,25 @@ type archive struct {
 	gz   *gzip.Reader
 	tr   *tar.Reader
 	sums map[string]string
+	// stored ist gesetzt, wenn die Datei verschlüsselt sein kann.
+	stored *backupcrypt.Reader
+}
+
+// space nennt den Platz, den die Dateien samt Reserve entpackt brauchen.
+func (a *archive) space() uint64 {
+	n := uint64(reserve)
+	for _, f := range a.Files {
+		n += uint64(f.Size)
+	}
+	return n
 }
 
 func badArchive(err error) error {
-	// Ein Abbruch oder Lesefehler sagt nichts über den Inhalt der Datei aus.
+	// Ein Abbruch, ein Lesefehler oder ein fehlender Schlüssel sagt nichts
+	// über den Inhalt der Datei aus.
 	var pe *os.PathError
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &pe) {
+	var known *svc.Error
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &pe) || errors.As(err, &known) {
 		return err
 	}
 	return svc.Bad("backup_invalid", "Diese VM-Sicherung ist beschädigt oder ungültig ("+err.Error()+").")
@@ -276,6 +290,20 @@ func openArchive(r io.Reader) (*archive, error) {
 	return a, nil
 }
 
+// openStored öffnet eine abgelegte Sicherung, verschlüsselt oder nicht.
+func openStored(crypt *backupcrypt.Service, r io.Reader) (*archive, error) {
+	stored, err := crypt.Open(r)
+	if err != nil {
+		return nil, badArchive(err)
+	}
+	a, err := openArchive(stored)
+	if err != nil {
+		return nil, err
+	}
+	a.stored = stored
+	return a, nil
+}
+
 // extract übergibt jede Datei an sink und prüft danach alle Prüfsummen und
 // das Archivende. Erst nach nil dürfen die geschriebenen Daten benutzt werden.
 func (a *archive) extract(ctx context.Context, sink func(f archiveFile, r io.Reader) error) error {
@@ -312,6 +340,13 @@ func (a *archive) extract(ctx context.Context, sink func(f archiveFile, r io.Rea
 		return badArchive(err)
 	} else if n != 0 {
 		return badArchive(errors.New("weitere Daten nach dem Archivende"))
+	}
+	// Auch der letzte verschlüsselte Block muss echt sein, sonst fiele eine
+	// gekürzte oder verlängerte Datei nicht auf.
+	if a.stored != nil {
+		if err := a.stored.Finish(); err != nil {
+			return badArchive(err)
+		}
 	}
 	return nil
 }

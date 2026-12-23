@@ -155,8 +155,7 @@ zwei Messungen.
 ### Virtuelle Maschinen sichern und wiederherstellen
 
 - Fahre die VM herunter und wähle **Sichern** an der VM. Verwende einen
-  geschützten Ordner auf einem anderen Laufwerk. Das Archiv ist unverschlüsselt
-  und enthält die virtuelle Platte, die Konfiguration, eine noch eingelegte ISO
+  geschützten Ordner auf einem anderen Laufwerk. Das Archiv enthält die virtuelle Platte, die Konfiguration, eine noch eingelegte ISO
   und bei Windows auch die UEFI-Variablen und den TPM-Zustand.
 - Unter **Sicherung → VMs** legst du Ziel, Uhrzeit und Aufbewahrung je VM fest.
   Ohne Auswahl gilt der Plan für alle VMs. Laufende Gäste werden ausgelassen
@@ -171,16 +170,56 @@ zwei Messungen.
 
 Die separate oraOS-Einstellungssicherung enthält keine VM-Platten.
 
+### App- und VM-Sicherungen schützen
+
+1. Öffne **Sicherung → Schutz**, erstelle einen Schlüssel und bewahre die
+   Schlüsseldatei getrennt vom Server und den Sicherungen auf. Wer diese
+   Datei hat, kann die passenden Archive entschlüsseln.
+2. Aktiviere die Verschlüsselung für neue App- und VM-Sicherungen.
+   Bestehende Archive bleiben unverändert. Bewahre auch die Schlüssel für
+   ältere Sicherungen auf. Eine danach erstellte, passwortgeschützte
+   Sicherung der oraOS-Einstellungen enthält die Schlüssel ebenfalls.
+3. Richte unter **Regelmäßige Prüfung** das Prüfintervall ein. Für einen
+   Probelauf kannst du eine Sicherung in einen eigenen Testordner
+   wiederherstellen lassen. Dafür muss genug Platz auf dem Zielpool sein.
+   Die vorhandene App bzw. VM bleibt unverändert. Ein erfolgreicher Test
+   bestätigt, dass das Archiv lesbar und entpackbar ist. Er startet keine
+   Dienste und bootet kein Gastbetriebssystem.
+
+Zugangsdaten für externe Speicher, Proxy-Domains und eigene TLS-Schlüssel
+sicherst du separat. Auf einem neuen System verbindest du zuerst den
+Speicher, liest unter **Schutz** die Schlüsseldatei ein und öffnest unter
+**App-Daten** oder **VMs** das passende Archiv.
+
 ### Externe Sicherungsziele und Update-Schutz
 
-Unter **Sicherung → App-Daten** und **Sicherung → VMs** kannst du ein
-externes Ziel wählen. Hänge es zuerst auf dem Server unter `/mnt/` oder
-`/media/` ein, etwa eine Platte mit Dateisystem-UUID, eine SMB- oder
-NFS-Freigabe oder einen als root eingebundenen Cloud-Speicher mit rclone.
-Die Zugangsdaten verwaltest du auf dem Server. oraOS schreibt die Archive
-in `oraos-backups` auf dem jeweiligen Ziel. Fehlt das Ziel, bricht der
-Auftrag ab. Schütze den Speicher vor fremdem Zugriff. Die Archive sind
-unverschlüsselt und können Passwörter enthalten.
+Öffne **Speicher → Externe Speicher → Speicher verbinden** und vergib
+einen Namen, zum Beispiel `archiv`. Wähle eine der folgenden Quellen.
+
+| Quelle | Voraussetzungen |
+| --- | --- |
+| USB | Freies USB-Laufwerk mit Seriennummer, stabiler Geräte-ID und vorhandener Dateisystem-UUID. Unterstützt werden ext4, XFS, exFAT, FAT und NTFS mit dem Treiber ntfs3. |
+| SMB 3 | Freigabe wie `//nas/Archiv` und ein Konto mit Schreibrechten. |
+| NFS 4 | Export wie `nas:/export/archiv`, den der Server für oraOS zum Schreiben freigibt. |
+| [WebDAV](https://rclone.org/webdav/) | HTTPS-Adresse inklusive Pfad, Benutzername und Passwort bzw. App-Passwort. |
+
+oraOS formatiert keine Platte. Es hängt den Speicher unter `/mnt/oraos/`
+ein und verbindet ihn beim Start erneut. Bei einem Ausfall kannst du die
+Verbindung in der Übersicht erneut herstellen. **Entfernen** trennt den
+Speicher und löscht die gespeicherten Zugangsdaten. Die Archive bleiben
+auf dem Ziel. Warte vor dem Abziehen eines USB-Laufwerks auf die Trennung.
+Die Zugangsdaten liegen lokal unter `/var/lib/oraos/external/` und sind
+für root lesbar. Verwende ein eigenes Konto nur für Sicherungen.
+
+Bei WebDAV puffert rclone die Sicherung gegebenenfalls vollständig unter
+`/var/cache/oraos-cloud-…`. Plane dafür lokal Platz für das komprimierte
+Archiv plus 1 GiB Reserve ein. oraOS prüft den Platz während des Schreibens.
+
+Wähle das Ziel anschließend unter **Sicherung → App-Daten** oder
+**Sicherung → VMs**. Bereits manuell unter `/mnt/` oder `/media/`
+eingehängte Ziele bleiben verfügbar. oraOS schreibt in `oraos-backups`.
+Fehlt das Ziel, bricht der Auftrag ab. Schütze den Speicher vor fremdem
+Zugriff. Unverschlüsselte Archive können Passwörter enthalten.
 
 Unter **Sicherung → App-Daten → Update-Schutz** kannst du den Schutz
 einschalten und den Zielordner speichern. Er ist zunächst aus. Er gilt für
@@ -198,6 +237,31 @@ gemeinsame Ordner bleiben unverändert. Das Archiv enthält die Kennungen
 der Images. Fehlen die Images lokal, müssen sie noch in der Registry
 verfügbar sein. Automatische Updates der wiederhergestellten
 App bleiben aus, bis du sie wieder einschaltest.
+
+## Eigene Domains und HTTPS
+
+Unter **System → Netzwerk → Domains & Zertifikate** verbindest du eine Domain mit
+einer installierten HTTP-App. Wähle bei eigenen Apps den TCP-Port
+der HTTP-Oberfläche aus. Der Proxy leitet Anfragen direkt an die App weiter. Prüfe ihren
+Anmeldeschutz vor der Freigabe. Die oraOS-Verwaltung benötigt eine eigene
+Auswahl und Bestätigung.
+
+1. Richte im DNS einen Namen pro Dienst ein. Trage unter **Domain hinzufügen**
+   den Namen ohne Protokoll und Pfad ein. Wähle einen freien HTTPS-Port
+   (Vorschlag 9443), den alle Domains gemeinsam nutzen. Der Verwaltungsport
+   bleibt unverändert.
+2. Für das Heimnetz kannst du ein selbstsigniertes Zertifikat erzeugen
+   lassen oder deine Zertifikatskette und den passenden unverschlüsselten
+   privaten Schlüssel im PEM-Format importieren. Ersetze beide bei Bedarf
+   über **Bearbeiten**. Sichere eigene Schlüssel separat.
+3. Für [Let's Encrypt](https://pkg.go.dev/golang.org/x/crypto/acme/autocert#Manager.HTTPHandler)
+   muss der öffentliche Name auf deinen Anschluss zeigen. Leite TCP 443
+   direkt zum HTTPS-Port des Proxys weiter. Prüfe auch IPv6, falls ein
+   AAAA-Eintrag vorhanden ist. Die erste TLS-Verbindung löst die Ausstellung
+   aus. Lass die Weiterleitung für die automatische Verlängerung bestehen.
+4. Öffne z. B. `https://musik.home.arpa:9443` im Heimnetz. Zum Löschen
+   der Domain nutze **Entfernen**. Nach der letzten Domain schließt oraOS
+   den zusätzlichen Port.
 
 ## Installation
 

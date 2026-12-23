@@ -108,6 +108,9 @@ func classify(p Program, args []string) Class {
 			plain := len(args) == 2
 			noBlock := len(args) == 3 && first == "start" && args[1] == "--no-block"
 			// Sofortiges Abschalten einer VM bleibt Destroy (bestätigter Plan).
+			if plain && (first == "start" || first == "stop") && cloudUnit.MatchString(unit) {
+				return Change
+			}
 			if plain && first == "start" && vmUnit.MatchString(unit) {
 				return Change
 			}
@@ -131,9 +134,19 @@ func classify(p Program, args []string) Class {
 		}
 	case Docker:
 		return classifyDocker(args)
+	case Rclone:
+		if slices.Equal(args, []string{"obscure", "-"}) {
+			return ReadOnly
+		}
 	case Mount:
+		if externalMountArgs(args) {
+			return Change
+		}
 		return classifyMount(args)
 	case Umount:
+		if len(args) == 2 && first == "--" && externalTarget(args[1]) {
+			return Change
+		}
 		return classifyUmount(args)
 	}
 	return Destroy

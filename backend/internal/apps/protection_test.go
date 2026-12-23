@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"oraos/internal/backupcrypt"
 	"oraos/internal/store"
 	"oraos/internal/sysexec"
 )
@@ -219,7 +220,7 @@ func TestProtectionKeepsPreviousImage(t *testing.T) {
 		if i == 0 {
 			ref = "alt"
 		}
-		b, err := e.s.writeBackup(ctx, app, src, true, dest, map[string]string{"app": ref})
+		b, err := e.s.writeBackup(ctx, app, src, true, dest, map[string]string{"app": ref}, backupcrypt.Plan{}, func() {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -232,7 +233,7 @@ func TestProtectionKeepsPreviousImage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n, err := pruneBackups(dest, app.ID, 3, time.Now(), latest); err != nil || n != 2 {
+	if n, err := pruneBackups(nil, dest, app.ID, 3, time.Now(), latest, nil); err != nil || n != 2 {
 		t.Fatalf("entfernt: %d %v", n, err)
 	}
 	if _, err := os.Stat(filepath.Join(dest, first)); err != nil {
@@ -254,10 +255,10 @@ func TestProtectionRetention(t *testing.T) {
 		}
 	}
 	const latest = "app/app-20261222-000001.update.tar.gz"
-	if n, err := pruneBackups(dir, "app", 3, time.Now(), latest); err != nil || n != 2 {
+	if n, err := pruneBackups(nil, dir, "app", 3, time.Now(), latest, nil); err != nil || n != 2 {
 		t.Fatalf("Schutz: %d %v", n, err)
 	}
-	if n, err := PruneBackups(dir, "app", 1, time.Now()); err != nil || n != 4 {
+	if n, err := PruneBackups(dir, "app", 1, time.Now(), nil); err != nil || n != 4 {
 		t.Fatalf("Zeitplan: %d %v", n, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, latest)); err != nil {

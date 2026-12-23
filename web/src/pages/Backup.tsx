@@ -1,4 +1,4 @@
-// Programm „Sicherung“: App-Daten und virtuelle Maschinen
+// Programm „Sicherung“: App-Daten, virtuelle Maschinen, Schutz der Sicherungen
 // und Einstellungen (verschlüsselte .oraosbak-Datei herunterladen/einspielen).
 // Früher lag das eine im App-Store, das andere unter System.
 import { useState } from 'react'
@@ -10,8 +10,9 @@ import { dateTime } from '../lib/format'
 import { Alert, Button, Card, ErrorText, Field, Input, Loading, Modal, PageHeader, Tabs, TextField } from '../components/ui'
 import { Backups } from './apps/Backups'
 import { VmBackups } from './vms/Backups'
+import { BackupProtection } from './BackupProtection'
 
-type Tab = 'apps' | 'vms' | 'settings'
+type Tab = 'apps' | 'vms' | 'protection' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
@@ -25,10 +26,11 @@ export function BackupPage() {
         tabs={[
           { id: 'apps', label: t('App-Daten', 'App data') },
           { id: 'vms', label: 'VMs' },
+          { id: 'protection', label: t('Schutz', 'Protection') },
           { id: 'settings', label: t('Einstellungen', 'Settings') },
         ]}
       />
-      <div className="@container">{tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : <SettingsBackup />}</div>
+      <div className="@container">{tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
     </>
   )
 }
@@ -49,7 +51,7 @@ function AppData() {
 // ---------- Einstellungen (.oraosbak) ----------
 
 function SettingsBackup() {
-  const { t, lang } = usePrefs()
+  const { t } = usePrefs()
   const [pass, setPass] = useState('')
   const [pass2, setPass2] = useState('')
   const [busy, setBusy] = useState(false)
@@ -59,9 +61,10 @@ function SettingsBackup() {
   const [file, setFile] = useState<File | null>(null)
   const [rpass, setRpass] = useState('')
   const [confirmRestore, setConfirmRestore] = useState(false)
-  const [rbusy, setRbusy] = useState(false)
+  const [rbusy, setRbusy] = useState<'' | 'try' | 'restore'>('')
   const [rerr, setRerr] = useState('')
-  const [restored, setRestored] = useState<{ createdAt: string; hostname: string; version: string; apps: string[] | null } | null>(null)
+  // Inhalt der geprüften Datei; done = eingespielt, sonst war es nur der Probelauf.
+  const [result, setResult] = useState<{ content: S['SystemBackupContent']; done: boolean } | null>(null)
 
   const download = async () => {
     setBusy(true)
@@ -90,21 +93,23 @@ function SettingsBackup() {
     }
   }
 
-  const restore = async () => {
+  const restore = async (dryRun: boolean) => {
     if (!file) return
-    setRbusy(true)
+    setRbusy(dryRun ? 'try' : 'restore')
     setRerr('')
+    setResult(null)
     try {
       const fd = new FormData()
       fd.append('file', file)
       fd.append('passphrase', rpass)
+      fd.append('dryRun', String(dryRun))
       const r = await api.raw('POST', '/system/restore', fd)
-      setRestored((await r.json()) as { createdAt: string; hostname: string; version: string; apps: string[] | null })
-      setRpass('')
+      setResult({ content: (await r.json()) as S['SystemBackupContent'], done: !dryRun })
+      if (!dryRun) setRpass('')
     } catch (e) {
       setRerr(errorText(e))
     } finally {
-      setRbusy(false)
+      setRbusy('')
       setConfirmRestore(false)
     }
   }
@@ -114,7 +119,7 @@ function SettingsBackup() {
       <Card title={t('Einstellungen sichern', 'Back up settings')} icon="download">
         <div className="space-y-4">
           <p className="text-sm text-stone-600 dark:text-stone-400">
-            {t('Lädt eine verschlüsselte Datei mit allen Einstellungen herunter: Benutzer, Freigaben, Apps, Benachrichtigungen. Deine Dateien selbst sind nicht enthalten – die bleiben auf den Festplatten.', 'Downloads an encrypted file with all settings: users, shares, apps, notifications. Your files themselves are not included – they stay on the disks.')}
+            {t('Lädt eine verschlüsselte Datei mit allen Einstellungen herunter: Benutzer, Freigaben, Apps, Benachrichtigungen und den Schlüssel für verschlüsselte App- und VM-Sicherungen. Deine Dateien selbst sind nicht enthalten – die bleiben auf den Festplatten.', 'Downloads an encrypted file with all settings: users, shares, apps, notifications and the key for encrypted app and VM backups. Your files themselves are not included – they stay on the disks.')}
           </p>
           <TextField label={t('Passwort für die Sicherung', 'Backup password')} type="password" autoComplete="new-password" hint={t('Mindestens 8 Zeichen. Ohne dieses Passwort lässt sich die Sicherung nicht öffnen – gut aufheben!', 'At least 8 characters. The backup cannot be opened without it – keep it safe!')} value={pass} onChange={(e) => setPass(e.target.value)} />
           <TextField label={t('Passwort wiederholen', 'Repeat password')} type="password" autoComplete="new-password" value={pass2} error={pass2 && pass2 !== pass ? t('Die Passwörter stimmen nicht überein.', 'Passwords do not match.') : undefined} onChange={(e) => setPass2(e.target.value)} />
@@ -126,37 +131,56 @@ function SettingsBackup() {
         </div>
       </Card>
       <Card title={t('Sicherung wiederherstellen', 'Restore backup')} icon="upload">
-        {restored ? (
+        {result?.done ? (
           <Alert tone="ok" title={t('Sicherung geprüft', 'Backup verified')}>
-            <p>
-              {t(`Gerät „${restored.hostname}“, Version ${restored.version}, erstellt ${dateTime(restored.createdAt, lang)}.`, `Device “${restored.hostname}”, version ${restored.version}, created ${dateTime(restored.createdAt, lang)}.`)}
-            </p>
-            {restored.apps && restored.apps.length > 0 && <p>{t('Apps:', 'Apps:')} {restored.apps.join(', ')}</p>}
+            <BackupContent content={result.content} />
             <p className="mt-2">{t('oraOS startet jetzt neu und übernimmt die Einstellungen. Melde dich danach mit den Zugangsdaten aus der Sicherung an.', 'oraOS now restarts and applies the settings. Afterwards sign in with the credentials from the backup.')}</p>
           </Alert>
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-stone-600 dark:text-stone-400">{t('Ersetzt alle aktuellen Einstellungen durch die aus der Sicherung. Dateien auf den Festplatten bleiben unverändert.', 'Replaces all current settings with those from the backup. Files on the disks stay unchanged.')}</p>
             <Field label={t('Sicherungsdatei (.oraosbak)', 'Backup file (.oraosbak)')} htmlFor="restore-file">
-              <Input id="restore-file" type="file" accept=".oraosbak,application/octet-stream" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <Input id="restore-file" type="file" accept=".oraosbak,application/octet-stream" disabled={rbusy !== ''} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null) }} />
             </Field>
-            <TextField label={t('Passwort der Sicherung', 'Backup password')} type="password" autoComplete="off" value={rpass} onChange={(e) => setRpass(e.target.value)} />
+            <TextField label={t('Passwort der Sicherung', 'Backup password')} type="password" autoComplete="off" disabled={rbusy !== ''} value={rpass} onChange={(e) => setRpass(e.target.value)} />
             <ErrorText error={rerr} />
-            <Button variant="danger" icon="upload" busy={rbusy} disabled={!file || rpass === ''} onClick={() => setConfirmRestore(true)}>
-              {t('Wiederherstellen', 'Restore')}
-            </Button>
+            {result && (
+              <Alert tone="ok" title={t('Probelauf erfolgreich', 'Trial run successful')}>
+                <BackupContent content={result.content} />
+                <p className="mt-2">{t('An diesem Server wurde nichts geändert.', 'Nothing was changed on this server.')}</p>
+              </Alert>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button icon="shield" busy={rbusy === 'try'} disabled={!file || rpass === '' || rbusy !== ''} onClick={() => void restore(true)}>
+                {t('Nur prüfen', 'Check only')}
+              </Button>
+              <Button variant="danger" icon="upload" busy={rbusy === 'restore'} disabled={!file || rpass === '' || rbusy !== ''} onClick={() => setConfirmRestore(true)}>
+                {t('Wiederherstellen', 'Restore')}
+              </Button>
+            </div>
           </div>
         )}
       </Card>
       {file && (
-        <Modal open={confirmRestore} closeDisabled={rbusy} onClose={() => setConfirmRestore(false)} title={t('Einstellungen ersetzen?', 'Replace settings?')}
+        <Modal open={confirmRestore} closeDisabled={rbusy !== ''} onClose={() => setConfirmRestore(false)} title={t('Einstellungen ersetzen?', 'Replace settings?')}
           footer={<>
-            <Button disabled={rbusy} onClick={() => setConfirmRestore(false)}>{t('Abbrechen', 'Cancel')}</Button>
-            <Button variant="danger" busy={rbusy} onClick={() => void restore()}>{t('Einstellungen ersetzen', 'Replace settings')}</Button>
+            <Button disabled={rbusy !== ''} onClick={() => setConfirmRestore(false)}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button variant="danger" busy={rbusy !== ''} onClick={() => void restore(false)}>{t('Einstellungen ersetzen', 'Replace settings')}</Button>
           </>}>
           <p>{t(`„${file.name}“ ersetzt die aktuellen Konten, Freigaben und Einstellungen. Danach startet der oraOS-Dienst neu.`, `“${file.name}” replaces the current accounts, shares and settings. The oraOS service then restarts.`)}</p>
         </Modal>
       )}
     </div>
+  )
+}
+
+function BackupContent({ content: c }: { content: S['SystemBackupContent'] }) {
+  const { t, lang } = usePrefs()
+  return (
+    <>
+      <p>{t(`Gerät „${c.hostname}“, Version ${c.version}, erstellt ${dateTime(c.createdAt, lang)}.`, `Device “${c.hostname}”, version ${c.version}, created ${dateTime(c.createdAt, lang)}.`)}</p>
+      {c.apps?.length > 0 && <p>Apps: {c.apps.join(', ')}</p>}
+      <p>{c.backupKey ? t('Enthält den Schlüssel für verschlüsselte App- und VM-Sicherungen.', 'Contains the key for encrypted app and VM backups.') : t('Enthält keinen Schlüssel für App- und VM-Sicherungen.', 'Does not contain a key for app and VM backups.')}</p>
+    </>
   )
 }

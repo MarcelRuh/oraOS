@@ -375,19 +375,19 @@ func TestPruneAndPick(t *testing.T) {
 	latest := testID + "/" + testID + "-20260103-040000.vm.tar.gz"
 	before := names(t, target)
 	missing := testID + "/" + testID + "-20260104-040000.vm.tar.gz"
-	if err := s.PruneBackups(target, missing, 1); err == nil || strings.Join(names(t, target), " ") != strings.Join(before, " ") {
+	if err := s.PruneBackups(target, missing, 1, nil); err == nil || strings.Join(names(t, target), " ") != strings.Join(before, " ") {
 		t.Fatalf("Trotz fehlendem Archiv aufgeräumt: %s", missing)
 	}
 	// Nach einer Uhrkorrektur nur ein älteres Archiv entfernen, die
 	// geprüfte Sicherung und beide neueren Einträge bleiben bestehen.
 	checked := testID + "/" + testID + "-20260102-040000.vm.tar.gz"
-	if err := s.PruneBackups(target, checked, 1); err != nil || len(names(t, target)) != len(before)-1 {
+	if err := s.PruneBackups(target, checked, 1, nil); err != nil || len(names(t, target)) != len(before)-1 {
 		t.Fatalf("Aufbewahrung bei Uhrkorrektur: %v, %v", err, names(t, target))
 	}
 	if _, err := os.Stat(filepath.Join(target, checked)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PruneBackups(target, latest, 2); err != nil {
+	if err := s.PruneBackups(target, latest, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(names(t, target), " ")
@@ -400,8 +400,8 @@ func TestPruneAndPick(t *testing.T) {
 			t.Errorf("%s: behalten %v, Rest %s", name, !keep, got)
 		}
 	}
-	wantCode(t, s.PruneBackups(target, latest, 0), "invalid_input")
-	wantCode(t, s.PruneBackups(target, "../x", 1), "invalid_input")
+	wantCode(t, s.PruneBackups(target, latest, 0, nil), "invalid_input")
+	wantCode(t, s.PruneBackups(target, "../x", 1, nil), "invalid_input")
 
 	list, err := s.ListBackups(ctx, target)
 	if err != nil || len(list) != 3 || list[0].Name != "Beschädigte Sicherung" || list[2].VM != other {

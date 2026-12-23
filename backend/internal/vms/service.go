@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"oraos/internal/backupcrypt"
 	"oraos/internal/files"
 	"oraos/internal/plans"
 	"oraos/internal/store"
@@ -70,6 +71,8 @@ type Overview struct {
 }
 
 type Service struct {
+	Crypt *backupcrypt.Service // nil: Sicherungen bleiben unverschlüsselt
+
 	dir        string
 	run        sysexec.Runner
 	store      *store.Store

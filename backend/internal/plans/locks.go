@@ -1,6 +1,9 @@
 package plans
 
-import "sync"
+import (
+	"errors"
+	"sync"
+)
 
 // lockTable hält die Sperren je Platte und Pool (Regel 2, Schritt 3).
 // orad ist der einzige Prozess, der verändernde Befehle startet; die
@@ -55,3 +58,15 @@ func (t *lockTable) anyLocked(keys []string) bool {
 func poolLock(name string) string { return "pool:" + name }
 
 func diskLock(byID string) string { return "disk:" + byID }
+
+// MountUSB hält dieselbe Plattensperre wie die Pool-Pläne bis zum Ende
+// des Einhängens. Die Inventur wird unter der Sperre erneut geprüft.
+func (s *Service) MountUSB(byID string, mount func() error) error {
+	keys := []string{diskLock(byID)}
+	const owner = "external.mount"
+	if !s.locks.tryLock(owner, keys) {
+		return errors.New("Platte wird gerade verwendet")
+	}
+	defer s.locks.unlock(owner, keys)
+	return mount()
+}

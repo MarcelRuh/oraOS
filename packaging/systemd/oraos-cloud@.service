@@ -1,0 +1,20 @@
+[Unit]
+Description=oraOS WebDAV (%i)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/oraos/external/%i/rclone.conf
+
+[Service]
+Type=notify
+UMask=0077
+# WebDAV puffert Streams unbekannter Größe auch ohne VFS-Cache.
+# Nicht im RAM unter /tmp, sondern privat auf der Platte ablegen.
+CacheDirectory=oraos-cloud-%i
+CacheDirectoryMode=0700
+Environment=TMPDIR=/var/cache/oraos-cloud-%i
+ExecStartPre=/usr/bin/rclone lsd remote: --config=/var/lib/oraos/external/%i/rclone.conf --max-depth=1 --retries=1 --timeout=12s
+ExecStart=/usr/bin/rclone mount remote: /mnt/oraos/%i --config=/var/lib/oraos/external/%i/rclone.conf --devname=oraos-%i --vfs-cache-mode=off --dir-cache-time=15s --option=noexec --option=nodev --option=nosuid
+TimeoutStartSec=45
+TimeoutStopSec=30
+StandardOutput=null
+NoNewPrivileges=yes

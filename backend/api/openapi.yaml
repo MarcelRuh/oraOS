@@ -753,6 +753,44 @@ paths:
                 properties:
                   confirmed: { type: boolean }
         default: { $ref: "#/components/responses/Error" }
+  /storage/external:
+    get:
+      tags: [storage]
+      operationId: getExternalStorage
+      summary: Externe Speicher und freie USB-Laufwerke (nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExternalStorageView" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [storage]
+      operationId: changeExternalStorage
+      summary: Speicher verbinden, erneut verbinden oder trennen (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExternalStorageChange" } } }
+      responses:
+        "204": { description: Übernommen }
+        default: { $ref: "#/components/responses/Error" }
+  /system/domains:
+    get:
+      tags: [system]
+      operationId: getGateway
+      summary: Domains, Zertifikate und HTTP-Apps (nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/GatewayView" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [system]
+      operationId: changeGateway
+      summary: Domain zuweisen, Zertifikat ersetzen oder Domain entfernen (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/GatewayChange" } } }
+      responses:
+        "204": { description: Übernommen }
+        default: { $ref: "#/components/responses/Error" }
   /system/webports:
     get:
       tags: [system]
@@ -926,25 +964,20 @@ paths:
       description: |
         multipart/form-data mit den Feldern file und passphrase. Die Sicherung wird
         geprüft und beim nächsten Start von orad übernommen; orad startet danach neu.
+        Mit dryRun=true wird die Sicherung nur geprüft (Antwort 200), nichts wird übernommen.
       security: [{ sessionCookie: [], csrfHeader: [] }]
       requestBody:
         required: true
         content:
           multipart/form-data:
-            schema: { type: object, required: [file, passphrase], properties: { file: { type: string, format: binary }, passphrase: { type: string } } }
+            schema: { type: object, required: [file, passphrase], properties: { file: { type: string, format: binary }, passphrase: { type: string }, dryRun: { type: string, enum: ["true", "false"], description: Nur prüfen } } }
       responses:
+        "200":
+          description: Probelauf bestanden, nichts geändert
+          content: { application/json: { schema: { $ref: "#/components/schemas/SystemBackupContent" } } }
         "202":
           description: Geprüft, wird nach dem Neustart übernommen
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [createdAt, hostname, version, apps]
-                properties:
-                  createdAt: { type: string, format: date-time }
-                  hostname: { type: string }
-                  version: { type: string }
-                  apps: { type: array, items: { type: string } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/SystemBackupContent" } } }
         default: { $ref: "#/components/responses/Error" }
   /auth/password:
     put:
@@ -1536,6 +1569,129 @@ paths:
         content: { application/json: { schema: { type: object, additionalProperties: false, properties: { webhook: { type: string } } } } }
       responses:
         "204": { description: Gesendet }
+        default: { $ref: "#/components/responses/Error" }
+  /backup-protection:
+    get:
+      tags: [backups]
+      operationId: getBackupProtection
+      summary: Verschlüsselung, Schlüssel (nur öffentlicher Teil) und Prüfplan der App- und VM-Sicherungen
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BackupProtection" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [backups]
+      operationId: saveBackupProtection
+      summary: Verschlüsselung und Prüfplan speichern
+      description: >-
+        Verschlüsselung mit einem anderen Schlüssel als bisher verlangt keySaved=true
+        (Code backup_key_not_saved): Ohne den Schlüssel sind verschlüsselte Sicherungen verloren.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [encrypt, key, checkDays, checkTime, checkRestore]
+              properties:
+                encrypt: { type: boolean }
+                key: { type: string, description: Öffentlicher Teil des Schlüssels für neue Sicherungen }
+                checkDays: { type: integer, minimum: 0, maximum: 90, description: "Abstand der Prüfungen in Tagen, 0 = aus" }
+                checkTime: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+                checkRestore: { type: boolean, description: Bei der regelmäßigen Prüfung die neueste Sicherung jeder App und VM testweise wiederherstellen }
+                keySaved: { type: boolean, description: Der Schlüssel liegt außerhalb des Servers }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/BackupProtection" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /backup-protection/key:
+    post:
+      tags: [backups]
+      operationId: createBackupKey
+      summary: Neuen Schlüssel für Sicherungen erstellen
+      description: >-
+        Verlangt das eigene Passwort. Die Antwort enthält die ganze Schlüsseldatei mit allen Schlüsseln.
+        Benutzt wird der neue Schlüssel erst nach PUT /backup-protection.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [password], additionalProperties: false, properties: { password: { type: string } } } } }
+      responses:
+        "201": { description: Erstellt, content: { application/json: { schema: { $ref: "#/components/schemas/BackupKeyFile" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /backup-protection/key/show:
+    post:
+      tags: [backups]
+      operationId: showBackupKey
+      summary: Schlüsseldatei zum Aufbewahren ausgeben (verlangt das eigene Passwort)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [password], additionalProperties: false, properties: { password: { type: string } } } } }
+      responses:
+        "200": { description: Schlüsseldatei, content: { application/json: { schema: { $ref: "#/components/schemas/BackupKeyFile" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /backup-protection/key/import:
+    post:
+      tags: [backups]
+      operationId: importBackupKey
+      summary: Aufbewahrte Schlüsseldatei einlesen, z. B. auf einem neuen Server
+      description: Verlangt das eigene Passwort. Vorhandene Schlüssel bleiben erhalten.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [password, file], additionalProperties: false, properties: { password: { type: string }, file: { type: string, description: Inhalt der Schlüsseldatei } } } } }
+      responses:
+        "200":
+          description: Eingelesen
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [added]
+                properties:
+                  added: { type: array, items: { type: string }, description: Neu hinzugekommene Schlüssel (öffentlicher Teil) }
+        default: { $ref: "#/components/responses/Error" }
+  /backup-checks:
+    get:
+      tags: [backups]
+      operationId: getBackupChecks
+      summary: Laufende Prüfung und letzte Ergebnisse der App- und VM-Sicherungen
+      description: Änderungen meldet das WebSocket-Thema backups.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BackupChecks" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [backups]
+      operationId: startBackupCheck
+      summary: Sicherung prüfen oder testweise wiederherstellen (läuft im Hintergrund)
+      description: >-
+        Ohne file werden alle Sicherungen in den Ordnern beider Zeitpläne geprüft, kind und folder bleiben dann leer.
+        Der Wiederherstellungstest überschreibt nichts, startet nichts und räumt seine Kopie wieder weg.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode]
+              properties:
+                kind: { type: string, enum: ["", app, vm] }
+                folder: { type: string }
+                file: { type: string }
+                mode: { type: string, enum: [check, restore] }
+      responses:
+        "202": { description: Gestartet }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [backups]
+      operationId: stopBackupCheck
+      summary: Laufende Prüfung abbrechen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Abgebrochen }
         default: { $ref: "#/components/responses/Error" }
   /apps/{id}/icon:
     parameters:
@@ -2192,13 +2348,91 @@ components:
       allOf:
         - $ref: "#/components/schemas/VMBackupResult"
         - type: object
-          required: [vm, name, template, diskGiB, createdAt]
+          required: [vm, name, template, diskGiB, createdAt, encrypted]
           properties:
             vm: { type: string }
             name: { type: string }
             template: { type: string }
             diskGiB: { type: integer }
             createdAt: { type: string, format: date-time }
+            encrypted: { type: boolean }
+            problem: { type: string, description: "Code, falls die Sicherung nicht lesbar ist, z. B. backup_key_missing" }
+    SystemBackupContent:
+      type: object
+      required: [createdAt, hostname, version, apps, backupKey]
+      properties:
+        createdAt: { type: string, format: date-time }
+        hostname: { type: string }
+        version: { type: string }
+        apps: { type: array, items: { type: string } }
+        backupKey: { type: boolean, description: Enthält den Schlüssel für App- und VM-Sicherungen }
+    BackupProtection:
+      type: object
+      required: [encrypt, key, checkDays, checkTime, checkRestore, keys]
+      properties:
+        encrypt: { type: boolean }
+        key: { type: string }
+        checkDays: { type: integer }
+        checkTime: { type: string }
+        checkRestore: { type: boolean }
+        keys:
+          type: array
+          items:
+            type: object
+            required: [recipient, active]
+            properties:
+              recipient: { type: string, description: Öffentlicher Teil }
+              active: { type: boolean }
+        keyError: { type: string, description: Die Schlüsseldatei ist nicht lesbar }
+    BackupKeyFile:
+      type: object
+      required: [key, file, name]
+      properties:
+        key: { type: string, description: Öffentlicher Teil des neuen Schlüssels, sonst leer }
+        file: { type: string, description: Geheimer Inhalt der Schlüsseldatei }
+        name: { type: string }
+    BackupCheck:
+      type: object
+      required: [kind, folder, file, checkedAt, mode, ok]
+      properties:
+        kind: { type: string, enum: [app, vm] }
+        folder: { type: string }
+        file: { type: string }
+        checkedAt: { type: integer, format: int64, description: Unix-Zeit in Sekunden }
+        mode: { type: string, enum: [check, restore] }
+        ok: { type: boolean }
+        code: { type: string }
+        error: { type: string }
+        note: { type: string, description: "In Ordnung, aber nicht testweise wiederhergestellt (z. B. zu wenig Platz)" }
+    BackupChecks:
+      type: object
+      required: [running, progress, nextRun, last, checks]
+      properties:
+        running: { type: boolean }
+        progress:
+          type: object
+          nullable: true
+          required: [kind, folder, file, mode, done, total]
+          properties:
+            kind: { type: string }
+            folder: { type: string }
+            file: { type: string }
+            mode: { type: string, enum: [check, restore] }
+            done: { type: integer }
+            total: { type: integer }
+        nextRun: { type: integer, format: int64, description: "Unix-Zeit in Sekunden, 0 = aus" }
+        last:
+          type: object
+          nullable: true
+          required: [at, scheduled, checked, failed, restored]
+          properties:
+            at: { type: integer, format: int64 }
+            scheduled: { type: boolean }
+            checked: { type: integer }
+            failed: { type: integer }
+            restored: { type: integer }
+            error: { type: string }
+        checks: { type: array, items: { $ref: "#/components/schemas/BackupCheck" } }
     VMBackupList:
       type: object
       required: [folder, backups]
@@ -2895,7 +3129,7 @@ components:
         warnings: { type: array, items: { type: string } }
     AppBackupInfo:
       type: object
-      required: [file, app, name, size, createdAt, installed]
+      required: [file, app, name, size, createdAt, installed, encrypted]
       properties:
         file: { type: string }
         app: { type: string }
@@ -2908,6 +3142,8 @@ components:
         createdAt: { type: string, format: date-time }
         installed: { type: boolean }
         updateProtection: { type: boolean }
+        encrypted: { type: boolean }
+        problem: { type: string, description: "Code, falls die Sicherung nicht lesbar ist, z. B. backup_key_missing" }
     BackupSettings:
       type: object
       required: [enabled, folder, time, keep, stop, apps, discord, hasWebhook, timezone, nextRun, running, protectUpdates]
@@ -3167,6 +3403,101 @@ components:
       required: [token]
       properties:
         token: { type: string }
+    ExternalKind:
+      type: string
+      enum: [usb, smb, nfs, webdav]
+    ExternalStorageView:
+      type: object
+      required: [disabled, scanFailed, entries, usb]
+      properties:
+        disabled: { type: boolean }
+        scanFailed: { type: boolean }
+        entries:
+          type: array
+          items:
+            type: object
+            required: [id, name, kind, source, path, online]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              kind: { $ref: "#/components/schemas/ExternalKind" }
+              source: { type: string }
+              path: { type: string }
+              online: { type: boolean }
+        usb:
+          type: array
+          items:
+            type: object
+            required: [id, label, fs, bytes]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              fs: { type: string }
+              bytes: { type: integer, minimum: 0 }
+    ExternalStorageChange:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [connect, retry, remove] }
+        id: { type: string, description: "ID der Verbindung für retry und remove" }
+        input:
+          type: object
+          required: [name, kind, source]
+          properties:
+            name: { type: string, maxLength: 31 }
+            kind: { $ref: "#/components/schemas/ExternalKind" }
+            source: { type: string, description: "USB-ID, SMB-Freigabe, NFS-Export oder WebDAV-URL (HTTPS)" }
+            user: { type: string, writeOnly: true }
+            password: { type: string, writeOnly: true }
+    CertificateMode:
+      type: string
+      enum: [local, import, acme]
+    GatewayView:
+      type: object
+      required: [port, running, routes, targets]
+      properties:
+        port: { type: integer, minimum: 1024, maximum: 65535 }
+        running: { type: boolean }
+        routes:
+          type: array
+          items:
+            type: object
+            required: [host, app, mode, available]
+            properties:
+              host: { type: string }
+              app: { type: string }
+              appPort: { type: integer, minimum: 1, maximum: 65535 }
+              mode: { $ref: "#/components/schemas/CertificateMode" }
+              expires: { type: string, format: date-time }
+              available: { type: boolean }
+        targets:
+          type: array
+          items:
+            type: object
+            required: [id, name, port]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              port: { type: integer }
+    GatewayChange:
+      type: object
+      required: [action, input]
+      properties:
+        action: { type: string, enum: [save, remove] }
+        input:
+          type: object
+          required: [host]
+          properties:
+            host: { type: string }
+            app: { type: string, description: "ID einer HTTP-App, leer für die Verwaltung" }
+            appPort: { type: integer, minimum: 1, maximum: 65535, description: "Bei einer App deren HTTP-Port aus targets" }
+            port: { type: integer, minimum: 1024, maximum: 65535 }
+            mode: { $ref: "#/components/schemas/CertificateMode" }
+            accept: { type: boolean, description: "Zustimmung zu den Bedingungen von Let's Encrypt" }
+            allowAdmin: { type: boolean, description: "Erforderliche Bestätigung bei leerer App-ID" }
+            replace: { type: boolean }
+            cert: { type: string, writeOnly: true }
+            key: { type: string, writeOnly: true }
     WebPorts:
       type: object
       required: [https, http]

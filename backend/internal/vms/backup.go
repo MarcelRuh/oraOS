@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/backupcrypt"
 	"oraos/internal/backupdest"
 	"oraos/internal/plans"
 	"oraos/internal/svc"
@@ -32,7 +33,8 @@ const (
 
 // Die Endung .vm.tar.gz hält VM- und App-Sicherungen im selben Ordner
 // auseinander: Liste und Aufbewahrung der Apps kennen nur <App>-<Zeit>.tar.gz.
-var backupName = regexp.MustCompile(`^([0-9a-f]{16})-([0-9]{8}-[0-9]{6})(?:-([0-9]{1,3}))?[.]vm[.]tar[.]gz$`)
+// Verschlüsselte Sicherungen tragen zusätzlich .age.
+var backupName = regexp.MustCompile(`^([0-9a-f]{16})-([0-9]{8}-[0-9]{6})(?:-([0-9]{1,3}))?[.]vm[.]tar[.]gz(?:[.]age)?$`)
 
 type BackupFile struct {
 	File string `json:"file"` // <VM-ID>/<Dateiname>, relativ zum Zielordner
@@ -47,6 +49,12 @@ type BackupInfo struct {
 	Disk     int       `json:"diskGiB"`
 	Size     int64     `json:"size"`
 	Created  time.Time `json:"createdAt"`
+	// Encrypted: Die Datei lässt sich nur mit dem Sicherungsschlüssel lesen.
+	Encrypted bool `json:"encrypted"`
+	// Problem nennt den Grund, wenn die Sicherung gerade nicht lesbar ist:
+	// backup_key_missing, backup_key_unavailable, backup_invalid oder
+	// backup_unreadable.
+	Problem string `json:"problem,omitempty"`
 }
 
 func adminOnly(a plans.Actor) error {
@@ -116,6 +124,11 @@ func (s *Service) Backup(ctx context.Context, a plans.Actor, id, dir string) (Ba
 		return BackupFile{}, busy()
 	}
 	defer s.create.Unlock()
+	// Ohne nutzbaren Schlüssel entsteht nie ersatzweise eine Klartextdatei.
+	plan, err := s.Crypt.Plan(ctx)
+	if err != nil {
+		return BackupFile{}, err
+	}
 	v, err := s.beginBackup(ctx, id)
 	if err != nil {
 		return BackupFile{}, err
@@ -123,7 +136,7 @@ func (s *Service) Backup(ctx context.Context, a plans.Actor, id, dir string) (Ba
 	defer s.endSaving()
 	var out BackupFile
 	err = s.audit(ctx, a, v, "backup", "", func() (err error) {
-		out, err = writeBackup(ctx, dir, filepath.Join(s.dir, id), v, keepFree, func() error {
+		out, err = writeBackup(ctx, dir, filepath.Join(s.dir, id), v, keepFree, s.Crypt, plan, func() error {
 			// Ein Start außerhalb von oraOS umgeht die Sperre. Dann passen die
 			// gelesenen Dateien womöglich nicht zusammen.
 			now, err := s.current(ctx, id)
@@ -188,7 +201,9 @@ func (w *spaceWriter) Write(p []byte) (int, error) {
 	return w.File.Write(p)
 }
 
-func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, unchanged func() error) (BackupFile, error) {
+// writeBackup schreibt und prüft eine Sicherung. Verschlüsselt wird beim
+// Schreiben, auf dem Ziel liegt also auch zwischendurch kein Klartext.
+func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, crypt *backupcrypt.Service, plan backupcrypt.Plan, unchanged func() error) (BackupFile, error) {
 	var none BackupFile
 	root, err := backupdest.Open(dest, true)
 	if err != nil {
@@ -224,9 +239,20 @@ func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, un
 			sub.Remove(part)
 		}
 	}()
-	w := bufio.NewWriterSize(struct{ io.Writer }{&spaceWriter{File: f, minimum: minimum}}, copyBlock)
+	sink, err := backupdest.ArchiveWriter(dest, struct{ io.Writer }{&spaceWriter{File: f, minimum: minimum}})
+	if err != nil {
+		return none, err
+	}
+	w := bufio.NewWriterSize(sink, copyBlock)
 	m := manifest{Format: archiveFormat, Version: archiveVersion, ID: v.ID, Created: created.UTC(), Config: v.Config}
-	if err := writeArchive(ctx, w, src, m); err != nil {
+	enc, err := plan.Writer(w)
+	if err != nil {
+		return none, err
+	}
+	if err := writeArchive(ctx, enc, src, m); err != nil {
+		return none, err
+	}
+	if err := enc.Close(); err != nil {
 		return none, err
 	}
 	if err := w.Flush(); err != nil {
@@ -238,12 +264,16 @@ func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, un
 	if err := unchanged(); err != nil {
 		return none, err
 	}
+	f, err = backupdest.Readback(sub, part, f)
+	if err != nil {
+		return none, err
+	}
 	// Vom Datenträger zurücklesen, nicht aus dem Zwischenspeicher.
 	_ = unix.Fadvise(int(f.Fd()), 0, 0, unix.FADV_DONTNEED)
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return none, err
 	}
-	if err := verify(ctx, f); err != nil {
+	if err := verify(ctx, crypt, f); err != nil {
 		return none, err
 	}
 	fi, err := f.Stat()
@@ -253,7 +283,7 @@ func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, un
 	if err := f.Close(); err != nil {
 		return none, err
 	}
-	final, err := publish(sub, int(d.Fd()), part, name)
+	final, err := publish(sub, int(d.Fd()), part, name, ".vm.tar.gz"+plan.Ext())
 	if err != nil {
 		return none, err
 	}
@@ -264,8 +294,8 @@ func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, un
 	return BackupFile{File: v.ID + "/" + final, Size: fi.Size()}, nil
 }
 
-func verify(ctx context.Context, r io.Reader) error {
-	a, err := openArchive(contextReader{ctx, r})
+func verify(ctx context.Context, crypt *backupcrypt.Service, r io.Reader) error {
+	a, err := openStored(crypt, contextReader{ctx, r})
 	if err != nil {
 		return err
 	}
@@ -276,13 +306,13 @@ func verify(ctx context.Context, r io.Reader) error {
 }
 
 // publish benennt die fertige Datei um, ohne je eine vorhandene zu ersetzen.
-func publish(sub *os.Root, dfd int, part, name string) (string, error) {
+func publish(sub *os.Root, dfd int, part, name, ext string) (string, error) {
 	for n := 1; n <= 100; n++ {
 		final := name
 		if n > 1 {
 			final += "-" + strconv.Itoa(n)
 		}
-		final += ".vm.tar.gz"
+		final += ext
 		err := unix.Renameat2(dfd, part, dfd, final, unix.RENAME_NOREPLACE)
 		if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) {
 			// Manche Dateisysteme (z. B. Netzlaufwerke) kennen NOREPLACE nicht.
@@ -400,18 +430,30 @@ func (s *Service) ListBackups(ctx context.Context, dir string) ([]BackupInfo, er
 		if err != nil {
 			continue // gerade gelöscht
 		}
-		info := BackupInfo{File: b.id + "/" + b.name, VM: b.id, Size: fi.Size()}
-		if a, err := openArchive(f); err == nil {
+		info := BackupInfo{File: b.id + "/" + b.name, VM: b.id, Size: fi.Size(), Encrypted: strings.HasSuffix(b.name, backupcrypt.Ext)}
+		if a, err := openStored(s.Crypt, f); err == nil {
 			info.Name, info.Template, info.Disk, info.Created = a.Config.Name, a.Config.Template, a.Config.Disk, a.Created
 		} else {
 			// Sichtbar lassen, damit man die Datei löschen kann.
-			info.Name = "Beschädigte Sicherung"
+			info.Name, info.Problem = "Beschädigte Sicherung", problem(err)
+			if info.Problem != "backup_invalid" {
+				info.Name = "VM " + b.id
+			}
 			info.Created, _ = time.ParseInLocation(stamp, b.at, time.Local)
 		}
 		f.Close()
 		list = append(list, info)
 	}
 	return list, nil
+}
+
+// problem übersetzt einen Lesefehler in den Code für die Liste.
+func problem(err error) string {
+	var known *svc.Error
+	if errors.As(err, &known) {
+		return known.Code
+	}
+	return "backup_unreadable"
 }
 
 func openBackup(root *os.Root, id, name string) (*os.File, os.FileInfo, error) {
@@ -475,7 +517,7 @@ func (s *Service) DeleteBackup(ctx context.Context, a plans.Actor, dir, file str
 	}
 	defer root.Close()
 	v := VM{ID: id, Config: Config{Name: name}}
-	if m, err := openArchive(f); err == nil {
+	if m, err := openStored(s.Crypt, f); err == nil {
 		v.Config = m.Config
 	}
 	f.Close()
@@ -488,8 +530,9 @@ func (s *Service) DeleteBackup(ctx context.Context, a plans.Actor, dir, file str
 	})
 }
 
-// PruneBackups behält die neuesten Sicherungen einer VM.
-func (s *Service) PruneBackups(dir, latest string, keep int) error {
+// PruneBackups behält die neuesten Sicherungen einer VM. skip nennt Dateien,
+// die weder mitzählen noch gelöscht werden (bei der Prüfung aufgefallen).
+func (s *Service) PruneBackups(dir, latest string, keep int, skip func(file string) bool) error {
 	id, name, _ := strings.Cut(latest, "/")
 	if _, err := sysexec.VMUnit(id); err != nil || keep < 1 {
 		return svc.Bad("invalid_input", "Ungültige Aufbewahrung.")
@@ -509,7 +552,9 @@ func (s *Service) PruneBackups(dir, latest string, keep int) error {
 	if i < 0 {
 		return errors.New("die gerade geprüfte Sicherung fehlt")
 	}
-	list = list[i:]
+	list = slices.DeleteFunc(list[i:], func(b foundBackup) bool {
+		return skip != nil && b.name != name && skip(id+"/"+b.name)
+	})
 	var failed error
 	for _, b := range list[min(keep, len(list)):] {
 		if err := root.Remove(id + "/" + b.name); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -539,7 +584,7 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 	}
 	defer root.Close()
 	defer f.Close()
-	ar, err := openArchive(f)
+	ar, err := openStored(s.Crypt, f)
 	if err != nil {
 		return VM{}, backupErr(err, "Die Sicherung ist nicht lesbar.")
 	}
@@ -547,16 +592,10 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 	// Eine importierte Kopie darf weder selbst starten noch im LAN erscheinen.
 	c.Autostart, c.StartOrder, c.StartDelay, c.LAN = false, 0, 0, ""
 	c.Name = name
-	if c.CPUs > h.MaxCPUs || c.Memory > h.MaxMemory {
-		return VM{}, svc.Bad("vm_size", fmt.Sprintf("Diese VM braucht %d Kerne und %d MiB RAM. Auf diesem Gerät sind höchstens %d Kerne und %d MiB möglich.", c.CPUs, c.Memory, h.MaxCPUs, h.MaxMemory))
-	}
-	if err := c.validate(h); err != nil {
+	if err := fits(c, h); err != nil {
 		return VM{}, err
 	}
-	required := uint64(reserve)
-	for _, f := range ar.Files {
-		required += uint64(f.Size)
-	}
+	required := ar.space()
 	v := VM{ID: randomID(8), Config: c, State: "stopped"}
 	v.MAC = macAddress(v.ID)
 	if err := s.beginRestore(v, h.Free, required); err != nil {
@@ -574,6 +613,14 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 		return VM{}, err
 	}
 	return v, nil
+}
+
+// fits prüft, ob die gesicherte VM auf dieses Gerät passt.
+func fits(c Config, h Overview) error {
+	if c.CPUs > h.MaxCPUs || c.Memory > h.MaxMemory {
+		return svc.Bad("vm_size", fmt.Sprintf("Diese VM braucht %d Kerne und %d MiB RAM. Auf diesem Gerät sind höchstens %d Kerne und %d MiB möglich.", c.CPUs, c.Memory, h.MaxCPUs, h.MaxMemory))
+	}
+	return c.validate(h)
 }
 
 func noRoom() error {

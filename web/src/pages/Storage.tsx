@@ -16,8 +16,9 @@ import { DiskReview, PoolDiagram } from '../components/PoolWizard'
 import { RunningJobs } from '../components/JobProgress'
 import { Icon } from '../components/icons'
 import { diskLabel } from './Disks'
+import { ExternalStorage } from './ExternalStorage'
 
-type Tab = 'pools' | 'folders' | 'snapshots' | 'schedules'
+type Tab = 'external' | 'pools' | 'folders' | 'snapshots' | 'schedules'
 type T = (de: string, en: string) => string
 
 const encPath = (name: string) => name.split('/').map(enc).join('/')
@@ -36,9 +37,11 @@ export function StoragePage() {
           { id: 'folders', label: t('Ordner', 'Folders') },
           { id: 'snapshots', label: t('Sicherungspunkte', 'Restore points') },
           { id: 'schedules', label: t('Automatik', 'Automation') },
+          { id: 'external', label: t('Externe Speicher', 'External storage') },
         ]}
       />
       {tab === 'pools' && <PoolsTab />}
+      {tab === 'external' && <ExternalStorage />}
       {tab === 'folders' && <FoldersTab />}
       {tab === 'snapshots' && <SnapshotsTab />}
       {tab === 'schedules' && <SchedulesTab />}

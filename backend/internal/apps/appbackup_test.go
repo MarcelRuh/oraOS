@@ -80,7 +80,7 @@ func TestPruneBackups(t *testing.T) {
 	now := base.AddDate(0, 0, 10)
 	_ = os.Chtimes(newPart, now, now)
 
-	n, err := PruneBackups(dir, "jellyfin", 2, now)
+	n, err := PruneBackups(dir, "jellyfin", 2, now, nil)
 	if err != nil || n != 4 {
 		t.Fatalf("PruneBackups = %d, %v (erwartet 3 alte + 1 .part)", n, err)
 	}
@@ -98,7 +98,7 @@ func TestPruneBackups(t *testing.T) {
 	if _, err := os.Stat(oldPart); err == nil {
 		t.Error("alte .part-Datei liegt noch")
 	}
-	if n, _ := PruneBackups(dir, "../x", 1, now); n != 0 {
+	if n, _ := PruneBackups(dir, "../x", 1, now, nil); n != 0 {
 		t.Error("ungültige App-Kennung")
 	}
 }

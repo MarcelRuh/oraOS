@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"oraos/internal/backupcrypt"
 	"oraos/internal/sysexec"
 )
 
@@ -184,7 +185,7 @@ func TestRestoreWithoutDataKeepsLiveData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.s.writeBackup(ctx, app, "", false, dest, nil)
+	res, err := e.s.writeBackup(ctx, app, "", false, dest, nil, backupcrypt.Plan{}, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
