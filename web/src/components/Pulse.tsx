@@ -2,12 +2,7 @@ import { useId } from 'react'
 import { HISTORY, type Health, type Level, type Sample } from '../lib/liveStats'
 import { cx } from './ui'
 
-/*
- * Der Ora-Puls: die Signatur der Oberfläche. Eine leuchtende Linie, die mit
- * jedem Statusereignis des Servers (alle 2 s) einen Schritt nach links rückt
- * und am Kopf einen Herzschlag zeigt. Farbe = Zustand des Systems.
- */
-
+// Der Ora-Puls zeigt den CPU-Verlauf in der Farbe der aktuellen Systemlast.
 const tone: Record<Level, string> = {
   ok: 'text-brand-500',
   warn: 'text-[#ffb000]',
@@ -20,7 +15,7 @@ const W = 100
 const STEP = W / (HISTORY - 1)
 const clamp = (v: number) => Math.min(100, Math.max(0, Number.isFinite(v) ? v : 0))
 
-export function Pulse({ hist, level, beat, className }: { hist: Sample[]; level: Level; beat: number; className?: string }) {
+export function Pulse({ hist, level, className }: { hist: Sample[]; level: Level; className?: string }) {
   const id = 'p' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const real = hist.map((h) => clamp(h.cpu))
   // Bis genug Messungen da sind, läuft eine ruhige Grundlinie über die volle Breite –
@@ -53,7 +48,7 @@ export function Pulse({ hist, level, beat, className }: { hist: Sample[]; level:
           <stop offset="1" stopColor="currentColor" />
         </linearGradient>
       </defs>
-      <g key={beat} className="ora-pulse-shift">
+      <g>
         <polygon points={`${pts.join(' ')} ${W},32 ${firstX},32`} fill={`url(#${id}a)`} />
         <polyline
           points={pts.join(' ')}
@@ -65,14 +60,6 @@ export function Pulse({ hist, level, beat, className }: { hist: Sample[]; level:
           vectorEffect="non-scaling-stroke"
         />
       </g>
-      <path
-        key={`ping${beat}`}
-        className="ora-pulse-ping"
-        d={`M${W} ${head}h0`}
-        stroke="currentColor"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
       <path d={`M${W} ${head}h0`} stroke="currentColor" strokeWidth="7" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       <path d={`M${W} ${head}h0`} stroke="white" strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
@@ -85,12 +72,9 @@ const dotTone: Record<Level, string> = {
   crit: 'bg-ora-orange text-ora-orange',
 }
 
-/** Kleiner Statuspunkt mit Herzschlag – derselbe Takt wie der Ora-Puls. */
-export function PulseDot({ level, beat, className }: { level: Level; beat: number; className?: string }) {
+export function PulseDot({ level, className }: { level: Level; className?: string }) {
   return (
-    <span aria-hidden="true" className={cx('relative inline-flex size-2 shrink-0 rounded-full shadow-[0_0_8px_currentColor]', dotTone[level], className)}>
-      <span key={beat} className="ora-dot-ping absolute inset-0 rounded-full bg-current" />
-    </span>
+    <span aria-hidden="true" className={cx('inline-flex size-2 shrink-0 rounded-full shadow-[0_0_8px_currentColor]', dotTone[level], className)} />
   )
 }
 

@@ -41,16 +41,38 @@ export function useApi<T>(path: string | null): Loaded<T> {
   return { data: result.data, error: result.error, loading: result.loading, reload }
 }
 
-// useInterval ruft fn regelmäßig auf, solange die Seite sichtbar ist.
-export function useInterval(fn: () => void, ms: number) {
+// useInterval ruft fn alle ms auf, solange der Tab sichtbar und active wahr ist.
+// Sonst läuft gar kein Timer. Eine Pause verschiebt die Frist nicht: Ist sie bei
+// der Rückkehr abgelaufen, folgt sofort genau ein Aufruf, sonst erst, wenn er fällig ist.
+export function useInterval(fn: () => void, ms: number, active = true) {
   const ref = useRef(fn)
+  const due = useRef(0)
   useEffect(() => {
     ref.current = fn
   })
+  // Nur ein neuer Takt beginnt von vorn.
   useEffect(() => {
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') ref.current()
-    }, ms)
-    return () => window.clearInterval(id)
+    due.current = Date.now() + ms
   }, [ms])
+  useEffect(() => {
+    if (!active) return
+    let timer = 0
+    const tick = () => {
+      due.current = Date.now() + ms
+      schedule()
+      ref.current()
+    }
+    const schedule = () => {
+      window.clearTimeout(timer)
+      if (document.visibilityState !== 'visible') return
+      // Auch wenn die Uhr zurückgestellt wurde, höchstens einen Takt warten.
+      timer = window.setTimeout(tick, Math.min(ms, Math.max(0, due.current - Date.now())))
+    }
+    schedule()
+    document.addEventListener('visibilitychange', schedule)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', schedule)
+    }
+  }, [ms, active])
 }

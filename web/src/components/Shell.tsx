@@ -16,7 +16,7 @@ import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
 import { clock, longDate, shortDate, useNow } from '../lib/useNow'
 import { dateTime } from '../lib/format'
 import { levelTone } from '../lib/labels'
-import { useHomePools, useLiveStats, type Level } from '../lib/liveStats'
+import { useHomePools, useLiveHealth } from '../lib/liveStats'
 import { useWebApp } from '../lib/webApp'
 import { DashboardPage } from '../pages/Dashboard'
 import { AppTile } from './AppIcon'
@@ -142,7 +142,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
 
       <main className="relative min-h-0 flex-1">
         <Desktop active={!current}>
-          <DashboardPage apps={installed} pools={pools} />
+          <DashboardPage apps={installed} pools={pools} active={!current} />
         </Desktop>
         {list.map((w) => {
           const app = appFor(w.key)
@@ -347,8 +347,7 @@ function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool']
   const now = useNow()
   const [offline, setOffline] = useState(false)
   useEvents(['ws.open', 'ws.closed'], (m) => setOffline(m.type === 'ws.closed'))
-  const live = useLiveStats(pools)
-  const level: Level = live.health.level
+  const health = useLiveHealth(pools)
 
   return (
     <header className="relative z-30 flex h-12 shrink-0 items-center gap-1 border-b border-white/50 bg-white/45 px-2 backdrop-blur-2xl backdrop-saturate-150 sm:px-3 dark:border-ora-purple/20 dark:bg-ink/70 dark:shadow-[0_1px_24px_-12px_rgb(131_56_236/0.6)]">
@@ -367,17 +366,12 @@ function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool']
       <span aria-hidden="true" className="hidden h-4 w-px bg-stone-900/15 md:block dark:bg-ora-purple/40" />
       <span className="hidden min-w-0 truncate px-2 text-sm font-medium text-stone-700 md:block dark:text-stone-200">{title}</span>
 
-      {/* Der Ora-Puls in der Leiste: ein Lichtimpuls je Messung (alle 2 s). */}
-      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden">
-        {live.s && !offline && <span key={live.beat} className={cx('ora-sweep absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent to-transparent', sweep[level])} />}
-      </span>
-
       <div className="ml-auto flex items-center gap-1">
         <div role="status" className="flex items-center">
-          {live.s && !offline && (
-            <span title={healthLabel(live.health, t)} className="inline-flex h-8 items-center gap-2 rounded-full px-2.5 text-xs font-medium text-stone-700 dark:text-stone-300">
-              <PulseDot level={level} beat={live.beat} />
-              <span className={level === 'ok' ? 'sr-only lg:not-sr-only' : 'sr-only sm:not-sr-only'}>{healthLabel(live.health, t)}</span>
+          {health && !offline && (
+            <span title={healthLabel(health, t)} className="inline-flex h-8 items-center gap-2 rounded-full px-2.5 text-xs font-medium text-stone-700 dark:text-stone-300">
+              <PulseDot level={health.level} />
+              <span className={health.level === 'ok' ? 'sr-only lg:not-sr-only' : 'sr-only sm:not-sr-only'}>{healthLabel(health, t)}</span>
             </span>
           )}
           {offline && (
@@ -397,12 +391,6 @@ function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool']
       </div>
     </header>
   )
-}
-
-const sweep: Record<Level, string> = {
-  ok: 'via-brand-500',
-  warn: 'via-[#ffb000]',
-  crit: 'via-ora-orange',
 }
 
 /* ---------------------------------------------------------------- Mitteilungen */

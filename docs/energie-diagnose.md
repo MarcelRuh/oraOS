@@ -51,6 +51,11 @@ aus, meldet oraOS das einmal bis zur Erholung.
 
 ## Schreibtisch
 
+Nach 30 Sekunden ohne Eingabe aktualisiert Home die Systemwerte und die
+Netzwerkkurve etwa alle zehn Sekunden. Alle Messpunkte bleiben im Verlauf.
+Bei einer Eingabe, einer Warnung oder einer Entwarnung siehst du die Werte
+sofort. Im Aufgabenmanager bleibt der Zwei-Sekunden-Takt erhalten.
+
 Im Kontrollzentrum kannst du eine Akzentfarbe wählen und ein Foto als Hintergrund
 setzen. Das Bild wird verkleinert und bleibt mit der Farbwahl für dieses Konto
 im aktuellen Browser. Wähle einen eingebauten Hintergrund, um das Foto zu

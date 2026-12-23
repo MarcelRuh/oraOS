@@ -1,7 +1,7 @@
 // Live-Systemwerte für die ganze Oberfläche: ein Store auf Modulebene, damit
-// Verlauf und Herzschlag beim Seitenwechsel erhalten bleiben. Erster Stand per
-// API, danach alle 2 s über den Ereignis-Kanal (stats).
-import { useSyncExternalStore } from 'react'
+// der Verlauf beim Seitenwechsel erhalten bleibt. Erster Stand per API, danach
+// alle 2 s über den Ereignis-Kanal (stats).
+import { useMemo, useSyncExternalStore } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { onEvent, useEvents } from './events'
 import { useApi, useInterval, type Loaded } from './useApi'
@@ -11,7 +11,7 @@ export type Sample = { cpu: number; rx: number; tx: number }
 export type Level = 'ok' | 'warn' | 'crit'
 export type Health = { level: Level; reason?: 'cpu' | 'mem' | 'temp' | 'pool'; pool?: string }
 export type PoolState = { name: string; health: string }
-type Readings = { s?: Stats; hist: Sample[]; beat: number; error: string }
+type Readings = { s?: Stats; hist: Sample[]; error: string }
 export type Live = Readings & { health: Health }
 export type HomePools = Loaded<{ pools: S['Pool'][] }>
 
@@ -75,18 +75,25 @@ export function health(s: Stats | undefined, hist: Sample[], pools: PoolState[] 
   return out
 }
 
-let state: Readings = { hist: [], beat: 0, error: '' }
+let state: Readings = { hist: [], error: '' }
 const listeners = new Set<() => void>()
 let off: (() => void) | null = null
 let loading = false
 
-function set(next: Partial<Readings>) {
-  state = { ...state, ...next }
+// Im versteckten Tab läuft der Verlauf weiter, nur gezeichnet wird nicht.
+// Beim Zurückkehren meldet visibilitychange den neuesten Stand nach.
+function notify() {
+  if (document.visibilityState !== 'visible') return
   for (const l of listeners) l()
 }
 
-function push(s: Stats, beat: boolean) {
-  set({ s, hist: [...state.hist.slice(-(HISTORY - 1)), sample(s)], beat: beat ? state.beat + 1 : state.beat, error: '' })
+function set(next: Partial<Readings>) {
+  state = { ...state, ...next }
+  notify()
+}
+
+function push(s: Stats) {
+  set({ s, hist: [...state.hist.slice(-(HISTORY - 1)), sample(s)], error: '' })
 }
 
 // Eine Abfrage pro Schreibtisch für die Statusanzeige und die Speicherkarte.
@@ -99,13 +106,18 @@ export function useHomePools(isAdmin: boolean): HomePools {
 }
 
 function start() {
-  off = onEvent(['stats'], (m) => push(m.data as Stats, true))
+  const offStats = onEvent(['stats'], (m) => push(m.data as Stats))
+  document.addEventListener('visibilitychange', notify)
+  off = () => {
+    offStats()
+    document.removeEventListener('visibilitychange', notify)
+  }
   if (state.s || loading) return
   loading = true
   api
     .get<Stats>('/system/stats')
     .then((s) => {
-      if (!state.s) push(s, false)
+      if (!state.s) push(s)
     })
     .catch((e: unknown) => set({ error: errorText(e) }))
     .finally(() => {
@@ -126,9 +138,70 @@ function subscribe(fn: () => void) {
 }
 
 const snapshot = () => state
+const paused = () => () => {}
 
-// useLiveStats liefert Werte, Verlauf, Herzschlag (zählt bei jeder Messung hoch) und Gesamtzustand.
-export function useLiveStats(pools: PoolState[] | undefined): Live {
-  const readings = useSyncExternalStore(subscribe, snapshot)
+// Nach 30 s ohne Eingabe beide Home-Kurven zusammen nur bei jeder fünften
+// Messung zeichnen. Kein zusätzlicher Timer, alle Punkte bleiben im Verlauf.
+const homeListeners = new Set<() => void>()
+let homeState = state
+let stopHome: (() => void) | undefined
+const homeSnapshot = () => (homeListeners.size ? homeState : state)
+
+function watchHome() {
+  let lastInput = Date.now()
+  let skipped = 0
+  homeState = state
+  const draw = () => {
+    if (homeState === state) return
+    homeState = state
+    skipped = 0
+    for (const fn of homeListeners) fn()
+  }
+  const wake = () => {
+    if (document.visibilityState !== 'visible') return
+    lastInput = Date.now()
+    draw()
+  }
+  const events = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'visibilitychange']
+  for (const type of events) document.addEventListener(type, wake, { passive: true })
+  const stop = subscribe(() => {
+    if (Date.now() - lastInput >= 30_000 && homeState.s && state.s && !state.error && ++skipped < 5) {
+      // Warnungen und Entwarnungen nie verzögern. Pooländerungen kommen separat per Props.
+      const prev = health(homeState.s, homeState.hist)
+      const next = health(state.s, state.hist)
+      if (prev.level === next.level && prev.reason === next.reason) return
+    }
+    draw()
+  })
+  return () => {
+    stop()
+    for (const type of events) document.removeEventListener(type, wake)
+  }
+}
+
+function subscribeHome(fn: () => void) {
+  homeListeners.add(fn)
+  if (homeListeners.size === 1) stopHome = watchHome()
+  return () => {
+    homeListeners.delete(fn)
+    if (!homeListeners.size) {
+      stopHome?.()
+      stopHome = undefined
+    }
+  }
+}
+
+// Verdeckte Fenster lesen beim Einblenden sofort den aktuellen Stand.
+// Die Statusleiste hält den gemeinsamen Verlauf auch in der Zwischenzeit aktuell.
+export function useLiveStats(pools: PoolState[] | undefined, active = true, mode: 'live' | 'home' = 'live'): Live {
+  const listen = mode === 'home' ? subscribeHome : subscribe
+  const readings = useSyncExternalStore(active ? listen : paused, mode === 'home' ? homeSnapshot : snapshot)
   return { ...readings, health: health(readings.s, readings.hist, pools) }
+}
+
+// useLiveHealth liefert nur den Gesamtzustand und rendert erst, wenn er sich ändert.
+// Als Text verglichen, weil health jedes Mal ein neues Objekt baut. Ohne Messung: undefined.
+export function useLiveHealth(pools: PoolState[] | undefined): Health | undefined {
+  const key = useSyncExternalStore(subscribe, () => (state.s ? JSON.stringify(health(state.s, state.hist, pools)) : ''))
+  return useMemo(() => (key ? (JSON.parse(key) as Health) : undefined), [key])
 }

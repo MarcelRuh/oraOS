@@ -98,7 +98,7 @@ function hostOf(v: string): string {
 const newLinkId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 
 const stateDot: Record<S['App']['state'], string> = {
-  running: 'bg-ora-green lp-breathe',
+  running: 'bg-ora-green shadow-[0_0_6px_rgb(6_214_160/0.8)]',
   stopped: 'bg-stone-400',
   error: 'bg-red-500',
   partial: 'bg-ora-yellow',

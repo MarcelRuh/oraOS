@@ -176,9 +176,7 @@ export function RunningJobs({ prefix }: { prefix: string }) {
       return [...rest, j]
     })
   })
-  useInterval(() => {
-    if (jobs.length > 0) load()
-  }, 3000)
+  useInterval(load, 3000, jobs.length > 0)
   if (jobs.length === 0) return null
   return (
     <div className="space-y-2">

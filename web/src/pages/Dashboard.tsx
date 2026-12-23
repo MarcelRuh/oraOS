@@ -8,7 +8,7 @@ import { useAppUsage, useUsage } from '../lib/useAppUsage'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
-import { Link, usePath } from '../lib/router'
+import { Link } from '../lib/router'
 import { bytes, cpuUsage, duration, percent, ramUsage, rate } from '../lib/format'
 import { appState, poolHealth, poolSpace } from '../lib/labels'
 import { clock, longDate, useNow } from '../lib/useNow'
@@ -19,7 +19,7 @@ import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
-import { HISTORY, health as sysHealth, hottest, memPercent, nics, useLiveStats, type HomePools, type Live, type Sample } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, nics, useLiveStats, type HomePools, type Sample } from '../lib/liveStats'
 
 type T = (de: string, en: string) => string
 /* ---------------------------------------------------------------- Bausteine */
@@ -97,12 +97,12 @@ function Stat({ label, value, sub, accent }: { label: string; value: string; sub
 const accent = { ok: 'border-brand-500', warn: 'border-[#ffb000]', crit: 'border-ora-orange' }
 
 // Begrüßung mit dem Ora-Puls: Zustand, Kennzahlen und die lebende CPU-Linie.
-function Hero({ live }: { live: Live }) {
+function Hero({ pools, active }: { pools?: S['Pool'][]; active: boolean }) {
   const { t, lang } = usePrefs()
   const { user } = useSession()
   const now = useNow()
   const info = useApi<S['SystemInfo']>('/system/info')
-  const { s, hist, beat, health } = live
+  const { s, hist, health, error } = useLiveStats(pools, active, 'home')
   // CPU-Kachel und Verlauf färben nur nach Systemlast – ein Pool-Problem steht in der Pille.
   const load = health.reason === 'pool' ? sysHealth(s, hist).level : health.level
   const net = hist[hist.length - 1] ?? { rx: 0, tx: 0 }
@@ -116,9 +116,9 @@ function Hero({ live }: { live: Live }) {
         <div className="flex items-start justify-between gap-6">
           <div className="min-w-0">
             <p className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10">
-              <PulseDot level={health.level} beat={beat} />
+              <PulseDot level={health.level} />
               <span className={cx('truncate', s ? healthText[health.level] : 'text-stone-600 dark:text-stone-300')}>
-                {s ? healthLabel(health, t) : live.error || t('Verbinde …', 'Connecting …')}
+                {s ? healthLabel(health, t) : error || t('Verbinde …', 'Connecting …')}
               </span>
             </p>
             <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-tight text-balance @xl:text-3xl">
@@ -163,7 +163,7 @@ function Hero({ live }: { live: Live }) {
       </div>
 
       <div className="relative mt-1 h-20 sm:h-24">
-        <Pulse hist={hist} level={load} beat={beat} className="absolute inset-0 size-full" />
+        <Pulse hist={hist} level={load} className="absolute inset-0 size-full" />
         <span className="absolute bottom-2 left-5 text-[11px] font-medium text-stone-500 sm:left-7 dark:text-stone-400">
           {t('CPU · letzte 80 s', 'CPU · last 80 s')}
         </span>
@@ -246,9 +246,9 @@ function StorageWidget({ pools }: { pools: HomePools }) {
   )
 }
 
-function NetworkWidget({ live }: { live: Live }) {
+function NetworkWidget({ active }: { active: boolean }) {
   const { t, lang } = usePrefs()
-  const { s, hist } = live
+  const { s, hist } = useLiveStats(undefined, active, 'home')
   if (!s) return null
   const list = nics(s)
   const now = hist[hist.length - 1] ?? { rx: 0, tx: 0 }
@@ -303,15 +303,14 @@ function appTotal(items: S['AppUsage'][], key: keyof S['ResourceUsage']) {
   return total
 }
 
-const AppUsageWidget = memo(function AppUsageWidget({ apps }: { apps: S['App'][] | undefined }) {
+const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S['App'][] | undefined; active: boolean }) {
   const customIcons = useHomeIcons()
   const icons = useMemo(() => new Map(apps?.map((app) => [app.id, appIconUrl(app)] as const)), [apps])
   const { t, lang } = usePrefs()
   // Der Schreibtisch bleibt hinter geöffneten Fenstern gemountet.
-  const home = usePath() === '/'
-  const usage = useAppUsage(home)
+  const usage = useAppUsage(active)
   const [expanded, setExpanded] = useState(false)
-  if (!home) return null
+  if (!active) return null
 
   // Namen und Symbole stehen vor der ersten Docker-Messung zur Verfügung.
   const items: S['AppUsage'][] = usage.items ?? apps ?? []
@@ -436,11 +435,10 @@ function UpdateBanner() {
 
 /* ---------------------------------------------------------------- Seite */
 
-const VmUsageWidget = memo(function VmUsageWidget() {
+const VmUsageWidget = memo(function VmUsageWidget({ active }: { active: boolean }) {
   const { t, lang } = usePrefs()
-  const home = usePath() === '/'
-  const { items, reload, error } = useUsage<Vm>('/vms', home, 5000)
-  if (!home) return null
+  const { items, reload, error } = useUsage<Vm>('/vms', active, 5000)
+  if (!active) return null
   return (
     <Widget title={t('VM-Verbrauch', 'VM usage')} icon="vm" action={<WidgetLink to="/vms">{t('Verwalten', 'Manage')}</WidgetLink>}>
       {error ? (
@@ -470,20 +468,19 @@ const VmUsageWidget = memo(function VmUsageWidget() {
   )
 })
 
-export function DashboardPage({ apps, pools }: { apps: Loaded<{ apps: S['App'][] }>; pools: HomePools }) {
+export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S['App'][] }>; pools: HomePools; active: boolean }) {
   const { isAdmin } = useSession()
-  const live = useLiveStats(pools.data?.pools)
   return (
     <HomeLayout
       banner={isAdmin && <UpdateBanner />}
       cards={{
-        system: <Hero live={live} />,
+        system: <Hero pools={pools.data?.pools} active={active} />,
         launchpad: <Launchpad apps={apps} />,
         shares: !isAdmin && <MyShares />,
-        apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} />,
-        vms: isAdmin && <VmUsageWidget />,
+        apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} />,
+        vms: isAdmin && <VmUsageWidget active={active} />,
         storage: isAdmin && <StorageWidget pools={pools} />,
-        network: <NetworkWidget live={live} />,
+        network: <NetworkWidget active={active} />,
       }}
     />
   )

@@ -116,7 +116,6 @@
   --animate-window-in: window-in 280ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-fade-in: fade-in 320ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-boot: boot 1.4s ease-in-out infinite;
-  --animate-orb: orb-float 26s ease-in-out infinite alternate;
   --animate-glow: glow-pulse 2.8s ease-in-out infinite;
 
   @keyframes window-in {
@@ -145,17 +144,6 @@
     }
     100% {
       transform: translateX(250%);
-    }
-  }
-  @keyframes orb-float {
-    0% {
-      transform: translate3d(0, 0, 0) scale(1);
-    }
-    50% {
-      transform: translate3d(3%, -4%, 0) scale(1.06);
-    }
-    100% {
-      transform: translate3d(-3%, 3%, 0) scale(0.96);
     }
   }
   @keyframes glow-pulse {
@@ -314,7 +302,7 @@
   background-size: 48px 48px;
   mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 100%);
 }
-/* schwebende, weichgezeichnete Lichtkugeln (Orbs) */
+/* Statisches Licht, damit der Browser die Glasflächen im Leerlauf nicht ständig neu zeichnet. */
 .wallpaper::after {
   content: "";
   position: absolute;
@@ -324,7 +312,6 @@
   background-image: var(--wp-orbs);
   filter: blur(80px);
   opacity: var(--wp-orb-opacity, 0.32);
-  animation: var(--animate-orb);
 }
 
 .wp-nebula {
@@ -563,49 +550,13 @@ dialog:not(.launcher)::backdrop {
   background-image: linear-gradient(180deg, #ff006e, #8338ec);
 }
 
-/* ---------- Ora-Puls: die Signatur (Herzschlag im 2-s-Takt des Servers) ---------- */
+/* ---------- Ora-Puls: nur beim Einblenden animieren ---------- */
 @keyframes ora-draw {
   from {
     clip-path: inset(-24px 100% -24px -24px);
   }
   to {
     clip-path: inset(-24px);
-  }
-}
-@keyframes ora-shift {
-  from {
-    transform: translateX(2.5641px);
-  }
-  to {
-    transform: none;
-  }
-}
-@keyframes ora-ping {
-  from {
-    stroke-width: 7px;
-    opacity: 0.7;
-  }
-  to {
-    stroke-width: 28px;
-    opacity: 0;
-  }
-}
-@keyframes ora-dot-ping {
-  from {
-    transform: scale(1);
-    opacity: 0.75;
-  }
-  to {
-    transform: scale(2.8);
-    opacity: 0;
-  }
-}
-@keyframes ora-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(300%);
   }
 }
 @keyframes ora-rise {
@@ -620,21 +571,6 @@ dialog:not(.launcher)::backdrop {
 }
 .ora-pulse {
   animation: ora-draw 1.1s var(--ease-ora);
-}
-.ora-pulse-shift {
-  animation: ora-shift 0.7s var(--ease-ora);
-}
-.ora-pulse-ping {
-  opacity: 0;
-  animation: ora-ping 1.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.ora-dot-ping {
-  opacity: 0;
-  animation: ora-dot-ping 1.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.ora-sweep {
-  transform: translateX(-100%);
-  animation: ora-sweep 1.6s var(--ease-ora);
 }
 /* gestaffelter Auftritt: Kinder nacheinander einblenden */
 .ora-stagger > * {
@@ -653,7 +589,7 @@ dialog:not(.launcher)::backdrop {
   animation-delay: 240ms;
 }
 
-/* Launchpad (Apps auf der Startseite): Wackeln beim Anordnen, atmender Status */
+/* Launchpad (Apps auf der Startseite): Wackeln beim Anordnen */
 @keyframes ora-wiggle {
   from { transform: rotate(-1.6deg); }
   to { transform: rotate(1.6deg); }
@@ -661,11 +597,6 @@ dialog:not(.launcher)::backdrop {
 .lp-wiggle { animation: ora-wiggle .32s ease-in-out infinite alternate; transform-origin: 50% 60%; }
 .lp-grid > li:nth-child(2n) .lp-wiggle { animation-delay: -.16s; }
 .lp-grid > li:nth-child(3n) .lp-wiggle { animation-delay: -.08s; }
-@keyframes lp-breathe {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(6 214 160 / .55), 0 0 6px rgb(6 214 160 / .8); }
-  50% { box-shadow: 0 0 0 4px rgb(6 214 160 / 0), 0 0 10px rgb(6 214 160 / .9); }
-}
-.lp-breathe { animation: lp-breathe 2.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   *,

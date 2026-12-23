@@ -1,10 +1,11 @@
 // Virtuelle Maschinen: anlegen, bearbeiten, starten, bedienen und löschen. Der Dienst meldet
-// den Zustand; die Seite fragt ihn regelmäßig ab, bei Übergängen häufiger.
+// den Zustand; die Seite fragt ihn regelmäßig ab, bei Übergängen häufiger und minimiert gar nicht.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { api, ApiError, enc, errorText } from '../api/client'
 import { useApi, useInterval } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
+import { usePath } from '../lib/router'
 import { bytes, cpuUsage, ramUsage } from '../lib/format'
 import { baseName } from '../lib/fileRoots'
 import { Alert, Badge, Button, Card, Details, Empty, ErrorText, KV, Loading, PageHeader, Spinner } from '../components/ui'
@@ -32,6 +33,7 @@ function without<V>(all: Record<string, V>, id: string): Record<string, V> {
 
 export function VmsPage() {
   const { t, lang } = usePrefs()
+  const active = usePath().replace(/\/+$/, '') === '/vms'
   const list = useApi<VmList>('/vms')
   const [pending, setPending] = useState<Record<string, 'start' | 'shutdown'>>({})
   const [failed, setFailed] = useState<Record<string, string>>({})
@@ -50,7 +52,8 @@ export function VmsPage() {
   const items = data?.items ?? []
   const busy = items.some((v) => inTransit(v.state) || pending[v.id] || (asked[v.id] && v.state === 'running'))
   const sampling = !list.error && items.some((v) => v.usage?.cpuPending)
-  useInterval(() => void list.reload(), busy || sampling ? FAST : SLOW)
+  // Die Konsole liegt über allen Fenstern und braucht den Zustand auch, wenn die Seite minimiert ist.
+  useInterval(() => void list.reload(), busy || sampling ? FAST : SLOW, active || consoleVm !== null)
 
   // Nach einer Aktion verschwindet oft der gedrückte Knopf. Damit die Tastatur
   // nicht am Seitenanfang landet, bekommt die Karte den Fokus.

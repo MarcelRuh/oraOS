@@ -50,9 +50,9 @@ function processStatus(state: string, t: T) {
   }
 }
 
-function HostUsage() {
+function HostUsage({ active }: { active: boolean }) {
   const { t, lang } = usePrefs()
-  const { s, hist, error } = useLiveStats(undefined)
+  const { s, hist, error } = useLiveStats(undefined, active)
   const net = hist.at(-1)
   const readings = [
     ['CPU', s ? cpuUsage(s.cpuPercent, lang) : '–'],
@@ -153,7 +153,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
         />
       </div>
       <p className="text-sm font-semibold @xl:hidden">{t('Gesamtes Gerät', 'Entire device')}</p>
-      <HostUsage />
+      <HostUsage active={active} />
       <Tabs<Tab>
         tabs={[
           { id: 'apps', label: 'Apps' },

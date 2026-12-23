@@ -1,4 +1,5 @@
 // Aktuelle Uhrzeit, die sich pünktlich zur vollen Minute (bzw. stepMs) erneuert.
+// Im versteckten Tab steht sie still.
 import { useEffect, useState } from 'react'
 
 export function useNow(stepMs = 60_000): Date {
@@ -12,17 +13,16 @@ export function useNow(stepMs = 60_000): Date {
       setNow(new Date())
       schedule()
     }
-    // nach dem Aufwachen aus dem Ruhezustand sofort nachziehen
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return
+    // beim Zurückkehren und nach dem Ruhezustand sofort nachziehen
+    const onVisibility = () => {
       window.clearTimeout(timer)
-      tick()
+      if (document.visibilityState === 'visible') tick()
     }
-    schedule()
-    document.addEventListener('visibilitychange', onVisible)
+    if (document.visibilityState === 'visible') schedule()
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisible)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [stepMs])
   return now
