@@ -1860,13 +1860,24 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [available, busy, pools, bridges, templates, containers, backups]
+                required: [available, busy, pools, bridges, lans, templates, containers, backups]
                 properties:
                   available: { type: boolean }
                   reason: { type: string }
                   busy: { type: boolean }
                   pools: { type: array, items: { type: string } }
                   bridges: { type: array, items: { type: string } }
+                  lans:
+                    type: array
+                    description: Heimnetze für feste IPv4-Adressen
+                    items:
+                      type: object
+                      required: [network, host, prefix]
+                      properties:
+                        network: { type: string, example: "lan:enp1s0" }
+                        host: { type: string, format: ipv4 }
+                        prefix: { type: integer, minimum: 1, maximum: 30 }
+                        gateway: { type: string, format: ipv4 }
                   templates:
                     type: array
                     items:
@@ -1912,8 +1923,8 @@ paths:
                 memory: { type: integer, minimum: 128, maximum: 131072, description: MiB }
                 disk: { type: integer, minimum: 0, maximum: 2048, description: GiB (lokal immer 0) }
                 pool: { type: string }
-                network: { type: string }
-                ip: { type: string }
+                network: { type: string, description: "nat, angebotene LAN-Kennung oder Name einer vorhandenen Linux-Brücke" }
+                ip: { type: string, description: "IPv4-Adresse ohne Präfix, im Heimnetz erforderlich" }
                 auto: { type: boolean }
                 daily: { type: boolean }
       responses:

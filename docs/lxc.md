@@ -13,8 +13,9 @@ Linux-Kernel mit oraOS. Für einen eigenen Kernel oder Windows nimm eine VM.
    verfügbaren ZFS-Pool kannst du die Größe begrenzen und später erhöhen.
    Lokal auf der Systemplatte gibt es kein Größenlimit. Halte Platz für
    Updates und Sicherungen frei.
-3. Wähle das private Netzwerk oder eine vorhandene Linux-Brücke. Starte
-   den Container und öffne das Terminal über HTTPS. Du bist als root
+3. Wähle das private Netz, eine feste IP im Heimnetz oder eine vorhandene
+   Linux-Brücke. Starte den Container und öffne das Terminal über HTTPS.
+   Du bist als root
    **im Container** angemeldet. Gib den Zugriff nur vertrauenswürdigen
    Verwaltern. Autostart gilt für den nächsten Start des Hosts.
 
@@ -29,6 +30,10 @@ die Unterstützung des Hosts prüfen.
   zwischen `10.77.70.2` und `10.77.70.254` reservieren. Sie wird über DHCP
   zugeteilt. Die Adresse ist vom oraOS-Host erreichbar. Für eingehenden
   Zugriff aus dem Heimnetz brauchst du eine passende Route oder einen Proxy.
+- **Heimnetz · feste IP** gibt dem Container eine eigene IPv4-Adresse
+  im selben Netz wie oraOS. Er ist damit auch von anderen Geräten aus
+  erreichbar. Aktiviere nur Dienste, die du im Netz anbieten möchtest.
+  Du brauchst dafür keine zusätzliche Netzwerkbrücke.
 - **LAN-Brücke** auf einer vorhandenen Linux-Bridge. Der Container kann
   eine eigene IP vom Router bekommen. Eine feste Adresse stellst du im
   Router oder im Gast ein. oraOS ändert die Netzwerkkarte des Hosts nicht.
@@ -37,6 +42,30 @@ die Unterstützung des Hosts prüfen.
   gesperrter Weiterleitung ergänzt oraOS beim Start seiner privaten Brücke
   zwei Regeln für den Standard-Uplink. Nach einem Wechsel des Uplinks
   kannst du sie mit `sudo systemctl restart oraos-lxc-forward.service` erneuern.
+
+### Beispiel für eine feste IP im Heimnetz
+
+1. Erstelle einen Container oder stoppe einen vorhandenen und öffne
+   **Bearbeiten**. Wähle unter **Netzwerk → Heimnetz · feste IP** die Karte,
+   auf der oraOS zum Beispiel `192.168.178.254` mit Netzmaske `/24` hat.
+2. Prüfe im Router, dass `192.168.178.253` frei ist und außerhalb seines
+   DHCP-Bereichs liegt. Gib nur `192.168.178.253` ein. Die Adressen des
+   Hosts, der bekannten Router und anderer oraOS-Container sind gesperrt.
+3. Speichere und starte den Container. oraOS bleibt unter `192.168.178.254`
+   erreichbar. Die Dienste im Container rufst du über `192.168.178.253`
+   und ihren jeweiligen Port auf. Ist die IP beim Start bereits in Benutzung,
+   kann Incus den Start verweigern. Wähle dann eine andere freie Adresse.
+
+[Incus](https://linuxcontainers.org/incus/docs/stable-6.0/reference/devices_nic/#nictype-routed)
+richtet die Adresse auf `lan0` mit `/32` und einem eigenen Gateway ein.
+Lass die Netzwerkeinstellungen im Container unverändert. `eth0` behält
+das private Netz für DHCP und DNS. Die LAN-Adresse wird weder auf Klone
+noch auf neue Container aus Sicherungen übertragen.
+
+Wechselst du die Netzwerkkarte oder das Subnetz des Hosts, kontrolliere
+die Adresse der Container vor dem Start. Das gilt auch nach dem Zurücksetzen
+auf einen älteren Schnappschuss. Ist dessen IP bereits einem anderen
+Container zugewiesen, löse den Adresskonflikt vor dem Zurücksetzen.
 
 ## Sicherung und Wiederherstellung
 

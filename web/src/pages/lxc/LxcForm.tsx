@@ -5,7 +5,7 @@ import { Alert, Button, ErrorText, Field, Modal, Select, Spinner, TextField, Tog
 import { usePrefs } from '../../lib/prefs'
 import { memory } from '../vms/types'
 import { LxcIcon } from './LxcIcon'
-import { type Container, CUSTOM, editForm, type Form, formBody, formErrors, LIMITS, LOCAL, type LxcList, NAT, newForm, poolLabel, progressText } from './types'
+import { type Container, CUSTOM, editForm, type Form, formBody, formErrors, isLan, lanRange, LIMITS, LOCAL, type LxcList, NAT, networkLabel, newForm, poolLabel, progressText, withNetwork } from './types'
 import type { Lxc } from './useLxc'
 
 const ORDER: (keyof Form)[] = ['template', 'name', 'cores', 'memory', 'pool', 'disk', 'network', 'ip']
@@ -22,7 +22,17 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
   const errors = checked && !running ? formErrors(form, list, t, ct) : {}
   const local = form.pool === LOCAL
   // Ein inzwischen fehlendes Netz bleibt sichtbar, statt still zu einem anderen zu werden.
-  const networks = form.network === NAT || list.bridges.includes(form.network) ? list.bridges : [...list.bridges, form.network]
+  const known = [...list.lans.map((l) => l.network), ...list.bridges]
+  const networks = form.network === NAT || known.includes(form.network) ? known : [...known, form.network]
+  const lan = list.lans.find((l) => l.network === form.network)
+  const range = lan && lanRange(lan)
+  const networkHint = isLan(form.network)
+    ? t(`Über ${form.network.slice(4)} ist der Container unter seiner eigenen IP im Heimnetz erreichbar. Die Adresse dieses Geräts bleibt unverändert.`, `The container has its own IP on your home network via ${form.network.slice(4)}. The address of this device stays unchanged.`)
+    : form.network !== NAT
+      ? t('Der Container ist im Heimnetz erreichbar und bekommt seine Adresse vom Router. Eine feste Adresse stellst du im Router oder im Container ein.', 'The container is reachable on your home network and gets its address from the router. Set a fixed address in the router or in the container.')
+      : known.length > 0
+        ? t('Kommt ins Internet, ist aber nur von diesem Gerät aus erreichbar.', 'Can reach the internet, but is only reachable from this device.')
+        : t('Kommt ins Internet, ist aber nur von diesem Gerät aus erreichbar. Für das Heimnetz braucht das Gerät eine Netzwerkbrücke.', 'Can reach the internet, but is only reachable from this device. For the home network, the device needs a network bridge.')
   const ram = Number(form.memory)
   const save = ct ? t('Speichern', 'Save') : t('Container erstellen', 'Create container')
 
@@ -142,25 +152,47 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
               label={t('Netzwerk', 'Network')}
               htmlFor={field('network')}
               error={errors.network}
-              hint={
-                form.network !== NAT
-                  ? t('Der Container ist im Heimnetz erreichbar und bekommt seine Adresse vom Router. Eine feste Adresse stellst du im Router oder im Container ein.', 'The container is reachable on your home network and gets its address from the router. Set a fixed address in the router or in the container.')
-                  : list.bridges.length > 0
-                    ? t('Kommt ins Internet, ist aber nur von diesem Gerät aus erreichbar.', 'Can reach the internet, but is only reachable from this device.')
-                    : t('Kommt ins Internet, ist aber nur von diesem Gerät aus erreichbar. Für das Heimnetz braucht das Gerät eine Netzwerkbrücke.', 'Can reach the internet, but is only reachable from this device. For the home network, the device needs a network bridge.')
-              }
+              hint={networkHint}
             >
-              <Select id={field('network')} value={form.network} aria-describedby={`${field('network')}-${errors.network ? 'error' : 'hint'}`} aria-invalid={errors.network ? true : undefined} onChange={(e) => set('network', e.target.value)}>
+              <Select id={field('network')} value={form.network} aria-describedby={`${field('network')}-${errors.network ? 'error' : 'hint'}`} aria-invalid={errors.network ? true : undefined} onChange={(e) => {
+                const network = e.target.value
+                setForm((f) => withNetwork(f, network, ct))
+              }}>
                 <option value={NAT}>{t('Privates Netz (empfohlen)', 'Private network (recommended)')}</option>
-                {networks.map((bridge) => (
-                  <option key={bridge} value={bridge}>
-                    {t(`Heimnetz über ${bridge}`, `Home network via ${bridge}`)}
+                {networks.map((network) => (
+                  <option key={network} value={network}>
+                    {networkLabel(network, t)}
                   </option>
                 ))}
               </Select>
             </Field>
             {form.network === NAT && (
               <TextField id={field('ip')} label={t('Feste Adresse (freiwillig)', 'Fixed address (optional)')} hint={t('10.77.70.2 bis 10.77.70.254, leer für automatisch', '10.77.70.2 to 10.77.70.254, empty for automatic')} error={errors.ip} value={form.ip} onChange={(e) => set('ip', e.target.value.trim())} placeholder="10.77.70.20" autoComplete="off" />
+            )}
+            {isLan(form.network) && (
+              <TextField
+                id={field('ip')}
+                label={t('Feste IPv4-Adresse', 'Fixed IPv4 address')}
+                required
+                hint={
+                  lan &&
+                  range && (
+                    <>
+                      {t(`${range.first} bis ${range.last}. Nimm eine freie Adresse außerhalb des DHCP-Bereichs, also eine, die dein Router nicht selbst vergibt.`, `${range.first} to ${range.last}. Choose a free address outside the DHCP range, so one your router does not hand out itself.`)}
+                      <span className="mt-1 block">
+                        {t(`Vergeben: ${lan.host} (dieses Gerät)`, `In use: ${lan.host} (this device)`)}
+                        {lan.gateway && lan.gateway !== lan.host && t(`, ${lan.gateway} (Router)`, `, ${lan.gateway} (router)`)}
+                      </span>
+                    </>
+                  )
+                }
+                error={errors.ip}
+                value={form.ip}
+                onChange={(e) => set('ip', e.target.value.trim())}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+              />
             )}
           </div>
           <div className="space-y-4">

@@ -64,6 +64,11 @@ install -D -m 0644 "$repo/packaging/systemd/oraos-update.service" "$root/usr/lib
 install -D -m 0755 "$repo/packaging/network/oraos-network"        "$root/usr/lib/oraos/oraos-network"
 install -D -m 0644 "$repo/packaging/systemd/oraos-network@.service" "$root/usr/lib/systemd/system/oraos-network@.service"
 install -D -m 0755 "$repo/packaging/network/lxc-forward.sh" "$root/usr/lib/oraos/lxc-forward"
+install -D -m 0755 "$repo/packaging/network/lxc-lan.sh" "$root/usr/lib/oraos/lxc-lan"
+install -D -m 0644 "$repo/packaging/systemd/oraos-lxc-lan@.service" "$root/usr/lib/systemd/system/oraos-lxc-lan@.service"
+install -D -m 0644 "$repo/packaging/systemd/oraos-lxc-docker.service" "$root/usr/lib/systemd/system/oraos-lxc-docker.service"
+mkdir -p "$root/usr/lib/systemd/system/docker.service.wants"
+ln -s ../oraos-lxc-docker.service "$root/usr/lib/systemd/system/docker.service.wants/oraos-lxc-docker.service"
 install -D -m 0644 "$repo/packaging/network/90-oraos-lxc.rules" "$root/usr/lib/udev/rules.d/90-oraos-lxc.rules"
 install -D -m 0644 "$repo/packaging/systemd/oraos-lxc-forward.service" "$root/usr/lib/systemd/system/oraos-lxc-forward.service"
 # ZFS-Ereignisse (Plattenfehler, Scrub) an orad melden.

@@ -813,6 +813,23 @@ mit FORWARD-Policy DROP erlaubt `oraos-lxc-forward.service` den ausgehenden
 IPv4-Verkehr dieses Subnetzes über den Standard-Uplink und den zugehörigen
 Rückverkehr hinter den bestehenden Regeln.
 
+Mit `lan:<Schnittstelle>` erhält der Container neben `eth0` (privates
+Netz für DHCP und DNS) eine geroutete Incus-Karte `lan0` mit fester IPv4.
+Incus setzt eine /32-Route und Proxy-ARP auf der gewählten Schnittstelle.
+Die Host-Adresse und die Standardroute des Hosts bleiben unverändert.
+oraOS prüft bei Anlage, Bearbeiten, Start und Neustart das Subnetz und
+die bekannten Belegungen. Rollback prüft beim gestoppten Container nur
+auf Konflikte mit anderen Containern. So lässt sich eine veraltete
+Netzwerkzuordnung vor dem Start korrigieren. Incus prüft beim Start
+zusätzlich auf antwortende Geräte. Klone und wiederhergestellte Kopien verlieren
+die LAN-Karte, damit es keine doppelten IP-Adressen gibt.
+Bei Docker mit FORWARD DROP ergänzt `oraos-lxc-lan@.service` für die
+Lebensdauer des veth die Regeln für diese Adresse auf der gewählten
+Schnittstelle und für andere LAN-Container am Host. Beim Docker-Start
+werden die Regeln erneut geprüft. Nach ifup stellt `oraos-network` nur
+solche Proxy-ARP-Einträge wieder her, die zur aktuellen Schnittstelle,
+ihrem Netz und der aktiven Containerroute passen.
+
 Der Zeitplan startet um 03 Uhr Ortszeit mit Nachholversuchen in derselben
 Stunde. Die Archive in `/var/lib/oraos-lxc/backups` sind lokale, unverschlüsselte
 Incus-Exporte mit SHA-256-Prüfsumme. Sie sind unabhängig von der

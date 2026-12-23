@@ -15,7 +15,7 @@ import (
 
 func TestLimitsAndNetwork(t *testing.T) {
 	q := Request{Cores: 1, Memory: 128, Disk: 2, Pool: "tank", Network: "nat", IP: "10.77.70.254", Daily: true, Auto: true}
-	valid := func(r Request) bool { return r.validate([]string{"local", "tank"}, []string{"lan0"}) == nil }
+	valid := func(r Request) bool { return r.validate([]string{"local", "tank"}, []string{"lan0"}, nil) == nil }
 	if !valid(q) {
 		t.Fatal(q)
 	}

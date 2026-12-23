@@ -83,6 +83,7 @@ type List struct {
 	Busy       bool        `json:"busy"`
 	Pools      []string    `json:"pools"`
 	Bridges    []string    `json:"bridges"`
+	LANs       []LAN       `json:"lans"`
 	Templates  []Template  `json:"templates"`
 	Containers []Container `json:"containers"`
 	Backups    []Backup    `json:"backups"`
@@ -120,8 +121,14 @@ func (x instance) view() Container {
 	if c.Pool == "oraos-local" {
 		c.Pool = "local"
 	}
+	iface := "eth0"
 	if n["network"] == bridge {
 		c.Network = "nat"
+	}
+	if lan := x.Devices["lan0"]; lan["nictype"] == "routed" {
+		iface = "lan0"
+		c.Network = lanPrefix + lan["parent"]
+		c.IP = lan["ipv4.address"]
 	}
 	c.Cores, _ = strconv.Atoi(x.Config["limits.cpu"])
 	c.Memory, _ = strconv.Atoi(strings.TrimSuffix(x.Config["limits.memory"], "MiB"))
@@ -131,7 +138,7 @@ func (x instance) view() Container {
 	}
 	if c.Running {
 		c.RAM = max(0, x.State.Memory.Usage)
-		for _, ip := range x.State.Network["eth0"].Addresses {
+		for _, ip := range x.State.Network[iface].Addresses {
 			if ip.Scope == "global" && ip.Family == "inet" {
 				c.Address = ip.Address
 				break
@@ -243,7 +250,7 @@ func (s *Service) templates(ctx context.Context) (fields, error) {
 func (s *Service) List(ctx context.Context) (List, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	out := List{Busy: s.Busy(), Pools: []string{"local"}, Bridges: []string{}, Templates: slices.Clone(standard), Containers: []Container{}, Backups: []Backup{}}
+	out := List{Busy: s.Busy(), Pools: []string{"local"}, Bridges: []string{}, LANs: []LAN{}, Templates: slices.Clone(standard), Containers: []Container{}, Backups: []Backup{}}
 	if s.dev {
 		out.Reason = "LXC ist im Entwicklungsmodus ausgeschaltet."
 		return out, nil
@@ -269,6 +276,7 @@ func (s *Service) List(ctx context.Context) (List, error) {
 	out.Available = true
 	out.Pools = s.pools(ctx)
 	out.Bridges = bridges()
+	out.LANs = hostLANs().choices
 	var err error
 	out.Backups, err = s.backups()
 	return out, err
@@ -301,7 +309,7 @@ func (s *Service) usage(all []instance, now time.Time) []Container {
 	return out
 }
 
-func (q Request) validate(pools, bridges []string) error {
+func (q Request) validate(pools, bridges []string, others []instance) error {
 	if q.Cores < 1 || q.Cores > 64 || q.Memory < 128 || q.Memory > 131072 {
 		return svc.Bad("limits", "Prüfe die Anzahl der Kerne und den Arbeitsspeicher.")
 	}
@@ -315,6 +323,12 @@ func (q Request) validate(pools, bridges []string) error {
 				return svc.Bad("ip", "Die Adresse muss zwischen 10.77.70.2 und 10.77.70.254 liegen.")
 			}
 		}
+	} else if strings.HasPrefix(q.Network, lanPrefix) {
+		except := ""
+		if q.Action == "edit" {
+			except = q.Name
+		}
+		return hostLANs().validate(q.Network, q.IP, except, others)
 	} else if !slices.Contains(bridges, q.Network) || q.IP != "" {
 		return svc.Bad("bridge", "Wähle eine vorhandene Brücke. Feste Adressen richtest du dort im Container ein.")
 	}
@@ -336,7 +350,7 @@ func (s *Service) setup(ctx context.Context, q Request, create bool) error {
 	} else if err := ensure(); err != nil {
 		return err
 	}
-	if q.Network == "nat" {
+	if q.Network == "nat" || strings.HasPrefix(q.Network, lanPrefix) {
 		return s.ensure(ctx, "networks", bridge, fields{"ipv4.address": "10.77.70.1/24", "ipv4.nat": "true", "ipv6.address": "none"}, "", true)
 	}
 	return nil
@@ -359,9 +373,12 @@ func (q Request) spec(config fields, dev devices) object {
 		d["size"] = fmt.Sprintf("%dGiB", q.Disk)
 	}
 	n := fields{"type": "nic", "name": "eth0"}
-	if q.Network == "nat" {
+	clearLAN(dev, config)
+	if q.Network == "nat" || strings.HasPrefix(q.Network, lanPrefix) {
 		n["network"] = bridge
-		if q.IP != "" {
+		if q.Network != "nat" {
+			dev["lan0"] = q.lanDevice()
+		} else if q.IP != "" {
 			n["ipv4.address"] = q.IP
 		}
 	} else {

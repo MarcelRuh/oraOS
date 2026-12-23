@@ -55,6 +55,10 @@ func TestGuest(t *testing.T) {
 	if os.Getenv("DHCP") == "yes" {
 		q.IP = ""
 	}
+	if lan := os.Getenv("LAN"); lan != "" {
+		q.Network = lanPrefix + lan
+		q.IP = os.Getenv("LAN_IP")
+	}
 	if os.Getenv("ZFS") == "yes" {
 		q.Pool = "tank"
 		q.Disk = 3
@@ -170,12 +174,39 @@ func TestGuest(t *testing.T) {
 	run("stop", "")
 	q.Action = "edit"
 	q.Memory = 384
-	q.IP = ""
+	if !strings.HasPrefix(q.Network, lanPrefix) {
+		q.IP = ""
+	}
 	act(q)
 	run("snapshot", "erstes")
 	run("rollback", "erstes")
-	run("delete-snapshot", "erstes")
 	run("clone", "kopie")
+	if strings.HasPrefix(q.Network, lanPrefix) {
+		var clone instance
+		if err := s.get(ctx, scoped("/instances/kopie"), &clone); err != nil {
+			t.Fatal(err)
+		}
+		if c := clone.view(); c.Network != "nat" || c.IP != "" {
+			t.Fatalf("Klon mit fremder LAN-IP: %+v", c)
+		}
+		act(Request{Action: "start", Name: "kopie"})
+		act(Request{Action: "force", Name: "kopie"})
+		old := q
+		q.Network, q.IP = "nat", ""
+		act(q)
+		// Nach einer Neuvergabe darf kein Rollback dieselbe IP zurückholen.
+		other := old
+		other.Name = "kopie"
+		act(other)
+		if _, e := s.Action(ctx, a, Request{Action: "rollback", Name: name, Target: "erstes", Preview: true}); e == nil || !strings.Contains(e.Error(), "anderer Container") {
+			t.Fatal("Doppelte IP beim Rollback nicht erkannt", e)
+		}
+		other.Network, other.IP = "nat", ""
+		act(other)
+		q = old
+		act(q)
+	}
+	run("delete-snapshot", "erstes")
 	run("publish", "eigen")
 	run("backup", "")
 	list, err = s.List(ctx)

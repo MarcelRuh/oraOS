@@ -11,7 +11,7 @@ import { LxcIcon } from './LxcIcon'
 import { LxcSnapshots } from './LxcSnapshots'
 import { NameDialog } from './NameDialog'
 import { PanelHead } from './PanelHead'
-import { type Action, type Container, CUSTOM, freeName, LOCAL, type LxcList, NAT, networkLabel, poolLabel, stateView, type Template, templateLabel } from './types'
+import { type Action, type Container, CUSTOM, freeName, isLan, LOCAL, type LxcList, networkLabel, poolLabel, stateView, type Template, templateLabel } from './types'
 import { cardId, focusFirst, type Lxc } from './useLxc'
 
 const NEW = 'lxc-new'
@@ -188,7 +188,7 @@ function LxcCard({ ct, list, lxc, onTerminal }: { ct: Container; list: LxcList; 
     [t('System', 'System'), templateLabel(ct.template, list.templates)],
     [t('Leistung', 'Resources'), `${ct.cores === 1 ? t('1 Kern', '1 core') : t(`${ct.cores} Kerne`, `${ct.cores} cores`)} · ${memory(ct.memory, lang)}`],
     [t('Speicher', 'Storage'), ct.pool === LOCAL || ct.disk === 0 ? t(`${poolLabel(ct.pool, t)}, ohne Größengrenze`, `${poolLabel(ct.pool, t)}, no size limit`) : `${ct.disk} GiB · ${poolLabel(ct.pool, t)}`],
-    [t('Netzwerk', 'Network'), ct.network === NAT ? networkLabel(ct.network, t) : t(`Heimnetz über ${ct.network}`, `Home network via ${ct.network}`)],
+    [t('Netzwerk', 'Network'), networkLabel(ct.network, t)],
     [t('Adresse', 'Address'), address],
     [t('Automatisch', 'Automatic'), [ct.auto && t('startet mit dem Gerät', 'starts with the device'), ct.daily && t('jede Nacht gesichert', 'backed up every night')].filter(Boolean).join(', ') || t('Nichts', 'Nothing')],
   ]
@@ -278,6 +278,11 @@ function LxcCard({ ct, list, lxc, onTerminal }: { ct: Container; list: LxcList; 
           lxc={lxc}
           onClose={close}
         >
+          {isLan(ct.network) && (
+            <Alert tone="info">
+              {t(`Der Klon kommt ins private Netz, damit ${ct.ip} nicht doppelt vergeben ist. Unter „Bearbeiten“ gibst du ihm eine eigene Adresse im Heimnetz.`, `The clone joins the private network so that ${ct.ip} is not used twice. Use “Edit” to give it its own address on the home network.`)}
+            </Alert>
+          )}
           {keys}
         </NameDialog>
       )}

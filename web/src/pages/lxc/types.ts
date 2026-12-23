@@ -21,6 +21,8 @@ export type Container = {
   snapshots: string[]
 }
 export type Template = { id: string; label: string }
+// Heimnetz einer Netzwerkkarte, in dem Container eine eigene feste Adresse bekommen. network = „lan:<Karte>“.
+export type Lan = { network: string; host: string; prefix: number; gateway?: string }
 export type Backup = { id: string; name: string; created: string; size: number }
 export type LxcList = {
   available: boolean
@@ -28,6 +30,7 @@ export type LxcList = {
   busy: boolean
   pools: string[]
   bridges: string[]
+  lans: Lan[]
   templates: Template[]
   containers: Container[]
   backups: Backup[]
@@ -58,6 +61,7 @@ export function normalize(list: LxcList): LxcList {
     ...list,
     pools: list.pools ?? [],
     bridges: list.bridges ?? [],
+    lans: list.lans ?? [],
     templates: list.templates ?? [],
     containers: (list.containers ?? []).map(c => ({ ...c, snapshots: c.snapshots ?? [] })),
     backups: list.backups ?? [],
@@ -66,6 +70,8 @@ export function normalize(list: LxcList): LxcList {
 
 export const LOCAL = 'local'
 export const NAT = 'nat'
+const LAN = 'lan:'
+export const isLan = (network: string) => network.startsWith(LAN)
 export const CUSTOM = 'custom-'
 export const LIMITS = { cores: [1, 64], memory: [128, 131072], disk: [2, 2048] } as const
 
@@ -92,6 +98,34 @@ export function ipError(ip: string, used: string[], t: T): string {
   return used.includes(ip) ? t('Diese Adresse nutzt schon ein anderer Container.', 'Another container already uses this address.') : ''
 }
 
+// IPv4 als Zahl, sonst null. Führende Nullen und Zusätze wie „/24“ gelten nicht.
+function ipNumber(ip: string): number | null {
+  const parts = ip.split('.')
+  if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)) return null
+  return parts.reduce((sum, p) => sum * 256 + Number(p), 0)
+}
+const ipText = (n: number) => [24, 16, 8, 0].map(shift => Math.floor(n / 2 ** shift) % 256).join('.')
+
+// Erste und letzte Adresse für Geräte, also ohne Netz- und Broadcast-Adresse (die gibt es ab /31 nicht).
+export function lanRange({ host, prefix }: Lan): { first: string; last: string } {
+  const size = 2 ** (32 - prefix)
+  const start = Math.floor((ipNumber(host) ?? 0) / size) * size
+  const edge = prefix < 31 ? 1 : 0
+  return { first: ipText(start + edge), last: ipText(start + size - 1 - edge) }
+}
+
+// Zwei Karten können im selben Heimnetz stecken, deshalb zählen alle Karten und alle anderen Container.
+export function lanIpError(ip: string, lan: Lan, list: Pick<LxcList, 'lans' | 'containers'>, t: T, name?: string): string {
+  if (!ip) return t('Bitte eine feste Adresse eingeben.', 'Please enter a fixed address.')
+  const n = ipNumber(ip)
+  if (n === null) return t('Bitte nur eine IPv4-Adresse eingeben, vier Zahlen mit Punkten und ohne Zusatz wie „/24“.', 'Please enter just an IPv4 address: four numbers with dots and nothing like “/24” after it.')
+  const { first, last } = lanRange(lan)
+  if (n < (ipNumber(first) ?? 0) || n > (ipNumber(last) ?? 0)) return t(`Die Adresse muss zwischen ${first} und ${last} liegen.`, `The address must be between ${first} and ${last}.`)
+  if (list.lans.some(l => l.host === ip)) return t('Diese Adresse nutzt dieses Gerät selbst.', 'This device itself uses this address.')
+  if (list.lans.some(l => l.gateway === ip)) return t('Diese Adresse nutzt der Router.', 'The router uses this address.')
+  return list.containers.some(c => c.name !== name && (c.ip === ip || c.address === ip)) ? t('Diese Adresse nutzt schon ein anderer Container.', 'Another container already uses this address.') : ''
+}
+
 // Formularwerte bleiben Text, damit halbe Eingaben nicht umspringen.
 export type Form = {
   name: string
@@ -116,6 +150,9 @@ export function editForm(c: Container): Form {
   return { name: c.name, template: c.template, cores: String(c.cores), memory: String(c.memory), pool: c.pool, disk: String(c.disk), network: c.network, ip: c.ip, auto: c.auto, daily: c.daily }
 }
 
+// Eine Adresse gilt nur in ihrem Netz. Nur zurück im gespeicherten Netz steht wieder die gespeicherte da.
+export const withNetwork = (form: Form, network: string, ct?: Container): Form => ({ ...form, network, ip: ct?.network === network ? ct.ip : '' })
+
 // Mit ct wird geprüft, ob sich dieser Container so ändern lässt, sonst ein neuer.
 export function formErrors(form: Form, list: LxcList, t: T, ct?: Container): FormErrors {
   const errors: FormErrors = {}
@@ -133,8 +170,10 @@ export function formErrors(form: Form, list: LxcList, t: T, ct?: Container): For
     add('disk', numberError(form.disk, LIMITS.disk, t))
     if (ct && !errors.disk && Number(form.disk) < ct.disk) add('disk', t(`Der Speicherplatz lässt sich nur vergrößern, mindestens ${ct.disk} GiB.`, `Disk space can only grow, at least ${ct.disk} GiB.`))
   }
-  if (form.network !== NAT && !list.bridges.includes(form.network)) add('network', t('Dieses Netzwerk gibt es nicht mehr. Bitte ein anderes auswählen.', 'This network no longer exists. Please choose another one.'))
+  const lan = list.lans.find(l => l.network === form.network)
+  if (form.network !== NAT && !lan && !list.bridges.includes(form.network)) add('network', t('Dieses Netzwerk gibt es nicht mehr. Bitte ein anderes auswählen.', 'This network no longer exists. Please choose another one.'))
   if (form.network === NAT) add('ip', ipError(form.ip, list.containers.filter(c => c.name !== ct?.name && c.network === NAT).map(c => c.ip), t))
+  if (lan) add('ip', lanIpError(form.ip, lan, list, t, ct?.name))
   return errors
 }
 
@@ -146,7 +185,7 @@ export function formBody(form: Form, edit: boolean): Body {
     memory: Number(form.memory),
     disk: form.pool === LOCAL ? 0 : Number(form.disk),
     network: form.network,
-    ip: form.network === NAT ? form.ip : '',
+    ip: form.network === NAT || isLan(form.network) ? form.ip : '',
     auto: form.auto,
     daily: form.daily,
   }
@@ -158,7 +197,11 @@ export const templateLabel = (id: string, templates: Template[]) =>
   templates.find(x => x.id === id)?.label || KNOWN[id] || (id.startsWith(CUSTOM) ? id.slice(CUSTOM.length) : id)
 
 export const poolLabel = (pool: string, t: T) => (pool === LOCAL ? t('Systemplatte', 'System disk') : pool)
-export const networkLabel = (network: string, t: T) => (network === NAT ? t('Privates Netz', 'Private network') : network)
+export function networkLabel(network: string, t: T): string {
+  if (network === NAT) return t('Privates Netz', 'Private network')
+  if (isLan(network)) return t(`Heimnetz · feste IP (${network.slice(LAN.length)})`, `Home network · fixed IP (${network.slice(LAN.length)})`)
+  return t(`Heimnetz über ${network}`, `Home network via ${network}`)
+}
 
 export type View = { label: string; tone: 'ok' | 'warn' | 'crit' | 'neutral'; moving: boolean }
 export function stateView(c: Pick<Container, 'state' | 'running'>, t: T): View {

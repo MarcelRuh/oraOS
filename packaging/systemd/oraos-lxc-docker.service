@@ -1,0 +1,7 @@
+[Unit]
+Description=Weiterleitung laufender oraOS-LAN-Container nach dem Docker-Start prüfen
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block try-restart oraos-lxc-lan@*.service

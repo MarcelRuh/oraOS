@@ -11,14 +11,17 @@ const ct = (more = {}) => ({
   name: 'web', template: 'debian', running: false, state: 'Stopped', cpu: 0, ram: 0, cores: 2, memory: 1024, disk: 20, pool: 'tank',
   network: 'nat', ip: '10.77.70.20', address: '', auto: true, daily: false, snapshots: [], ...more,
 })
+const lan = (more = {}) => ({ network: 'lan:enp3s0', host: '192.168.178.254', prefix: 24, gateway: '192.168.178.1', ...more })
 const list = (more = {}) => ({
-  available: true, busy: false, pools: ['local', 'tank'], bridges: ['br0'], templates: [{ id: 'debian', label: 'Debian 13' }, { id: 'custom-basis', label: 'basis' }],
+  available: true, busy: false, pools: ['local', 'tank'], bridges: ['br0'], lans: [lan()], templates: [{ id: 'debian', label: 'Debian 13' }, { id: 'custom-basis', label: 'basis' }],
   containers: [ct()], backups: [], ...more,
 })
 
 test('Leere Go-Listen (null) werden zu leeren Listen', () => {
-  const got = x.normalize({ available: false, busy: false, pools: null, bridges: null, templates: null, containers: null, backups: null })
-  for (const key of ['pools', 'bridges', 'templates', 'containers', 'backups']) assert.deepEqual(got[key], [], key)
+  const got = x.normalize({ available: false, busy: false, pools: null, bridges: null, lans: null, templates: null, containers: null, backups: null })
+  for (const key of ['pools', 'bridges', 'lans', 'templates', 'containers', 'backups']) assert.deepEqual(got[key], [], key)
+  const { lans: _, ...old } = list() // Dienst ohne dieses Feld
+  assert.deepEqual(x.normalize(old).lans, [])
   assert.deepEqual(x.normalize(list({ containers: [ct({ snapshots: null })] })).containers[0].snapshots, [])
 })
 
@@ -32,6 +35,65 @@ test('Feste Adressen liegen im privaten Netz und sind frei', () => {
   for (const good of ['', '10.77.70.2', '10.77.70.254']) assert.equal(x.ipError(good, [], t), '', good)
   for (const bad of ['10.77.70.1', '10.77.70.255', '10.77.71.5', '10.77.70.02', '10.77.70', 'abc']) assert.notEqual(x.ipError(bad, [], t), '', bad)
   assert.notEqual(x.ipError('10.77.70.20', ['10.77.70.20'], t), '')
+})
+
+test('Feste IP im Heimnetz passt ins Subnetz und ist frei', () => {
+  const guests = [ct(), ct({ name: 'mail', network: 'lan:enp3s0', ip: '192.168.178.250' }), ct({ name: 'dhcp', network: 'br0', ip: '', address: '192.168.178.40' })]
+  const all = list({ containers: guests })
+  const err = (ip, l = lan(), name) => x.lanIpError(ip, l, all, t, name)
+  for (const good of ['192.168.178.253', '192.168.178.2']) assert.equal(err(good), '', good)
+  assert.match(err(''), /Bitte eine feste Adresse/)
+  for (const bad of ['192.168.178.253/24', '192.168.178', '192.168.178.256', '192.168.178.053', '192.168.178.2.1', 'fe80::1', 'abc', '-1.2.3.4', '1e2.1.1.1']) assert.match(err(bad), /nur eine IPv4-Adresse/, bad)
+  for (const bad of ['192.168.179.5', '10.77.70.20', '192.168.178.0', '192.168.178.255']) assert.match(err(bad), /192\.168\.178\.1 und 192\.168\.178\.254/, bad)
+  assert.match(err('192.168.178.254'), /dieses Gerät/)
+  assert.match(err('192.168.178.1'), /Router/)
+  assert.equal(err('192.168.178.1', lan({ gateway: undefined })), err('192.168.178.1')) // Router der Liste zählt für jede Karte
+  assert.match(err('192.168.178.250'), /anderer Container/)
+  assert.match(err('192.168.178.40'), /anderer Container/)
+  assert.equal(err('192.168.178.250', lan(), 'mail'), '') // die eigene Adresse bleibt erlaubt
+  const wlan = lan({ network: 'lan:wlp2s0', host: '192.168.178.60' })
+  assert.match(x.lanIpError('192.168.178.60', lan(), { ...all, lans: [lan(), wlan] }, t), /dieses Gerät/)
+})
+
+test('Adressbereich stimmt auch bei anderen Netzgrößen', () => {
+  const range = (host, prefix) => Object.values(x.lanRange(lan({ host, prefix }))).join(' ')
+  assert.equal(range('192.168.178.254', 24), '192.168.178.1 192.168.178.254')
+  assert.equal(range('192.168.10.77', 26), '192.168.10.65 192.168.10.126')
+  assert.equal(range('172.16.5.9', 20), '172.16.0.1 172.16.15.254')
+  assert.equal(range('10.1.2.3', 8), '10.0.0.1 10.255.255.254')
+  assert.equal(range('192.168.1.5', 31), '192.168.1.4 192.168.1.5')
+  // In großen Netzen sind .0 und .255 mittendrin normale Adressen.
+  assert.equal(x.lanIpError('172.16.3.0', lan({ host: '172.16.5.9', prefix: 20 }), list({ lans: [] }), t), '')
+})
+
+test('Heimnetz mit fester IP: Pflichtfeld, Nutzlast und Netzwechsel', () => {
+  const form = { ...x.newForm(list()), name: 'neu' }
+  assert.equal(form.network, 'nat')
+  const home = x.withNetwork({ ...form, ip: '10.77.70.9' }, 'lan:enp3s0')
+  assert.equal(home.ip, '')
+  assert.ok(x.formErrors(home, list(), t).ip)
+  const ready = { ...home, ip: '192.168.178.253' }
+  assert.deepEqual(x.formErrors(ready, list(), t), {})
+  const { network, ip } = x.formBody(ready, false)
+  assert.deepEqual({ network, ip }, { network: 'lan:enp3s0', ip: '192.168.178.253' })
+  for (const other of ['nat', 'br0', 'lan:wlp2s0']) assert.equal(x.withNetwork(ready, other).ip, '', other)
+
+  const guest = ct({ network: 'lan:enp3s0', ip: '192.168.178.253' })
+  const all = list({ containers: [guest] })
+  const edit = x.editForm(guest)
+  assert.deepEqual(x.formErrors(edit, all, t, guest), {})
+  assert.equal(x.formBody(edit, true).ip, '192.168.178.253')
+  const away = x.withNetwork(edit, 'nat', guest)
+  assert.equal(away.ip, '')
+  assert.deepEqual(x.formErrors(away, all, t, guest), {})
+  assert.equal(x.withNetwork(away, 'lan:enp3s0', guest).ip, '192.168.178.253')
+  assert.deepEqual(Object.keys(x.formErrors(edit, { ...all, lans: [] }, t, guest)), ['network'])
+})
+
+test('Netzwerke heißen überall gleich', () => {
+  assert.equal(x.networkLabel('nat', t), 'Privates Netz')
+  assert.equal(x.networkLabel('br0', t), 'Heimnetz über br0')
+  assert.equal(x.networkLabel('lan:enp3s0', t), 'Heimnetz · feste IP (enp3s0)')
 })
 
 test('Ein neuer Container prüft Grenzen und schickt nur, was gilt', () => {

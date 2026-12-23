@@ -104,6 +104,9 @@ func actionError(err error) error {
 	if errors.Is(err, missing) {
 		return absent()
 	}
+	if strings.Contains(err.Error(), "in use on parent network") {
+		return svc.Conflict("ip", "Diese IP-Adresse ist im Heimnetz bereits belegt. Wähle unter „Bearbeiten“ eine freie Adresse.")
+	}
 	return svc.Unavailable("lxc_failed", "Incus konnte die Aktion nicht abschließen. Prüfe Speicher, Netzwerk und das Systemprotokoll.", err)
 }
 
@@ -136,7 +139,18 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 			!(strings.HasPrefix(q.Template, "custom-") && nameRE.MatchString(strings.TrimPrefix(q.Template, "custom-"))) {
 			return "", nil, invalid()
 		}
-		if err := q.validate(s.pools(ctx), bridges()); err != nil {
+		var others []instance
+		if strings.HasPrefix(q.Network, lanPrefix) {
+			if err := s.project(ctx, false); err == nil {
+				others, err = s.instances(ctx)
+				if err != nil {
+					return "", nil, err
+				}
+			} else if !errors.Is(err, missing) {
+				return "", nil, err
+			}
+		}
+		if err := q.validate(s.pools(ctx), bridges(), others); err != nil {
 			return "", nil, err
 		}
 		return "", func() error {
@@ -199,6 +213,11 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 	switch q.Action {
 	case "start", "stop", "restart", "force":
 		action := q.Action
+		if action == "start" || action == "restart" {
+			if err := x.checkLAN(x.Name, all); err != nil {
+				return "", nil, err
+			}
+		}
 		if action == "force" {
 			action = "stop"
 		}
@@ -209,7 +228,7 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 		v := x.view()
 		q.Template = v.Template
 		q.Pool = v.Pool
-		if err := q.validate(s.pools(ctx), bridges()); err != nil {
+		if err := q.validate(s.pools(ctx), bridges(), all); err != nil {
 			return "", nil, err
 		}
 		if q.Disk < v.Disk {
@@ -244,9 +263,23 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 		if q.Action == "delete-snapshot" {
 			return change("DELETE", path+"/snapshots/"+q.Target, nil)
 		}
+		// Ein Schnappschuss kann eine inzwischen anderweitig vergebene LAN-IP enthalten.
+		var snap instance
+		if err := s.get(ctx, scoped(path+"/snapshots/"+q.Target), &snap); err != nil {
+			return "", nil, err
+		}
+		if err := snap.checkRollback(x.Name, all); err != nil {
+			return "", nil, err
+		}
 		return change("PUT", path, object{"restore": q.Target})
 	case "clone":
+		// Incus ergänzt beim Kopieren fehlende Geräte aus der Quelle.
+		// Das LAN-Gerät deshalb im selben Auftrag ausdrücklich ausschließen.
+		_, hadLAN := x.Devices["lan0"]
 		resetNetwork(x.Devices, x.Config)
+		if hadLAN {
+			x.Devices["lan0"] = fields{"type": "none"}
+		}
 		return change("POST", "/instances", object{"name": q.Target, "type": "container", "profiles": []string{}, "config": fields{"boot.autostart": "false", "user.oraos.daily": "false"}, "devices": x.Devices,
 			"source": object{"type": "copy", "source": x.Name, "project": project, "instance_only": true}})
 	case "publish":
@@ -255,7 +288,17 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 	return "", nil, invalid()
 }
 
+func clearLAN(dev devices, c fields) {
+	delete(dev, "lan0")
+	for k := range c {
+		if strings.HasPrefix(k, "volatile.lan0.") {
+			delete(c, k)
+		}
+	}
+}
+
 func resetNetwork(dev devices, c fields) {
+	clearLAN(dev, c)
 	delete(dev["eth0"], "ipv4.address")
 	delete(dev["eth0"], "hwaddr")
 	delete(c, "volatile.eth0.hwaddr")

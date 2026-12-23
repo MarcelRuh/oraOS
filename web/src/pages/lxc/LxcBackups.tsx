@@ -73,6 +73,7 @@ export function LxcBackups({ lxc }: { lxc: Lxc }) {
           onClose={close}
         >
           <p className="text-sm text-stone-600 dark:text-stone-400">{t(`Stand vom ${dateTime(asking.backup.created, lang)}`, `State from ${dateTime(asking.backup.created, lang)}`)}</p>
+          <p className="text-sm text-stone-600 dark:text-stone-400">{t('Eine feste IP im Heimnetz wird nicht übernommen. Der neue Container nutzt dann das private Netz. Unter „Bearbeiten“ gibst du ihm eine freie Adresse.', 'A fixed IP on the home network is not carried over. The new container then joins the private network. Use “Edit” to give it a free address.')}</p>
         </NameDialog>
       )}
       {asking?.kind === 'delete' && (

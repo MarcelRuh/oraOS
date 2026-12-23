@@ -13,7 +13,7 @@ remove | deconfigure)
 		fi
 		systemctl stop orad.service || true
 		systemctl stop oraos-terminal.socket || true
-		systemctl stop oraos-lxc-forward.service || true
+		systemctl stop oraos-lxc-forward.service 'oraos-lxc-lan@*.service' || true
 	fi
 	systemctl disable oraos-terminal.socket >/dev/null 2>&1 || true
 	systemctl disable orad.service >/dev/null 2>&1 || true

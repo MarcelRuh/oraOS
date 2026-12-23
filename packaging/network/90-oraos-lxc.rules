@@ -1,1 +1,2 @@
 SUBSYSTEM=="net", ACTION=="add", KERNEL=="oraosbr0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="oraos-lxc-forward.service"
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="vethor?????????", TAG+="systemd", ENV{SYSTEMD_WANTS}+="oraos-lxc-lan@%k.service"

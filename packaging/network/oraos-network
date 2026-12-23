@@ -41,7 +41,22 @@ put() {
 down() { ifdown --force "$iface" >/dev/null 2>&1 || true; }
 
 # up – Karte starten (DHCP wartet höchstens 90 s auf eine Adresse).
-up() { timeout 90 ifup "$iface"; }
+up() {
+	timeout 90 ifup "$iface" || return 1
+	# ifdown entfernt die Proxy-ARP-Einträge von Incus. Nur laufende
+	# oraOS-Container wieder eintragen, die weiter ins Netz passen.
+	for state in /run/oraos-lxc-lan-vethor?????????/route; do
+		[ -s "$state" ] || continue
+		read -r parent addr _ <"$state" || continue
+		[ "$parent" = "$iface" ] || continue
+		link=${state%/route}
+		link=${link#/run/oraos-lxc-lan-}
+		ip -4 route show dev "$iface" scope link match "$addr/32" | grep -q . || continue
+		ip -4 route get "$addr" | grep -Fq " dev $link " || continue
+		ip -4 neigh replace proxy "$addr" dev "$iface" || log "Proxy-ARP für $addr fehlgeschlagen"
+	done
+	return 0
+}
 
 restore() {
 	[ -f "$dir/interfaces.bak" ] && cp -a "$dir/interfaces.bak" "$ifaces.oraos-tmp" && mv -f "$ifaces.oraos-tmp" "$ifaces"

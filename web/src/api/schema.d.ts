@@ -7959,6 +7959,16 @@ export interface operations {
                         busy: boolean;
                         pools: string[];
                         bridges: string[];
+                        /** @description Heimnetze für feste IPv4-Adressen */
+                        lans: {
+                            /** @example lan:enp1s0 */
+                            network: string;
+                            /** Format: ipv4 */
+                            host: string;
+                            prefix: number;
+                            /** Format: ipv4 */
+                            gateway?: string;
+                        }[];
                         templates: {
                             id: string;
                             label: string;
@@ -8000,7 +8010,9 @@ export interface operations {
                     /** @description GiB (lokal immer 0) */
                     disk?: number;
                     pool?: string;
+                    /** @description nat, angebotene LAN-Kennung oder Name einer vorhandenen Linux-Brücke */
                     network?: string;
+                    /** @description IPv4-Adresse ohne Präfix, im Heimnetz erforderlich */
                     ip?: string;
                     auto?: boolean;
                     daily?: boolean;
