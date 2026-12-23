@@ -13,10 +13,10 @@ import (
 )
 
 // coreCatalogApps sind die handgepflegten Kern-Apps; sie müssen immer im Katalog sein.
-var coreCatalogApps = []string{"adguardhome", "aliasvault", "audiobookshelf", "bazarr", "freshrss", "frpc", "frps", "gitea", "homeassistant", "immich", "jellyfin", "kavita", "lidarr", "mealie", "memos", "navidrome", "nextcloud", "nginx-proxy-manager", "paperless-ngx", "plex", "profilarr", "prowlarr", "qbittorrent", "radarr", "sabnzbd", "seerr", "sonarr", "stirling-pdf", "syncthing", "uptime-kuma", "vaultwarden"}
+var coreCatalogApps = []string{"adguardhome", "aliasvault", "audiobookshelf", "bazarr", "freshrss", "frpc", "frps", "gitea", "homeassistant", "immich", "jellyfin", "kavita", "lidarr", "mealie", "memos", "navidrome", "nextcloud", "nginx-proxy-manager", "ora-music", "paperless-ngx", "plex", "profilarr", "prowlarr", "qbittorrent", "radarr", "sabnzbd", "seerr", "sonarr", "stirling-pdf", "syncthing", "uptime-kuma", "vaultwarden"}
 
 // minCatalogApps schützt davor, dass beim Einbetten versehentlich Apps verloren gehen.
-const minCatalogApps = 332
+const minCatalogApps = 335
 
 // maxCatalogPNG begrenzt die Größe der PNG-Symbole im Katalog.
 const maxCatalogPNG = 48 << 10

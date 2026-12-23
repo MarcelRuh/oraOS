@@ -4344,7 +4344,7 @@ export interface components {
             name: string;
             description: string;
             descriptionEn: string;
-            category: ("media" | "photos" | "files" | "security" | "smarthome" | "network" | "documents" | "sync" | "productivity" | "development" | "other")[];
+            category: ("ora" | "media" | "photos" | "files" | "security" | "smarthome" | "network" | "documents" | "sync" | "productivity" | "development" | "other")[];
             version: string;
             website?: string;
             ports: components["schemas"]["CatalogPort"][];

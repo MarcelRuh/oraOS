@@ -17,10 +17,15 @@ const subs = new Set<() => void>()
 
 // Fingerabdruck: Haupt-Skript und Stylesheets der Seite (Namen mit Inhalts-Hash).
 function fingerprint(doc: Document): string | null {
-  const els = doc.head.querySelectorAll('script[type="module"][src], link[rel="stylesheet"][href]')
-  const parts = Array.from(els, (el) => el.getAttribute('src') ?? el.getAttribute('href') ?? '')
-  return parts.some((p) => p.endsWith('.js') || p.endsWith('.tsx')) ? parts.join(' ') : null
+  const main = doc.head.querySelector('script[type="module"][src^="/assets/main-"], script[type="module"][src="/src/main.tsx"]')
+  if (!main) return null
+  const styles = doc.head.querySelectorAll('link[rel="stylesheet"][href^="/assets/"]')
+  return [main.getAttribute('src'), ...Array.from(styles, (el) => el.getAttribute('href'))].join(' ')
 }
+
+// Einmal vor dem ersten Rendern erfassen. Vite fügt beim Öffnen einzelner
+// Fenster (z. B. Speicher) weitere Stylesheets in den Dokumentkopf ein.
+const loadedUi = fingerprint(document)
 
 // checkUi lädt die Startseite und vergleicht das Haupt-Skript.
 // force übergeht die Mindestpause (z. B. nach dem Neustart von oraOS).
@@ -31,15 +36,14 @@ export async function checkUi(force = false): Promise<boolean> {
     return false
   }
   if (!force && Date.now() - last < MIN_GAP) return false
-  const mine = fingerprint(document)
-  if (!mine) return false
+  if (!loadedUi) return false
   running = true
   last = Date.now()
   try {
     const res = await fetch('/', { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'text/html' } })
     if (res.ok && (res.headers.get('content-type') ?? '').includes('text/html')) {
       const theirs = fingerprint(new DOMParser().parseFromString(await res.text(), 'text/html'))
-      if (theirs && theirs !== mine) {
+      if (theirs && theirs !== loadedUi) {
         stale = true
         for (const f of subs) f()
       }

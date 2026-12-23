@@ -28,11 +28,12 @@ type App = S['App'] & { limits?: AppLimits; healthCheck?: AppHealth }
 type CatalogApp = S['CatalogApp']
 type ConfigPort = S['AppConfig']['ports'][number]
 type ConfigSetting = S['AppConfig']['settings'][number]
-type View = 'discover' | 'installed' | 'updates' | 'cat' | 'docker'
+type View = 'discover' | 'all' | 'installed' | 'updates' | 'cat' | 'docker'
 type Cat = CatalogApp['category'][number]
 type EditTab = 'settings' | 'compose'
 
 const catLook: Record<Cat, { de: string; en: string; icon: IconName; tone: string }> = {
+  ora: { de: 'ora', en: 'ora', icon: 'star', tone: 'text-ora-purple dark:text-[#a98bff]' },
   media: { de: 'Filme & Musik', en: 'Media', icon: 'media', tone: 'text-brand-500' },
   photos: { de: 'Fotos', en: 'Photos', icon: 'image', tone: 'text-ora-cyan' },
   files: { de: 'Dateien', en: 'Files', icon: 'folder', tone: 'text-amber-500' },
@@ -55,6 +56,7 @@ const ram = (mb: number, lang: string) => (mb >= 1024 ? `${(mb / 1024).toLocaleS
 const storageName = (pool: string, t: T) => (pool === SYSTEM_DISK ? t('Systemplatte', 'System disk') : pool)
 
 const INSTALLED_HREF = '/apps?view=installed'
+const ALL_HREF = '/apps?view=all'
 
 export function AppsPage() {
   const { t, lang } = usePrefs()
@@ -90,7 +92,7 @@ export function AppsPage() {
     }
     return counts
   }, [catalog.data])
-  const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : viewQ === 'docker' && isAdmin ? 'docker' : isCat(catQ) ? 'cat' : 'discover'
+  const view: View = viewQ === 'installed' ? 'installed' : viewQ === 'updates' ? 'updates' : viewQ === 'docker' && isAdmin ? 'docker' : viewQ === 'all' ? 'all' : isCat(catQ) ? 'cat' : 'discover'
   const cat = view === 'cat' ? (catQ as Cat) : undefined
   const byCatalogId = useMemo(() => {
     const byId = new Map<string, App>()
@@ -106,7 +108,7 @@ export function AppsPage() {
   const storeShown = store.filter((a) => (!cat || a.category.includes(cat)) && hit(a.name, a.description, a.descriptionEn))
   const appsShown = (view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId))
 
-  const title = view === 'docker' ? 'Docker' : view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
+  const title = view === 'docker' ? 'Docker' : view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : view === 'all' ? t('Alle', 'All') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
   const shownCount = view === 'docker' ? undefined : view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
 
   const reload = () => {
@@ -123,6 +125,7 @@ export function AppsPage() {
     <StoreSidebar
       view={view}
       cat={cat}
+      storeCount={store.length}
       categoryCounts={categoryCounts}
       installedCount={apps.data ? installed.length : undefined}
       updateCount={updates.length}
@@ -204,7 +207,7 @@ export function AppsPage() {
 
             {view === 'docker' && <DockerView search={search} />}
 
-            {(view === 'discover' || view === 'cat') && (
+            {(view === 'discover' || view === 'all' || view === 'cat') && (
               <>
                 {apps.error && (
                   <Alert tone="crit" title={t('Installierte Apps konnten nicht geladen werden.', 'Could not load installed apps.')}>
@@ -250,6 +253,7 @@ export function AppsPage() {
 function StoreSidebar({
   view,
   cat,
+  storeCount,
   categoryCounts,
   installedCount,
   updateCount,
@@ -260,6 +264,7 @@ function StoreSidebar({
 }: {
   view: View
   cat?: Cat
+  storeCount: number
   categoryCounts: Map<Cat, number>
   installedCount?: number
   updateCount: number
@@ -295,8 +300,11 @@ function StoreSidebar({
         </li>
       </ul>
 
-      {categoryCounts.size > 0 && (
+      {storeCount > 0 && (
         <NavGroup title={t('Kategorien', 'Categories')}>
+          <li>
+            <NavItem to={ALL_HREF} icon="list" tone="text-brand-500" label={t('Alle', 'All')} badge={String(storeCount)} active={view === 'all'} onNav={onNav} />
+          </li>
           {CATS.filter((c) => categoryCounts.has(c)).map((c) => (
             <li key={c}>
               <NavItem

@@ -168,6 +168,7 @@ func status(err error) int {
 
 var settingsFor = map[string]map[string]string{
 	"nextcloud":     {"admin_password": "geheim12345"},
+	"ora-music":     {"admin_password": "geheim12345"},
 	"paperless-ngx": {"admin_password": "geheim12345"},
 	"frps":          {"token": "tokentoken123", "dashboard_password": "geheim12345"},
 	"frpc":          {"server_addr": "frp.example.org", "token": "tokentoken123", "admin_password": "geheim12345"},
@@ -237,6 +238,12 @@ func TestInstallAllCatalogApps(t *testing.T) {
 	for _, c := range cat {
 		if core := slices.Contains(coreCatalogApps, c.ID); c.Installed != core {
 			t.Errorf("%s: nicht als installiert markiert", c.ID)
+		}
+	}
+	// Die Musik-App ist in beiden Rubriken über denselben Katalogeintrag erreichbar.
+	for _, c := range cat {
+		if c.ID == "ora-music" && (!slices.Contains(c.Category, "ora") || !slices.Contains(c.Category, "media")) {
+			t.Errorf("ora-music: Kategorien = %v", c.Category)
 		}
 	}
 	// Vaultwarden bekommt das Zertifikat.

@@ -122,7 +122,7 @@ var (
 	deviceRe   = regexp.MustCompile(`^/dev/(dri(/(card|renderD)[0-9]{1,3})?|ttyUSB[0-9]{1,3}|ttyACM[0-9]{1,3}|serial/by-id/[A-Za-z0-9][A-Za-z0-9._:+-]{0,199}|net/tun)$`)
 	placeRe    = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
 	varRefRe   = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}`)
-	categories = []string{"media", "photos", "files", "security", "smarthome", "network", "documents", "sync", "productivity", "development", "other"}
+	categories = []string{"ora", "media", "photos", "files", "security", "smarthome", "network", "documents", "sync", "productivity", "development", "other"}
 )
 
 // systemPlaceholders sind die erlaubten {{system.…}}-Platzhalter.

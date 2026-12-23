@@ -1,0 +1,37 @@
+id: ora-music
+name: ora-music
+version: 1.4.1-1
+category: [ora, media]
+icon: icon.png
+description:
+  de: Streame deine Musiksammlung im Webplayer, mit der Android-App oder über Subsonic. Mit Offline-Wiedergabe und Android Auto.
+  en: Stream your library in the web player, on Android or via Subsonic. Includes offline playback and Android Auto.
+website: https://github.com/MarcelRuh/ora-music
+web: {port: web}
+ports:
+  - name: web
+    container: 8780
+    default: 8780
+    description: {de: Webplayer und API, en: Web player and API}
+volumes:
+  - name: data
+    shared: true
+    description: {de: Eigener Ordner für App-Daten, en: Dedicated app data folder}
+  - name: music
+    shared: true
+    description: {de: Musiksammlung und Downloads, en: Music library and downloads}
+settings:
+  - key: admin_password
+    title: {de: Admin-Passwort, en: Admin password}
+    type: password
+    required: true
+env:
+  - {name: ORA_ADMIN_PASSWORD, value: "{{setting:admin_password}}"}
+  - {name: PUID, value: "{{system.shareUid}}"}
+  - {name: PGID, value: "{{system.shareGid}}"}
+requirements:
+  memoryMB: 512
+  arch: [amd64, arm64]
+notes:
+  de: Wähle für deine Musiksammlung den Ordner mit deinen Songs. Lass die App-Daten in einem separaten, privaten Ordner. Melde dich als „admin“ mit dem hier gewählten Passwort an. Unter „Verwaltung“ findest du die Android-App und den Subsonic-Zugang.
+  en: Choose the folder containing your songs for the music library. Keep app data in a separate, private folder. Sign in as “admin” with the password you set here. Open the admin page for the Android app and Subsonic access.

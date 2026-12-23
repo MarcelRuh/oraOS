@@ -1,0 +1,18 @@
+services:
+  app:
+    image: ghcr.io/marcelruh/ora-music:1.4.1
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    environment:
+      TZ: ${TZ}
+      HOME: /data
+      ORA_ADMIN_USER: admin
+      ORA_ADMIN_PASSWORD: ${ORA_ADMIN_PASSWORD}
+      ORA_MUSIC_CHOWN: "false"
+      ORA_DOWNLOAD_UMASK: "007"
+      ORA_SERVER_SPEAKER: "off"
+    ports:
+      - "${ORAOS_PORT_WEB}:8780"
+    volumes:
+      - ${ORAOS_VOL_DATA}:/data
+      - ${ORAOS_VOL_MUSIC}:/music

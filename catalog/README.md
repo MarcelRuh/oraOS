@@ -13,11 +13,16 @@ Pro App ein Ordner mit
 | `compose.yaml` | gewöhnliche Docker-Compose-Datei; Werte über `${ORAOS_…}` aus der `.env`, die orad schreibt |
 | `icon.svg`     | Symbol (quadratisch, ohne Skripte) |
 
-Enthalten: Jellyfin, Nextcloud, Immich, Vaultwarden, Home Assistant,
+Zu den Kern-Apps gehören ora-music, Jellyfin, Nextcloud, Immich, Vaultwarden, Home Assistant,
 AdGuard Home, Paperless-ngx, Syncthing, AliasVault, Plex, Radarr, Sonarr,
 Prowlarr, Seerr, Profilarr, SABnzbd, Lidarr, Bazarr, qBittorrent,
 Audiobookshelf, Navidrome, Uptime Kuma, Gitea, Mealie, Stirling-PDF, FreshRSS,
 Memos, Kavita, Nginx Proxy Manager, frps, frpc.
+
+Die Rubrik **Alle** listet jeden Katalogeintrag einmal. Apps können zu mehreren
+Kategorien gehören. Für **ora-music** sind das `ora` und `media` (Filme & Musik).
+Die Installation fragt das Passwort für `admin` ab. Verwende getrennte Ordner
+für die privaten App-Daten und die Musiksammlung.
 
 Variablen in `compose.yaml` (orad schreibt sie in die `.env` des Projekts):
 

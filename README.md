@@ -23,7 +23,8 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
 - **Freigaben & Benutzer** – Netzlaufwerke für Windows, macOS und Linux
   (Samba), Time Machine, eigene Konten mit Rechten.
-- **App-Store** – über 330 Apps per Klick (Docker Compose), z. B. Jellyfin, Plex,
+- **App-Store** – unter **Alle** findest du alle 335 Apps, unter **ora**
+  den Musikserver **ora-music**. Weitere Apps sind z. B. Jellyfin, Plex,
   Nextcloud, Immich, Vaultwarden, Home Assistant, AdGuard Home, Paperless-ngx,
   Syncthing, die *arr-Familie, qBittorrent, Gitea, Uptime Kuma, Stirling-PDF,
   Nginx Proxy Manager, frp (Server und Client), Outline, Penpot, Vikunja und

@@ -37,6 +37,7 @@
       "uniqueItems": true,
       "items": {
         "enum": [
+          "ora",
           "media",
           "photos",
           "files",
