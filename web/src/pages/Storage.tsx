@@ -535,7 +535,7 @@ function CreatePoolModal({
       footer={
         step === 1 ? (
           <>
-            <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" busy={loading} disabled={sel.length === 0} onClick={() => void loadLayouts()}>
               {t('Weiter', 'Next')}
             </Button>
@@ -654,10 +654,11 @@ function DiskPickModal({
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={title}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="primary" busy={busy} disabled={sel.length === 0} onClick={() => void onPick(sel)}>
             {t('Vorschau anzeigen', 'Show preview')}
           </Button>
@@ -804,7 +805,7 @@ function FoldersTab() {
   const [quotaFor, setQuotaFor] = useState<S['Dataset'] | null>(null)
 
   if (ds.loading) return <Loading />
-  if (ds.error) return <Alert tone="crit">{ds.error}</Alert>
+  if (ds.error && !ds.data) return <Alert tone="crit">{ds.error}</Alert>
   const list = (ds.data?.datasets ?? []).filter((d) => d.kind !== 'system')
   const poolNames = (pools.data?.pools ?? []).map((p) => p.name)
 
@@ -816,7 +817,7 @@ function FoldersTab() {
           {t('Ordner anlegen', 'Create folder')}
         </Button>
       </div>
-      <ErrorText error={plan.error} />
+      <ErrorText error={plan.error || ds.error} />
       {list.length === 0 && <Empty icon="storage" title={t('Noch keine Ordner', 'No folders yet')}>{t('Lege zuerst einen Speicher an.', 'Create storage first.')}</Empty>}
       <div className="grid gap-4 md:grid-cols-2">
         {list.map((d) => (
@@ -896,10 +897,11 @@ function CreateFolderModal({ pools, onClose, onDone }: { pools: string[]; onClos
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={t('Ordner anlegen', 'Create folder')}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="primary" busy={busy} disabled={!ok || !pool} onClick={() => void save()}>
             {t('Anlegen', 'Create')}
           </Button>
@@ -922,7 +924,7 @@ function CreateFolderModal({ pools, onClose, onDone }: { pools: string[]; onClos
         onChange={(e) => setName(e.target.value.toLowerCase())}
         error={name && !ok ? t('Dieser Name ist nicht erlaubt.', 'This name is not allowed.') : undefined}
         maxLength={64}
-        autoFocus
+        data-autofocus
       />
       <TextField label={t('Grenze in GB (optional)', 'Limit in GB (optional)')} hint={t('Leer lassen = keine Grenze.', 'Leave empty = no limit.')} inputMode="decimal" value={quota} onChange={(e) => setQuota(e.target.value)} />
       <ErrorText error={err} />
@@ -952,17 +954,18 @@ function QuotaModal({ ds, onClose, onDone }: { ds: S['Dataset']; onClose: () => 
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={t(`Grenze für „${ds.name}“`, `Limit for “${ds.name}”`)}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="primary" busy={busy} onClick={() => void save()}>
             {t('Speichern', 'Save')}
           </Button>
         </>
       }
     >
-      <TextField label={t('Grenze in GB', 'Limit in GB')} hint={t('Leer lassen = keine Grenze.', 'Leave empty = no limit.')} inputMode="decimal" value={quota} onChange={(e) => setQuota(e.target.value)} autoFocus />
+      <TextField label={t('Grenze in GB', 'Limit in GB')} hint={t('Leer lassen = keine Grenze.', 'Leave empty = no limit.')} inputMode="decimal" value={quota} onChange={(e) => setQuota(e.target.value)} data-autofocus />
       <ErrorText error={err} />
     </Modal>
   )
@@ -983,7 +986,7 @@ function SnapshotsTab() {
   const [err, setErr] = useState('')
 
   if (ds.loading) return <Loading />
-  if (ds.error) return <Alert tone="crit">{ds.error}</Alert>
+  if (ds.error && !ds.data) return <Alert tone="crit">{ds.error}</Alert>
   if (targets.length === 0) return <Empty icon="camera" title={t('Noch keine Ordner', 'No folders yet')}>{t('Lege zuerst einen Speicher an.', 'Create storage first.')}</Empty>
 
   const create = async () => {
@@ -1031,7 +1034,7 @@ function SnapshotsTab() {
             {t('Jetzt festhalten', 'Create now')}
           </Button>
         </div>
-        <ErrorText error={err || plan.error} />
+        <ErrorText error={err || plan.error || ds.error} />
       </Card>
       {dataset && <PolicyCard key={dataset} dataset={dataset} />}
       <Card title={t('Vorhandene Sicherungspunkte', 'Existing restore points')} icon="camera">
@@ -1146,7 +1149,7 @@ function SchedulesTab() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   if (sch.loading) return <Loading />
-  if (sch.error) return <Alert tone="crit">{sch.error}</Alert>
+  if (sch.error && !sch.data) return <Alert tone="crit">{sch.error}</Alert>
   const s = sch.data
   if (!s) return null
   const save = async (p: Partial<S['Schedules']>) => {
@@ -1188,7 +1191,7 @@ function SchedulesTab() {
             </>
           }
         />
-        <ErrorText error={err} />
+        <ErrorText error={err || sch.error} />
       </div>
     </Card>
   )

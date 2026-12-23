@@ -1,6 +1,7 @@
 // Kommandozeile im Container, bildschirmfüllend über der Seite. Gleiches Protokoll wie das Terminal
 // des Geräts, nur mit eigener Adresse. Endet die Verbindung, verschwindet auch der Inhalt.
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { WindowActive } from '../../lib/windowActive'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { enc } from '../../api/client'
 import { Alert, Button, IconButton, Toggle } from '../../components/ui'
@@ -39,7 +40,9 @@ export function LxcTerminal({ name, onClose }: { name: string; onClose: () => vo
     latest.current = t
   })
 
-  useEffect(() => {
+  const visible = useContext(WindowActive)
+  useLayoutEffect(() => {
+    if (!visible) return
     const opener = document.activeElement
     const root = document.getElementById('root')
     if (root) root.inert = true
@@ -48,7 +51,7 @@ export function LxcTerminal({ name, onClose }: { name: string; onClose: () => vo
       if (root) root.inert = false
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [visible])
 
   // Die Bildschirmtastatur verkleinert nur den sichtbaren Ausschnitt; das Terminal bleibt darüber.
   useEffect(() => {
@@ -149,7 +152,8 @@ export function LxcTerminal({ name, onClose }: { name: string; onClose: () => vo
   return createPortal(
     <dialog
       ref={dialog}
-      open
+      open={visible}
+      style={visible ? undefined : { display: 'none' }}
       aria-modal="true"
       aria-label={t(`Terminal von ${name}`, `Terminal of ${name}`)}
       onKeyDown={(e) => {

@@ -520,10 +520,11 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
   const [edit, setEdit] = useState<App | null>(null)
   const [limits, setLimits] = useState<App | null>(null)
   const [err, setErr] = useState('')
-  const [busy, setBusy] = useState('')
+  // Laufende Anfrage je App – das Ende der einen gibt eine andere nicht frei.
+  const [busy, setBusy] = useState<Record<string, string>>({})
 
   const act = async (a: App, action: 'start' | 'stop' | 'restart' | 'update', title: string) => {
-    setBusy(a.id + action)
+    setBusy((b) => ({ ...b, [a.id]: action }))
     setErr('')
     try {
       const r = await api.post<S['JobStarted']>(`/apps/${enc(a.id)}/actions`, { action })
@@ -531,12 +532,12 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
     } catch (e) {
       setErr(errorText(e))
     } finally {
-      setBusy('')
+      setBusy((b) => ({ ...b, [a.id]: '' }))
     }
   }
 
   const setSwitch = async (a: App, what: 'autoupdate' | 'health', enabled: boolean) => {
-    setBusy(a.id + what)
+    setBusy((b) => ({ ...b, [a.id]: what }))
     setErr('')
     try {
       await api.put(`/apps/${enc(a.id)}/${what}`, { enabled })
@@ -544,7 +545,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
     } catch (e) {
       setErr(errorText(e))
     } finally {
-      setBusy('')
+      setBusy((b) => ({ ...b, [a.id]: '' }))
     }
   }
 
@@ -558,7 +559,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
           {apps.map((a) => {
             const st = appState(a.state, t)
             const running = a.state === 'running' || a.state === 'partial'
-            const off = a.busy || busy.startsWith(a.id)
+            const off = a.busy || !!busy[a.id]
             const ver = versionText(a)
             return (
               <li key={a.id} className="flex">
@@ -631,7 +632,7 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                       </a>
                     )}
                     {a.updateAvailable && (
-                      <Button size="sm" variant={a.webUrl ? 'secondary' : 'primary'} icon="download" className="mr-1" disabled={off} busy={busy === a.id + 'update'} onClick={() => void act(a, 'update', t(`${a.name} wird aktualisiert`, `Updating ${a.name}`))}>
+                      <Button size="sm" variant={a.webUrl ? 'secondary' : 'primary'} icon="download" className="mr-1" disabled={off} busy={busy[a.id] === 'update'} onClick={() => void act(a, 'update', t(`${a.name} wird aktualisiert`, `Updating ${a.name}`))}>
                         {t('Aktualisieren', 'Update')}
                       </Button>
                     )}
@@ -842,6 +843,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
       open
       wide
       onClose={onClose}
+      closeDisabled={busy}
       title={t(`${app.name} bearbeiten`, `Edit ${app.name}`)}
       footer={
         jobId ? (
@@ -864,7 +866,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
         ) : (
           <>
             <RowsHint show={view === 'settings' && extrasChanged && !extrasOk} t={t} />
-            <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" icon="check" busy={busy} disabled={!canSave} onClick={() => void save()}>
               {view === 'compose' && !custom ? t('Als eigene App speichern', 'Save as custom app') : t('Speichern und neu starten', 'Save and restart')}
             </Button>
@@ -1153,6 +1155,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
       open
       wide
       onClose={onClose}
+      closeDisabled={busy}
       title={t(`${app.name} installieren`, `Install ${app.name}`)}
       footer={
         jobId ? (
@@ -1168,7 +1171,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
         ) : (
           <>
             <RowsHint show={Object.keys(xErr).length > 0} t={t} />
-            <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" icon="download" busy={busy} disabled={!allOk} onClick={() => void run()}>
               {t('Installieren', 'Install')}
             </Button>

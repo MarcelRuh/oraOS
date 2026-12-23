@@ -166,7 +166,7 @@ func (j *FolderJobs) writeArchive(ctx context.Context, plan FolderPlan) (string,
 	if err = dest.Rename(tmp, name); err != nil {
 		return "", err
 	}
-	return name, nil
+	return name, dst.Sync()
 }
 func randBytes() []byte { b := make([]byte, 8); _, _ = rand.Read(b); return b }
 
@@ -231,6 +231,7 @@ func (j *FolderJobs) unpack(ctx context.Context, f *os.File, encrypted bool, out
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
+	entries := 0
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -239,6 +240,7 @@ func (j *FolderJobs) unpack(ctx context.Context, f *os.File, encrypted bool, out
 		if err != nil {
 			return err
 		}
+		entries++
 		name := strings.TrimSuffix(h.Name, "/")
 		if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, 0) {
 			return os.ErrInvalid
@@ -273,6 +275,9 @@ func (j *FolderJobs) unpack(ctx context.Context, f *os.File, encrypted bool, out
 			if err == nil {
 				err = w.Chmod(os.FileMode(out.parent.Mode&0666 | 0600))
 			}
+			if err == nil {
+				err = w.Sync()
+			}
 			if err = errors.Join(err, w.Close()); err != nil {
 				return err
 			}
@@ -284,6 +289,10 @@ func (j *FolderJobs) unpack(ctx context.Context, f *os.File, encrypted bool, out
 		default:
 			return os.ErrInvalid
 		}
+	}
+	// Auch ein leerer Quellordner hat einen eigenen Verzeichniseintrag.
+	if entries == 0 {
+		return os.ErrInvalid
 	}
 	if _, err = io.Copy(io.Discard, gz); err != nil {
 		return err
@@ -346,7 +355,7 @@ func (j *FolderJobs) restore(ctx context.Context, folder, name, dest string) (st
 	if err != nil {
 		return "", err
 	}
-	return path.Join(dest, final), nil
+	return path.Join(dest, final), d.Sync()
 }
 func (j *FolderJobs) targetLocal(ctx context.Context, p string) (*os.Root, error) {
 	if backupdest.External(p) {

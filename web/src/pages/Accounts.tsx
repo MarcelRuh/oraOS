@@ -168,7 +168,7 @@ function UserModal({ user, groups, self, onClose, onSaved }: { user: S['Account'
           autoComplete="off"
           onChange={(e) => setName(e.target.value.toLowerCase())}
           error={name && !nameOk ? t('Dieser Name ist nicht erlaubt.', 'This name is not allowed.') : undefined}
-          autoFocus
+          data-autofocus
         />
       )}
       <TextField
@@ -285,7 +285,7 @@ function GroupModal({ group, users, onClose, onSaved }: { group: S['Group'] | nu
         maxLength={32}
         onChange={(e) => setName(e.target.value.toLowerCase())}
         error={name && !ok ? t('Kleinbuchstaben, Ziffern, - und _; beginnt mit einem Buchstaben.', 'Lowercase letters, digits, - and _; starts with a letter.') : undefined}
-        autoFocus={!group}
+        data-autofocus={!group || undefined}
       />
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{t('Mitglieder', 'Members')}</legend>

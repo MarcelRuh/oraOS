@@ -73,7 +73,7 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
   }
   const create = async () => {
     const name = (mk ?? '').trim()
-    if (!name) return
+    if (busy || !name) return
     setBusy(true)
     setErr('')
     try {
@@ -90,6 +90,7 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
     <Modal
       open
       wide
+      closeDisabled={busy}
       onClose={onClose}
       title={!title ? t('Ordner wählen', 'Choose folder') : /ordner|folder/i.test(title) ? t(`${title} wählen`, `Choose ${title}`) : t(`Ordner wählen: ${title}`, `Choose folder: ${title}`)}
       footer={
@@ -106,14 +107,14 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
               t('Öffne den Ordner, den die App nutzen soll.', 'Open the folder the app should use.')
             )}
           </p>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-          <Button variant="primary" icon="check" disabled={!shown} onClick={() => onPick(norm(cur))}>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button variant="primary" icon="check" disabled={busy || !shown} onClick={() => onPick(norm(cur))}>
             {t('Diesen Ordner wählen', 'Choose this folder')}
           </Button>
         </>
       }
     >
-      <nav aria-label={t('Pfad', 'Path')} className="flex items-center gap-1">
+      <nav inert={busy} aria-label={t('Pfad', 'Path')} className="flex items-center gap-1">
         <IconButton icon="up" label={t('Eine Ebene höher', 'Up one level')} disabled={!cur} onClick={() => go(up)} />
         <ol className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 text-sm">
           {crumbs.map((c, i) => (
@@ -145,13 +146,13 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
             void create()
           }}
         >
-          <Input autoFocus aria-label={t('Name des neuen Ordners', 'Name of the new folder')} placeholder={t('Name des neuen Ordners', 'Name of the new folder')} maxLength={255} value={mk} onChange={(e) => setMk(e.target.value)} />
+          <Input disabled={busy} autoFocus aria-label={t('Name des neuen Ordners', 'Name of the new folder')} placeholder={t('Name des neuen Ordners', 'Name of the new folder')} maxLength={255} value={mk} onChange={(e) => setMk(e.target.value)} />
           <Button type="submit" variant="primary" busy={busy} disabled={!mk.trim()}>
             {t('Anlegen', 'Create')}
           </Button>
         </form>
       )}
-      <div className="h-[min(28rem,55dvh)] overflow-y-auto rounded-md bg-stone-50 p-1 ring-1 ring-stone-200 dark:bg-ink/60 dark:ring-ora-purple/20">
+      <div inert={busy} className="h-[min(28rem,55dvh)] overflow-y-auto rounded-md bg-stone-50 p-1 ring-1 ring-stone-200 dark:bg-ink/60 dark:ring-ora-purple/20">
         {!cur ? (
           !roots.data ? (
             roots.error ? null : <Loading />

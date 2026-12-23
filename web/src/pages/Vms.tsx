@@ -57,7 +57,7 @@ export function VmsPage({ shown = true }: { shown?: boolean } = {}) {
   const items = data?.items ?? []
   const busy = items.some((v) => inTransit(v.state) || pending[v.id] || (asked[v.id] && v.state === 'running'))
   const sampling = !list.error && items.some((v) => v.usage?.cpuPending)
-  // Die Konsole liegt über allen Fenstern und braucht den Zustand auch, wenn die Seite minimiert ist.
+  // Die Verbindung bleibt beim Minimieren bestehen. Auch dann ein Herunterfahren erkennen.
   useInterval(() => void list.reload(), busy || sampling ? FAST : SLOW, active || consoleVm !== null)
 
   // Nach einer Aktion verschwindet oft der gedrückte Knopf. Damit die Tastatur

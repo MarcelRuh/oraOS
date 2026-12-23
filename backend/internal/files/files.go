@@ -76,6 +76,7 @@ type Service struct {
 	Now   func() time.Time // nil: time.Now
 
 	uploads  atomic.Int64 // inkl. Wiederherstellung aus einem Snapshot
+	trashMu  sync.Mutex   // Verschieben, Wiederherstellen und endgültiges Löschen ausschließen
 	favMu    sync.Mutex   // schützt das Lesen-Ändern-Schreiben der Favoriten
 	linkMu   sync.Mutex   // dasselbe für die Freigabelinks
 	linkHash sync.Mutex   // Link-Passwörter werden nur nacheinander geprüft

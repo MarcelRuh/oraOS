@@ -187,10 +187,12 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     setLinkErr('')
     setAdder({ step: 'link', id: l.id, name: l.name, url: l.url })
   }
-  const saveLinks = async (next: S['HomeLink'][]): Promise<boolean> => {
+  // Der Server ersetzt die ganze Liste: ohne geladenen Stand gingen alle übrigen Links verloren.
+  const saveLinks = async (change: (cur: S['HomeLink'][]) => S['HomeLink'][]): Promise<boolean> => {
     setLinkBusy(true)
     setLinkErr('')
     try {
+      const next = change((links.data ?? (await api.get<S['HomeLinks']>('/home/links'))).links)
       await api.put<S['HomeLinks']>('/home/links', { links: next })
       await links.reload()
       setAdder(null)
@@ -209,11 +211,9 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     if (!name) return setLinkErr(t('Bitte einen Namen eingeben.', 'Please enter a name.'))
     if (!linkUrlOk(url))
       return setLinkErr(t('Bitte eine gültige Adresse eingeben, z. B. https://beispiel.de oder 192.168.1.1.', 'Please enter a valid address, e.g. https://example.com or 192.168.1.1.'))
-    const cur = links.data?.links ?? []
-    const next = adder.id ? cur.map((l) => (l.id === adder.id ? { ...l, name, url } : l)) : [...cur, { id: newLinkId(), name, url }]
-    void saveLinks(next)
+    void saveLinks((cur) => (adder.id ? cur.map((l) => (l.id === adder.id ? { ...l, name, url } : l)) : [...cur, { id: newLinkId(), name, url }]))
   }
-  const removeLink = (id: string) => saveLinks((links.data?.links ?? []).filter((l) => l.id !== id))
+  const removeLink = (id: string) => saveLinks((cur) => cur.filter((l) => l.id !== id))
   const confirmRemoveLink = async () => {
     if (!confirmLink) return
     const name = confirmLink.name
@@ -236,7 +236,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const touchRef = useRef(false)
   const known = useRef<WeakSet<Element>>(new WeakSet())
   const auto = useRef<{ raf: number; el: HTMLElement | null }>({ raf: 0, el: null })
-  const saver = useRef<{ timer: number; keys: string[] | null }>({ timer: 0, keys: null })
+  const saver = useRef<{ timer: number; keys: string[] | null; chain: Promise<unknown> }>({ timer: 0, keys: null, chain: Promise.resolve() })
   const dropRef = useRef<string | null>(null)
   const dwell = useRef<{ key: string; t: number; x: number; y: number } | null>(null)
   const unlisten = useRef<(() => void) | null>(null)
@@ -259,17 +259,23 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     flip.current = m
   }
 
+  // Nacheinander senden – sonst kann eine ältere Reihenfolge die neuere überholen.
+  const sendOrder = (order: string[]) => {
+    const s = saver.current
+    s.chain = s.chain.then(() =>
+      api.put<S['HomeOrder']>('/home/order', { order }).then(
+        () => setErr(''),
+        (e: unknown) => setErr(errorText(e)),
+      ),
+    )
+  }
   const flush = () => {
     const s = saver.current
     window.clearTimeout(s.timer)
     s.timer = 0
     const order = s.keys
     s.keys = null
-    if (order)
-      api.put<S['HomeOrder']>('/home/order', { order }).then(
-        () => setErr(''),
-        (e: unknown) => setErr(errorText(e)),
-      )
+    if (order) sendOrder(order)
   }
   const persist = (keys: string[]) => {
     const s = saver.current
@@ -581,7 +587,8 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
       u.current?.()
       cancelAnimationFrame(a.raf)
       window.clearTimeout(s.timer)
-      if (s.keys) api.put('/home/order', { order: s.keys }).catch(() => {})
+      const order = s.keys
+      if (order) void s.chain.then(() => api.put('/home/order', { order })).catch(() => {})
     }
   }, [])
 
@@ -675,10 +682,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     window.clearTimeout(s.timer)
     s.keys = null
     setLocal([])
-    api.put<S['HomeOrder']>('/home/order', { order: [] }).then(
-      () => setErr(''),
-      (e: unknown) => setErr(errorText(e)),
-    )
+    sendOrder([])
     setLive(t('Standard-Reihenfolge wiederhergestellt.', 'Default order restored.'))
   }
 
@@ -1205,9 +1209,9 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
         </Button>
       )}
 
-      {(err || apps.error || folders.error) && (
+      {(err || apps.error || links.error || folders.error) && (
         <Alert tone="crit" className="mb-3">
-          {err || apps.error || folders.error}
+          {err || apps.error || links.error || folders.error}
         </Alert>
       )}
       <p aria-live="polite" className="sr-only">

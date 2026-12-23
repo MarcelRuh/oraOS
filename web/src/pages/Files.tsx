@@ -3,8 +3,9 @@
 // Nur für Admins. Was oraOS selbst verwaltet (Einhängepunkte, Datenordner der
 // Apps), ist geschützt. Aufbau: Seitenleiste (Orte), Kopfzeile, Inhalt, Fußzeile.
 // Vorschau, Freigabelinks und frühere Versionen liegen in files/.
-import { useContext, useEffect, useId, useImperativeHandle, type Ref, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { api, ApiError, enc, errorText, upload, type S } from '../api/client'
+import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, type Ref, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { api, ApiError, enc, errorText, sessionEnd, upload, type S } from '../api/client'
+import { UploadActivity } from '../lib/windowActive'
 import { useApi } from '../lib/useApi'
 import { usePrefs, type Theme } from '../lib/prefs'
 import { Link, LocalNavigation, navigate, useQuery } from '../lib/router'
@@ -188,6 +189,12 @@ export function FilesPage() {
 // Fortschrittsmeldungen sollen keine großen Dateilisten neu zeichnen.
 function UploadQueue({ ref, cur }: { ref: Ref<Uploads['add']>; cur: string }) {
   const uploads = useUploads(updatePanes)
+  const report = useContext(UploadActivity)
+  useLayoutEffect(() => {
+    if (!uploads.busy || !report) return
+    report(true)
+    return () => report(false)
+  }, [report, uploads.busy])
   useImperativeHandle(ref, () => uploads.add)
   return <UploadList uploads={uploads} cur={cur} />
 }
@@ -222,6 +229,14 @@ function FilePane({ q, trashMode, compact, onAdd }: { q:string; trashMode:boolea
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [drag, setDrag] = useState(false)
   const [note, setNote] = useState('')
+  // Dialoge und Hinweise gelten nur für den Ordner, in dem sie entstanden sind.
+  const place = trashMode ? TRASH_HREF : cur
+  const [shownPlace, setShownPlace] = useState(place)
+  if (shownPlace !== place) {
+    setShownPlace(place)
+    setDialog(null)
+    setNote('')
+  }
   const [drawer, setDrawer] = useState(false)
   const [order, setOrder] = useState<SortMode>(readOrder)
   const [view, setViewState] = useState<ViewMode>(readView)
@@ -313,6 +328,8 @@ function FilePane({ q, trashMode, compact, onAdd }: { q:string; trashMode:boolea
   )
 
   const pick = () => picker.current?.click()
+  // Eine späte Antwort schließt nur ihren eigenen Dialog.
+  const closeDialog = () => setDialog((d) => (d === dialog ? null : d))
 
   return (
     <SplitLayout compact={compact} side={sidebar} drawer={drawer} onDrawerClose={() => setDrawer(false)}>
@@ -477,30 +494,30 @@ function FilePane({ q, trashMode, compact, onAdd }: { q:string; trashMode:boolea
         </footer>
       </div>
 
-      {dialog?.kind === 'mkdir' && <NameDialog mode="mkdir" dir={cur} onClose={() => setDialog(null)} onDone={() => updatePanes(cur)} />}
+      {dialog?.kind === 'mkdir' && <NameDialog mode="mkdir" dir={cur} onClose={closeDialog} onDone={() => updatePanes(cur)} />}
       {dialog?.kind === 'actions' && (
-        <ActionsDialog dir={cur} entry={dialog.entry} fav={favByPath.has(join(cur, dialog.entry.name))} favBusy={!!favBusy} onFav={toggleFav} onDialog={setDialog} onClose={() => setDialog(null)} />
+        <ActionsDialog dir={cur} entry={dialog.entry} fav={favByPath.has(join(cur, dialog.entry.name))} favBusy={!!favBusy} onFav={toggleFav} onDialog={setDialog} onClose={closeDialog} />
       )}
-      {dialog?.kind === 'rename' && <NameDialog mode="rename" dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={() => updatePanes(cur)} />}
-      {dialog?.kind === 'delete' && <DeleteDialog dir={cur} entry={dialog.entry} onClose={() => setDialog(null)} onDone={reloadAll} />}
+      {dialog?.kind === 'rename' && <NameDialog mode="rename" dir={cur} entry={dialog.entry} onClose={closeDialog} onDone={() => updatePanes(cur)} />}
+      {dialog?.kind === 'delete' && <DeleteDialog dir={cur} entry={dialog.entry} onClose={closeDialog} onDone={reloadAll} />}
       {dialog?.kind === 'preview' && (
         <PreviewDialog
           path={join(cur, dialog.entry.name)}
           name={dialog.entry.name}
           onShare={() => setDialog({ kind: 'share', entry: dialog.entry })}
           onVersions={() => setDialog({ kind: 'versions', entry: dialog.entry })}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
         />
       )}
-      {dialog?.kind === 'share' && <ShareLinkDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onList={() => setDialog({ kind: 'links' })} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'versions' && <VersionsDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onRestored={() => updatePanes(cur)} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'links' && <LinksDialog onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'share' && <ShareLinkDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onList={() => setDialog({ kind: 'links' })} onClose={closeDialog} />}
+      {dialog?.kind === 'versions' && <VersionsDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onRestored={() => updatePanes(cur)} onClose={closeDialog} />}
+      {dialog?.kind === 'links' && <LinksDialog onClose={closeDialog} />}
       {dialog?.kind === 'purge' && (
         <ConfirmDialog
           title={t(`„${dialog.item.name}“ endgültig löschen?`, `Delete “${dialog.item.name}” permanently?`)}
           action={t('Endgültig löschen', 'Delete permanently')}
           run={() => api.post('/files/trash/delete', { base: dialog.item.base, id: dialog.item.id })}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           onDone={reloadAll}
         >
           {t('Der Eintrag wird aus dem Papierkorb entfernt und lässt sich danach nicht mehr wiederherstellen.', 'The item is removed from the trash and cannot be restored afterwards.')}
@@ -511,7 +528,7 @@ function FilePane({ q, trashMode, compact, onAdd }: { q:string; trashMode:boolea
           title={t('Papierkorb leeren?', 'Empty trash?')}
           action={t('Papierkorb leeren', 'Empty trash')}
           run={() => api.post('/files/trash/empty', {})}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           onDone={reloadAll}
         >
           {t('Alles im Papierkorb wird endgültig gelöscht.', 'Everything in the trash will be deleted permanently.')}
@@ -1218,17 +1235,18 @@ function TrashView({ trash, onChanged, onDialog }: { trash: ReturnType<typeof us
     }
   }
   if (trash.loading) return <Loading />
-  if (trash.error) {
-    return (
-      <Alert tone="crit" className="m-4">
-        {trash.error}
-      </Alert>
-    )
-  }
-  const items = trash.data?.items ?? []
+  const failed = trash.error && (
+    <div className="space-y-3 px-4 pt-4">
+      <Alert tone="crit">{trash.error}</Alert>
+      <Button size="sm" icon="refresh" onClick={() => void trash.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+    </div>
+  )
+  if (!trash.data) return failed
+  const items = trash.data.items
   return (
     <div>
-      {(err || restored || trash.data?.truncated) && (
+      {failed}
+      {(err || restored || trash.data.truncated) && (
         <div className="space-y-2 px-4 pt-4">
           <ErrorText error={err} />
           {restored && (
@@ -1239,7 +1257,7 @@ function TrashView({ trash, onChanged, onDialog }: { trash: ReturnType<typeof us
               </Link>
             </Alert>
           )}
-          {trash.data?.truncated && <Alert tone="warn">{t('Sehr viele Einträge – die Gesamtgröße ist nur geschätzt.', 'Very many items – the total size is only an estimate.')}</Alert>}
+          {trash.data.truncated && <Alert tone="warn">{t('Sehr viele Einträge – die Gesamtgröße ist nur geschätzt.', 'Very many items – the total size is only an estimate.')}</Alert>}
         </div>
       )}
       {items.length === 0 ? (
@@ -1303,10 +1321,11 @@ function NameDialog({ mode, dir, entry, onClose, onDone }: { mode: 'mkdir' | 're
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={mode === 'mkdir' ? t('Neuer Ordner', 'New folder') : t(`„${entry?.name ?? ''}“ umbenennen`, `Rename “${entry?.name ?? ''}”`)}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="primary" type="submit" form="files-name" busy={busy} disabled={!clean || !!bad || (!!entry && clean === entry.name)}>
             {mode === 'mkdir' ? t('Anlegen', 'Create') : t('Umbenennen', 'Rename')}
           </Button>
@@ -1320,7 +1339,7 @@ function NameDialog({ mode, dir, entry, onClose, onDone }: { mode: 'mkdir' | 're
           void run()
         }}
       >
-        <TextField label={t('Name', 'Name')} value={name} onChange={(e) => setName(e.target.value)} error={bad} autoFocus required maxLength={255} autoComplete="off" spellCheck={false} />
+        <TextField label={t('Name', 'Name')} value={name} onChange={(e) => setName(e.target.value)} error={bad} data-autofocus required maxLength={255} autoComplete="off" spellCheck={false} />
       </form>
       <ErrorText error={err} />
     </Modal>
@@ -1453,10 +1472,11 @@ function DeleteDialog({ dir, entry, onClose, onDone }: { dir: string; entry: Ent
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={hard ? t(`„${entry.name}“ endgültig löschen?`, `Delete “${entry.name}” permanently?`) : t(`„${entry.name}“ in den Papierkorb?`, `Move “${entry.name}” to the trash?`)}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant={hard ? 'danger' : 'primary'} icon="trash" busy={busy} onClick={() => void run()}>
             {hard ? t('Endgültig löschen', 'Delete permanently') : t('In den Papierkorb', 'Move to trash')}
           </Button>
@@ -1499,10 +1519,11 @@ function ConfirmDialog({ title, action, children, run, onClose, onDone }: { titl
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
       title={title}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="danger" icon="trash" busy={busy} onClick={() => void go()}>
             {action}
           </Button>
@@ -1567,6 +1588,13 @@ type UploadItem = {
 
 type Uploads = ReturnType<typeof useUploads>
 
+// Nach dem Abmelden darf nichts unter dem nächsten Konto weiterladen.
+function uploadControl() {
+  const ctrl = new AbortController()
+  sessionEnd().addEventListener('abort', () => ctrl.abort('session'), { once: true, signal: ctrl.signal })
+  return ctrl
+}
+
 function useUploads(onUploaded: (dir: string) => void) {
   const [items, setItems] = useState<UploadItem[]>([])
   const pending = useRef<UploadItem[]>([])
@@ -1594,8 +1622,9 @@ function useUploads(onUploaded: (dir: string) => void) {
           done.current(it.dir)
         } catch (e) {
           if (it.ctrl.signal.aborted) {
-            const paused = it.ctrl.signal.reason === 'pause'
-            if (!paused) discard(it)
+            const { reason } = it.ctrl.signal
+            const paused = reason === 'pause'
+            if (!paused && reason !== 'session') discard(it)
             update(id, { state: paused ? 'paused' : 'canceled' })
           } else update(id, { state: 'error', error: errorText(e) })
         }
@@ -1614,7 +1643,7 @@ function useUploads(onUploaded: (dir: string) => void) {
       file,
       loaded: 0,
       state: 'wait',
-      ctrl: new AbortController(),
+      ctrl: uploadControl(),
     }))
     pending.current.push(...fresh)
     setItems((xs) => [...xs, ...fresh])
@@ -1630,7 +1659,7 @@ function useUploads(onUploaded: (dir: string) => void) {
   }
 
   const resume = (it: UploadItem) => {
-    const fresh: UploadItem = { ...it, state: 'wait', error: undefined, ctrl: new AbortController() }
+    const fresh: UploadItem = { ...it, state: 'wait', error: undefined, ctrl: uploadControl() }
     pending.current.push(fresh)
     update(it.id, fresh)
     void pump()

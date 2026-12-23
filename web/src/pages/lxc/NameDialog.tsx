@@ -1,5 +1,5 @@
 // Ein Name und los: Klon, eigene Vorlage und Wiederherstellung. Dauert es länger, darf der Dialog zu.
-import { type ReactNode, useId, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Button, ErrorText, Modal, Spinner, TextField } from '../../components/ui'
 import { usePrefs } from '../../lib/prefs'
 import { type Body, nameError, progressText } from './types'
@@ -23,6 +23,13 @@ export function NameDialog({ title, label, hint, action, initial, taken, build, 
   const [running, setRunning] = useState<Body | null>(null)
   const [error, setError] = useState('')
   const id = useId()
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const problem = checked && !running ? nameError(name.trim(), taken, t) : ''
 
   const submit = async () => {
@@ -33,6 +40,8 @@ export function NameDialog({ title, label, hint, action, initial, taken, build, 
     setRunning(body)
     setError('')
     const failure = await lxc.run(body)
+    // Im Hintergrund fertig: inzwischen kann ein anderer Dialog offen sein.
+    if (!alive.current) return
     setRunning(null)
     if (failure === null) onClose()
     else setError(failure)

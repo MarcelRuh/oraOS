@@ -191,7 +191,7 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
               maxLength={48}
               onChange={(e) => setName(e.target.value)}
               error={name && !nameOk ? t('Buchstaben, Ziffern, Leerzeichen, - und _ (max. 48).', 'Letters, digits, spaces, - and _ (max. 48).') : undefined}
-              autoFocus={!share}
+              data-autofocus={!share || undefined}
             />
             <Field label={t('Ordner', 'Folder')} htmlFor="share-ds">
               <Select

@@ -16,7 +16,9 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const sock = new WebSocket(`${proto}//${location.host}/api/v1/ws`)
   ws = sock
+  // Späte Meldungen einer ersetzten Verbindung gelten nicht mehr.
   sock.onopen = () => {
+    if (ws !== sock) return
     const reconnected = retry > 0
     retry = 0
     dispatch({ type: 'ws.open' })
@@ -24,6 +26,7 @@ function connect() {
     if (reconnected) dispatch({ type: 'ws.reconnected' })
   }
   sock.onmessage = (ev) => {
+    if (ws !== sock) return
     try {
       dispatch(JSON.parse(String(ev.data)) as EventMsg)
     } catch {
@@ -31,9 +34,9 @@ function connect() {
     }
   }
   sock.onclose = () => {
+    if (ws !== sock) return
     ws = null
     dispatch({ type: 'ws.closed' })
-    if (!wanted) return
     retry = Math.min(retry + 1, 6)
     timer = window.setTimeout(connect, 500 * 2 ** retry)
   }
@@ -50,9 +53,11 @@ export function startEvents() {
 
 export function stopEvents() {
   wanted = false
+  retry = 0
   window.clearTimeout(timer)
-  ws?.close()
+  const sock = ws
   ws = null
+  sock?.close()
 }
 
 // onEvent meldet fn außerhalb von React für die angegebenen Typen an

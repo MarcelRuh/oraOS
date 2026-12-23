@@ -130,7 +130,8 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
       if (hookTyped) body.webhook = hookTyped
       else if (f.dropWebhook) body.webhook = ''
       const r = await api.put<Settings>('/app-backups/settings', body)
-      setF(formOf(r))
+      // Während des Speicherns Geändertes bleibt stehen.
+      setF((now) => (now === f ? formOf(r) : now))
       setHasWebhook(r.hasWebhook)
       setMsg(t('Gespeichert.', 'Saved.'))
       onSaved(r)

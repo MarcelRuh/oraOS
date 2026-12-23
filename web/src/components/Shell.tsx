@@ -18,6 +18,7 @@ import { dateTime } from '../lib/format'
 import { levelTone } from '../lib/labels'
 import { useHomePools, useLiveHealth } from '../lib/liveStats'
 import { useWebApp } from '../lib/webApp'
+import { UploadActivity, WindowActive } from '../lib/windowActive'
 import { DashboardPage } from '../pages/Dashboard'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
@@ -62,6 +63,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
   const href = cut < 0 ? path : path + here.slice(cut)
   const current: WinApp | undefined = path === '/' ? undefined : (appForPath(path, isAdmin) ?? notFoundApp(path))
 
+  const [uploading, setUploading] = useState(false)
   const [wins, setWins] = useState<Win[]>([])
   const [maxed, setMaxed] = useState<Record<string, boolean>>({})
   const [launcher, setLauncher] = useState<false | 'tap' | 'key'>(false)
@@ -96,6 +98,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
   const appFor = (key: string): WinApp => appForPath(key, isAdmin) ?? notFoundApp(key)
   const close = (key: string) => {
     if (current?.path === key) navigate('/')
+    if (key === '/files' && uploading) return
     setWins((ws) => ws.filter((w) => w.key !== key))
     setMaxed((m) => ({ ...m, [key]: false }))
   }
@@ -142,7 +145,9 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
 
       <main className="relative min-h-0 flex-1">
         <Desktop active={!current}>
-          <DashboardPage apps={installed} pools={pools} active={!current} />
+          <WindowActive.Provider value={!current}>
+            <DashboardPage apps={installed} pools={pools} active={!current} />
+          </WindowActive.Provider>
         </Desktop>
         {list.map((w) => {
           const app = appFor(w.key)
@@ -156,7 +161,9 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
               onMax={() => setMaxed((m) => ({ ...m, [w.key]: !m[w.key] }))}
               onClose={() => close(w.key)}
             >
-              {render(w.path, installed.data?.apps)}
+              <WindowActive.Provider value={current?.path === w.key}>
+                <UploadActivity.Provider value={setUploading}>{render(w.path, installed.data?.apps)}</UploadActivity.Provider>
+              </WindowActive.Provider>
             </Window>
           )
         })}

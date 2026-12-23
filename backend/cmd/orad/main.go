@@ -133,7 +133,10 @@ func run(args []string) int {
 	restored, err := system.ApplyPendingRestore(cfg.DataDir)
 	if err != nil {
 		log.Error("Wiederherstellung der Sicherung fehlgeschlagen", "err", err)
-	} else if restored {
+		// Niemals eine halbfertige oder leere Datenbank öffnen.
+		return 1
+	}
+	if restored {
 		log.Info("Sicherung wurde übernommen")
 	}
 
@@ -380,7 +383,14 @@ func run(args []string) int {
 			log.Warn("Spielzeug-Netzwerk nicht angelegt", "err", err)
 		}
 	}
-	backups := &system.Backups{S: sysSvc, DataDir: cfg.DataDir}
+	powerBusy := func(ctx context.Context) string {
+		state := updater.Status().State
+		if state == system.UpdateDownloading || state == system.UpdateInstalling {
+			return "Systemupdate läuft."
+		}
+		return autoUpdate.Busy(ctx)
+	}
+	backups := &system.Backups{S: sysSvc, DataDir: cfg.DataDir, Busy: powerBusy}
 	if !cfg.Dev {
 		backups.Restart = func() { restartSelf(runner, log) }
 	}
@@ -430,13 +440,6 @@ func run(args []string) int {
 		}
 	}()
 
-	powerBusy := func(ctx context.Context) string {
-		state := updater.Status().State
-		if state == system.UpdateDownloading || state == system.UpdateInstalling {
-			return "Systemupdate läuft."
-		}
-		return autoUpdate.Busy(ctx)
-	}
 	sysSvc.BeforePower = func(ctx context.Context) error {
 		if why := powerBusy(ctx); why != "" {
 			return svc.Conflict("power_busy", why+" Warte vor dem Ausschalten oder Neustart, bis der Vorgang abgeschlossen ist.")

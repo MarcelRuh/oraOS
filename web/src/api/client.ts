@@ -15,22 +15,73 @@ export class ApiError extends Error {
 
 const BASE = '/api/v1'
 let csrf = ''
-let onUnauthorized: (() => void) | null = null
+let userId: number | null = null // null = nicht angemeldet
+let session = new AbortController()
+let onSession: ((s: S['Session'] | null) => void) | null = null
 
-export function setCsrf(token: string) {
-  csrf = token
+// setSession übernimmt eine An- oder Abmeldung (null). Späte Antworten aus der
+// vorigen Sitzung wirken danach nicht mehr auf die neue.
+export function setSession(s: S['Session'] | null) {
+  csrf = s?.csrfToken ?? ''
+  userId = s?.user.id ?? null
+  session.abort()
+  session = new AbortController()
 }
 
-export function setUnauthorizedHandler(fn: (() => void) | null) {
-  onUnauthorized = fn
+// sessionEnd bricht ab, sobald sich jemand ab- oder neu anmeldet.
+export function sessionEnd(): AbortSignal {
+  return session.signal
+}
+
+// Meldet eine abgelaufene Sitzung (null) oder die eines anderen Kontos, wenn
+// sich jemand in einem anderen Tab umgemeldet hat.
+export function setSessionHandler(fn: ((s: S['Session'] | null) => void) | null) {
+  onSession = fn
 }
 
 async function ensureCsrf(): Promise<string> {
-  if (!csrf) {
+  if (csrf) return csrf
+  const mine = session
+  let token = ''
+  try {
     const r = await fetch(BASE + '/auth/csrf', { credentials: 'same-origin' })
-    if (r.ok) csrf = ((await r.json()) as S['CSRFToken']).csrfToken
+    if (r.ok) token = ((await r.json()) as S['CSRFToken']).csrfToken
+  } catch {
+    throw new ApiError(0, 'network', NETWORK_MSG)
   }
+  if (mine === session && !csrf) csrf = token
   return csrf
+}
+
+// checkSession gleicht die Oberfläche mit der Sitzung im Cookie ab. true heißt:
+// dasselbe Konto hat ein neues Token, used gilt nicht mehr.
+export async function checkSession(used = csrf): Promise<boolean> {
+  if (userId === null) return false
+  const mine = session
+  let next: S['Session'] | null = null
+  try {
+    const r = await fetch(BASE + '/auth/session', { credentials: 'same-origin' })
+    if (r.ok) next = (await r.json()) as S['Session']
+    else if (r.status !== 401) return false
+  } catch {
+    return false
+  }
+  if (mine !== session) return false
+  if (next?.user.id !== userId) {
+    onSession?.(next)
+    return false
+  }
+  csrf = next.csrfToken
+  return csrf !== used
+}
+
+// renewCsrf entscheidet, ob sich ein abgelehnter Schreibzugriff wiederholen lässt.
+// /auth/csrf liefert nur das Token vor der Anmeldung.
+async function renewCsrf(mine: AbortController, used: string): Promise<boolean> {
+  if (mine !== session) return false
+  if (userId !== null) return checkSession(used)
+  csrf = ''
+  return true
 }
 
 const NETWORK_MSG = 'oraOS ist gerade nicht erreichbar. Bitte kurz warten und erneut versuchen.'
@@ -82,7 +133,9 @@ async function send(method: string, path: string, body?: Body, retry = true, sig
     headers['Content-Type'] = 'application/json'
     payload = JSON.stringify(body)
   }
-  if (method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = await ensureCsrf()
+  const mine = session
+  const token = method === 'GET' || method === 'HEAD' ? '' : await ensureCsrf()
+  if (token) headers['X-CSRF-Token'] = token
   let r: Response
   try {
     r = await fetch(BASE + path, { method, headers, body: payload, credentials: 'same-origin', signal })
@@ -93,12 +146,13 @@ async function send(method: string, path: string, body?: Body, retry = true, sig
   if (r.ok) return r
   const err = await toError(r)
   signal?.throwIfAborted()
-  if (err.code === 'csrf_failed' && retry) {
-    csrf = ''
-    return send(method, path, body, false, signal)
-  }
-  if (r.status === 401 && !SIGN_IN_PATHS.includes(path)) onUnauthorized?.()
+  if (err.code === 'csrf_failed' && retry && (await renewCsrf(mine, token))) return send(method, path, body, false, signal)
+  if (r.status === 401 && !SIGN_IN_PATHS.includes(path)) expired(mine)
   throw err
+}
+
+function expired(mine: AbortController) {
+  if (mine === session && userId !== null) onSession?.(null)
 }
 
 async function json<T>(method: string, path: string, body?: Body, signal?: AbortSignal): Promise<T> {
@@ -122,6 +176,7 @@ export const api = {
 export function upload<T>(path: string, form: FormData | Blob, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<T> {
   const once = async (retry: boolean): Promise<T> => {
     if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
+    const mine = session
     const token = await ensureCsrf()
     if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
     const res = await new Promise<{ status: number; text: string }>((resolve, reject) => {
@@ -142,11 +197,8 @@ export function upload<T>(path: string, form: FormData | Blob, onProgress?: (loa
     })
     if (res.status >= 200 && res.status < 300) return (res.text ? JSON.parse(res.text) : undefined) as T
     const err = errorFrom(res.status, res.text)
-    if (err.code === 'csrf_failed' && retry) {
-      csrf = ''
-      return once(false)
-    }
-    if (res.status === 401) onUnauthorized?.()
+    if (err.code === 'csrf_failed' && retry && (await renewCsrf(mine, token))) return once(false)
+    if (res.status === 401) expired(mine)
     throw err
   }
   return once(true)

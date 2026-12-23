@@ -281,6 +281,9 @@ func (s *Service) upload(d *os.File, name string, src io.Reader) (string, int64,
 	var final string
 	if err == nil {
 		final, err = placeNoReplace(dfd, tmp, name)
+		if err == nil {
+			err = d.Sync()
+		}
 	}
 	if err != nil {
 		_ = unix.Unlinkat(dfd, tmp, 0)

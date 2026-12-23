@@ -2,6 +2,7 @@
 // /vms?tab=vms|lxc|backups einen bestimmten Reiter. Was nicht zu sehen ist, fragt auch nichts ab.
 import { useState } from 'react'
 import { PageHeader, Tabs } from '../components/ui'
+import { WindowActive } from '../lib/windowActive'
 import { usePrefs } from '../lib/prefs'
 import { navigate, usePath, useQuery } from '../lib/router'
 import { LxcBackups } from './lxc/LxcBackups'
@@ -52,12 +53,17 @@ export function VirtualizationPage() {
       <Tabs tabs={tabs} value={tab} onChange={choose} />
       {seen.vms && (
         <div role="tabpanel" aria-label="VMs" hidden={tab !== 'vms'}>
-          <VmsPage shown={tab === 'vms'} />
+          <WindowActive.Provider value={front && tab === 'vms'}>
+            <VmsPage shown={tab === 'vms'} />
+          </WindowActive.Provider>
         </div>
       )}
       {seen.panel && (
         <div role="tabpanel" aria-label={tabs[1].label} hidden={tab !== 'lxc'}>
-          <LxcPanel lxc={lxc} onTerminal={setTerminal} />
+          <WindowActive.Provider value={front && tab === 'lxc'}>
+            <LxcPanel lxc={lxc} onTerminal={setTerminal} />
+            {terminal !== null && <LxcTerminal name={terminal} onClose={() => setTerminal(null)} />}
+          </WindowActive.Provider>
         </div>
       )}
       {tab === 'backups' && (
@@ -69,7 +75,6 @@ export function VirtualizationPage() {
           </section>
         </div>
       )}
-      {terminal !== null && <LxcTerminal name={terminal} onClose={() => setTerminal(null)} />}
     </div>
   )
 }

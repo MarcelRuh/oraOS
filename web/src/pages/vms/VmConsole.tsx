@@ -3,7 +3,8 @@
 // direkt im Body statt in showModal(): noVNC hängt auf Touch-Geräten seinen
 // Zeiger an den Body, und der wäre hinter der obersten Ebene unsichtbar. Der
 // Rest der Oberfläche ist währenddessen inaktiv (inert).
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKey } from 'react'
+import { WindowActive } from '../../lib/windowActive'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKey } from 'react'
 import { createPortal } from 'react-dom'
 import type RFB from '@novnc/novnc'
 import { enc } from '../../api/client'
@@ -39,7 +40,9 @@ export function VmConsole({ vm, onClose }: { vm: Vm; onClose: () => void }) {
   }, [screenLabel])
 
   // Oberfläche dahinter stilllegen, Fokus herein- und am Ende zurückholen
-  useEffect(() => {
+  const visible = useContext(WindowActive)
+  useLayoutEffect(() => {
+    if (!visible) return
     const opener = document.activeElement
     const root = document.getElementById('root')
     if (root) root.inert = true
@@ -52,7 +55,7 @@ export function VmConsole({ vm, onClose }: { vm: Vm; onClose: () => void }) {
       if (root) root.inert = false
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
     }
-  }, [])
+  }, [visible])
 
   useEffect(() => {
     const parent = host.current
@@ -181,7 +184,8 @@ export function VmConsole({ vm, onClose }: { vm: Vm; onClose: () => void }) {
 
   return createPortal(
     <dialog
-      open
+      open={visible}
+      style={visible ? undefined : { display: 'none' }}
       aria-modal="true"
       aria-label={t(`Konsole: ${vm.name}`, `Console: ${vm.name}`)}
       onKeyDown={onKey}

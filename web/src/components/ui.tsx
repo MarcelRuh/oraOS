@@ -1,5 +1,6 @@
 // Gemeinsame Bausteine: Knöpfe, Kacheln, Formularfelder, Dialoge, Hinweise.
 import {
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -12,6 +13,7 @@ import {
 } from 'react'
 import { Icon, type IconName } from './icons'
 import { useT } from '../lib/prefs'
+import { WindowActive } from '../lib/windowActive'
 
 export function cx(...c: (string | false | null | undefined)[]): string {
   return c.filter(Boolean).join(' ')
@@ -288,17 +290,24 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null)
   const t = useT()
   const titleId = useId()
+  // Mit seinem Fenster verschwindet auch der Dialog und kommt samt Eingaben zurück.
+  const shown = useContext(WindowActive) && open
   useLayoutEffect(() => {
     const d = ref.current
-    if (!open || !d) return
+    if (!shown || !d) return
     if (!d.open) {
       d.showModal()
+      // Innere Dialoge gehen vor dem äußeren auf und lägen sonst darunter.
+      d.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((inner) => {
+        inner.close()
+        inner.showModal()
+      })
       // showModal() setzt den Fokus auf das erste Bedienelement (Schließen-Knopf) und
       // überschreibt damit Reacts autoFocus – gewünschtes Feld per data-autofocus nachziehen.
       d.querySelector<HTMLElement>('[data-autofocus]')?.focus()
     }
     return () => d.close()
-  }, [open])
+  }, [shown])
   return (
     <dialog
       ref={ref}
@@ -308,6 +317,13 @@ export function Modal({
         e.preventDefault()
         e.stopPropagation()
         if (!closeDisabled) onClose()
+      }}
+      onClose={(e) => {
+        // Zweimal Escape schließt das Fenster in Chrome ohne onCancel.
+        e.stopPropagation()
+        if (!shown || e.target !== e.currentTarget || e.currentTarget.open) return
+        if (closeDisabled) e.currentTarget.showModal()
+        else onClose()
       }}
       className={cx(
         'm-auto max-h-[92dvh] w-[calc(100%-1.5rem)] animate-window-in overflow-hidden rounded-lg bg-white p-0 text-stone-900 shadow-2xl ring-1 ring-stone-200 dark:bg-card dark:text-stone-100 dark:shadow-[0_0_40px_rgb(131_56_236/0.2)] dark:ring-ora-purple/30',

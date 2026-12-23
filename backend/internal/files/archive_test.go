@@ -144,3 +144,29 @@ func TestAnalysis(t *testing.T) {
 		t.Fatal(a, err)
 	}
 }
+
+func TestEmptyFolderArchiveNeverReportsSuccess(t *testing.T) {
+	e := newEnv(t)
+	j := FolderJobs{Files: e.s}
+	name := "oraos-files-20260101-120000-0123456789abcdef.tar.gz"
+	f, err := os.Create(filepath.Join(e.data, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	if err := tar.NewWriter(gz).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.restore(t.Context(), "/DATA", name, "/tank"); err == nil {
+		t.Fatal("Archiv ohne Quellordner akzeptiert")
+	}
+	if dirs, err := os.ReadDir(e.tank); err != nil || len(dirs) != 1 {
+		t.Fatalf("Reste: %v, %v", dirs, err)
+	}
+}

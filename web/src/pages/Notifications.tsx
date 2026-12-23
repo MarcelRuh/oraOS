@@ -59,7 +59,7 @@ function Channels() {
   }
 
   if (ch.loading) return <Loading />
-  if (ch.error) return <Alert tone="crit">{ch.error}</Alert>
+  if (ch.error && !ch.data) return <Alert tone="crit">{ch.error}</Alert>
   const list = ch.data?.channels ?? []
   return (
     <div className="space-y-4">
@@ -69,6 +69,7 @@ function Channels() {
         </Button>
       </div>
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      <ErrorText error={ch.error} />
       {list.length === 0 ? (
         <Empty icon="bell" title={t('Noch keine Benachrichtigungen eingerichtet', 'No notifications set up yet')}>
           {t('Wichtige Meldungen siehst du immer hier in der Oberfläche. Richte zusätzlich E-Mail, ntfy oder Telegram ein, um auch unterwegs Bescheid zu bekommen.', 'Important messages always appear here. Add email, ntfy or Telegram to be informed on the go.')}
@@ -224,7 +225,7 @@ function Log() {
   const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=100')
   useEvents(['notification'], () => void log.reload())
   if (log.loading) return <Loading />
-  if (log.error) return <Alert tone="crit">{log.error}</Alert>
+  if (log.error && !log.data) return <Alert tone="crit">{log.error}</Alert>
   const list = log.data?.notifications ?? []
   if (list.length === 0) return <Empty icon="check" title={t('Keine Meldungen', 'No messages')}>{t('Alles ruhig.', 'All quiet.')}</Empty>
   return (

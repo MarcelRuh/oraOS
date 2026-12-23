@@ -463,10 +463,12 @@ export interface paths {
         /**
          * Ereignisse live (WebSocket)
          * @description WebSocket-Verbindung (nur angemeldet, Origin muss passen). Der Server
-         *     schickt JSON-Nachrichten {"type": "...", "data": {...}}:
-         *     job (Job), stats (SystemStats, alle 2 s), pool.changed, disks.changed,
-         *     apps.changed, apps.updates (Update-Prüfung der Apps), shares.changed,
-         *     notification (Notification).
+         *     schickt JSON-Nachrichten {"type": "...", "data": {...}}.
+         *     Alle angemeldeten Konten erhalten stats (SystemStats, alle 2 s)
+         *     und shares.changed. Alle weiteren Ereignisse sind Administratoren
+         *     vorbehalten, darunter job, pool.changed, disks.changed, apps.changed,
+         *     apps.updates, notification, backups, network, webports, update und
+         *     updateSchedule.
          */
         get: operations["openEvents"];
         put?: never;

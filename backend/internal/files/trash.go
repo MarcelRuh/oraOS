@@ -90,7 +90,10 @@ func (s *Service) trashBases(ctx context.Context) ([]trashBase, error) {
 	if s.Datasets == nil {
 		return out, nil
 	}
-	ds, _ := s.Datasets(ctx)
+	ds, err := s.Datasets(ctx)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
 	for _, d := range ds {
 		if !path.IsAbs(d.Mountpoint) {
@@ -190,6 +193,11 @@ func newTrashID() (string, error) {
 // anderen Dateisystem als der Papierkorb, kommt „no_trash“ – dann bleibt nur
 // endgültiges Löschen.
 func (s *Service) MoveToTrash(ctx context.Context, a plans.Actor, p string) error {
+	s.trashMu.Lock()
+	defer s.trashMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	t, err := s.open(ctx, p, "löschen")
 	if err != nil {
 		return err
@@ -246,7 +254,16 @@ func (s *Service) moveToTrash(t *target, b trashBase, p string) error {
 		kind = KindOther
 	}
 	info, _ := json.Marshal(trashInfo{Path: p, Name: t.name, Kind: kind, DeletedAt: time.Now().UTC().Format(time.RFC3339)})
+	// Erst die Angaben zum Wiederherstellen sichern, dann die Datei bewegen.
 	if err := writeAt(tfd, id+".json", info); err != nil {
+		cleanup()
+		return mapErr(err)
+	}
+	if err := trash.Sync(); err != nil {
+		cleanup()
+		return mapErr(err)
+	}
+	if err := base.Sync(); err != nil {
 		cleanup()
 		return mapErr(err)
 	}
@@ -263,7 +280,7 @@ func (s *Service) moveToTrash(t *target, b trashBase, p string) error {
 		}
 		return mapErr(err)
 	}
-	return nil
+	return mapErr(errors.Join(idDir.Sync(), t.dir.Sync()))
 }
 
 func writeAt(dfd int, name string, data []byte) error {
@@ -276,17 +293,20 @@ func writeAt(dfd int, name string, data []byte) error {
 		f.Close()
 		return err
 	}
-	return f.Close()
+	return errors.Join(f.Sync(), f.Close())
 }
 
 func readInfo(tfd int, id string) (trashInfo, error) {
 	var info trashInfo
-	fd, err := unix.Openat(tfd, id+".json", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(tfd, id+".json", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return info, err
 	}
 	f := os.NewFile(uintptr(fd), id+".json")
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() > 64<<10 {
+		return info, errors.New("ungültige Angaben im Papierkorb")
+	}
 	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
 	if err != nil {
 		return info, err
@@ -325,6 +345,11 @@ func (s *Service) Trash(ctx context.Context) (TrashListing, error) {
 			}
 			it := TrashItem{Base: b.path(), ID: n, Name: info.Name, Path: info.Path, Kind: info.Kind, DeletedAt: info.DeletedAt}
 			if f, fd, err := openSub(tfd, n); err == nil {
+				var st unix.Stat_t
+				if unix.Fstatat(fd, info.Name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+					f.Close()
+					continue
+				}
 				it.Size = treeSize(ctx, fd, info.Name, devOf(trash), &budget)
 				f.Close()
 			} else {
@@ -380,6 +405,11 @@ func treeSize(ctx context.Context, dfd int, name string, dev uint64, budget *int
 // Gibt es den alten Ordner nicht mehr, kommt er in den Ordner mit dem
 // Papierkorb. Ist der Name belegt, wird „name (2)“ usw. gewählt.
 func (s *Service) Restore(ctx context.Context, a plans.Actor, basePath, id string) (string, error) {
+	s.trashMu.Lock()
+	defer s.trashMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !trashID.MatchString(id) {
 		return "", trashNotFound()
 	}
@@ -428,6 +458,9 @@ func (s *Service) Restore(ctx context.Context, a plans.Actor, basePath, id strin
 		return "", offlineErr()
 	}
 	name, err := moveNoReplace(idfd, info.Name, int(destDir.Fd()), info.Name)
+	if err == nil {
+		err = errors.Join(destDir.Sync(), idDir.Sync())
+	}
 	newPath := path.Join(destPath, name)
 	s.audit(ctx, a, "files.restore", err, map[string]any{"path": newPath, "from": info.Path})
 	if err != nil {
@@ -441,8 +474,52 @@ func (s *Service) Restore(ctx context.Context, a plans.Actor, basePath, id strin
 	return newPath, nil
 }
 
+// Nur das angezeigte Objekt darf gelöscht werden. Insbesondere keine
+// fremden Dateien, die nach einem Abbruch ohne gültige Angaben zurückblieben.
+func deleteTrashItem(trash *os.File, id string) (string, error) {
+	tfd := int(trash.Fd())
+	info, infoErr := readInfo(tfd, id)
+	dir, fd, err := openSub(tfd, id)
+	if err != nil {
+		return info.Path, err
+	}
+	defer dir.Close()
+	if devOf(dir) != devOf(trash) {
+		return info.Path, errMount
+	}
+	names, err := dir.Readdirnames(2)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return info.Path, err
+	}
+	// Nach einem Abbruch kann nur die Hülle übrig sein. rmdir entfernt
+	// ausschließlich leere Ordner, unbekannte Metadaten bleiben erhalten.
+	if len(names) != 0 && infoErr != nil {
+		return "", svc.Conflict("trash_incomplete", "Ein Eintrag im Papierkorb ist unvollständig und wurde zur Sicherheit behalten.")
+	}
+	if len(names) > 0 {
+		if len(names) != 1 || names[0] != info.Name {
+			return info.Path, svc.Conflict("trash_incomplete", "Der Inhalt eines Eintrags im Papierkorb stimmt nicht mit der Anzeige überein. Er wurde behalten.")
+		}
+		if err := removeTree(fd, info.Name, devOf(trash)); err != nil {
+			return info.Path, err
+		}
+	}
+	if err := unix.Unlinkat(tfd, id, unix.AT_REMOVEDIR); err != nil {
+		return info.Path, err
+	}
+	if infoErr != nil {
+		return "", nil
+	}
+	return info.Path, unix.Unlinkat(tfd, id+".json", 0)
+}
+
 // DeleteTrash löscht einen Eintrag aus dem Papierkorb endgültig.
 func (s *Service) DeleteTrash(ctx context.Context, a plans.Actor, basePath, id string) error {
+	s.trashMu.Lock()
+	defer s.trashMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !trashID.MatchString(id) {
 		return trashNotFound()
 	}
@@ -460,16 +537,11 @@ func (s *Service) DeleteTrash(ctx context.Context, a plans.Actor, basePath, id s
 	}
 	defer base.Close()
 	defer trash.Close()
-	tfd := int(trash.Fd())
-	info, _ := readInfo(tfd, id)
-	err = removeTree(tfd, id, devOf(trash))
+	original, err := deleteTrashItem(trash, id)
 	if errors.Is(err, unix.ENOENT) {
 		return trashNotFound()
 	}
-	if err == nil {
-		_ = unix.Unlinkat(tfd, id+".json", 0)
-	}
-	s.audit(ctx, a, "files.trash_delete", err, map[string]any{"path": info.Path})
+	s.audit(ctx, a, "files.trash_delete", err, map[string]any{"path": original})
 	if errors.Is(err, errMount) {
 		return protectedErr("Darin liegt ein eigener Speicherbereich (Dataset).")
 	}
@@ -478,6 +550,11 @@ func (s *Service) DeleteTrash(ctx context.Context, a plans.Actor, basePath, id s
 
 // EmptyTrash leert alle Papierkörbe endgültig.
 func (s *Service) EmptyTrash(ctx context.Context, a plans.Actor) error {
+	s.trashMu.Lock()
+	defer s.trashMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	bases, err := s.trashBases(ctx)
 	if err != nil {
 		return err
@@ -487,29 +564,25 @@ func (s *Service) EmptyTrash(ctx context.Context, a plans.Actor) error {
 	for _, b := range bases {
 		base, trash, err := openTrash(b, false)
 		if err != nil {
+			var se *svc.Error
+			if !(errors.As(err, &se) && se.Status == 404) && first == nil {
+				first = err
+			}
 			continue
 		}
-		tfd, dev := int(trash.Fd()), devOf(trash)
-		names, _ := trash.Readdirnames(-1)
-		// Angaben (<id>.json) zuletzt und nur, wenn der Eintrag weg ist: Sonst
-		// verschwände, was sich nicht löschen lässt, aus dem Papierkorb.
-		sort.SliceStable(names, func(i, j int) bool {
-			return !strings.HasSuffix(names[i], ".json") && strings.HasSuffix(names[j], ".json")
-		})
-		kept := map[string]bool{}
-		for _, n := range names {
-			if id, ok := strings.CutSuffix(n, ".json"); ok && kept[id] {
+		names, err := trash.Readdirnames(-1)
+		if err != nil && first == nil {
+			first = err
+		}
+		for _, id := range names {
+			if !trashID.MatchString(id) {
 				continue
 			}
-			if err := removeTree(tfd, n, dev); err != nil && !errors.Is(err, unix.ENOENT) {
-				if first == nil {
-					first = err
-				}
-				kept[n] = true
-				continue
-			}
-			if trashID.MatchString(n) {
+			_, err := deleteTrashItem(trash, id)
+			if err == nil {
 				count++
+			} else if !errors.Is(err, unix.ENOENT) && first == nil {
+				first = err
 			}
 		}
 		trash.Close()

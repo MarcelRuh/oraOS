@@ -3,7 +3,7 @@
 //   "sys:<pfad>"  – eingebautes Programm (z. B. "sys:/files")
 //   "app:<id>"    – installierte App
 // Solange nichts gespeichert ist (custom=false), gilt die Standardauswahl.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { appIconUrl } from './appIcon'
 import { appsFor, type SystemApp } from './apps'
@@ -34,6 +34,8 @@ export function useDock(installed: S['App'][] | undefined) {
   const saved = useApi<S['HomeDock']>('/home/dock')
   const [local, setLocal] = useState<S['HomeDock'] | null>(null)
   const [err, setErr] = useState('')
+  // Änderungen gehen nacheinander raus, sonst kann die ältere zuletzt ankommen.
+  const queue = useRef<{ chain: Promise<unknown>; last: number }>({ chain: Promise.resolve(), last: 0 })
   const ownIcons = useHomeIcons()
 
   const sys = appsFor(isAdmin)
@@ -67,17 +69,23 @@ export function useDock(installed: S['App'][] | undefined) {
   // Beim Speichern Verwaistes (deinstallierte Apps) nur entfernen, wenn die Liste geladen ist.
   const tidy = (list: string[]) => list.filter((k, i) => list.indexOf(k) === i && (all.has(k) || (k.startsWith('app:') && isAdmin && !installed)))
 
+  const send = (next: S['HomeDock'], write: () => Promise<unknown>) => {
+    const mine = ++queue.current.last
+    setLocal(next)
+    queue.current.chain = queue.current.chain
+      .then(write)
+      .then(() => saved.reload())
+      .catch((e: unknown) => {
+        // Folgt noch eine Änderung, gilt deren Stand.
+        if (mine === queue.current.last) setLocal(null)
+        setErr(errorText(e))
+      })
+  }
+
   const save = (next: string[]) => {
     const body = { keys: tidy(next) }
     setErr('')
-    setLocal({ custom: true, keys: body.keys })
-    api
-      .put<S['HomeDock']>('/home/dock', body)
-      .then(() => saved.reload())
-      .catch((e: unknown) => {
-        setLocal(null)
-        setErr(errorText(e))
-      })
+    send({ custom: true, keys: body.keys }, () => api.put<S['HomeDock']>('/home/dock', body))
   }
 
   const isPinned = (key: string) => keys.includes(key)
@@ -99,14 +107,7 @@ export function useDock(installed: S['App'][] | undefined) {
   }
   const reset = () => {
     setErr('')
-    setLocal({ custom: false, keys: [] })
-    api
-      .del('/home/dock')
-      .then(() => saved.reload())
-      .catch((e: unknown) => {
-        setLocal(null)
-        setErr(errorText(e))
-      })
+    send({ custom: false, keys: [] }, () => api.del('/home/dock'))
   }
 
   return {

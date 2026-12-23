@@ -52,7 +52,7 @@ function Device() {
   const { t, lang } = usePrefs()
   const info = useApi<S['SystemInfo']>('/system/info')
   if (info.loading) return <Loading />
-  if (info.error || !info.data) return <Alert tone="crit">{info.error}</Alert>
+  if (!info.data) return <Alert tone="crit">{info.error}</Alert>
   const i = info.data
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -520,7 +520,7 @@ function Audit() {
   }
 
   if (first.loading) return <Loading />
-  if (first.error) return <Alert tone="crit">{first.error}</Alert>
+  if (first.error && !first.data) return <Alert tone="crit">{first.error}</Alert>
   const entries = [...(first.data?.entries ?? []), ...pages.flat()]
   return (
     <div className="space-y-4">

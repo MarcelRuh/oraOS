@@ -1,13 +1,13 @@
 // Einstieg: Ersteinrichtung → Anmeldung → Desktop-Oberfläche mit Fenstern.
 import { Component, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { api, setCsrf, setUnauthorizedHandler, type S } from './api/client'
-import { startEvents, stopEvents } from './lib/events'
+import { api, ApiError, checkSession, errorText, sessionEnd, setSession, setSessionHandler, type S } from './api/client'
+import { startEvents, stopEvents, useEvents } from './lib/events'
 import { usePrefs } from './lib/prefs'
 import { navigate, Link } from './lib/router'
 import { SessionContext, type SessionCtx } from './lib/session'
 import { Shell } from './components/Shell'
 import { BootScreen, MessageScreen } from './components/Screen'
-import { Button, Empty, Loading } from './components/ui'
+import { Alert, Button, Empty, Loading, Modal } from './components/ui'
 import { LoginPage, SetupPage } from './pages/Auth'
 
 // Große Fenster erst beim Öffnen laden. Der Schreibtisch bleibt währenddessen bedienbar.
@@ -36,16 +36,30 @@ export function App() {
   const { t } = usePrefs()
   const [boot, setBoot] = useState<Boot>({ kind: 'loading' })
   const [welcome, setWelcome] = useState<S['SystemInfo'] | null>(null)
+  const [logoutError, setLogoutError] = useState('')
+  const [loggingOut, setLoggingOut] = useState(false)
+
+  const leave = useCallback(() => {
+    stopEvents()
+    setSession(null)
+    setWelcome(null)
+    setLogoutError('')
+    setBoot({ kind: 'login' })
+  }, [])
 
   const enter = useCallback((s: S['Session']) => {
-    setCsrf(s.csrfToken)
+    stopEvents() // die alte Verbindung gehört noch zur vorigen Sitzung
+    setSession(s)
     startEvents()
+    setWelcome(null)
+    setLogoutError('')
     setBoot({ kind: 'ready', session: s })
     if (s.user.role === 'admin') {
+      const signal = sessionEnd()
       api
-        .get<S['SystemInfo']>('/system/info')
-        .then((i) => setWelcome(i.wizardDone ? null : i))
-        .catch(() => setWelcome(null))
+        .get<S['SystemInfo']>('/system/info', signal)
+        .then((i) => !signal.aborted && setWelcome(i.wizardDone ? null : i))
+        .catch(() => undefined)
     }
   }, [])
 
@@ -57,13 +71,9 @@ export function App() {
         setBoot({ kind: 'setup' })
         return
       }
-      try {
-        enter(await api.get<S['Session']>('/auth/session'))
-      } catch {
-        setBoot({ kind: 'login' })
-      }
-    } catch {
-      setBoot({ kind: 'offline' })
+      enter(await api.get<S['Session']>('/auth/session'))
+    } catch (e) {
+      setBoot({ kind: e instanceof ApiError && e.status === 401 ? 'login' : 'offline' })
     }
   }, [enter])
 
@@ -74,26 +84,30 @@ export function App() {
   }, [load])
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      stopEvents()
-      setCsrf('')
-      setBoot({ kind: 'login' })
-    })
-    return () => setUnauthorizedHandler(null)
-  }, [])
+    setSessionHandler((s) => (s ? enter(s) : leave()))
+    return () => setSessionHandler(null)
+  }, [enter, leave])
+
+  // Der Server trennt die Verbindung, wenn sich ein anderer Tab abmeldet.
+  useEvents(['ws.reconnected'], () => void checkSession())
 
   const logout = useCallback(async () => {
+    const signal = sessionEnd()
+    setLoggingOut(true)
     try {
       await api.post('/auth/logout')
-    } catch {
-      // trotzdem lokal abmelden
+    } catch (e) {
+      // Das Cookie gilt noch: Nur so zu tun, als wäre man abgemeldet, wäre gefährlich.
+      if (!(e instanceof ApiError && e.status === 401)) {
+        if (!signal.aborted) setLogoutError(errorText(e))
+        return
+      }
+    } finally {
+      setLoggingOut(false)
     }
-    stopEvents()
-    setCsrf('')
-    setWelcome(null)
-    setBoot({ kind: 'login' })
+    if (!signal.aborted) leave()
     navigate('/', true)
-  }, [])
+  }, [leave])
 
   const session = boot.kind === 'ready' ? boot.session : null
   const ctx = useMemo<SessionCtx | null>(() => (session ? { user: session.user, isAdmin: session.user.role === 'admin', logout } : null), [session, logout])
@@ -122,8 +136,24 @@ export function App() {
       {welcome ? (
         <PageBoundary fullscreen><WelcomePage info={welcome} onDone={() => setWelcome(null)} /></PageBoundary>
       ) : (
-        <Shell render={(p, apps) => <PageBoundary key={p}>{pageFor(p, ctx.isAdmin, apps)}</PageBoundary>} />
+        <Shell key={ctx.user.id} render={(p, apps) => <PageBoundary key={p}>{pageFor(p, ctx.isAdmin, apps)}</PageBoundary>} />
       )}
+      <Modal
+        open={!!logoutError}
+        onClose={() => setLogoutError('')}
+        closeDisabled={loggingOut}
+        title={t('Du bist noch angemeldet', 'You are still signed in')}
+        footer={
+          <>
+            <Button disabled={loggingOut} onClick={() => setLogoutError('')}>{t('Schließen', 'Close')}</Button>
+            <Button variant="primary" icon="logout" busy={loggingOut} onClick={() => void logout()}>
+              {t('Erneut abmelden', 'Sign out again')}
+            </Button>
+          </>
+        }
+      >
+        <Alert tone="crit">{logoutError}</Alert>
+      </Modal>
     </SessionContext.Provider>
   )
 }

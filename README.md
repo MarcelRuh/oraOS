@@ -431,6 +431,10 @@ make install-script REPO=konto/oraos   # dist/install.sh für ein Release
 make iso VERSION=0.1.0                 # Installations-ISO (sudo, live-build, ~8 GB frei)
 ```
 
+Die [Checkliste für den produktiven Einsatz](docs/produktionspruefung.md)
+ergänzt die automatischen Tests um Update, Wiederherstellung und Prüfungen
+an der Zielhardware.
+
 ### Release veröffentlichen
 
 Schreibe in `docs/releases/vX.Y.Z.md` zuerst nur die Änderungen dieser Version.

@@ -44,10 +44,11 @@ export function AppRemoveModal({ app, onClose, onJob, onDone }: { app: S['App'];
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy || plan.busy}
       title={t(`${app.name} entfernen?`, `Remove ${app.name}?`)}
       footer={
         <>
-          <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button disabled={busy || plan.busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
           <Button variant="danger" busy={busy || plan.busy} onClick={() => void run()}>
             {deleteData ? t('Weiter', 'Next') : t('Entfernen', 'Remove')}
           </Button>

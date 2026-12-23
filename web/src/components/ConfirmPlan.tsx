@@ -152,7 +152,11 @@ export function usePlan() {
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const starting = useRef(false)
   const start = async (heading: string, body: object): Promise<boolean> => {
+    // Eine zweite Vorschau würde die erste unter der eingetippten Bestätigung austauschen.
+    if (starting.current) return false
+    starting.current = true
     setBusy(true)
     setError('')
     try {
@@ -164,6 +168,7 @@ export function usePlan() {
       setError(errorText(e))
       return false
     } finally {
+      starting.current = false
       setBusy(false)
     }
   }

@@ -1,6 +1,6 @@
 // Verfolgt einen Hintergrund-Auftrag (Live über WebSocket, sonst Abfrage).
 import { useEffect, useState } from 'react'
-import { api, enc, type S } from '../api/client'
+import { api, ApiError, enc, type S } from '../api/client'
 import { onEvent, useEvents } from '../lib/events'
 import { useInterval } from '../lib/useApi'
 import { useT } from '../lib/prefs'
@@ -23,8 +23,9 @@ export function useJob(jobId: string | undefined, initial?: JobLite) {
       try {
         const update = await api.get<S['Job']>('/jobs/' + enc(jobId), controller.signal)
         if (!controller.signal.aborted) setJob(update)
-      } catch {
-        // Nächster Versuch beim nächsten Takt.
+      } catch (e) {
+        // Fehlt der Auftrag, endet das Warten. Sonst nächster Versuch beim nächsten Takt.
+        if (e instanceof ApiError && e.status === 404) setJob({ id: jobId, state: 'failed', progress: 0, message: '', error: e.message })
       } finally {
         request = undefined
       }

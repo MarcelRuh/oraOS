@@ -247,10 +247,11 @@ function WebPortsForm({ view, onSaved }: { view: Ports; onSaved: () => void }) {
       <Modal
         open={ask}
         onClose={() => setAsk(false)}
+        closeDisabled={busy}
         title={t('Ports jetzt ändern?', 'Change ports now?')}
         footer={
           <>
-            <Button onClick={() => setAsk(false)}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={() => setAsk(false)}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" busy={busy} onClick={() => void save()}>
               {t('Ändern', 'Change')}
             </Button>
@@ -494,10 +495,11 @@ function NetForm({ iface, window: win, gateway: curGw, dns: curDns, onApplied }:
       <Modal
         open={ask}
         onClose={() => setAsk(false)}
+        closeDisabled={busy}
         title={t('Netzwerk jetzt ändern?', 'Change network now?')}
         footer={
           <>
-            <Button onClick={() => setAsk(false)}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={() => setAsk(false)}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" busy={busy} onClick={() => void apply()}>
               {t('Ändern', 'Change')}
             </Button>

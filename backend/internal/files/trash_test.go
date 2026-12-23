@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -369,5 +370,148 @@ func TestEmptyTrashKeepsUndeletable(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(filepath.Join(e.data, TrashDir)); len(left) != 0 {
 		t.Fatalf("Reste im Papierkorb: %v", left)
+	}
+}
+
+func TestEmptyTrashPreservesUnlistedFiles(t *testing.T) {
+	for _, broken := range []string{"Metadaten fehlen", "Metadaten beschädigt", "zusätzliche Datei"} {
+		t.Run(broken, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := t.Context()
+			for _, name := range []string{"behalten", "normal"} {
+				write(t, filepath.Join(e.data, name), name)
+				if err := e.s.MoveToTrash(ctx, actor, "/DATA/"+name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tr, err := e.s.Trash(ctx)
+			if err != nil || len(tr.Items) != 2 {
+				t.Fatalf("Papierkorb: %+v, %v", tr, err)
+			}
+			var id string
+			for _, obj := range tr.Items {
+				if obj.Name == "behalten" {
+					id = obj.ID
+				}
+			}
+			if id == "" {
+				t.Fatal("Eintrag fehlt")
+			}
+			trash := filepath.Join(e.data, TrashDir)
+			root := filepath.Join(trash, id)
+			write(t, filepath.Join(trash, "unbekannt"), "privat")
+			switch broken {
+			case "Metadaten fehlen":
+				if err := os.Remove(root + ".json"); err != nil {
+					t.Fatal(err)
+				}
+			case "Metadaten beschädigt":
+				write(t, root+".json", "{")
+			case "zusätzliche Datei":
+				write(t, filepath.Join(root, "unbekannt"), "privat")
+			}
+			if err := e.s.DeleteTrash(ctx, actor, "/DATA", id); code(err) != "trash_incomplete" {
+				t.Fatalf("Einzellöschung: %v", err)
+			}
+			if err := e.s.EmptyTrash(ctx, actor); code(err) != "trash_incomplete" {
+				t.Fatalf("Leeren: %v", err)
+			}
+			for _, path := range []string{filepath.Join(root, "behalten"), filepath.Join(trash, "unbekannt")} {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, obj := range tr.Items {
+				if obj.Name == "normal" {
+					if _, err := os.Stat(filepath.Join(trash, obj.ID)); !os.IsNotExist(err) {
+						t.Fatal("intakter Eintrag blieb zurück")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestTrashMissingPayloadIsNotListed(t *testing.T) {
+	e := newEnv(t)
+	id := "20260101T120000-01234567"
+	dir := filepath.Join(e.data, TrashDir, id)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir+".json", `{"name":"fehlt","path":"/DATA/fehlt"}`)
+	tr, err := e.s.Trash(t.Context())
+	if err != nil || len(tr.Items) != 0 {
+		t.Fatalf("verwaister Eintrag: %+v, %v", tr, err)
+	}
+	for _, meta := range []string{"gültig", "fehlt", "defekt"} {
+		if meta != "gültig" {
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if meta == "defekt" {
+			write(t, dir+".json", "unlesbar")
+		}
+		if err := e.s.EmptyTrash(t.Context(), actor); err != nil {
+			t.Fatalf("%s: %v", meta, err)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("Leerer Ordner blieb zurück: %v", err)
+		}
+		if meta != "defekt" {
+			if _, err := os.Stat(dir + ".json"); !os.IsNotExist(err) {
+				t.Fatalf("Verwaiste Metadaten: %v", err)
+			}
+		}
+	}
+}
+
+func TestTrashRestoreWhileDeleting(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("empty=%t", empty), func(t *testing.T) {
+			e := newEnv(t)
+			ctx := t.Context()
+			dir := filepath.Join(e.data, "wichtig")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for i := range 96 {
+				write(t, filepath.Join(dir, fmt.Sprint(i)), "Datei")
+			}
+			if err := e.s.MoveToTrash(ctx, actor, "/DATA/wichtig"); err != nil {
+				t.Fatal(err)
+			}
+			tr, err := e.s.Trash(ctx)
+			if err != nil || len(tr.Items) != 1 {
+				t.Fatalf("Papierkorb: %+v %v", tr, err)
+			}
+			id := tr.Items[0].ID
+			start := make(chan struct{})
+			deleted := make(chan error, 1)
+			go func() {
+				<-start
+				if empty {
+					deleted <- e.s.EmptyTrash(ctx, actor)
+				} else {
+					deleted <- e.s.DeleteTrash(ctx, actor, "/DATA", id)
+				}
+			}()
+			close(start)
+			_, restoreErr := e.s.Restore(ctx, actor, "/DATA", id)
+			deleteErr := <-deleted
+			if restoreErr == nil {
+				if !empty && deleteErr == nil {
+					t.Fatal("Doppelerfolg")
+				}
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 96 {
+					t.Fatalf("Wiederhergestellter Inhalt unvollständig: %d %v", len(entries), err)
+				}
+			} else if deleteErr != nil {
+				t.Fatalf("Weder gelöscht noch wiederhergestellt: %v %v", deleteErr, restoreErr)
+			} else if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("Ordner trotz endgültiger Löschung: %v", err)
+			}
+		})
 	}
 }

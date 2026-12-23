@@ -162,6 +162,27 @@ func loadMigrations() ([]migration, error) {
 	return out, nil
 }
 
+// CheckBackupSchema prüft die Kopie vor dem Austausch der laufenden Datenbank.
+func CheckBackupSchema(ctx context.Context, db *sql.DB) error {
+	ms, err := loadMigrations()
+	if err != nil {
+		return err
+	}
+	_, err = checkedVersion(ctx, db, len(ms))
+	return err
+}
+
+func checkedVersion(ctx context.Context, db *sql.DB, latest int) (int, error) {
+	var cur int
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&cur); err != nil {
+		return 0, fmt.Errorf("store: Schemaversion lesen: %w", err)
+	}
+	if cur < 0 || cur > latest {
+		return 0, fmt.Errorf("store: Datenbank hat Schemaversion %d, dieses orad kennt nur %d – älteres orad auf neuerer Datenbank?", cur, latest)
+	}
+	return cur, nil
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	ms, err := loadMigrations()
 	if err != nil {
@@ -174,12 +195,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	) STRICT`); err != nil {
 		return fmt.Errorf("store: schema_migrations: %w", err)
 	}
-	var cur int
-	if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&cur); err != nil {
-		return fmt.Errorf("store: Schemaversion lesen: %w", err)
-	}
-	if cur > len(ms) {
-		return fmt.Errorf("store: Datenbank hat Schemaversion %d, dieses orad kennt nur %d – älteres orad auf neuerer Datenbank?", cur, len(ms))
+	cur, err := checkedVersion(ctx, s.db, len(ms))
+	if err != nil {
+		return err
 	}
 	for _, m := range ms[cur:] {
 		err := s.tx(ctx, func(tx *sql.Tx) error {

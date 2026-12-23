@@ -180,6 +180,7 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
       open
       wide
       onClose={onClose}
+      closeDisabled={busy}
       title={t('Eigene App installieren', 'Install custom app')}
       footer={
         jobId ? (
@@ -195,7 +196,7 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
         ) : (
           <>
             <RowsHint show={mode === 'form' && Object.keys(rowErr).length > 0} t={t} />
-            <Button onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+            <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" icon="download" busy={busy} disabled={!ok} onClick={() => void run()}>
               {t('Installieren', 'Install')}
             </Button>

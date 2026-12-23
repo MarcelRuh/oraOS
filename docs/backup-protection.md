@@ -1,8 +1,8 @@
 # Schutz der Sicherungen
 
-Stand 0.60. Betrifft die Sicherungen von Ordnern, Apps und VMs (von Hand, nach Zeitplan
-und vor Updates) sowie die Sicherungsdatei von oraOS. Bedienung in der
-Web-Oberfläche: **Sicherung → Schutz**.
+Unter **Sicherung → Schutz** verwaltest du den Schutz für Ordner-, App- und
+VM-Sicherungen. Die Sicherungsdatei der oraOS-Einstellungen hat ein eigenes
+Passwort. Bewahre es getrennt vom Server auf.
 
 ## Verschlüsselung
 
@@ -47,6 +47,43 @@ erhalten, und die Schlüsseldatei enthält immer alle.
   zählen beim Aufräumen nicht mit und verdrängen keine heile Sicherung.
 - Die Sicherungsdatei von oraOS lässt sich mit „Nur prüfen“ testen, ohne etwas
   zu ändern.
+
+## Systemeinstellungen wiederherstellen
+
+1. Sichere aktuelle Einstellungen separat. Für Freigaben, App-Daten,
+   virtuelle Festplatten und LXC brauchst du eigene Datensicherungen.
+2. Prüfe den Export unter **Sicherung → Einstellungen** mit **Nur prüfen**.
+   Vergewissere dich, dass du das Passwort eines aktiven Administrators
+   aus diesem Sicherungsstand kennst. Beende laufende Übertragungen und
+   warte auf den Abschluss von Updates und Sicherungen.
+3. Spiele die Datei ein. Erst beim Neustart des Diensts übernimmt oraOS die
+   vorbereiteten Dateien. Bis dahin nimmt es keinen zweiten Auftrag an.
+4. Melde dich anschließend erneut an. Kontrolliere Freigaben und App-Pfade.
+   Richte bei Bedarf die Passkeys neu ein und prüfe die Energieeinstellungen.
+
+### Wenn die Übernahme abbricht
+
+oraOS hält die vorbereiteten Dateien im Unterordner `restore/` des
+Datenverzeichnisses (standardmäßig `/var/lib/oraos`). Vor dem ersten
+Austausch legt es die betroffenen Originale unter `before-restore-…/` ab.
+Diese Dateien enthalten auch vertrauliche Daten. Halte sie nur für root
+zugänglich. Der Ordner liegt auf demselben Datenträger und schützt daher
+nicht vor dessen Ausfall.
+
+Bei einem Abbruch versucht der Dienst die Übernahme beim nächsten Start
+erneut. Kann er die Dateien nicht vollständig übernehmen, bleibt die
+Oberfläche bis zur Behebung des Fehlers unerreichbar.
+
+- Lies an der Konsole mit `sudo journalctl -u orad -b` den Grund für den
+  Abbruch. Prüfe freien Speicherplatz, Einhängepunkte und Dateisystemfehler.
+- Stoppe vor manuellen Eingriffen den Dienst mit `sudo systemctl stop orad`.
+  Sichere das vollständige Datenverzeichnis einschließlich beider Ordner
+  auf einem geschützten Datenträger. Belasse die vorbereiteten Dateien
+  und die vorherige Datenbank samt Begleitdateien zusammen.
+- Behebe die Ursache und starte mit `sudo systemctl start orad` erneut.
+  Bei einer beschädigten Quelle oder fehlenden Originalen ist eine
+  kontrollierte Wiederherstellung aus einer geprüften Kopie erforderlich.
+  Lösche in diesem Fall keinen der beiden Ordner.
 
 ## Grenzen
 

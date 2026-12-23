@@ -165,7 +165,11 @@ func TestWebSocket(t *testing.T) {
 	if err := wsjson.Read(ctx, c, &m); err != nil || m.Type != "job" || m.Data["id"] != "j1" {
 		t.Fatalf("Ereignis: %v %+v", err, m)
 	}
-	_ = c.Close(websocket.StatusNormalClosure, "")
+	e.call("POST", "/api/v1/auth/logout", nil, http.StatusNoContent, nil)
+	e.hub.Publish("backups", map[string]string{"app": "music"})
+	if err := wsjson.Read(ctx, c, &m); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("Verwaltungsmeldung nach Abmeldung oder falscher Abschluss: %v %+v", err, m)
+	}
 }
 
 func TestWebFallback(t *testing.T) {

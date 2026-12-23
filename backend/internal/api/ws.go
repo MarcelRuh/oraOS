@@ -46,6 +46,16 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	sessionValid := func() bool {
+		if cookie != nil {
+			current, err := s.Auth.Authenticate(ctx, cookie.Value)
+			if err == nil && current.ID == sess.ID && current.User.IsAdmin() == sess.User.IsAdmin() {
+				return true
+			}
+		}
+		_ = c.Close(websocket.StatusPolicyViolation, "Sitzung abgelaufen")
+		return false
+	}
 	check := time.NewTicker(30 * time.Second)
 	defer check.Stop()
 	for {
@@ -53,16 +63,16 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case m := <-msgs:
+			// Nach Abmeldung oder Rechteentzug dürfen bis zum nächsten Ping
+			// keine weiteren Verwaltungsmeldungen verschickt werden.
+			if m.AdminOnly() && !sessionValid() {
+				return
+			}
 			if err := writeWS(ctx, c, m); err != nil {
 				return
 			}
 		case <-check.C:
-			if cookie == nil {
-				_ = c.Close(websocket.StatusPolicyViolation, "Sitzung abgelaufen")
-				return
-			}
-			if _, err := s.Auth.Authenticate(ctx, cookie.Value); err != nil {
-				_ = c.Close(websocket.StatusPolicyViolation, "Sitzung abgelaufen")
+			if !sessionValid() {
 				return
 			}
 			pctx, pcancel := context.WithTimeout(ctx, 10*time.Second)

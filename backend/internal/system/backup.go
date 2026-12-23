@@ -77,6 +77,7 @@ type Manifest struct {
 type Backups struct {
 	S       *Service
 	DataDir string
+	Busy    func(context.Context) string
 	// Restart startet orad nach einer Wiederherstellung neu (nil = nicht).
 	Restart func()
 }
@@ -135,33 +136,43 @@ func (b *Backups) Create(ctx context.Context, a plans.Actor, passphrase string) 
 		return nil, "", svc.Internal("", err)
 	}
 	files[store.FileName] = db
-	if key, err := os.ReadFile(filepath.Join(b.DataDir, "secret.key")); err == nil {
-		files["secret.key"] = key
+	for _, key := range []string{"secret.key", backupcrypt.FileName} {
+		data, err := backupEntry(filepath.Join(b.DataDir, key), backupcrypt.MaxKeyFile)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || (key == "secret.key" && len(data) != 32) || (key == backupcrypt.FileName && !backupcrypt.Valid(data)) {
+			return nil, "", svc.Conflict("backup_key_unavailable",
+				"Eine Schlüsseldatei ist nicht lesbar oder ungültig. Deshalb wurde keine Sicherung erstellt.")
+		}
+		files[key] = data
 	}
-	switch key, err := os.ReadFile(filepath.Join(b.DataDir, backupcrypt.FileName)); {
-	case err == nil && backupcrypt.Valid(key):
-		files[backupcrypt.FileName] = key
-		man.BackupKey = true
-	case !errors.Is(err, fs.ErrNotExist):
-		// Nicht stillschweigend eine Sicherung ohne den Schlüssel erstellen.
-		return nil, "", svc.Conflict("backup_key_unavailable",
-			"Der Schlüssel für die verschlüsselten Sicherungen ist nicht lesbar. Deshalb wurde keine Sicherung erstellt.")
+	_, man.BackupKey = files[backupcrypt.FileName]
+	if fi, err := os.Lstat(b.appsDir()); err == nil && !fi.IsDir() {
+		return nil, "", svc.Conflict("backup_app_incomplete", "Der Ordner der App-Einstellungen ist kein reguläres Verzeichnis.")
 	}
-	entries, _ := os.ReadDir(b.appsDir())
+	entries, err := os.ReadDir(b.appsDir())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", svc.Internal("Die App-Einstellungen konnten nicht gelesen werden.", err)
+	}
 	for _, e := range entries {
-		if !e.IsDir() || !appIDRe.MatchString(e.Name()) {
+		if !appIDRe.MatchString(e.Name()) {
+			continue
+		}
+		if e.Type()&os.ModeSymlink != 0 {
+			return nil, "", svc.Conflict("backup_app_incomplete", "Ein App-Verzeichnis ist ein symbolischer Link.")
+		}
+		if !e.IsDir() {
 			continue
 		}
 		found := false
 		for _, fn := range appFiles {
-			p := filepath.Join(b.appsDir(), e.Name(), fn)
-			fi, err := os.Lstat(p)
-			if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxAppFile {
+			data, err := backupEntry(filepath.Join(b.appsDir(), e.Name(), fn), maxAppFile)
+			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			data, err := os.ReadFile(p)
 			if err != nil {
-				continue
+				return nil, "", svc.Conflict("backup_app_incomplete", "Die App-Datei "+e.Name()+"/"+fn+" ist nicht lesbar oder zu groß. Die Sicherung wurde abgebrochen.")
 			}
 			files["apps/"+e.Name()+"/"+fn] = data
 			found = true
@@ -216,6 +227,23 @@ func verifyExport(ctx context.Context, passphrase string, out []byte, want map[s
 		return errors.New("inhalt weicht ab")
 	}
 	return prepareRestoreDB(ctx, dbCopy)
+}
+
+// Fehlen darf eine optionale Datei. Eine vorhandene darf beim Export
+// nicht stillschweigend entfallen, weil sie beim Einspielen entfernt würde.
+func backupEntry(path string, limit int64) ([]byte, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > limit {
+		return nil, ErrBadBackup
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || int64(len(data)) != fi.Size() {
+		return nil, ErrBadBackup
+	}
+	return data, nil
 }
 
 func sortedKeys(m map[string][]byte) []string {
@@ -315,6 +343,10 @@ func unpack(plain []byte) (Manifest, map[string][]byte, error) {
 		}
 		files[hdr.Name] = data
 	}
+	// tar kann bereits vor dem gzip-Prüfwert enden. Auch diesen prüfen.
+	if n, err := io.Copy(io.Discard, io.LimitReader(gz, 1)); n != 0 || err != nil {
+		return man, nil, ErrBadBackup
+	}
 	mj, ok := files["manifest.json"]
 	if !ok || json.Unmarshal(mj, &man) != nil || man.Format != backupFormat {
 		return man, nil, ErrBadBackup
@@ -362,18 +394,56 @@ func (b *Backups) Verify(ctx context.Context, a plans.Actor, data []byte, passph
 
 // Restore prüft eine Sicherung und legt sie für den nächsten Start bereit.
 func (b *Backups) Restore(ctx context.Context, a plans.Actor, data []byte, passphrase string) (Manifest, error) {
+	if !a.Admin {
+		return Manifest{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	final := filepath.Join(b.DataDir, RestoreDir)
+	ready := func() error {
+		if _, err := os.Lstat(final); err == nil {
+			return svc.Conflict("restore_pending", "Eine Wiederherstellung wartet bereits auf den Neustart.")
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return svc.Internal("", err)
+		}
+		if b.Busy != nil {
+			if why := b.Busy(ctx); why != "" {
+				return svc.Conflict("restore_busy", why+" Warte vor der Wiederherstellung, bis der Vorgang abgeschlossen ist.")
+			}
+		}
+		return ctx.Err()
+	}
+	if err := ready(); err != nil {
+		return Manifest{}, err
+	}
 	man, stage, err := b.stage(ctx, a, data, passphrase)
 	if err != nil {
 		return Manifest{}, err
 	}
-	final := filepath.Join(b.DataDir, RestoreDir)
-	if err := os.RemoveAll(final); err != nil {
-		os.RemoveAll(stage)
+	defer os.RemoveAll(stage)
+	if err := mergeRestoreKeys(stage, b.DataDir); err != nil {
+		return Manifest{}, svc.Conflict("restore_keys", "Die Sicherungsschlüssel konnten nicht zusammengeführt werden. Die Wiederherstellung wurde abgebrochen.")
+	}
+	sum, err := restoreDigest(stage)
+	if err != nil {
 		return Manifest{}, svc.Internal("", err)
 	}
-	if err := os.Rename(stage, final); err != nil {
-		os.RemoveAll(stage)
+	if err := os.WriteFile(filepath.Join(stage, ".sha256"), sum, 0o600); err != nil {
 		return Manifest{}, svc.Internal("", err)
+	}
+	if err := syncRestoreTree(stage); err != nil {
+		return Manifest{}, svc.Internal("", err)
+	}
+	if err := ready(); err != nil {
+		return Manifest{}, err
+	}
+	// Ein bereits bereitgelegter, nicht leerer Ordner darf niemals ersetzt werden.
+	if err := os.Rename(stage, final); err != nil {
+		if conflict := ready(); conflict != nil {
+			return Manifest{}, conflict
+		}
+		return Manifest{}, svc.Internal("", err)
+	}
+	if err := syncRestorePath(b.DataDir); err != nil {
+		return Manifest{}, svc.Internal("Die Sicherung liegt bereit, konnte aber nicht dauerhaft gespeichert werden.", err)
 	}
 	_ = svc.Audit(ctx, b.S.Store, b.S.log(), a, "system.restore", "staged",
 		map[string]any{"version": man.Version, "createdAt": man.CreatedAt, "apps": len(man.Apps)})
@@ -442,12 +512,15 @@ func prepareRestoreDB(ctx context.Context, p string) error {
 	if res != "ok" {
 		return fmt.Errorf("integrity_check: %s", res)
 	}
+	if err := store.CheckBackupSchema(ctx, db); err != nil {
+		return err
+	}
 	var n int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&n); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role='admin' AND disabled=0").Scan(&n); err != nil {
 		return err
 	}
 	if n == 0 {
-		return errors.New("keine konten")
+		return errors.New("kein aktives Administratorkonto")
 	}
 	// Ein wiederhergestelltes System kann auf anderer Hardware laufen.
 	// Keine alten Abschaltzeiten oder Gerätebefehle ohne erneute Bestätigung.
@@ -463,92 +536,15 @@ func prepareRestoreDB(ctx context.Context, p string) error {
 		return err
 	}
 	if n != 0 {
-		_, err = db.ExecContext(ctx, "DELETE FROM passkeys")
+		if _, err = db.ExecContext(ctx, "DELETE FROM passkeys"); err != nil {
+			return err
+		}
 	}
+	// Schon in der vorbereiteten Kopie vormerken. Nach einem Stromausfall
+	// zwischen Dateiaustausch und AfterRestore holt die Anmeldung den Abgleich nach.
+	_, err = db.ExecContext(ctx, `INSERT OR REPLACE INTO settings(key,value,updated_at)
+		SELECT ?,json_group_array(name),unixepoch() FROM (SELECT name FROM users ORDER BY name COLLATE NOCASE)`, SettingResync)
 	return err
-}
-
-// ApplyPendingRestore übernimmt eine bereitgelegte Sicherung, bevor die
-// Datenbank geöffnet wird. Die bisherigen Dateien wandern nach
-// DataDir/before-restore-<zeit>/. Rückgabe: true, wenn übernommen.
-func ApplyPendingRestore(dataDir string) (bool, error) {
-	src := filepath.Join(dataDir, RestoreDir)
-	if _, err := os.Stat(filepath.Join(src, "manifest.json")); err != nil {
-		return false, nil
-	}
-	old := filepath.Join(dataDir, "before-restore-"+time.Now().UTC().Format("20060102-150405"))
-	if err := os.MkdirAll(old, 0o700); err != nil {
-		return false, err
-	}
-	for _, n := range []string{store.FileName, store.FileName + "-wal", store.FileName + "-shm", "secret.key"} {
-		if err := os.Rename(filepath.Join(dataDir, n), filepath.Join(old, n)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err
-		}
-	}
-	for _, n := range []string{store.FileName, "secret.key"} {
-		if err := os.Rename(filepath.Join(src, n), filepath.Join(dataDir, n)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err
-		}
-	}
-	if err := applyBackupKey(src, dataDir, old); err != nil {
-		return false, err
-	}
-	apps, _ := os.ReadDir(filepath.Join(src, "apps"))
-	for _, e := range apps {
-		if !e.IsDir() || !appIDRe.MatchString(e.Name()) {
-			continue
-		}
-		dst := filepath.Join(dataDir, "apps", e.Name())
-		if err := os.MkdirAll(dst, 0o700); err != nil {
-			return false, err
-		}
-		// Alle Projektdateien der App kommen aus der Sicherung. Was dort
-		// fehlt (z. B. ein später angelegtes Original aus dem Editor), wird
-		// mit den übrigen alten Dateien beiseitegelegt, damit nichts Altes
-		// zur Compose-Datei aus der Sicherung gemischt wird.
-		for _, fn := range appFiles {
-			from := filepath.Join(src, "apps", e.Name(), fn)
-			_, ferr := os.Stat(from)
-			to := filepath.Join(dst, fn)
-			if _, err := os.Lstat(to); err == nil {
-				_ = os.MkdirAll(filepath.Join(old, "apps", e.Name()), 0o700)
-				_ = os.Rename(to, filepath.Join(old, "apps", e.Name(), fn))
-			}
-			if ferr != nil {
-				continue
-			}
-			if err := os.Rename(from, to); err != nil {
-				return false, err
-			}
-		}
-	}
-	if err := os.RemoveAll(src); err != nil {
-		return true, err
-	}
-	return true, nil
-}
-
-// applyBackupKey ergänzt die Schlüssel der App- und VM-Sicherungen. Schlüssel,
-// die dieses Gerät schon hat, bleiben erhalten – sonst wären neuere
-// Sicherungen nicht mehr lesbar.
-func applyBackupKey(src, dataDir, old string) error {
-	data, err := os.ReadFile(filepath.Join(src, backupcrypt.FileName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	to := filepath.Join(dataDir, backupcrypt.FileName)
-	merr := backupcrypt.Merge(to, data)
-	if merr == nil {
-		return nil
-	}
-	// Die vorhandene Datei ist unlesbar: beiseitelegen, nicht löschen.
-	if err := os.Rename(to, filepath.Join(old, backupcrypt.FileName)); err != nil {
-		return merr
-	}
-	return backupcrypt.Merge(to, data)
 }
 
 // AfterRestore legt nach der Übernahme die Systemkonten wieder an (ohne
