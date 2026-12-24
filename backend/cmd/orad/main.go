@@ -324,6 +324,9 @@ func run(args []string) int {
 		Busy:    func() bool { return backupSched.Running() || vmBackupSched.Running() },
 		Notify:  notifySvc, Log: log, Events: hub}
 	backupSched.Checks, vmBackupSched.Checks = backupChecks, backupChecks
+	appsSvc.FailedBackups = func(ctx context.Context, folder string) func(string) bool {
+		return backupChecks.Failed(ctx, backup.KindApp, folder)
+	}
 	appUpdates := &apps.UpdateChecker{S: appsSvc, Notify: notifySvc,
 		Busy: func(ctx context.Context) string {
 			if backupSched.Running() {

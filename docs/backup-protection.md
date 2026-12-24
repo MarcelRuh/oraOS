@@ -16,6 +16,13 @@ Passwort. Bewahre es getrennt vom Server auf.
   stillschweigend unverschlüsselt gesichert.
 - Unverschlüsselte Sicherungen aus früheren Versionen bleiben lesbar.
 
+Die Oberfläche übernimmt beim Speichern des Prüfplans die aktuellen
+Einstellungen der Verschlüsselung. Ändert ein zweites Gerät den Schutz
+während des Speicherns, lehnt oraOS die veraltete Anfrage ab. Kontrolliere
+den aktuellen Stand und speichere die gewünschte Änderung erneut. Wenn
+ein anderer Tab den Schlüssel gewechselt hat, prüfe vor dem Speichern
+erneut, ob du die passende Schlüsseldatei außerhalb des Servers hast.
+
 ### Schlüsseldatei aufbewahren
 
 **Ohne Schlüsseldatei lassen sich verschlüsselte Sicherungen nach einem Ausfall
@@ -47,6 +54,21 @@ erhalten, und die Schlüsseldatei enthält immer alle.
   zählen beim Aufräumen nicht mit und verdrängen keine heile Sicherung.
 - Die Sicherungsdatei von oraOS lässt sich mit „Nur prüfen“ testen, ohne etwas
   zu ändern.
+
+## Aufbewahrung von App-Sicherungen
+
+Der Zeitplan zählt ab dem gerade geprüften Archiv. Steht die Uhr nach
+einer Korrektur zurück, bleiben reguläre Archive mit späterem Dateidatum
+vorerst zusätzlich erhalten. Sicherungen vor App-Updates werden getrennt
+aufbewahrt. Auch hier bleiben als beschädigt gemeldete Archive erhalten.
+
+Fehlt die neue Sicherung beim Aufräumen oder hat sich die Datei erkennbar
+geändert, bricht oraOS das Aufräumen ab. Prüfe dann den Speicherort und
+die letzte lesbare Sicherung. Wenn sich App-Dateien während des Lesens
+ändern, wiederhole die Sicherung mit angehaltener App. Eine laufende
+Datenbank kann auch zwischen zwei Lesevorgängen Daten ändern. Gerätedateien
+im Datenordner verhindern eine vollständige Sicherung. Sockets und
+benannte Pipes überspringt oraOS mit einem Hinweis.
 
 ## Systemeinstellungen wiederherstellen
 

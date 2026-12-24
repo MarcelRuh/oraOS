@@ -126,8 +126,8 @@ function SettingsBackup() {
           <p className="text-sm text-stone-600 dark:text-stone-400">
             {t('Die verschlüsselte Sicherungsdatei enthält Konten, Freigaben, App-Einstellungen, Benachrichtigungen und die Schlüssel für App- und VM-Sicherungen. Deine Dateien bleiben auf den Festplatten.', 'The encrypted backup includes accounts, shares, app settings, notifications and the keys for app and VM backups. Your files stay on the disks.')}
           </p>
-          <TextField label={t('Passwort für die Sicherung', 'Backup password')} type="password" autoComplete="new-password" hint={t('Mindestens 8 Zeichen. Ohne dieses Passwort lässt sich die Sicherung nicht öffnen – gut aufheben!', 'At least 8 characters. The backup cannot be opened without it – keep it safe!')} value={pass} onChange={(e) => setPass(e.target.value)} />
-          <TextField label={t('Passwort wiederholen', 'Repeat password')} type="password" autoComplete="new-password" value={pass2} error={pass2 && pass2 !== pass ? t('Die Passwörter stimmen nicht überein.', 'Passwords do not match.') : undefined} onChange={(e) => setPass2(e.target.value)} />
+          <TextField label={t('Passwort für die Sicherung', 'Backup password')} type="password" autoComplete="new-password" hint={t('Mindestens 8 Zeichen. Ohne dieses Passwort lässt sich die Sicherung nicht öffnen – gut aufheben!', 'At least 8 characters. The backup cannot be opened without it – keep it safe!')} disabled={busy} value={pass} onChange={(e) => setPass(e.target.value)} />
+          <TextField label={t('Passwort wiederholen', 'Repeat password')} type="password" autoComplete="new-password" disabled={busy} value={pass2} error={pass2 && pass2 !== pass ? t('Die Passwörter stimmen nicht überein.', 'Passwords do not match.') : undefined} onChange={(e) => setPass2(e.target.value)} />
           {ok && <Alert tone="ok">{t('Sicherung heruntergeladen. Lege sie an einem sicheren Ort ab, z. B. auf einem USB-Stick.', 'Backup downloaded. Store it somewhere safe, e.g. on a USB stick.')}</Alert>}
           <ErrorText error={err} />
           <Button variant="primary" icon="download" busy={busy} disabled={[...pass].length < 8 || pass !== pass2} onClick={() => void download()}>
@@ -145,7 +145,7 @@ function SettingsBackup() {
           <div className="space-y-4">
             <p className="text-sm text-stone-600 dark:text-stone-400">{t('Übernimmt die Einstellungen aus der Sicherung. Dateien auf den Festplatten bleiben unverändert. Passkeys und Energieoptionen musst du danach neu einrichten.', 'Applies settings from the backup. Files on the disks stay unchanged. Set up passkeys and power options again afterwards.')}</p>
             <Field label={t('Sicherungsdatei (.oraosbak)', 'Backup file (.oraosbak)')} htmlFor="restore-file">
-              <Input id="restore-file" type="file" accept=".oraosbak,application/octet-stream" disabled={rbusy !== ''} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null) }} />
+              <Input id="restore-file" type="file" accept=".oraosbak,application/octet-stream" disabled={rbusy !== ''} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setRerr('') }} />
             </Field>
             <TextField label={t('Passwort der Sicherung', 'Backup password')} type="password" autoComplete="off" disabled={rbusy !== ''} value={rpass} onChange={(e) => setRpass(e.target.value)} />
             <ErrorText error={rerr} />

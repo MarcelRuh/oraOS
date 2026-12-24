@@ -6,9 +6,11 @@ export type Loaded<T> = {
   error: string
   loading: boolean
   reload: () => Promise<void>
+  set: (data: T) => void
 }
 
-// useApi lädt path und hält das Ergebnis; reload() lädt still neu.
+// useApi lädt path und hält das Ergebnis; reload() lädt still neu, set()
+// übernimmt die Antwort eines Speicherns.
 export function useApi<T>(path: string | null): Loaded<T> {
   const [result, setResult] = useState<{ path: string | null; data?: T; error: string; loading: boolean }>({ path, error: '', loading: path !== null })
   if (result.path !== path) setResult({ path, error: '', loading: path !== null })
@@ -29,6 +31,12 @@ export function useApi<T>(path: string | null): Loaded<T> {
     }
   }, [path])
 
+  const set = useCallback((data: T) => {
+    if (activePath.current !== path) return
+    request.current?.abort() // eine laufende Abfrage wäre älter
+    setResult({ path, data, error: '', loading: false })
+  }, [path])
+
   useEffect(() => {
     activePath.current = path
     void reload()
@@ -38,7 +46,7 @@ export function useApi<T>(path: string | null): Loaded<T> {
     }
   }, [path, reload])
 
-  return { data: result.data, error: result.error, loading: result.loading, reload }
+  return { data: result.data, error: result.error, loading: result.loading, reload, set }
 }
 
 // useInterval ruft fn alle ms auf, solange der Tab sichtbar und active wahr ist.

@@ -214,7 +214,8 @@ func TestProtectionKeepsPreviousImage(t *testing.T) {
 	ctx := context.Background()
 	src, dest := t.TempDir(), t.TempDir()
 	app := store.App{ID: "testapp", Custom: true}
-	var first, latest string
+	var first string
+	var latest BackupResult
 	for i := 0; i < 5; i++ {
 		ref := "neu"
 		if i == 0 {
@@ -227,13 +228,16 @@ func TestProtectionKeepsPreviousImage(t *testing.T) {
 		if i == 0 {
 			first = b.File
 		}
-		latest = b.File
+		latest = b
+		if i == 4 {
+			continue
+		}
 		stamp := time.Unix(int64(i)+1, 0)
 		if err := os.Chtimes(filepath.Join(dest, b.File), stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n, err := pruneBackups(nil, dest, app.ID, 3, time.Now(), latest, nil); err != nil || n != 2 {
+	if n, err := pruneBackups(nil, dest, latest, 3, time.Now(), nil); err != nil || n != 2 {
 		t.Fatalf("entfernt: %d %v", n, err)
 	}
 	if _, err := os.Stat(filepath.Join(dest, first)); err != nil {
@@ -249,19 +253,48 @@ func TestProtectionRetention(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		for _, suffix := range []string{"", ".update"} {
 			path := filepath.Join(dir, fmt.Sprintf("app/app-20261222-00000%d%s.tar.gz", i, suffix))
-			if err := os.WriteFile(path, nil, 0600); err != nil {
+			if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	const latest = "app/app-20261222-000001.update.tar.gz"
-	if n, err := pruneBackups(nil, dir, "app", 3, time.Now(), latest, nil); err != nil || n != 2 {
+	if n, err := pruneBackups(nil, dir, BackupResult{App: "app", File: latest, Size: 1}, 3, time.Now(), nil); err != nil || n != 2 {
 		t.Fatalf("Schutz: %d %v", n, err)
 	}
-	if n, err := PruneBackups(dir, "app", 1, time.Now(), nil); err != nil || n != 4 {
+	if n, err := PruneBackups(dir, BackupResult{App: "app", File: "app/app-20261222-000005.tar.gz", Size: 1}, 1, time.Now(), nil); err != nil || n != 4 {
 		t.Fatalf("Zeitplan: %d %v", n, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, latest)); err != nil {
 		t.Fatal(err)
+	}
+}
+func TestProtectionPreservesFailedCheck(t *testing.T) {
+	e := newEnv(t)
+	dest := t.TempDir()
+	const folder = "/tank/sicherungen"
+	const failed = "app/app-20261222-000001.update.tar.gz"
+	if err := os.Mkdir(filepath.Join(dest, "app"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var latest BackupResult
+	for i := 1; i <= 4; i++ {
+		name := fmt.Sprintf("app/app-20261222-00000%d.update.tar.gz", i)
+		if err := os.WriteFile(filepath.Join(dest, name), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		latest = BackupResult{App: "app", File: name, Size: 1}
+	}
+	e.s.FailedBackups = func(_ context.Context, selected string) func(string) bool {
+		if selected != folder {
+			t.Fatalf("falscher Sicherungsort: %q", selected)
+		}
+		return func(file string) bool { return file == failed }
+	}
+	g := updateGuard{dest: dest, folder: folder, backup: latest}
+	g.completed(t.Context(), e.s)
+	entries, err := os.ReadDir(filepath.Join(dest, "app"))
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("beschädigtes Archiv mitgezählt: %v %v", entries, err)
 	}
 }

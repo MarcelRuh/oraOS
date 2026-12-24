@@ -55,12 +55,13 @@ func (s *Server) handleBackupProtection(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleSaveBackupProtection(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		backupcrypt.Settings
-		KeySaved bool `json:"keySaved"`
+		KeySaved bool                  `json:"keySaved"`
+		Expected *backupcrypt.Settings `json:"expected,omitempty"`
 	}
 	if !s.backupCryptReady(w) || !decodeJSON(w, r, &in) {
 		return
 	}
-	if err := s.BackupCrypt.Save(r.Context(), in.Settings, in.KeySaved); err != nil {
+	if err := s.BackupCrypt.SaveIfCurrent(r.Context(), in.Settings, in.KeySaved, in.Expected); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

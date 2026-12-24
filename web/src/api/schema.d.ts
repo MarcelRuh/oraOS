@@ -7623,6 +7623,14 @@ export interface operations {
                     checkTime: string;
                     /** @description Bei der regelmäßigen Prüfung die neueste Sicherung jeder App und VM testweise wiederherstellen */
                     checkRestore: boolean;
+                    /** @description Letzter gelesener Stand. Bei einer zwischenzeitlichen Änderung bleibt der neue Stand erhalten (409 backup_settings_changed). */
+                    expected?: {
+                        encrypt: boolean;
+                        key: string;
+                        checkDays: number;
+                        checkTime: string;
+                        checkRestore: boolean;
+                    };
                     /** @description Der Schlüssel liegt außerhalb des Servers */
                     keySaved?: boolean;
                 };

@@ -74,6 +74,8 @@ type Service struct {
 	Crypt *backupcrypt.Service
 	// UpdateFolder liefert den Zielordner für den Update-Schutz (leer = aus).
 	UpdateFolder func(context.Context) (string, error)
+	// FailedBackups schützt gemeldete Schäden auch beim Update-Schutz.
+	FailedBackups func(ctx context.Context, folder string) func(file string) bool
 	// OnJob wird nach jeder Änderung eines Auftrags aufgerufen (optional).
 	OnJob func(store.Job)
 	// Cat ist der Katalog (nil = eingebauter Katalog).
@@ -2015,7 +2017,7 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		return err
 	}
 	progress(0.95, "Alte Images werden aufgeräumt …")
-	guard.completed(s, app.ID)
+	guard.completed(ctx, s)
 	_ = os.Remove(s.recoveryFile(app.ID))
 	s.afterUpdate(ctx, app.ID)
 	return nil

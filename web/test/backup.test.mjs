@@ -1,0 +1,304 @@
+// Prüft Sichern und Rückspielen mit echtem React gegen einen kleinen Server im
+// Speicher. Bausteine aus ui.tsx und HTML-Elemente melden nur ihre Angaben.
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { afterEach, beforeEach, mock, test } from 'node:test'
+import * as React from 'react'
+import ts from 'typescript'
+
+const prefs = 'export const usePrefs = () => ({ t: (de) => de, lang: "de" }); export const useT = () => usePrefs().t'
+const compilerOptions = { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React }
+const parts = (source) =>
+  [...source.matchAll(/^export (?:function|const) (\w+)/gm)].map(([, name]) => `export const ${name} = ${/^[A-Z]/.test(name) ? `part('${name}')` : "() => ''"}`).join('\n')
+
+registerHooks({
+  resolve(name, context, next) {
+    if (!name.startsWith('.') || !/\.tsx?$/.test(context.parentURL ?? '')) return next(name, context)
+    if (name.endsWith('.svg')) return { url: 'data:text/javascript,export default ""', shortCircuit: true }
+    return next(name + (existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '.tsx'), context)
+  },
+  load(url, context, next) {
+    if (!url.endsWith('.tsx')) return next(url, context)
+    const file = readFileSync(new URL(url), 'utf8')
+    const source = url.endsWith('/lib/prefs.tsx') ? prefs : url.endsWith('/components/ui.tsx') ? parts(file) : ts.transpileModule(file, { compilerOptions }).outputText
+    return { format: 'module', source, shortCircuit: true }
+  },
+})
+
+const { act, Children, createContext, createElement, Fragment, isValidElement, useContext, useId, useLayoutEffect } = React
+const Area = createContext('') // Titel der Karte oder des Dialogs
+const live = new Map() // Angaben aller sichtbaren Bausteine
+const known = new Map()
+function part(name) {
+  if (!known.has(name))
+    known.set(name, (props) => {
+      const [id, area] = [useId(), useContext(Area)]
+      useLayoutEffect(() => {
+        live.set(id, { name, area, props })
+        return () => live.delete(id)
+      })
+      const inner = [props.actions, props.children, props.footer].map((c, i) => createElement(Fragment, { key: i }, Children.toArray(c).filter(isValidElement)))
+      return name === 'Card' || name === 'Modal' ? createElement(Area, { value: props.title }, inner) : inner
+    })
+  return known.get(name)
+}
+
+const text = (node) => (isValidElement(node) ? text(node.props.children) : Array.isArray(node) ? node.map(text).join('') : typeof node === 'string' ? node : '')
+const all = (name, area = '') => [...live.values()].filter((e) => e.name === name && e.area.includes(area)).map((e) => e.props)
+const find = (name, area, label = '') => {
+  const found = all(name, area).filter((p) => `${p.label ?? ''}${p.title ?? ''}${text(p.children)}`.includes(label))
+  assert.equal(found.length, 1, `${name} „${label}“ in „${area}“: ${found.length}-mal gefunden`)
+  return found[0]
+}
+const use = (fn) => act(async () => void fn())
+const click = (area, label) => {
+  const b = find('Button', area, label)
+  assert.ok(!b.disabled && !b.busy, `„${label}“ ist gesperrt`)
+  return use(b.onClick)
+}
+
+const KEY = 'age1test'
+let server // protection, held (angehaltene Anfragen), hold(call), fail(call)
+const calls = []
+const fail = (status, message, code = 'test') => Response.json({ error: { code, message } }, { status })
+
+function handle(call, body) {
+  if (server.fail?.(call)) return fail(503, 'Server nicht erreichbar')
+  if (call === 'GET /backup-protection') return Response.json(server.protection)
+  if (call === 'PUT /backup-protection') {
+    const { keySaved, expected, ...next } = body
+    if (expected && Object.entries(expected).some(([k, v]) => server.protection[k] !== v)) return fail(409, 'Stand geändert', 'backup_settings_changed')
+    if (next.encrypt && !(server.protection.encrypt && server.protection.key === next.key) && !keySaved) return fail(400, 'Schlüsseldatei nicht gesichert')
+    server.protection = { ...server.protection, ...next }
+    return Response.json(server.protection)
+  }
+  if (call === 'POST /backup-protection/key/import') return Response.json({ added: [KEY] })
+  if (call === 'POST /system/backup') return new Response('test')
+  if (call === 'POST /system/restore') return fail(400, 'Das Passwort passt nicht')
+}
+
+const element = () => Object.assign(new EventTarget(), { nodeType: 1, nodeName: 'DIV', tagName: 'DIV', ownerDocument: document, click() {}, remove() {}, appendChild() {} })
+const document = Object.assign(new EventTarget(), { visibilityState: 'visible', activeElement: null, nodeType: 9, getElementById: () => null })
+document.body = element()
+const events = new EventTarget()
+Object.assign(globalThis, {
+  window: globalThis,
+  document,
+  part,
+  React: { ...React, createElement: (type, ...rest) => createElement(typeof type === 'string' ? part(type) : type, ...rest) },
+  addEventListener: events.addEventListener.bind(events),
+  removeEventListener: events.removeEventListener.bind(events),
+  dispatchEvent: events.dispatchEvent.bind(events),
+  location: { protocol: 'https:', host: 'oraos.test', pathname: '/backup', search: '' },
+  HTMLIFrameElement: class {},
+  IS_REACT_ACT_ENVIRONMENT: true,
+  fetch: (url, { method = 'GET', body, signal } = {}) => new Promise((resolve, reject) => {
+    if (url.endsWith('/auth/csrf')) return resolve(Response.json({ csrfToken: 'x' }))
+    const call = `${method} ${url.replace('/api/v1', '')}`
+    signal?.addEventListener('abort', () => reject(signal.reason))
+    const run = () => {
+      const r = handle(call, typeof body === 'string' ? JSON.parse(body) : body)
+      if (r) resolve(r)
+    }
+    calls.push(call)
+    if (server.hold?.(call)) server.held.push(run)
+    else run()
+  }),
+})
+
+const { createRoot } = await import('react-dom/client')
+const { BackupPage } = await import('../src/pages/Backup.tsx')
+document.createElement = () => element() // erst jetzt, sonst sucht react-dom beim Laden ein ganzes DOM
+const release = () => use(() => {
+  server.hold = undefined
+  server.held.splice(0).forEach((run) => run())
+})
+
+let root
+async function open(tab) {
+  root = createRoot(element())
+  await act(async () => root.render(createElement(BackupPage)))
+  await use(() => find('Tabs').onChange(tab))
+}
+
+beforeEach(() => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  calls.length = 0
+  server = { held: [], protection: { encrypt: false, key: KEY, checkDays: 0, checkTime: '03:00', checkRestore: false, keys: [{ recipient: KEY, active: true }] } }
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  mock.timers.reset()
+  assert.equal(live.size, 0)
+})
+
+const CRYPT = 'Verschlüsselung'
+const CHECK = 'Regelmäßige Prüfung'
+const IMPORT = 'Schlüsseldatei einlesen'
+const pickDays = (n) => use(() => find('Select', CHECK).onChange({ target: { value: String(n) } }))
+async function encryptOn() {
+  await use(() => find('Toggle', CRYPT).onChange(true))
+  await use(() => find('input', CRYPT).onChange({ target: { checked: true } }))
+  await click(CRYPT, 'Speichern')
+}
+
+test('Prüfplan speichern schaltet eine gerade eingeschaltete Verschlüsselung nicht ab', async () => {
+  await open('protection')
+  server.hold = (call) => call === 'PUT /backup-protection'
+  await encryptOn()
+  await pickDays(7)
+  await click(CHECK, 'Speichern')
+  await release()
+  assert.deepEqual([server.protection.encrypt, server.protection.checkDays], [true, 7])
+  assert.deepEqual([find('Toggle', CRYPT).checked, find('Select', CHECK).value], [true, 7])
+})
+
+test('Ein veralteter Tab setzt den neu gewählten Schlüssel nicht zurück', async () => {
+  await open('protection')
+  const other = 'age1other'
+  server.protection = { ...server.protection, encrypt: true, key: other, keys: [{ recipient: KEY, active: false }, { recipient: other, active: true }] }
+  await encryptOn()
+  assert.equal(server.protection.key, other)
+  assert.equal(find('Select', CRYPT).value, other)
+  assert.ok(find('ErrorText', CRYPT).error)
+  await use(() => find('Select', CRYPT).onChange({ target: { value: KEY } }))
+  assert.equal(find('input', CRYPT).checked, false)
+})
+
+test('Die Bestätigung für die Schlüsseldatei gilt nur für den angezeigten Schlüssel', async () => {
+  await open('protection')
+  await use(() => find('Toggle', CRYPT).onChange(true))
+  await use(() => find('input', CRYPT).onChange({ target: { checked: true } }))
+  const other = 'age1other'
+  server.protection = { ...server.protection, key: other, keys: [{ recipient: KEY, active: false }, { recipient: other, active: true }] }
+  await pickDays(7)
+  await click(CHECK, 'Speichern')
+  assert.equal(find('Select', CRYPT).value, other)
+  assert.equal(find('input', CRYPT).checked, false)
+  assert.equal(find('Button', CRYPT, 'Speichern').disabled, true)
+})
+
+test('Ein Wechsel zwischen Lesen und Schreiben schützt die neu aktivierte Verschlüsselung', async () => {
+  await open('protection')
+  await pickDays(7)
+  server.hold = (call) => call === 'PUT /backup-protection'
+  await click(CHECK, 'Speichern')
+  server.protection.encrypt = true
+  await release()
+  assert.deepEqual([server.protection.encrypt, server.protection.checkDays], [true, 0])
+  assert.equal(find('Select', CHECK).value, 7)
+  await click(CHECK, 'Speichern')
+  assert.deepEqual([server.protection.encrypt, server.protection.checkDays], [true, 7])
+})
+
+test('Ein wartender Prüfplan wird nach einem Sitzungswechsel nicht geschrieben', async () => {
+  const { setSession } = await import('../src/api/client.ts')
+  await open('protection')
+  server.hold = (call) => call === 'PUT /backup-protection'
+  await encryptOn()
+  await pickDays(7)
+  await click(CHECK, 'Speichern')
+  await use(() => setSession(null))
+  await release()
+  assert.equal(server.protection.checkDays, 0)
+})
+
+test('Eine Änderung aus einem anderen Tab bleibt beim Speichern erhalten', async () => {
+  await open('protection')
+  server.protection = { ...server.protection, encrypt: true }
+  await pickDays(7)
+  await click(CHECK, 'Speichern')
+  assert.deepEqual([server.protection.encrypt, server.protection.checkDays], [true, 7])
+  assert.equal(find('Toggle', CRYPT).checked, true)
+})
+
+test('Schlägt ein Speichern fehl, klappt das nächste trotzdem', async () => {
+  await open('protection')
+  server.fail = (call) => call === 'PUT /backup-protection'
+  await pickDays(7)
+  await click(CHECK, 'Speichern')
+  assert.equal(find('ErrorText', CHECK).error, 'Server nicht erreichbar')
+  assert.equal(find('Select', CHECK).value, 7)
+  server.fail = undefined
+  await click(CHECK, 'Speichern')
+  assert.equal(server.protection.checkDays, 7)
+  assert.equal(find('ErrorText', CHECK).error, '')
+})
+
+test('Gespeichertes steht auch da, wenn das Nachladen scheitert', async () => {
+  await open('protection')
+  server.fail = (call) => call === 'GET /backup-protection' && calls.includes('PUT /backup-protection')
+  await encryptOn()
+  find('Alert', CRYPT, 'Neue Sicherungen werden ab jetzt verschlüsselt.')
+  assert.equal(server.protection.encrypt, true)
+  assert.equal(find('Toggle', CRYPT).checked, true)
+})
+
+const file = (content, size = 10) => ({ size, text: () => content })
+const pick = (f) => use(() => find('Input', IMPORT).onChange({ target: { files: [f] } }))
+async function openImport() {
+  await open('protection')
+  await click(CRYPT, IMPORT)
+}
+
+test('Scheitert das Nachladen nach dem Einlesen, steht der Fehler da', async () => {
+  await openImport()
+  await pick(file(Promise.resolve('Schlüssel')))
+  await use(() => find('TextField', IMPORT).onChange({ target: { value: 'geheim' } }))
+  server.fail = (call) => call === 'GET /backup-protection'
+  await use(() => find('form', IMPORT).onSubmit({ preventDefault() {} }))
+  find('Alert', '', 'Server nicht erreichbar')
+})
+
+test('Es zählt die zuletzt gewählte Schlüsseldatei', async () => {
+  await openImport()
+  const slow = Promise.withResolvers()
+  await pick(file(slow.promise))
+  await pick(file(Promise.resolve('zweite')))
+  await act(async () => slow.resolve('erste'))
+  assert.equal(find('TextArea', IMPORT).value, 'zweite')
+})
+
+test('Nach einer unbrauchbaren Datei bleibt keine frühere zum Einlesen übrig', async () => {
+  await openImport()
+  await pick(file(Promise.resolve('erste')))
+  await pick(file(Promise.resolve('zu groß'), 1e6))
+  assert.equal(find('TextArea', IMPORT).value, '')
+  await pick(file(Promise.resolve('erste')))
+  await pick(file(Promise.reject(new Error('weg'))))
+  assert.equal(find('TextArea', IMPORT).value, '')
+})
+
+test('Während des Sicherns lässt sich das Passwort nicht ändern', async () => {
+  await open('settings')
+  const fields = () => all('TextField', 'Einstellungen sichern')
+  for (const i of [0, 1]) await use(() => fields()[i].onChange({ target: { value: 'geheim123' } }))
+  server.hold = (call) => call === 'POST /system/backup'
+  await click('Einstellungen sichern', 'Sicherung herunterladen')
+  assert.deepEqual(fields().map((f) => !!f.disabled), [true, true])
+  await release()
+  assert.deepEqual(fields().map((f) => !!f.disabled), [false, false])
+  find('Alert', 'Einstellungen sichern', 'Sicherung heruntergeladen.')
+})
+
+test('Der Fehler einer Sicherungsdatei gilt nicht für die nächste', async () => {
+  const area = 'Sicherung wiederherstellen'
+  await open('settings')
+  const choose = (name) => use(() => find('Input', area).onChange({ target: { files: [new File(['x'], name)] } }))
+  await choose('alt.oraosbak')
+  await use(() => find('TextField', area).onChange({ target: { value: 'falsch' } }))
+  await click(area, 'Nur prüfen')
+  assert.equal(find('ErrorText', area).error, 'Das Passwort passt nicht')
+  await choose('neu.oraosbak')
+  assert.equal(find('ErrorText', area).error, '')
+})
+
+test('Eingefügter Schlüssel hat Vorrang vor einer noch lesenden Datei', async () => {
+  await openImport()
+  const slow = Promise.withResolvers()
+  await pick(file(slow.promise))
+  await use(() => find('TextArea', IMPORT).onChange({ target: { value: 'manuell' } }))
+  await act(async () => slow.resolve('vorige Datei'))
+  assert.equal(find('TextArea', IMPORT).value, 'manuell')
+})

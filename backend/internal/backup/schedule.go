@@ -368,13 +368,18 @@ func (s *Scheduler) run(ctx context.Context, st Settings, slotUnix int64, schedu
 			res.Failed++
 			continue
 		}
+		n, err := apps.PruneBackups(dir, r, st.Keep, s.now(), s.Checks.Failed(ctx, KindApp, st.Folder))
+		res.Pruned += n
+		if errors.Is(err, apps.ErrBackupChanged) {
+			res.Items = append(res.Items, Item{App: app.ID, Name: app.Name, Error: apps.ErrBackupChanged.Error()})
+			res.Failed++
+			continue
+		}
 		res.Items = append(res.Items, Item{App: app.ID, Name: app.Name, OK: true, File: r.File, Size: r.Size})
 		res.OK++
-		n, err := apps.PruneBackups(dir, app.ID, st.Keep, s.now(), s.Checks.Failed(ctx, KindApp, st.Folder))
 		if err != nil {
 			s.log().Warn("Alte Sicherungen nicht aufgeräumt", "app", app.ID, "err", err)
 		}
-		res.Pruned += n
 	}
 	if len(list) == 0 {
 		res.Error = "Keine App zum Sichern gefunden."

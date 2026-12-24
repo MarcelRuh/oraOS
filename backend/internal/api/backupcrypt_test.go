@@ -89,6 +89,22 @@ func TestBackupProtectionAPI(t *testing.T) {
 	if !v.Encrypt || !v.CheckRestore || v.CheckDays != 14 || !v.Keys[0].Active {
 		t.Fatalf("Gespeichert: %+v", v)
 	}
+	// Der zweite Browser hat die alten Einstellungen noch vor der Aktivierung gelesen.
+	old := backupcrypt.Defaults()
+	stale := map[string]any{"encrypt": false, "key": "", "checkDays": 3, "checkTime": old.CheckTime, "checkRestore": false, "expected": old}
+	e.fail("PUT", base, stale, 409, "backup_settings_changed")
+	var current backupProtection
+	e.call("GET", base, nil, 200, &current)
+	if current.Settings != v.Settings {
+		t.Fatal("Veralteter Prüfplan hat die Verschlüsselung überschrieben")
+	}
+	in["expected"] = current.Settings
+	in["checkDays"] = 3
+	e.call("PUT", base, in, 200, &current)
+	if !current.Encrypt || current.CheckDays != 3 {
+		t.Fatal("Prüfplan mit aktuellem Stand nicht übernommen")
+	}
+	delete(in, "expected")
 	in["checkTime"] = "25:00"
 	e.fail("PUT", base, in, 400, "invalid_time")
 

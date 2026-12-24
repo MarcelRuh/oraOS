@@ -287,7 +287,7 @@ func TestPruneSkipsDamaged(t *testing.T) {
 	_ = os.WriteFile(part, nil, 0o600)
 	_ = os.Chtimes(part, now.AddDate(0, 0, -9), now.AddDate(0, 0, -9))
 	// Die neueste Sicherung ist beschädigt: Sie zählt nicht mit und bleibt.
-	n, err := PruneBackups(dir, "jellyfin", 2, now, func(f string) bool { return f == "jellyfin/"+names[4] })
+	n, err := PruneBackups(dir, BackupResult{App: "jellyfin", File: "jellyfin/" + names[3], Size: 1}, 2, now, func(f string) bool { return f == "jellyfin/"+names[4] })
 	if err != nil || n != 3 { // zwei Sicherungen und die alte .part-Datei
 		t.Fatalf("entfernt = %d, %v", n, err)
 	}

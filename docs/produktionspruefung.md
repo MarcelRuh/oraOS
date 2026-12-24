@@ -62,6 +62,15 @@ bisher ausgelieferten Schlüssel sowie die Prüfsummen der Downloads.
 - Stelle einen Testordner aus dem Papierkorb wieder her und leere
   gleichzeitig in einem zweiten Fenster den Papierkorb. Bei erfolgreicher
   Wiederherstellung müssen alle Testdateien vollständig lesbar sein.
+- Öffne den Sicherungsschutz in zwei Sitzungen. Aktiviere in einer die
+  Verschlüsselung und speichere in der anderen den Prüfplan. Prüfe nach dem
+  Neuladen, dass die Verschlüsselung aktiv ist. Bei zeitgleichem Speichern
+  muss sich eine abgewiesene Änderung erneut speichern lassen.
+- Teste die Aufbewahrung mit einer App und dem Grenzwert eins. Setze das
+  Dateidatum eines älteren Archivs in die Zukunft und sichere erneut.
+  Beide Kopien müssen erhalten bleiben. Ersetze in einem separaten Test
+  das neue Archiv vor dem Aufräumen. Der Lauf muss einen Fehler melden
+  und die vorherige Kopie muss sich wiederherstellen lassen.
 - Unterbrich den Wiederanlauf nach dem Austausch der Datenbank. Prüfe nach
   dem erneuten Start die Anmeldung, den Zugang zur SMB-Freigabe und die
   App-Konfiguration. Der Rückfallstand muss die vorherigen Dateien enthalten.

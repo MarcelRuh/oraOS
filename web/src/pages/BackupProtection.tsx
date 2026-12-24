@@ -2,8 +2,8 @@
 // regelmäßige Prüfung und Testwiederherstellung. Die Bausteine für den
 // Prüfstand einer Sicherung nutzen auch die Listen der Apps und VMs.
 // Der geheime Schlüssel steht nur im geöffneten Dialog und nirgends sonst.
-import { useId, useMemo, useState, type FormEvent } from 'react'
-import { api, errorText, type S } from '../api/client'
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { api, ApiError, errorText, sessionEnd, type S } from '../api/client'
 import { useApi, useInterval } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
@@ -158,7 +158,7 @@ export function BackupCheckDialog({ kind, folder, file, name, checks, onClose }:
 
 export function BackupProtection() {
   const { t } = usePrefs()
-  const { data, error, loading, reload } = useApi<Protection>('/backup-protection')
+  const { data, error, loading, reload, set } = useApi<Protection>('/backup-protection')
   const checks = useBackupChecks()
   if (loading && !data) return <Loading />
   if (!data) return <Alert tone="crit">{error}</Alert>
@@ -166,11 +166,16 @@ export function BackupProtection() {
     await reload()
     void checks.reload()
   }
+  const onSaved = (p: Protection) => {
+    set(p)
+    void checks.reload()
+  }
   return (
     <div className="grid gap-6 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-6">
-        <EncryptionCard data={data} reload={refresh} t={t} />
-        <ScheduleCard data={data} reload={refresh} t={t} />
+        {error && <Alert tone="crit">{error}</Alert>}
+        <EncryptionCard data={data} reload={refresh} onSaved={onSaved} t={t} />
+        <ScheduleCard data={data} reload={refresh} onSaved={onSaved} t={t} />
       </div>
       <div className="min-w-0 space-y-6">
         <StatusCard checks={checks} />
@@ -179,9 +184,27 @@ export function BackupProtection() {
   )
 }
 
-const save = (data: Protection, change: Partial<Protection>, keySaved = false) => {
-  const { encrypt, key, checkDays, checkTime, checkRestore } = { ...data, ...change }
-  return api.put('/backup-protection', { encrypt, key, checkDays, checkTime, checkRestore, keySaved })
+// Gesendet wird immer der ganze Stand, geändert nur ein Teil. Deshalb wird
+// nacheinander gespeichert und jedes Mal auf dem Stand des Servers aufgebaut.
+let saving: Promise<unknown> = Promise.resolve()
+const settingsChanged = (e: unknown) => e instanceof ApiError && e.code === 'backup_settings_changed'
+const saveError = (e: unknown, t: T) =>
+  settingsChanged(e)
+    ? t('Der Sicherungsschutz wurde zwischenzeitlich geändert. Prüfe den aktuellen Stand, bevor du erneut speicherst.', 'Backup protection has changed. Check the current settings before saving again.')
+    : errorText(e)
+const save = (change: Partial<Protection>, seen?: Protection, keySaved = false) => {
+  const session = sessionEnd()
+  const next = saving.then(async () => {
+    session.throwIfAborted()
+    const { encrypt, key, checkDays, checkTime, checkRestore } = await api.get<Protection>('/backup-protection')
+    session.throwIfAborted()
+    // Beim Schlüsselwechsel gilt der angezeigte Stand. Nur der Prüfplan
+    // darf den zuletzt auf dem Server gewählten Schlüssel direkt übernehmen.
+    const expected = { encrypt: seen?.encrypt ?? encrypt, key: seen?.key ?? key, checkDays, checkTime, checkRestore }
+    return api.put<Protection>('/backup-protection', { ...expected, ...change, keySaved, expected })
+  })
+  saving = next.catch(() => {})
+  return next
 }
 
 /* ---------------------------------------------------------------- Verschlüsselung */
@@ -195,10 +218,10 @@ function KeySaved({ checked, onChange, t }: { checked: boolean; onChange: (v: bo
   )
 }
 
-function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => Promise<void>; t: T }) {
+function EncryptionCard({ data, reload, onSaved, t }: { data: Protection; reload: () => Promise<void>; onSaved: (p: Protection) => void; t: T }) {
   const id = useId()
   const [edit, setEdit] = useState<{ encrypt?: boolean; key?: string }>({})
-  const [saved, setSaved] = useState(false)
+  const [confirmedKey, setConfirmedKey] = useState('')
   const [dialog, setDialog] = useState<'' | 'create' | 'show' | 'import'>('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -208,17 +231,17 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
   const newest = data.keys[data.keys.length - 1]?.recipient ?? ''
   const key = [edit.key, data.key].find(known) ?? newest
   const encrypt = edit.encrypt ?? data.encrypt
+  const saved = !!key && confirmedKey === key
   const changedKey = encrypt && (!data.encrypt || key !== data.key)
   const dirty = encrypt !== data.encrypt || changedKey
   const change = (e: typeof edit) => {
     setEdit((o) => ({ ...o, ...e }))
-    setSaved(false)
+    setConfirmedKey('')
     setMsg('')
   }
-  const reset = async (text: string) => {
-    await reload()
+  const reset = (text: string) => {
     setEdit({})
-    setSaved(false)
+    setConfirmedKey('')
     setMsg(text)
   }
   const submit = async () => {
@@ -226,10 +249,14 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
     setErr('')
     setMsg('')
     try {
-      await save(data, { encrypt, key }, saved)
-      await reset(encrypt ? t('Neue Sicherungen werden ab jetzt verschlüsselt.', 'New backups are encrypted from now on.') : t('Neue Sicherungen werden nicht mehr verschlüsselt.', 'New backups are no longer encrypted.'))
+      onSaved(await save({ encrypt, key }, data, saved))
+      reset(encrypt ? t('Neue Sicherungen werden ab jetzt verschlüsselt.', 'New backups are encrypted from now on.') : t('Neue Sicherungen werden nicht mehr verschlüsselt.', 'New backups are no longer encrypted.'))
     } catch (e) {
-      setErr(errorText(e))
+      if (settingsChanged(e)) {
+        reset('')
+        await reload()
+      }
+      setErr(saveError(e, t))
     } finally {
       setBusy(false)
     }
@@ -280,7 +307,7 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
             {changedKey && (
               <Alert tone="warn" title={t('Ohne Schlüsseldatei keine Wiederherstellung', 'No restore without the key file')}>
                 <p>{t('Fällt dieser Server aus und der Schlüssel fehlt, sind verschlüsselte Sicherungen verloren. Lege die Datei z. B. in einen Passwortmanager oder auf einen USB-Stick.', 'If this server fails and the key is missing, encrypted backups are lost. Keep the file in a password manager or on a USB stick, for example.')}</p>
-                <KeySaved checked={saved} onChange={setSaved} t={t} />
+                <KeySaved checked={saved} onChange={(v) => setConfirmedKey(v ? key : '')} t={t} />
               </Alert>
             )}
             {!encrypt && data.encrypt && <Alert tone="warn">{t('Neue Sicherungen kann dann jeder lesen, der an den Speicherort kommt. Verschlüsselte Sicherungen bleiben verschlüsselt.', 'Anyone with access to the storage location can then read new backups. Encrypted backups stay encrypted.')}</Alert>}
@@ -320,9 +347,10 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
           data={data}
           reload={reload}
           onClose={() => setDialog('')}
-          onEnabled={() => {
+          onEnabled={(p) => {
             setDialog('')
-            void reset(t('Neue Sicherungen werden ab jetzt mit dem neuen Schlüssel verschlüsselt.', 'New backups are encrypted with the new key from now on.'))
+            onSaved(p)
+            reset(t('Neue Sicherungen werden ab jetzt mit dem neuen Schlüssel verschlüsselt.', 'New backups are encrypted with the new key from now on.'))
           }}
           t={t}
         />
@@ -330,9 +358,10 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
       {dialog === 'import' && (
         <ImportDialog
           onClose={() => setDialog('')}
-          onDone={(n) => {
+          onDone={async (n) => {
             setDialog('')
-            void reset(n ? t(`${n} Schlüssel eingelesen.`, n === 1 ? '1 key imported.' : `${n} keys imported.`) : t('Diese Schlüssel waren schon vorhanden.', 'These keys were already present.'))
+            await reload()
+            reset(n ? t(`${n} Schlüssel eingelesen.`, n === 1 ? '1 key imported.' : `${n} keys imported.`) : t('Diese Schlüssel waren schon vorhanden.', 'These keys were already present.'))
           }}
           t={t}
         />
@@ -342,7 +371,7 @@ function EncryptionCard({ data, reload, t }: { data: Protection; reload: () => P
 }
 
 // Passwort abfragen, dann die Schlüsseldatei zeigen. Beim Schließen verschwindet sie aus dem Speicher der Seite.
-function KeyDialog({ create, data, reload, onClose, onEnabled, t }: { create: boolean; data: Protection; reload: () => Promise<void>; onClose: () => void; onEnabled: () => void; t: T }) {
+function KeyDialog({ create, data, reload, onClose, onEnabled, t }: { create: boolean; data: Protection; reload: () => Promise<void>; onClose: () => void; onEnabled: (p: Protection) => void; t: T }) {
   const id = useId()
   const [password, setPassword] = useState('')
   const [file, setFile] = useState<S['BackupKeyFile']>()
@@ -357,7 +386,11 @@ function KeyDialog({ create, data, reload, onClose, onEnabled, t }: { create: bo
     try {
       await fn()
     } catch (e) {
-      setErr(errorText(e))
+      if (settingsChanged(e)) {
+        setSaved(false)
+        await reload()
+      }
+      setErr(saveError(e, t))
     } finally {
       setBusy(false)
     }
@@ -374,8 +407,7 @@ function KeyDialog({ create, data, reload, onClose, onEnabled, t }: { create: bo
   const enable = () =>
     run(async () => {
       if (!file) return
-      await save(data, { encrypt: true, key: file.key }, true)
-      onEnabled()
+      onEnabled(await save({ encrypt: true, key: file.key }, data, true))
     })
   const download = () => {
     if (!file) return
@@ -471,23 +503,27 @@ function KeyDialog({ create, data, reload, onClose, onEnabled, t }: { create: bo
 
 const MAX_KEY_FILE = 64 * 1024
 
-function ImportDialog({ onClose, onDone, t }: { onClose: () => void; onDone: (added: number) => void; t: T }) {
+function ImportDialog({ onClose, onDone, t }: { onClose: () => void; onDone: (added: number) => Promise<void>; t: T }) {
   const id = useId()
   const [text, setText] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const picked = useRef<File>(undefined)
   const pick = async (f?: File) => {
+    picked.current = f
     setErr('')
+    setText('')
     if (!f) return
     if (f.size > MAX_KEY_FILE) {
       setErr(t('Das ist keine Schlüsseldatei: Sie ist zu groß.', 'This is not a key file: it is too large.'))
       return
     }
     try {
-      setText(await f.text())
+      const content = await f.text()
+      if (picked.current === f) setText(content)
     } catch {
-      setErr(t('Die Datei lässt sich nicht lesen.', 'The file cannot be read.'))
+      if (picked.current === f) setErr(t('Die Datei lässt sich nicht lesen.', 'The file cannot be read.'))
     }
   }
   const submit = async (e: FormEvent) => {
@@ -497,7 +533,7 @@ function ImportDialog({ onClose, onDone, t }: { onClose: () => void; onDone: (ad
     setErr('')
     try {
       const r = await api.post<{ added: string[] | null }>('/backup-protection/key/import', { password, file: text })
-      onDone(r.added?.length ?? 0)
+      void onDone(r.added?.length ?? 0)
     } catch (e) {
       setErr(errorText(e))
       setBusy(false)
@@ -526,7 +562,11 @@ function ImportDialog({ onClose, onDone, t }: { onClose: () => void; onDone: (ad
           <Input id={`${id}-pick`} type="file" data-autofocus disabled={busy} onChange={(e) => void pick(e.target.files?.[0])} />
         </Field>
         <Field label={t('Oder Inhalt einfügen', 'Or paste its contents')} htmlFor={`${id}-text`}>
-          <TextArea id={`${id}-text`} rows={4} spellCheck={false} autoComplete="off" disabled={busy} value={text} onChange={(e) => setText(e.target.value)} />
+          <TextArea id={`${id}-text`} rows={4} spellCheck={false} autoComplete="off" disabled={busy} value={text} onChange={(e) => {
+            picked.current = undefined
+            setErr('')
+            setText(e.target.value)
+          }} />
         </Field>
         <TextField label={t('Dein Passwort', 'Your password')} hint={t('Zur Bestätigung, dass du es bist.', 'To confirm it is you.')} type="password" autoComplete="current-password" required disabled={busy} value={password} onChange={(e) => setPassword(e.target.value)} />
       </form>
@@ -537,7 +577,7 @@ function ImportDialog({ onClose, onDone, t }: { onClose: () => void; onDone: (ad
 
 /* ---------------------------------------------------------------- Prüfung */
 
-function ScheduleCard({ data, reload, t }: { data: Protection; reload: () => Promise<void>; t: T }) {
+function ScheduleCard({ data, reload, onSaved, t }: { data: Protection; reload: () => Promise<void>; onSaved: (p: Protection) => void; t: T }) {
   const id = useId()
   const [edit, setEdit] = useState<Partial<Pick<Protection, 'checkDays' | 'checkTime' | 'checkRestore'>>>({})
   const [busy, setBusy] = useState(false)
@@ -555,12 +595,12 @@ function ScheduleCard({ data, reload, t }: { data: Protection; reload: () => Pro
     setErr('')
     setMsg('')
     try {
-      await save(data, edit)
-      await reload()
+      onSaved(await save(edit))
       setEdit({})
       setMsg(t('Gespeichert.', 'Saved.'))
     } catch (e) {
-      setErr(errorText(e))
+      if (settingsChanged(e)) await reload()
+      setErr(saveError(e, t))
     } finally {
       setBusy(false)
     }

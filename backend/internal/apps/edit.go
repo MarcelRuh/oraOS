@@ -421,7 +421,7 @@ func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.A
 	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
 		return err
 	}
-	guard.completed(s, app.ID)
+	guard.completed(ctx, s)
 	_ = os.Remove(s.recoveryFile(app.ID))
 	s.refreshLater(app.ID)
 	return nil
@@ -604,7 +604,7 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
 		return err
 	}
-	guard.completed(s, app.ID)
+	guard.completed(ctx, s)
 	_ = os.Remove(s.recoveryFile(app.ID))
 	s.refreshLater(app.ID)
 	return nil

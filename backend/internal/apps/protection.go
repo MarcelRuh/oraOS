@@ -81,15 +81,21 @@ func (s *Service) restoreProjectConfig(ctx context.Context, a plans.Actor, app s
 
 // Erst ein gelungenes Update darf ältere Schutzsicherungen verdrängen.
 type updateGuard struct {
-	dest, file string
-	pins, refs map[string]string
+	dest, folder string
+	backup       BackupResult
+	pins, refs   map[string]string
 }
 
-func (g *updateGuard) completed(s *Service, id string) {
-	if g.file != "" {
-		if _, err := pruneBackups(s.Crypt, g.dest, id, 3, s.now(), g.file, nil); err != nil {
-			s.log().Warn("Alte Schutzsicherungen konnten nicht entfernt werden", "app", id, "err", err)
-		}
+func (g *updateGuard) completed(ctx context.Context, s *Service) {
+	if g.backup.File == "" {
+		return
+	}
+	var skip func(string) bool
+	if s.FailedBackups != nil {
+		skip = s.FailedBackups(ctx, g.folder)
+	}
+	if _, err := pruneBackups(s.Crypt, g.dest, g.backup, 3, s.now(), skip); err != nil {
+		s.log().Warn("Alte Schutzsicherungen konnten nicht entfernt werden", "app", g.backup.App, "err", err)
 	}
 }
 
@@ -144,7 +150,7 @@ func (s *Service) protectUpdate(ctx context.Context, a plans.Actor, app store.Ap
 			return svc.Conflict("backup_restart_failed", "App gesichert, aber der Neustart ist fehlgeschlagen. Das Update wurde abgebrochen.")
 		}
 	}
-	guard.dest, guard.file, guard.pins = dest, res.File, pins
+	guard.dest, guard.folder, guard.backup, guard.pins = dest, folder, res, pins
 	svc.Publish(s.Events, "backups", map[string]any{"app": app.ID})
 	return ctx.Err()
 }

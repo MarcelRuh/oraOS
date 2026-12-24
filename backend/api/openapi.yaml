@@ -1654,6 +1654,17 @@ paths:
                 checkDays: { type: integer, minimum: 0, maximum: 90, description: "Abstand der Prüfungen in Tagen, 0 = aus" }
                 checkTime: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
                 checkRestore: { type: boolean, description: Bei der regelmäßigen Prüfung die neueste Sicherung jeder App und VM testweise wiederherstellen }
+                expected:
+                  type: object
+                  description: Letzter gelesener Stand. Bei einer zwischenzeitlichen Änderung bleibt der neue Stand erhalten (409 backup_settings_changed).
+                  additionalProperties: false
+                  required: [encrypt, key, checkDays, checkTime, checkRestore]
+                  properties:
+                    encrypt: { type: boolean }
+                    key: { type: string }
+                    checkDays: { type: integer }
+                    checkTime: { type: string }
+                    checkRestore: { type: boolean }
                 keySaved: { type: boolean, description: Der Schlüssel liegt außerhalb des Servers }
       responses:
         "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/BackupProtection" } } } }

@@ -1,7 +1,10 @@
 package apps
 
 import (
+	"archive/tar"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,7 +83,7 @@ func TestPruneBackups(t *testing.T) {
 	now := base.AddDate(0, 0, 10)
 	_ = os.Chtimes(newPart, now, now)
 
-	n, err := PruneBackups(dir, "jellyfin", 2, now, nil)
+	n, err := PruneBackups(dir, BackupResult{App: "jellyfin", File: "jellyfin/" + names[4], Size: 1}, 2, now, nil)
 	if err != nil || n != 4 {
 		t.Fatalf("PruneBackups = %d, %v (erwartet 3 alte + 1 .part)", n, err)
 	}
@@ -98,7 +101,7 @@ func TestPruneBackups(t *testing.T) {
 	if _, err := os.Stat(oldPart); err == nil {
 		t.Error("alte .part-Datei liegt noch")
 	}
-	if n, _ := PruneBackups(dir, "../x", 1, now, nil); n != 0 {
+	if n, _ := PruneBackups(dir, BackupResult{App: "../x", File: "../x", Size: 1}, 1, now, nil); n != 0 {
 		t.Error("ungültige App-Kennung")
 	}
 }
@@ -177,5 +180,147 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	}
 	if list, _ := e.s.ListBackups(ctx, dest); len(list) != 0 {
 		t.Errorf("nach Löschen: %d", len(list))
+	}
+}
+
+func TestPruneProtectsOtherNames(t *testing.T) {
+	dir := t.TempDir()
+	app := filepath.Join(dir, "ora")
+	if err := os.Mkdir(app, 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	const latest = "ora-20261223-220000.tar.gz"
+	other := []string{"ora-music-20261222-000000.tar.gz.age", ".ora-music-20261222-000000.tar.gz.part", ".ora-entwurf.tar.gz.part"}
+	for _, name := range append(other, latest) {
+		path := filepath.Join(app, name)
+		if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if name != latest {
+			then := now.Add(-48 * time.Hour)
+			if err := os.Chtimes(path, then, then); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, _, ok := splitBackupFile("ora/" + other[0]); ok {
+		t.Error("falsche App zugeordnet")
+	}
+	if n, err := PruneBackups(dir, BackupResult{App: "ora", File: "ora/" + latest, Size: 1}, 1, now, nil); err != nil || n != 0 {
+		t.Errorf("fremde Dateien entfernt: %d %v", n, err)
+	}
+	for _, name := range other {
+		if _, err := os.Stat(filepath.Join(app, name)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestProtectionMissingArchiveStopsPruning(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "ora"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 4; i++ {
+		name := fmt.Sprintf("ora/ora-20261223-22000%d.update.tar.gz", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := pruneBackups(nil, dir, BackupResult{App: "ora", File: "ora/ora-20261223-220005.update.tar.gz", Size: 1}, 3, time.Now(), nil); err == nil || n != 0 {
+		t.Fatalf("trotz fehlendem Archiv gelöscht: %d %v", n, err)
+	}
+}
+
+func TestPruneRejectsReplacedArchive(t *testing.T) {
+	e := newEnv(t)
+	dest := t.TempDir()
+	const id = "jellyfin"
+	e.mustDone(t)(e.s.Install(t.Context(), admin, InstallInput{CatalogID: id, Pool: "tank", Settings: settingsFor[id]}))
+	backup := func() BackupResult {
+		res, err := e.s.BackupApp(t.Context(), admin, id, dest, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	older, latest := backup(), backup()
+	p := filepath.Join(dest, latest.File)
+	if err := os.Rename(p, p+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, make([]byte, latest.Size), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := PruneBackups(dest, latest, 1, time.Now(), nil); !errors.Is(err, ErrBackupChanged) || n != 0 {
+		t.Errorf("falsches Archiv: %d %v", n, err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, older.File)); err != nil {
+		t.Error(err)
+	}
+}
+
+type growOnWrite struct{ path string }
+
+func (w *growOnWrite) Write(b []byte) (int, error) {
+	if w.path != "" && len(b) > 0 {
+		f, err := os.OpenFile(w.path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			return 0, err
+		}
+		defer f.Close()
+		if _, err = f.WriteString("neu"); err != nil {
+			return 0, err
+		}
+		w.path = ""
+	}
+	return len(b), nil
+}
+
+func TestBackupGrowingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "daten")
+	if err := os.WriteFile(path, []byte("alt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w := &growOnWrite{path: path}
+	err = writeDataFile(tar.NewWriter(w), f, "data/daten")
+	if w.path != "" {
+		t.Fatal("Datei nicht verändert")
+	}
+	wantStatus(t, err, "app_data_changed")
+}
+func TestPruneLeavesReplacedCandidate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "ora"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const old = "ora/ora-20261222-010000.tar.gz"
+	const latest = "ora/ora-20261223-010000.tar.gz"
+	for _, file := range []string{old, latest} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(dir, old)
+	skip := func(file string) bool {
+		if file == old {
+			if err := os.Rename(path, path+".moved"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("neu"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return false
+	}
+	n, _ := PruneBackups(dir, BackupResult{App: "ora", File: latest, Size: 1}, 1, time.Now(), skip)
+	if b, err := os.ReadFile(path); err != nil || string(b) != "neu" || n != 0 {
+		t.Fatalf("Datei ausgetauscht: %q %d %v", b, n, err)
 	}
 }

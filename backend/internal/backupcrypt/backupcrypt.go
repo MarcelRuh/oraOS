@@ -99,6 +99,12 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 // außerhalb des Servers aufbewahrt wird; ohne das wird nie auf einen neuen
 // Schlüssel gewechselt.
 func (s *Service) Save(ctx context.Context, in Settings, saved bool) error {
+	return s.SaveIfCurrent(ctx, in, saved, nil)
+}
+
+// SaveIfCurrent vergleicht den zuletzt gelesenen Stand unter derselben Sperre
+// wie das Schreiben. So kann ein Prüfplan keine parallele Änderung überschreiben.
+func (s *Service) SaveIfCurrent(ctx context.Context, in Settings, saved bool, expected *Settings) error {
 	if s == nil || s.Store == nil {
 		return svc.Unavailable("backup_key_unavailable", "Der Schutz der Sicherungen ist nicht verfügbar.", nil)
 	}
@@ -113,6 +119,9 @@ func (s *Service) Save(ctx context.Context, in Settings, saved bool) error {
 	old, err := s.Settings(ctx)
 	if err != nil {
 		return err
+	}
+	if expected != nil && *expected != old {
+		return svc.Conflict("backup_settings_changed", "Der Sicherungsschutz wurde zwischenzeitlich geändert. Bitte den aktuellen Stand prüfen und erneut speichern.")
 	}
 	if in.Key != "" || in.Encrypt {
 		ids, err := s.read()

@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -70,6 +71,7 @@ type fakeApps struct {
 	dir     string
 	fail    map[string]bool
 	backups []string
+	result  *apps.BackupResult
 	hook    func(id string) // läuft vor jeder Sicherung
 }
 
@@ -93,7 +95,17 @@ func (f *fakeApps) BackupApp(_ context.Context, a plans.Actor, id, dest string, 
 		f.hook(id)
 	}
 	f.backups = append(f.backups, id)
-	return apps.BackupResult{App: id, Name: id, File: id + "/x.tar.gz", Size: 2048}, nil
+	if f.result != nil {
+		return *f.result, nil
+	}
+	if err := os.MkdirAll(filepath.Join(dest, id), 0700); err != nil {
+		return apps.BackupResult{}, err
+	}
+	file := id + "/" + id + "-20261220-030000.tar.gz"
+	if err := os.WriteFile(filepath.Join(dest, file), make([]byte, 2048), 0600); err != nil {
+		return apps.BackupResult{}, err
+	}
+	return apps.BackupResult{App: id, Name: id, File: file, Size: 2048}, nil
 }
 
 func (f *fakeApps) Location(context.Context) *time.Location { return berlin }
@@ -396,5 +408,57 @@ func TestRunNowAndWebhookTest(t *testing.T) {
 	v, _ := s.Get(ctx)
 	if v.Last == nil || v.Last.Scheduled || v.NextRun != 0 {
 		t.Errorf("Status = %+v, NextRun %d", v.Last, v.NextRun)
+	}
+}
+func TestScheduleKeepsVerifiedBackup(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		missing bool
+	}{{"Uhr zurückgestellt", false}, {"neues Archiv verschwunden", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, fa, _, now := setup(t)
+			const id = "jellyfin"
+			dir := filepath.Join(fa.dir, id)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			put := func(name string, stamp time.Time) string {
+				p := filepath.Join(dir, name)
+				if err := os.WriteFile(p, []byte("x"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(p, stamp, stamp); err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			older := put("jellyfin-20261219-010000.tar.gz", now.Add(-24*time.Hour))
+			future := put("jellyfin-20261221-010000.tar.gz", now.Add(24*time.Hour))
+			name := "jellyfin-20261220-010000.tar.gz.age"
+			fa.result = &apps.BackupResult{App: id, Name: id, File: id + "/" + name, Size: 1}
+			if !tc.missing {
+				put(name, *now)
+			}
+			s.run(t.Context(), Settings{Folder: "/tank/sicherung", Stop: true, Keep: 1, Apps: []string{id}}, now.Unix(), true)
+			st := s.status(t.Context())
+			if tc.missing {
+				if st.Failed != 1 || st.OK != 0 || st.Pruned != 0 {
+					t.Errorf("fehlende Sicherung als Erfolg gezählt: %+v", st)
+				}
+				if _, err := os.Stat(older); err != nil {
+					t.Error(err)
+				}
+			} else {
+				if st.OK != 1 || st.Pruned != 1 {
+					t.Errorf("Aufbewahrung: %+v", st)
+				}
+				if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+					t.Error(err)
+				}
+			}
+			if _, err := os.Stat(future); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }

@@ -52,7 +52,7 @@ const (
 	maxWarnings     = 30
 )
 
-var backupNameRe = regexp.MustCompile(`^[a-z0-9-]+-(\d{8}-\d{6})(?:-\d+)?(?:\.update)?\.tar\.gz(?:\.age)?$`)
+var backupNameRe = regexp.MustCompile(`^(\d{8}-\d{6})(?:-\d+)?(?:\.update)?\.tar\.gz(?:\.age)?$`)
 
 // isUpdateBackup erkennt Sicherungen aus dem Update-Schutz am Namen.
 func isUpdateBackup(name string) bool {
@@ -91,6 +91,9 @@ type BackupManifest struct {
 
 // BackupResult ist das Ergebnis einer Sicherung.
 type BackupResult struct {
+	// Bleibt im Prozess. Beim Aufräumen muss unter dem Namen noch
+	// das gerade geschriebene Archiv liegen.
+	verified fs.FileInfo
 	App      string   `json:"app"`
 	Name     string   `json:"name"`
 	File     string   `json:"file"`
@@ -469,7 +472,7 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 			return BackupResult{}, noSpace(err)
 		}
 	}
-	if len(images) > 0 && warn.incomplete {
+	if warn.incomplete && (hasData || len(images) > 0) {
 		return BackupResult{}, svc.Conflict("incomplete_backup", "Die Sicherung wäre unvollständig. "+warn.list[0])
 	}
 	if err := tw.Close(); err != nil {
@@ -493,6 +496,10 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 		return BackupResult{}, err
 	}
 	if err := s.verifyPart(ctx, f, app.ID); err != nil {
+		return BackupResult{}, err
+	}
+	verified, err := f.Stat()
+	if err != nil {
 		return BackupResult{}, err
 	}
 	if err := f.Close(); err != nil {
@@ -526,11 +533,15 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	}
 	ok = true
 	_ = unix.Fsync(dfd)
-	res := BackupResult{App: app.ID, Name: app.Name, File: app.ID + "/" + final, Warnings: warn.result()}
-	if fi, err := sub.Stat(final); err == nil {
-		res.Size = fi.Size()
+	// Ein externes Laufwerk kann beim Umbenennen eine neue Dateikennung
+	// vergeben. Ab jetzt vergleichen wir mit der endgültigen Datei.
+	fi, err := sub.Lstat(final)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() != verified.Size() ||
+		(!backupdest.External(dest) && !sameBackup(verified, fi)) {
+		return BackupResult{}, ErrBackupChanged
 	}
-	return res, nil
+	return BackupResult{App: app.ID, Name: app.Name, File: app.ID + "/" + final,
+		Size: fi.Size(), verified: fi, Warnings: warn.result()}, nil
 }
 
 // Nur tatsächlich fehlende, optionale Projektdateien dürfen fehlen.
@@ -689,13 +700,21 @@ func writeDataFile(tw *tar.Writer, f *os.File, name string) error {
 		}
 		return err
 	}
+	after, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if after.Size() != fi.Size() || !after.ModTime().Equal(fi.ModTime()) {
+		return svc.Conflict("app_data_changed", "Eine Datei hat sich während der Sicherung geändert. Bitte die App zum Sichern anhalten.")
+	}
 	return nil
 }
 
 // splitBackupFile prüft eine Angabe „<app>/<datei>“.
 func splitBackupFile(file string) (string, string, bool) {
 	id, name, ok := strings.Cut(file, "/")
-	if !ok || !validID(id) || !backupNameRe.MatchString(name) || !strings.HasPrefix(name, id+"-") {
+	suffix, matches := strings.CutPrefix(name, id+"-")
+	if !ok || !validID(id) || !matches || !backupNameRe.MatchString(suffix) {
 		return "", "", false
 	}
 	return id, name, true
@@ -834,7 +853,7 @@ func unreadableBackup(file string, size int64, err error, loc *time.Location) Ba
 	id, name, _ := splitBackupFile(file)
 	info := BackupInfo{File: file, App: id, Name: id, Size: size, UpdateProtection: isUpdateBackup(name),
 		Encrypted: strings.HasSuffix(name, backupcrypt.Ext), Problem: "backup_unreadable"}
-	if m := backupNameRe.FindStringSubmatch(name); m != nil {
+	if m := backupNameRe.FindStringSubmatch(strings.TrimPrefix(name, id+"-")); m != nil {
 		if t, err := time.ParseInLocation("20060102-150405", m[1], loc); err == nil {
 			info.CreatedAt = t.UTC()
 		}
@@ -847,75 +866,96 @@ func unreadableBackup(file string, size int64, err error, loc *time.Location) Ba
 	return info
 }
 
-// PruneBackups behält im Ordner dir je App die neuesten keep Sicherungen und
-// räumt liegengebliebene .part-Dateien (älter als einen Tag) weg. Sicherungen,
-// die skip nennt (bei einer Prüfung aufgefallen), zählen nicht mit und bleiben
-// liegen: Sie dürfen keine heile Sicherung verdrängen.
-func PruneBackups(dir, id string, keep int, now time.Time, skip func(file string) bool) (int, error) {
-	return pruneBackups(nil, dir, id, keep, now, "", skip)
+// ErrBackupChanged verhindert eine Erfolgsmeldung, wenn das geprüfte Archiv
+// beim Aufräumen schon wieder fehlt oder sich seine Größe geändert hat.
+var ErrBackupChanged = errors.New("Die gerade geprüfte App-Sicherung ist nicht mehr verfügbar oder hat sich geändert. Das Aufräumen wurde gestoppt.")
+
+func sameBackup(before, after fs.FileInfo) bool {
+	return os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
 }
 
-// Schutzsicherungen und reguläre Sicherungen verdrängen einander nie.
-// Die frisch erstellte Schutzsicherung bleibt auch bei Uhrkorrekturen erhalten.
-func pruneBackups(crypt *backupcrypt.Service, dir, id string, keep int, now time.Time, latest string, skip func(file string) bool) (int, error) {
-	if !validID(id) || keep < 1 {
-		return 0, nil
+// PruneBackups zählt ab dem gerade geprüften Archiv. Gemeldete Schäden
+// zählen nicht mit und bleiben erhalten.
+func PruneBackups(dir string, latest BackupResult, keep int, now time.Time, skip func(file string) bool) (int, error) {
+	return pruneBackups(nil, dir, latest, keep, now, skip)
+}
+
+func pruneBackups(crypt *backupcrypt.Service, dir string, latest BackupResult, keep int, now time.Time, skip func(file string) bool) (int, error) {
+	id, name, valid := splitBackupFile(latest.File)
+	if !valid || id != latest.App || latest.Size <= 0 || keep < 1 {
+		return 0, ErrBackupChanged
 	}
 	root, err := backupdest.Open(dir, false)
 	if err != nil {
-		return 0, nil
+		return 0, fmt.Errorf("%w: %w", ErrBackupChanged, err)
 	}
 	defer root.Close()
 	if fi, err := root.Lstat(id); err != nil || !fi.IsDir() {
+		return 0, ErrBackupChanged
+	}
+	sub, err := root.OpenRoot(id)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrBackupChanged, err)
+	}
+	defer sub.Close()
+	current, err := sub.Lstat(name)
+	if err != nil || !current.Mode().IsRegular() || current.Size() != latest.Size ||
+		(latest.verified != nil && !sameBackup(latest.verified, current)) {
+		return 0, ErrBackupChanged
+	}
+	if skip != nil && skip(latest.File) {
 		return 0, nil
 	}
-	entries, err := fs.ReadDir(root.FS(), id)
+	entries, err := fs.ReadDir(sub.FS(), ".")
 	if err != nil {
 		return 0, err
 	}
+	update := isUpdateBackup(name)
 	type item struct {
 		name string
-		mod  time.Time
+		info fs.FileInfo
 	}
-	var items []item
-	removed := 0
+	items := []item{{name, current}}
+	var remove []item
 	for _, e := range entries {
-		if !e.Type().IsRegular() {
+		n := e.Name()
+		if n == name || !e.Type().IsRegular() {
 			continue
 		}
 		fi, err := e.Info()
-		if err != nil {
+		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		n := e.Name()
-		if strings.HasPrefix(n, "."+id+"-") && (strings.HasSuffix(n, ".tar.gz.part") || strings.HasSuffix(n, ".tar.gz"+backupcrypt.Ext+".part")) {
-			if now.Sub(fi.ModTime()) > 24*time.Hour && root.Remove(id+"/"+n) == nil {
-				removed++
+		if strings.HasPrefix(n, ".") && strings.HasSuffix(n, ".part") {
+			base := strings.TrimSuffix(n[1:], ".part")
+			if _, _, valid := splitBackupFile(id + "/" + base); valid && now.Sub(fi.ModTime()) > 24*time.Hour {
+				remove = append(remove, item{n, fi})
 			}
 			continue
 		}
-		if isUpdateBackup(n) != (latest != "") || (skip != nil && skip(id+"/"+n)) {
+		// Nach einer Uhrkorrektur kann ein reguläres Archiv aus der Zukunft
+		// stammen. Es darf das gerade geschriebene Archiv nicht verdrängen.
+		if isUpdateBackup(n) != update || (!update && fi.ModTime().After(current.ModTime())) || fi.Size() == 0 {
 			continue
 		}
-		if _, _, ok := splitBackupFile(id + "/" + n); ok {
-			items = append(items, item{n, fi.ModTime()})
+		if _, _, ok := splitBackupFile(id + "/" + n); ok && (skip == nil || !skip(id+"/"+n)) {
+			items = append(items, item{n, fi})
 		}
 	}
-	sort.Slice(items, func(i, j int) bool {
-		if id+"/"+items[i].name == latest || id+"/"+items[j].name == latest {
-			return i != j && id+"/"+items[i].name == latest
+	older := items[1:]
+	sort.Slice(older, func(i, j int) bool {
+		a, b := older[i].info.ModTime(), older[j].info.ModTime()
+		if !a.Equal(b) {
+			return a.After(b)
 		}
-		if !items[i].mod.Equal(items[j].mod) {
-			return items[i].mod.After(items[j].mod)
-		}
-		return items[i].name > items[j].name
+		return older[i].name > older[j].name
 	})
 	// Wiederholte Aktualisierungen derselben Version dürfen die letzte
 	// Rückkehrmöglichkeit zu einer anderen Version nicht verdrängen.
-	if latest != "" && keep > 1 && len(items) > keep {
-		if current := protectedImages(crypt, root, latest); len(current) > 0 {
+	if update && keep > 1 && len(items) > keep {
+		if current := protectedImages(crypt, sub, name); len(current) > 0 {
 			for i := 1; i < len(items); i++ {
-				other := protectedImages(crypt, root, id+"/"+items[i].name)
+				other := protectedImages(crypt, sub, items[i].name)
 				if len(other) > 0 && !maps.Equal(current, other) {
 					if i >= keep {
 						items[i], items[keep-1] = items[keep-1], items[i]
@@ -925,9 +965,19 @@ func pruneBackups(crypt *backupcrypt.Service, dir, id string, keep int, now time
 			}
 		}
 	}
+	remove = append(remove, items[min(keep, len(items)):]...)
 	var firstErr error
-	for i := keep; i < len(items); i++ {
-		if err := root.Remove(id + "/" + items[i].name); err != nil {
+	removed := 0
+	for _, old := range remove {
+		// Nach dem Einlesen der Liste können Dateien verschoben oder
+		// ersetzt worden sein. Dann die neue Datei in Ruhe lassen.
+		if fi, err := sub.Lstat(old.name); err != nil || !sameBackup(old.info, fi) {
+			continue
+		}
+		if fi, err := sub.Lstat(name); err != nil || !sameBackup(current, fi) {
+			return removed, ErrBackupChanged
+		}
+		if err := sub.Remove(old.name); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
