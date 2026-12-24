@@ -65,6 +65,17 @@ const fail = (status, message, code = 'test') => Response.json({ error: { code, 
 
 function handle(call, body) {
   if (server.fail?.(call)) return fail(503, 'Server nicht erreichbar')
+  if (server.plan) {
+    if (call === 'GET /apps') return Response.json({ apps: [] })
+    const response = () => Response.json(server.tab === 'folders' ? { plan: server.plan, status: {} } : server.plan)
+    if (call === 'GET ' + server.path) return response()
+    if (call === 'PUT ' + server.path) {
+      server.sent = body
+      if (body.revision && body.revision !== server.plan.revision) return fail(409, 'Stand geändert', 'backup_plan_changed')
+      server.plan = { ...server.plan, ...body, revision: 'new' }
+      return response()
+    }
+  }
   if (call === 'GET /backup-protection') return Response.json(server.protection)
   if (call === 'PUT /backup-protection') {
     const { keySaved, expected, ...next } = body
@@ -302,3 +313,25 @@ test('Eingefügter Schlüssel hat Vorrang vor einer noch lesenden Datei', async 
   await act(async () => slow.resolve('vorige Datei'))
   assert.equal(find('TextArea', IMPORT).value, 'manuell')
 })
+
+for (const [tab, kind] of [['apps', 'app'], ['vms', 'vm'], ['folders', 'folder']]) {
+  test(kind + ' – ein alter Plan überschreibt keine neuere Änderung, auch nicht beim erneuten Speichern', async () => {
+    server.tab = tab
+    server.path = '/' + kind + '-backups/settings'
+    server.plan = { revision: 'old', enabled: true, folder: '/alt', time: '02:30', keep: 5, paths: ['/quelle'], vms: [], apps: [], discord: 'off', timezone: 'UTC' }
+    await open(tab)
+    const field = () => all(kind === 'app' ? 'Input' : 'TextField').find((p) => p.type === 'time')
+    const change = (value) => use(() => field().onChange({ target: { value } }))
+    const save = () => use(() => kind === 'app' ? find('form', '').onSubmit({ preventDefault() {} }) : all('Button').find((b) => text(b.children) === 'Speichern').onClick())
+    await change('03:00')
+    server.plan = { ...server.plan, revision: 'other', folder: '/neu', time: '04:00' }
+    await save()
+    assert.equal(server.plan.folder, '/neu')
+    assert.equal(server.sent.revision, 'old')
+    await click('', 'Aktuellen Plan laden')
+    assert.equal(field().value, '04:00')
+    await change('05:00')
+    await save()
+    assert.deepEqual([server.sent.revision, server.plan.folder, server.plan.time], ['other', '/neu', '05:00'])
+  })
+}

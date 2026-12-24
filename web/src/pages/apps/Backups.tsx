@@ -13,6 +13,7 @@ import { Icon } from '../../components/icons'
 import { JobProgress } from '../../components/JobProgress'
 import { BackupBadges, BackupCheckButton, BackupCheckDialog, BackupCheckLine, useBackupChecks } from '../BackupProtection'
 import { SourceField, TargetField, useBackupTargets, type Targets } from '../BackupTarget'
+import { BackupPlanError } from '../BackupPlanError'
 import type { T } from './form'
 
 type App = S['App']
@@ -20,7 +21,7 @@ type Settings = S['BackupSettings']
 type Info = S['AppBackupInfo']
 type Picked = { b: Info; folder: string }
 type Discord = Settings['discord']
-type Form = Pick<Settings, 'enabled' | 'protectUpdates' | 'folder' | 'time' | 'keep' | 'stop' | 'apps' | 'discord'> & { webhook: string; dropWebhook: boolean }
+type Form = Pick<Settings, 'revision' | 'enabled' | 'protectUpdates' | 'folder' | 'time' | 'keep' | 'stop' | 'apps' | 'discord'> & { webhook: string; dropWebhook: boolean }
 
 const unixDate = (n: number | undefined, lang: Lang, tz?: string) => {
   if (!n) return '–'
@@ -34,7 +35,7 @@ const unixDate = (n: number | undefined, lang: Lang, tz?: string) => {
   }
   return dateTime(d.toISOString(), lang)
 }
-const formOf = (s: Settings): Form => ({ enabled: s.enabled, protectUpdates: s.protectUpdates, folder: s.folder, time: s.time, keep: s.keep, stop: s.stop, apps: s.apps ?? [], discord: s.discord, webhook: '', dropWebhook: false })
+const formOf = (s: Settings): Form => ({ revision: s.revision, enabled: s.enabled, protectUpdates: s.protectUpdates, folder: s.folder, time: s.time, keep: s.keep, stop: s.stop, apps: s.apps ?? [], discord: s.discord, webhook: '', dropWebhook: false })
 
 export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => void }) {
   const { t, lang } = usePrefs()
@@ -64,9 +65,7 @@ export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => voi
           initial={s}
           apps={apps}
           targets={refreshed}
-          onSaved={() => {
-            void settings.reload()
-          }}
+          onSaved={settings.set}
           t={t}
         />
         <BackupList
@@ -96,7 +95,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
   const [f, setF] = useState<Form>(() => formOf(initial))
   const [hasWebhook, setHasWebhook] = useState(initial.hasWebhook)
   const [busy, setBusy] = useState<'' | 'save' | 'test' | 'run'>('')
-  const [err, setErr] = useState('')
+  const [err, setErr] = useState<unknown>()
   const [msg, setMsg] = useState('')
   const ids = { time: useId(), keep: useId(), discord: useId(), hook: useId() }
   const set = (p: Partial<Form>) => {
@@ -118,7 +117,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
     try {
       await fn()
     } catch (e) {
-      setErr(errorText(e))
+      setErr(e)
     } finally {
       setBusy('')
     }
@@ -126,15 +125,23 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
 
   const save = () =>
     run('save', async () => {
-      const body: Record<string, unknown> = { enabled: f.enabled, protectUpdates: f.protectUpdates, folder: f.folder, time: f.time, keep: f.keep, stop: f.stop, apps: f.apps, discord: f.discord }
+      const body: Record<string, unknown> = { revision: f.revision, enabled: f.enabled, protectUpdates: f.protectUpdates, folder: f.folder, time: f.time, keep: f.keep, stop: f.stop, apps: f.apps, discord: f.discord }
       if (hookTyped) body.webhook = hookTyped
       else if (f.dropWebhook) body.webhook = ''
       const r = await api.put<Settings>('/app-backups/settings', body)
       // Während des Speicherns Geändertes bleibt stehen.
-      setF((now) => (now === f ? formOf(r) : now))
+      setF((now) => (now === f ? formOf(r) : { ...now, revision: r.revision }))
       setHasWebhook(r.hasWebhook)
       setMsg(t('Gespeichert.', 'Saved.'))
       onSaved(r)
+    })
+
+  const reload = () =>
+    run('save', async () => {
+      const current = await api.get<Settings>('/app-backups/settings')
+      setF(formOf(current))
+      setHasWebhook(current.hasWebhook)
+      onSaved(current)
     })
 
   const test = () =>
@@ -159,7 +166,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
       className="space-y-6"
       onSubmit={(e) => {
         e.preventDefault()
-        if (valid) void save()
+        if (!busy && valid && dirty) void save()
       }}
     >
       <Card title={t('Speicherort', 'Storage location')} icon="storage">
@@ -299,7 +306,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
       </Card>
 
       <div className="space-y-3">
-        <ErrorText error={err} />
+        <BackupPlanError error={err} reload={() => void reload()} />
         {msg && <Alert tone="ok">{msg}</Alert>}
         <div className="flex flex-col-reverse gap-2 @md:flex-row @md:justify-end">
           <Button icon="backup" busy={busy === 'run'} disabled={!!busy || initial.running || !initial.folder || dirty} onClick={() => void runNow()} title={dirty ? t('Erst speichern', 'Save first') : undefined}>

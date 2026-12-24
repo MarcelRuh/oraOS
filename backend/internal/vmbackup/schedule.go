@@ -45,11 +45,12 @@ type Notifier interface {
 }
 
 type Settings struct {
-	Enabled bool     `json:"enabled"`
-	Folder  string   `json:"folder"`
-	Time    string   `json:"time"`
-	Keep    int      `json:"keep"`
-	VMs     []string `json:"vms"` // leer = alle
+	Revision string   `json:"revision"`
+	Enabled  bool     `json:"enabled"`
+	Folder   string   `json:"folder"`
+	Time     string   `json:"time"`
+	Keep     int      `json:"keep"`
+	VMs      []string `json:"vms"` // leer = alle
 }
 
 type stored struct {
@@ -160,7 +161,7 @@ func (s *Scheduler) write(ctx context.Context, key string, v any) error {
 
 func (s *Scheduler) settings(ctx context.Context) (stored, error) {
 	// 04:00: nach der Voreinstellung der App-Sicherungen.
-	st := stored{Settings: Settings{Time: "04:00", Keep: 7}}
+	st := stored{Settings: Settings{Revision: svc.InitialPlanRevision, Time: "04:00", Keep: 7}}
 	err := s.read(ctx, keySettings, &st)
 	if st.VMs == nil {
 		st.VMs = []string{}
@@ -212,6 +213,10 @@ func (s *Scheduler) Save(ctx context.Context, a plans.Actor, in Settings) (View,
 		return View{}, err
 	}
 	// Auch bei abgezogener Platte muss sich der Zeitplan abschalten lassen.
+	in.Revision, err = svc.NextPlanRevision(in.Revision, old.Revision)
+	if err != nil {
+		return View{}, err
+	}
 	if in.Folder != "" && (in.Enabled || in.Folder != old.Folder) {
 		if _, err := s.VMs.BackupFolder(ctx, in.Folder, false); err != nil {
 			return View{}, err

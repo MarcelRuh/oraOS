@@ -53,6 +53,7 @@ type Notifier interface {
 // Settings ist der gespeicherte Zeitplan. Webhook ist verschlüsselt und
 // verlässt den Server nie.
 type Settings struct {
+	Revision       string   `json:"revision"`
 	ProtectUpdates bool     `json:"protectUpdates"`
 	Enabled        bool     `json:"enabled"`
 	Folder         string   `json:"folder"`
@@ -91,6 +92,7 @@ type Status struct {
 
 // View geht an die Oberfläche (ohne Webhook-Adresse).
 type View struct {
+	Revision       string   `json:"revision"`
 	ProtectUpdates bool     `json:"protectUpdates"`
 	Enabled        bool     `json:"enabled"`
 	Folder         string   `json:"folder"`
@@ -108,6 +110,7 @@ type View struct {
 
 // Update ändert den Zeitplan. Webhook nil = unverändert, "" = entfernen.
 type Update struct {
+	Revision       string   `json:"revision"`
 	ProtectUpdates *bool    `json:"protectUpdates"`
 	Enabled        bool     `json:"enabled"`
 	Folder         string   `json:"folder"`
@@ -154,7 +157,7 @@ func (s *Scheduler) log() *slog.Logger {
 }
 
 func defaults() Settings {
-	return Settings{Time: "03:00", Keep: 7, Stop: true, Discord: DiscordAlways}
+	return Settings{Revision: svc.InitialPlanRevision, Time: "03:00", Keep: 7, Stop: true, Discord: DiscordAlways}
 }
 
 func (s *Scheduler) settings(ctx context.Context) (Settings, error) {
@@ -506,7 +509,7 @@ func (s *Scheduler) Get(ctx context.Context) (View, error) {
 	}
 	last := s.status(ctx)
 	loc := s.Apps.Location(ctx)
-	v := View{ProtectUpdates: st.ProtectUpdates, Enabled: st.Enabled, Folder: st.Folder, Time: st.Time, Keep: st.Keep, Stop: st.Stop,
+	v := View{Revision: st.Revision, ProtectUpdates: st.ProtectUpdates, Enabled: st.Enabled, Folder: st.Folder, Time: st.Time, Keep: st.Keep, Stop: st.Stop,
 		Apps: st.Apps, Discord: st.Discord, HasWebhook: st.Webhook != "", Timezone: loc.String(),
 		Running: s.Running(), Last: last}
 	if v.Apps == nil {
@@ -553,6 +556,10 @@ func (s *Scheduler) Save(ctx context.Context, a plans.Actor, u Update) (View, er
 	if err != nil {
 		return View{}, svc.Internal("", err)
 	}
+	revision, err := svc.NextPlanRevision(u.Revision, old.Revision)
+	if err != nil {
+		return View{}, err
+	}
 	u.Folder = strings.TrimSpace(u.Folder)
 	if !timeRe.MatchString(u.Time) {
 		return View{}, svc.Bad("invalid_time", "Bitte eine Uhrzeit im Format HH:MM angeben.")
@@ -597,7 +604,7 @@ func (s *Scheduler) Save(ctx context.Context, a plans.Actor, u Update) (View, er
 			return View{}, err
 		}
 	}
-	st := Settings{ProtectUpdates: protect, Enabled: u.Enabled, Folder: u.Folder, Time: u.Time, Keep: u.Keep, Stop: u.Stop,
+	st := Settings{Revision: revision, ProtectUpdates: protect, Enabled: u.Enabled, Folder: u.Folder, Time: u.Time, Keep: u.Keep, Stop: u.Stop,
 		Apps: ids, Discord: u.Discord, Webhook: old.Webhook, Since: old.Since}
 	if u.Webhook != nil {
 		hook := strings.TrimSpace(*u.Webhook)

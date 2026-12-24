@@ -15,10 +15,11 @@ import (
 )
 
 type FolderPlan struct {
-	Paths   []string `json:"paths"`
-	Folder  string   `json:"folder"`
-	Enabled bool     `json:"enabled"`
-	Time    string   `json:"time"`
+	Revision string   `json:"revision"`
+	Paths    []string `json:"paths"`
+	Folder   string   `json:"folder"`
+	Enabled  bool     `json:"enabled"`
+	Time     string   `json:"time"`
 }
 type FolderStatus struct {
 	Day    string `json:"day"`
@@ -54,7 +55,7 @@ func (j *FolderJobs) put(ctx context.Context, key string, value any) error {
 	return j.Files.Store.SetSetting(ctx, key, string(raw))
 }
 func (j *FolderJobs) View(ctx context.Context) (FolderPlan, FolderStatus, error) {
-	plan := FolderPlan{Time: "02:30", Paths: []string{}}
+	plan := FolderPlan{Revision: svc.InitialPlanRevision, Time: "02:30", Paths: []string{}}
 	var status FolderStatus
 	if err := j.get(ctx, folderKey, &plan); err != nil {
 		return plan, status, err
@@ -71,6 +72,15 @@ func (j *FolderJobs) Save(ctx context.Context, a plans.Actor, p FolderPlan) erro
 	if _, err := time.Parse("15:04", p.Time); err != nil || len(p.Time) != 5 || len(p.Paths) > 32 || p.Enabled && (len(p.Paths) == 0 || p.Folder == "") {
 		return svc.Bad("folder_plan", "Bitte Quelle, Ziel und Uhrzeit prüfen.")
 	}
+	old := FolderPlan{Revision: svc.InitialPlanRevision}
+	if err := j.get(ctx, folderKey, &old); err != nil {
+		return err
+	}
+	revision, err := svc.NextPlanRevision(p.Revision, old.Revision)
+	if err != nil {
+		return err
+	}
+	p.Revision = revision
 	if p.Paths == nil {
 		p.Paths = []string{}
 	}
@@ -100,7 +110,7 @@ func (j *FolderJobs) Save(ctx context.Context, a plans.Actor, p FolderPlan) erro
 			}
 		}
 	}
-	err := j.put(ctx, folderKey, p)
+	err = j.put(ctx, folderKey, p)
 	j.Files.audit(ctx, a, "files.schedule", err, map[string]any{"enabled": p.Enabled, "folder": p.Folder, "paths": p.Paths})
 	return err
 }

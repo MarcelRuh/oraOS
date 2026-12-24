@@ -2984,6 +2984,8 @@ export interface components {
             }[];
         };
         FolderPlan: {
+            /** @description Stand beim Lesen. Beim Speichern mitsenden. Ein veralteter Stand ergibt HTTP 409 (backup_plan_changed). */
+            revision?: string;
             paths: string[];
             folder: string;
             time: string;
@@ -3095,6 +3097,8 @@ export interface components {
             backups: components["schemas"]["VMBackupInfo"][];
         };
         VMBackupUpdate: {
+            /** @description Stand beim Lesen. Beim Speichern mitsenden. Ein veralteter Stand ergibt HTTP 409 (backup_plan_changed). */
+            revision?: string;
             enabled: boolean;
             folder: string;
             /** @example 04:00 */
@@ -3774,6 +3778,8 @@ export interface components {
             problem?: string;
         };
         BackupSettings: {
+            /** @description Stand beim Lesen. Beim Speichern mitsenden. Ein veralteter Stand ergibt HTTP 409 (backup_plan_changed). */
+            revision?: string;
             protectUpdates: boolean;
             enabled: boolean;
             folder: string;
@@ -7512,6 +7518,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description Stand beim Lesen. Beim Speichern mitsenden. Ein veralteter Stand ergibt HTTP 409 (backup_plan_changed). */
+                    revision?: string;
                     enabled: boolean;
                     folder?: string;
                     time: string;

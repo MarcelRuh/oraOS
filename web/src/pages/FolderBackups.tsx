@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { api, enc, errorText, type S } from '../api/client'
+import { api, enc, type S } from '../api/client'
 import { useApi, useInterval } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { bytes } from '../lib/format'
 import { Alert, Button, Card, ErrorText, Loading, TextField, Toggle } from '../components/ui'
 import { FolderPicker } from '../components/FolderPicker'
+import { BackupPlanError } from './BackupPlanError'
 import { SourceField, TargetField, useBackupTargets } from './BackupTarget'
 
 const settings = '/folder-backups/settings'
@@ -13,7 +14,7 @@ export function FolderBackups() {
   const view = useApi<S['FolderView']>(settings)
   const targets = useBackupTargets()
   const [draft, setDraft] = useState<S['FolderPlan']>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<unknown>()
   const [pick, setPick] = useState<string>()
   const [source, setSource] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -38,14 +39,19 @@ export function FolderBackups() {
     setDraft({ ...plan, ...value })
     setSaved(false)
   }
-  const run = async (mode: 'save' | 'run' | 'restore', destination?: string) => {
+  const run = async (mode: 'save' | 'run' | 'restore' | 'load', destination?: string) => {
     if (locked) return
     setBusy(true)
     setError('')
     setSaved(false)
     try {
+      if (mode === 'load') {
+        view.set(await api.get<S['FolderView']>(settings))
+        setDraft(undefined)
+        return
+      }
       if (mode !== 'restore' && draft) {
-        await api.put(settings, draft)
+        view.set(await api.put<S['FolderView']>(settings, draft))
         setDraft(undefined)
       }
       if (mode === 'save') setSaved(true)
@@ -53,14 +59,14 @@ export function FolderBackups() {
       await view.reload()
       await archives.reload()
     } catch (e) {
-      setError(errorText(e))
+      setError(e)
     } finally {
       setBusy(false)
     }
   }
   return (
     <div className="space-y-4">
-      <ErrorText error={error || view.error} />
+      <BackupPlanError error={error || view.error} reload={() => void run('load')} />
       {running ? (
         <Alert tone="ok">{t('Ordnerauftrag läuft im Hintergrund …', 'Folder job running in the background …')}</Alert>
       ) : saved ? (

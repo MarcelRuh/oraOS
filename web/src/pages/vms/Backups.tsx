@@ -8,6 +8,7 @@ import { bytes, dateTime } from '../../lib/format'
 import { Alert, Button, Card, Empty, ErrorText, IconButton, Loading, Modal, TextField, Toggle } from '../../components/ui'
 import { BackupBadges, BackupCheckButton, BackupCheckDialog, BackupCheckLine, useBackupChecks, type BackupChecks } from '../BackupProtection'
 import { folderPath, SourceField, TargetField, targetMissing, useBackupTargets, type Targets } from '../BackupTarget'
+import { BackupPlanError } from '../BackupPlanError'
 import { isOff, type Vm, type VmList } from './types'
 
 type Settings = S['VMBackupSettings']
@@ -137,7 +138,7 @@ export function VmBackups() {
       )}
       {s && (
         <>
-          <Schedule s={s} items={list.data?.items ?? []} targets={targets} reload={settings.reload} />
+          <Schedule s={s} items={list.data?.items ?? []} targets={targets} reload={settings.reload} onSaved={settings.set} />
           <Archives s={s} items={list.data?.items ?? []} targets={targets} reload={reload} />
         </>
       )}
@@ -146,15 +147,15 @@ export function VmBackups() {
 }
 
 function planOf(s: Settings): Plan {
-  return { enabled: s.enabled, folder: s.folder, time: s.time, keep: s.keep, vms: s.vms ?? [] }
+  return { revision: s.revision, enabled: s.enabled, folder: s.folder, time: s.time, keep: s.keep, vms: s.vms ?? [] }
 }
 
-function Schedule({ s, items, targets, reload }: { s: Settings; items: Vm[]; targets: Targets; reload: () => Promise<void> }) {
+function Schedule({ s, items, targets, reload, onSaved }: { s: Settings; onSaved: (s: Settings) => void; items: Vm[]; targets: Targets; reload: () => Promise<void> }) {
   const { t, lang } = usePrefs()
   const [draft, setDraft] = useState<Plan>()
-  const [err, setErr] = useState('')
+  const [err, setErr] = useState<unknown>()
   const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState<'' | 'save' | 'run'>('')
+  const [busy, setBusy] = useState<'' | 'save' | 'run' | 'load'>('')
   const f = draft ?? planOf(s)
   const dirty = JSON.stringify(f) !== JSON.stringify(planOf(s))
   const set = (p: Partial<Plan>) => {
@@ -166,15 +167,17 @@ function Schedule({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
   const missing = f.vms.filter((id) => !items.some((vm) => vm.id === id))
   const valid = (!f.enabled || !!f.folder.trim()) && !!f.time && Number.isInteger(f.keep) && f.keep >= 1 && f.keep <= 365
 
-  const submit = async (action: 'save' | 'run') => {
+  const submit = async (action: 'save' | 'run' | 'load') => {
     if (locked) return
     setBusy(action)
     setErr('')
     setMessage('')
     try {
-      if (action === 'save') {
-        await api.put<Settings>('/vm-backups/settings', { ...f, folder: f.folder.trim() })
-        await reload()
+      if (action === 'load') {
+        onSaved(await api.get<Settings>('/vm-backups/settings'))
+        setDraft(undefined)
+      } else if (action === 'save') {
+        onSaved(await api.put<Settings>('/vm-backups/settings', { ...f, folder: f.folder.trim() }))
         setDraft(undefined)
         setMessage(t('Zeitplan gespeichert.', 'Schedule saved.'))
       } else {
@@ -182,7 +185,7 @@ function Schedule({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
         await reload()
       }
     } catch (e) {
-      setErr(errorText(e))
+      setErr(e)
     } finally {
       setBusy('')
     }
@@ -241,7 +244,7 @@ function Schedule({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
             <ErrorText error={s.lastError ?? ''} />
           </>
         )}
-        <ErrorText error={err} />
+        <BackupPlanError error={err} reload={() => void submit('load')} />
         {message && <Alert tone="ok">{message}</Alert>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button icon="backup" disabled={locked || dirty || !s.folder} busy={busy === 'run'} onClick={() => void submit('run')}>
