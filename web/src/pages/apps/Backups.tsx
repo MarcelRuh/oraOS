@@ -36,6 +36,8 @@ const unixDate = (n: number | undefined, lang: Lang, tz?: string) => {
   return dateTime(d.toISOString(), lang)
 }
 const formOf = (s: Settings): Form => ({ revision: s.revision, enabled: s.enabled, protectUpdates: s.protectUpdates, folder: s.folder, time: s.time, keep: s.keep, stop: s.stop, apps: s.apps ?? [], discord: s.discord, webhook: '', dropWebhook: false })
+// Die Webhook-Eingabe zählt eigens, sie steht nie im gespeicherten Stand.
+const samePlan = (a: Form, b: Form) => JSON.stringify({ ...a, webhook: '', dropWebhook: false }) === JSON.stringify({ ...b, webhook: '', dropWebhook: false })
 
 export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => void }) {
   const { t, lang } = usePrefs()
@@ -54,7 +56,15 @@ export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => voi
   const refreshed: Targets = { ...targets, refresh: () => targets.refresh().then(list.reload) }
 
   if (settings.loading && !settings.data) return <Loading />
-  if (settings.error && !settings.data) return <Alert tone="crit">{settings.error}</Alert>
+  if (settings.error && !settings.data)
+    return (
+      <Alert tone="crit">
+        <p>{settings.error}</p>
+        <Button size="sm" icon="refresh" onClick={() => void settings.reload()}>
+          {t('Erneut versuchen', 'Try again')}
+        </Button>
+      </Alert>
+    )
   const s = settings.data
   if (!s) return null
 
@@ -92,8 +102,9 @@ export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => voi
 /* ---------------------------------------------------------------- Zeitplan */
 
 function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Settings; apps: App[]; targets: Targets; onSaved: (s: Settings) => void; t: T }) {
-  const [f, setF] = useState<Form>(() => formOf(initial))
-  const [hasWebhook, setHasWebhook] = useState(initial.hasWebhook)
+  // base = der Stand, von dem die Eingaben ausgehen; f = was gerade im Formular steht.
+  const [base, setBase] = useState<Form>(() => formOf(initial))
+  const [f, setF] = useState<Form>(base)
   const [busy, setBusy] = useState<'' | 'save' | 'test' | 'run'>('')
   const [err, setErr] = useState<unknown>()
   const [msg, setMsg] = useState('')
@@ -109,6 +120,16 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
   const hookOk = !hookTyped || /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+$/.test(hookTyped)
   const folderErr = (f.enabled || f.protectUpdates) && !f.folder.trim() ? t('Bitte einen Ordner wählen.', 'Please choose a folder.') : ''
   const valid = keepOk && timeOk && hookOk && !folderErr
+  const dirty = !samePlan(base, f) || !!hookTyped || f.dropWebhook
+
+  // Woanders geändert: Ohne eigene Eingaben gilt der neue Stand. Ein Entwurf
+  // bleibt samt alter Revision stehen, sein Speichern lehnt der Server ab (409).
+  const fresh = formOf(initial)
+  if (!busy && !dirty && !samePlan(base, fresh)) {
+    setBase(fresh)
+    setF(fresh)
+    setErr('')
+  }
 
   const run = async (kind: 'save' | 'test' | 'run', fn: () => Promise<void>) => {
     setBusy(kind)
@@ -130,8 +151,8 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
       else if (f.dropWebhook) body.webhook = ''
       const r = await api.put<Settings>('/app-backups/settings', body)
       // Während des Speicherns Geändertes bleibt stehen.
+      setBase(formOf(r))
       setF((now) => (now === f ? formOf(r) : { ...now, revision: r.revision }))
-      setHasWebhook(r.hasWebhook)
       setMsg(t('Gespeichert.', 'Saved.'))
       onSaved(r)
     })
@@ -139,8 +160,8 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
   const reload = () =>
     run('save', async () => {
       const current = await api.get<Settings>('/app-backups/settings')
+      setBase(formOf(current))
       setF(formOf(current))
-      setHasWebhook(current.hasWebhook)
       onSaved(current)
     })
 
@@ -159,7 +180,6 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
   const toggleApp = (id: string) => set({ apps: f.apps.includes(id) ? f.apps.filter((a) => a !== id) : [...f.apps, id] })
   const known = new Set(apps.map((a) => a.id))
   const gone = f.apps.filter((id) => !known.has(id))
-  const dirty = JSON.stringify({ ...formOf(initial), webhook: '', dropWebhook: false }) !== JSON.stringify({ ...f, webhook: '', dropWebhook: false }) || !!hookTyped || f.dropWebhook
 
   return (
     <form
@@ -264,7 +284,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
               </Select>
             </Field>
             <div className="flex items-end">
-              {hasWebhook && !f.dropWebhook ? (
+              {initial.hasWebhook && !f.dropWebhook ? (
                 <Badge tone="ok">
                   <Icon name="check" className="size-3.5" />
                   {t('Webhook gespeichert', 'Webhook saved')}
@@ -287,16 +307,16 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
               type="password"
               autoComplete="off"
               spellCheck={false}
-              placeholder={hasWebhook && !f.dropWebhook ? t('Gespeichert – leer lassen zum Behalten', 'Saved – leave empty to keep') : 'https://discord.com/api/webhooks/…'}
+              placeholder={initial.hasWebhook && !f.dropWebhook ? t('Gespeichert – leer lassen zum Behalten', 'Saved – leave empty to keep') : 'https://discord.com/api/webhooks/…'}
               value={f.webhook}
               onChange={(e) => set({ webhook: e.target.value, dropWebhook: false })}
             />
           </Field>
           <div className="flex flex-wrap gap-2">
-            <Button icon="bell" busy={busy === 'test'} disabled={!!busy || !hookOk || (!hookTyped && (!hasWebhook || f.dropWebhook))} onClick={() => void test()}>
+            <Button icon="bell" busy={busy === 'test'} disabled={!!busy || !hookOk || (!hookTyped && (!initial.hasWebhook || f.dropWebhook))} onClick={() => void test()}>
               {t('Test senden', 'Send test')}
             </Button>
-            {hasWebhook && !f.dropWebhook && (
+            {initial.hasWebhook && !f.dropWebhook && (
               <Button variant="ghost" icon="trash" onClick={() => set({ dropWebhook: true, webhook: '' })}>
                 {t('Webhook entfernen', 'Remove webhook')}
               </Button>

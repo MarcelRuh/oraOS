@@ -7,8 +7,8 @@ oraOS-Installer** (kein Debian-Installer).
 
 ## Benutzen
 
-1. ISO und `.sha256` aus dem Release laden und prüfen:
-   `sha256sum -c oraos-<VERSION>-amd64.iso.sha256`
+1. ISO, Prüfsumme und Signatur aus demselben Release laden und
+   [die ISO prüfen](#iso-prüfen).
 2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher oder
    `sudo dd if=oraos-….iso of=/dev/sdX bs=4M status=progress conv=fsync`).
    **Achtung:** Alles auf dem Stick wird gelöscht.
@@ -37,6 +37,26 @@ einige Minuten – bitte nicht abbrechen.
 Aufteilung der Zielplatte (GPT): 1 MiB BIOS-Boot, 512 MiB EFI-Systempartition,
 Rest ext4 für das System. Eine Swap-Partition gibt es nicht. GRUB wird für
 BIOS und UEFI eingerichtet; die Platte startet also in beiden Modi.
+
+### ISO prüfen
+
+Ab v0.70.7 ist die SHA-256-Prüfsumme der ISO mit dem oraOS-Release-Schlüssel
+signiert. Kopiere [release.pub](../../backend/internal/system/release.pub)
+aus einer bereits vertrauenswürdigen Kopie von oraOS in einen leeren Ordner.
+Lege die ISO, die gleichnamige Datei mit der Endung `.sha256` und die
+Signatur `.sha256.sig` dazu. Setze im folgenden Beispiel die gewünschte
+Version ein und führe die Befehle in diesem Ordner aus.
+
+```sh
+iso=oraos-0.70.7-amd64.iso
+openssl pkeyutl -verify -pubin -inkey release.pub -rawin \
+  -in "$iso.sha256" -sigfile "$iso.sha256.sig" && \
+  sha256sum --strict -c "$iso.sha256"
+```
+
+Schreibe die ISO erst bei gültiger Signatur und erfolgreichem Prüfsummenvergleich
+auf den Stick. Die Datei `SHA256SUMS` im Release gilt für das Debian-Paket
+und das Installationsskript.
 
 ### Startmenü
 
@@ -79,7 +99,9 @@ MOK-Menü bestätigen).
 
 Die Einträge **„Rettungssystem“** starten das System direkt vom Stick, ohne
 etwas zu installieren – nur eine Konsole (Benutzer `oraos`, Passwort `live`)
-für Notfälle. oraOS-Dienst, Installer und SSH laufen dort nicht. ZFS lässt
+für Notfälle. oraOS-Dienst, Installer und SSH laufen dort nicht. Das Live-System
+startet ZFS erst auf Wunsch, da die ISO nur den Quelltext des Moduls enthält.
+Die Einstellung gilt bis zum Neustart und bleibt auf der ISO. ZFS lässt
 sich bei Bedarf mit `sudo dkms autoinstall && sudo modprobe zfs` nachladen
 (braucht einige Minuten).
 
@@ -94,8 +116,16 @@ Direkt: `sudo installer/live-build/build-iso.sh dist/oraos_0.1.0_amd64.deb [AUSG
 Mit `ORAOS_ISO_CONFIG_ONLY=1` entsteht nur die live-build-Konfiguration (schnelle Prüfung).
 
 Im Release baut der Workflow `.github/workflows/iso.yml` die ISO in einem
-Debian-13-Container, prüft die Startmenüs und startet sie testweise in QEMU
-(Rettungssystem mit `oraos.live=1`, Prüfung von `/api/v1/health`).
+Debian-13-Container und prüft Paketliste und Startmenüs. In QEMU startet er
+das Rettungssystem, prüft `/api/v1/health`, installiert oraOS und testet
+den Start mit BIOS und UEFI. Erst danach prüft ein separater Job die
+SHA-256-Datei, signiert sie mit dem Release-Schlüssel und veröffentlicht
+ISO, Prüfsumme und Signatur zusammen im Release.
+
+Für eine nachträgliche Veröffentlichung im Workflow **ISO** als Quelle und
+als Eingabe denselben Release-Tag wählen. Die geschützte Umgebung
+`oraos-release` gibt den Schlüssel nur bei einem Tag frei. Bleibt die
+Eingabe leer, entsteht ein Testartefakt ohne Veröffentlichung.
 
 ## Aufbau
 
@@ -111,7 +141,7 @@ Debian-13-Container, prüft die Startmenüs und startet sie testweise in QEMU
 Der Installer selbst ist Teil von orad (`orad installer`, Quelltext in
 `backend/internal/installer/`, Oberfläche in `web/src/installer/`). Er läuft
 nur, wenn die Kernel-Kommandozeile `oraos.install` enthält. Am Bildschirm
-zeigt ihn ein Kiosk-Browser (cage + cog) über `http://127.0.0.1:8090`.
+zeigt ihn ein Kiosk-Browser (Cage + Firefox ESR) über `http://127.0.0.1:8090`.
 Im installierten System entfernt der Installer Kiosk, Live-Pakete und seine
 Dienste wieder.
 

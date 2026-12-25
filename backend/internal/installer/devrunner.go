@@ -299,6 +299,7 @@ func (s *DevSystem) unpack(ctx context.Context) error {
 		"/etc/hostname": "oraos-live\n",
 		"/var/lib/dpkg/status": "Package: live-boot\nStatus: install ok installed\n\n" +
 			"Package: cage\nStatus: install ok installed\n\n" +
+			"Package: firefox-esr\nStatus: install ok installed\n\n" +
 			"Package: openssh-server\nStatus: install ok installed\n",
 		"/usr/bin/ssh-keygen":                         "",
 		grubKernelHook:                                "",
@@ -306,6 +307,7 @@ func (s *DevSystem) unpack(ctx context.Context) error {
 		"/etc/ssh/ssh_host_ed25519_key":               "live-schlüssel\n",
 		"/etc/console-setup/cached_UTF-8_del.kmap.gz": "",
 		"/etc/systemd/system/multi-user.target.wants/oraos-installer.service": "",
+		"/etc/firefox/policies/policies.json":                                 "{}",
 		"/etc/systemd/system/graphical.target.wants/oraos-kiosk.service":      "",
 	}
 	for p, content := range files {

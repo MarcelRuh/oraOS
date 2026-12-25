@@ -958,7 +958,7 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
   `docker-compose`, `unattended-upgrades`, `libnss-mdns` (Einzelheiten:
   `packaging/README.md`).
 - **Bezugsquelle**: GitHub-Releases (`oraos_X.Y.Z_amd64.deb`, `install.sh`,
-  `SHA256SUMS`, `SHA256SUMS.sig`, optional ISO + `.sha256`), gebaut von `.github/workflows/release.yml`
+  `SHA256SUMS`, `SHA256SUMS.sig`, optional ISO mit `.sha256` und `.sha256.sig`), gebaut von `.github/workflows/release.yml`
   bei jedem Tag `vX.Y.Z`. Ein eigenes APT-Repository gibt es (noch) nicht.
 - **oraOS-Updates**: `orad` fragt 10 Minuten nach dem Start und danach
   täglich die GitHub-API nach dem neuesten Release (es werden keine
@@ -994,7 +994,7 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
   für BIOS) und Startbild im ora-Stil (`config/bootloaders/`). Standard ist
   „oraOS installieren“: Kernel-Parameter `oraos.install` startet
   `orad installer` (`backend/internal/installer/`, Oberfläche
-  `web/src/installer/`) – am Bildschirm in einem Kiosk-Browser (cage + cog,
+  `web/src/installer/`) – am Bildschirm in einem Kiosk-Browser (Cage + Firefox ESR,
   `http://127.0.0.1:8090`, nur Loopback), im Netzwerk über HTTPS (Port 443,
   eigenes Zertifikat) mit Zugangscode (≈ 40 Bit, Rate-Limit; `oraos.code=`
   gibt ihn vor, `oraos.noremote` schaltet den Fernzugriff ab). Gefragt werden
@@ -1012,8 +1012,10 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
 - **Echtheit ab 0.39.0.** Die Release-Pipeline signiert die unveränderten
   Bytes von `SHA256SUMS` für Paket und Installationsskript. Das Secret
   `ORAOS_RELEASE_KEY` liegt im GitHub-Environment `oraos-release` für
-  Versions-Tags (`v*`). Nur der Signaturschritt auf einem eigenen Runner
-  erhält es. Er führt keine Programme aus dem Build aus. Der öffentliche
+  Versions-Tags (`v*`). Seit v0.70.7 signiert ein zweiter Job die Datei
+  `oraos-X.Y.Z-amd64.iso.sha256` nach dem QEMU-Test. Jeder Signaturschritt
+  erhält den Schlüssel auf einem eigenen Runner und führt dort keine
+  Programme aus dem Build aus. Der öffentliche
   Schlüssel `backend/internal/system/release.pub` ist in `orad` und
   `installer/netinstall/install.sh` hinterlegt. Bei einem Wechsel des
   Schlüssels muss zuerst ein mit dem alten Schlüssel signiertes Update den

@@ -30,7 +30,7 @@ import (
 // Er läuft statt orad, wenn die Kernel-Kommandozeile oraos.install enthält
 // (Eintrag „oraOS installieren“ im Startmenü des Mediums):
 //
-//   - Am Gerät zeigt ein Kiosk-Browser (cage + cog) http://127.0.0.1:8090 –
+//   - Am Gerät zeigt ein Kiosk-Browser (Cage + Firefox ESR) http://127.0.0.1:8090 –
 //     nur über Loopback erreichbar und ohne Anmeldung.
 //   - Im Netzwerk ist er über HTTPS (Port 443) mit einem Zugangscode
 //     erreichbar. Den Code zeigen Kiosk und Konsole an; oraos.code=XXXX-XXXX

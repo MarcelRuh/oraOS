@@ -335,7 +335,7 @@ function WinButton({ icon, label, onClick, desktopOnly, danger }: { icon: IconNa
       className={cx(
         // Auf dem Handy gibt es nur „Zurück" und „Schließen" – Fenster füllen dort immer den Bildschirm.
         desktopOnly ? 'hidden md:inline-flex' : 'inline-flex',
-        'ora-press size-10 items-center justify-center rounded-md text-stone-600 dark:text-stone-300',
+        'ora-press size-10 items-center justify-center rounded-md text-stone-600 pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:text-stone-300',
         danger ? 'hover:bg-brand-500 hover:text-white hover:shadow-[0_0_14px_rgb(255_0_110/0.6)]' : 'hover:bg-stone-900/5 dark:hover:bg-ora-purple/15 dark:hover:text-white',
       )}
     >
@@ -346,7 +346,7 @@ function WinButton({ icon, label, onClick, desktopOnly, danger }: { icon: IconNa
 
 /* ---------------------------------------------------------------- Obere Leiste */
 
-const barButton = 'ora-press inline-flex h-9 items-center gap-2 rounded-md px-2 hover:bg-white/60 dark:hover:bg-ora-purple/15'
+const barButton = 'ora-press inline-flex h-9 items-center justify-center gap-2 rounded-md px-2 hover:bg-white/60 pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:hover:bg-ora-purple/15'
 
 function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool'][]; onLauncher: () => void }) {
   const { t, lang } = usePrefs()
@@ -443,7 +443,7 @@ function NotificationCenter() {
 
   return (
     <>
-      <button type="button" popoverTarget={id} aria-label={label} title={label} className={cx(barButton, 'relative w-9 justify-center px-0')}>
+      <button type="button" popoverTarget={id} aria-label={label} title={label} className={cx(barButton, 'relative w-9 px-0')}>
         <Icon name="bell" className="size-[18px]" />
         {unseen > 0 && (
           <span

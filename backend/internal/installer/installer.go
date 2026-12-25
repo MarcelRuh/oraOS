@@ -270,7 +270,7 @@ func stepNames() []string {
 // Live-Pakete, die im installierten System nichts verloren haben.
 var livePackages = []string{
 	"live-boot", "live-boot-initramfs-tools", "live-config", "live-config-systemd",
-	"live-tools", "cage", "cog",
+	"live-tools", "cage", "firefox-esr",
 }
 
 // job ist eine laufende Installation (nur von ihrer Goroutine benutzt).

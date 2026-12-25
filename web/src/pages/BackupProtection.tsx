@@ -160,12 +160,20 @@ export function BackupProtection() {
   const { t } = usePrefs()
   const { data, error, loading, reload, set } = useApi<Protection>('/backup-protection')
   const checks = useBackupChecks()
-  if (loading && !data) return <Loading />
-  if (!data) return <Alert tone="crit">{error}</Alert>
   const refresh = async () => {
     await reload()
     void checks.reload()
   }
+  if (loading && !data) return <Loading />
+  if (!data)
+    return (
+      <Alert tone="crit">
+        <p>{error}</p>
+        <Button size="sm" icon="refresh" onClick={() => void refresh()}>
+          {t('Erneut versuchen', 'Try again')}
+        </Button>
+      </Alert>
+    )
   const onSaved = (p: Protection) => {
     set(p)
     void checks.reload()

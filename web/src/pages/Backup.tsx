@@ -43,13 +43,22 @@ export function BackupPage() {
 // ---------- App-Daten ----------
 
 function AppData() {
+  const { t } = usePrefs()
   const apps = useApi<{ apps: S['App'][] }>('/apps')
   useEvents(['apps.changed', 'job'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
     void apps.reload()
   })
   if (apps.loading && !apps.data) return <Loading />
-  if (apps.error && !apps.data) return <Alert tone="crit">{apps.error}</Alert>
+  if (apps.error && !apps.data)
+    return (
+      <Alert tone="crit">
+        <p>{apps.error}</p>
+        <Button size="sm" icon="refresh" onClick={() => void apps.reload()}>
+          {t('Erneut versuchen', 'Try again')}
+        </Button>
+      </Alert>
+    )
   return <Backups apps={apps.data?.apps ?? []} onChanged={() => void apps.reload()} />
 }
 

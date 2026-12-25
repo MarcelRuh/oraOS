@@ -43,7 +43,8 @@ function Widget({ title, icon, action, children, className }: { title: string; i
 
 function WidgetLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className="rounded text-xs font-semibold text-brand-700 hover:underline dark:text-brand-400">
+    // Auf dem Handy 44 px Trefferfläche; der negative Rand hält die Kopfzeile gleich hoch.
+    <Link to={to} className="inline-flex items-center justify-end rounded text-xs font-semibold text-brand-700 hover:underline pointer-coarse:-my-3.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:text-brand-400">
       {children}
     </Link>
   )

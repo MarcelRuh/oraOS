@@ -48,11 +48,11 @@ shim-signed
 initramfs-tools
 
 # Bildschirm des Installers (Kiosk auf tty1). Der Installer entfernt cage und
-# cog im installierten System wieder. Grafiktreiber (Mesa) und Schrift kommen
+# Firefox ESR im installierten System wieder. Grafiktreiber (Mesa) und Schrift kommen
 # als Abhängigkeiten mit – nicht hier eintragen, sonst bleiben sie nach
 # "apt-get autoremove" im installierten System liegen.
 cage
-cog
+firefox-esr
 dbus
 libpam-systemd
 

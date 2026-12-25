@@ -14,6 +14,9 @@ on:
         default: ''
         type: string
   workflow_call:
+    secrets:
+      ORAOS_RELEASE_KEY:
+        required: true
     inputs:
       tag:
         required: true
@@ -32,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
-      contents: write
+      contents: read
     env:
       TAG: ${{ inputs.tag }}
       REPO: ${{ github.repository }}
@@ -44,6 +47,10 @@ jobs:
           set -euo pipefail
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Tag '$TAG' hat nicht die Form vX.Y.Z."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != "refs/tags/$TAG" ]]; then
+            echo "::error::Für eine Veröffentlichung den Workflow auf demselben Release-Tag starten."
             exit 1
           fi
 
@@ -138,10 +145,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 xorriso >/dev/null
           iso=$(ls dist/oraos-*-amd64.iso)
+          xorriso -osirrox on -indev "$iso" -extract /live/filesystem.packages /tmp/iso.packages 2>/dev/null
+          grep -E '^firefox-esr(:amd64)?[[:space:]]' /tmp/iso.packages
+          if grep -E '^(cog(:amd64)?[[:space:]]|libwpewebkit-)' /tmp/iso.packages; then
+            echo "::error::Cog oder WPE WebKit in der ISO"; exit 1
+          fi
           files=$(xorriso -indev "$iso" -find /live -type f 2>/dev/null)
           kernel=$(grep -m1 -E "^'?/live/vmlinuz" <<<"$files" | tr -d "'" || true)
           initrd=$(grep -m1 -E "^'?/live/initrd" <<<"$files" | tr -d "'" || true)
-          [ -n "$kernel" ] && [ -n "$initrd" ] || { echo "::error::Kernel/initrd nicht in der ISO"; echo "$files"; exit 1; }
+          if [ -z "$kernel" ] || [ -z "$initrd" ]; then
+            echo "::error::Kernel/initrd nicht in der ISO"; echo "$files"; exit 1
+          fi
           xorriso -osirrox on -indev "$iso" -extract "$kernel" /tmp/vmlinuz -extract "$initrd" /tmp/initrd.img 2>/dev/null
           accel=tcg; tries=240
           if [ -w /dev/kvm ]; then accel=kvm; tries=90; fi
@@ -187,6 +201,12 @@ jobs:
           grep -q 'oraos.install' /tmp/grub.cfg
           grep -q 'Rettungssystem (ohne Installation)' /tmp/grub.cfg
           grep -q 'oraos.install' /tmp/live.cfg
+          for menu in /tmp/grub.cfg /tmp/live.cfg; do
+            grep -Fq 'boot=live' "$menu"
+            if grep -F 'boot=live' "$menu" | grep -Fv 'systemd.mask=zfs.target'; then
+              echo "::error::Automatischer ZFS-Start im Live-System"; exit 1
+            fi
+          done
           if grep -qi 'live system' /tmp/grub.cfg /tmp/live.cfg; then
             echo "::error::Startmenü enthält noch Einträge von live-build"; exit 1
           fi
@@ -226,14 +246,7 @@ jobs:
           retention-days: 7
 
       # --- Ergebnis ---------------------------------------------------------------
-      - name: ISO an das Release hängen
-        if: inputs.tag != ''
-        run: |
-          set -euo pipefail
-          gh release upload "$TAG" --repo "$REPO" --clobber dist/oraos-*-amd64.iso dist/oraos-*-amd64.iso.sha256
-
-      - name: ISO als Artefakt bereitstellen
-        if: inputs.tag == ''
+      - name: Geprüfte ISO bereitstellen
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oraos-iso
@@ -242,3 +255,62 @@ jobs:
             dist/oraos-*-amd64.iso.sha256
           retention-days: 3
           compression-level: 0
+          if-no-files-found: error
+
+  # Die Signatur entsteht auf einem frischen Runner ohne Live-Build und QEMU.
+  publish:
+    name: ISO signieren und veröffentlichen
+    if: inputs.tag != ''
+    needs: iso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: oraos-release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Öffentlichen Schlüssel holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /backend/internal/system/release.pub
+          sparse-checkout-cone-mode: false
+
+      - name: ISO aus diesem Lauf holen und Prüfsummendatei abgleichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          iso="oraos-${TAG#v}-amd64.iso"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n oraos-iso -D dist
+          cd dist
+          [[ -f "$iso" && -s "$iso" && ! -L "$iso" ]]
+          [[ -f "$iso.sha256" && ! -L "$iso.sha256" ]]
+          [[ ! -e "$iso.sha256.sig" && ! -L "$iso.sha256.sig" ]]
+          sha256sum "$iso" | cmp - "$iso.sha256"
+          echo "ISO=$iso" >> "$GITHUB_ENV"
+
+      - name: ISO-Prüfsumme signieren und Signatur prüfen
+        env:
+          ORAOS_RELEASE_KEY: ${{ secrets.ORAOS_RELEASE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$ORAOS_RELEASE_KEY" >"$key"
+          unset ORAOS_RELEASE_KEY
+          openssl pkeyutl -sign -inkey "$key" -rawin -in "dist/$ISO.sha256" -out "dist/$ISO.sha256.sig"
+          openssl pkeyutl -verify -pubin -inkey backend/internal/system/release.pub -rawin \
+            -in "dist/$ISO.sha256" -sigfile "dist/$ISO.sha256.sig"
+
+      - name: ISO mit Prüfsumme und Signatur veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+            "dist/$ISO" "dist/$ISO.sha256" "dist/$ISO.sha256.sig"

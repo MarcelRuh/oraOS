@@ -18,10 +18,13 @@ var liveFiles = []string{
 	"/etc/issue.d/zz-oraos-live.issue",
 	"/etc/systemd/system/oraos-installer.service",
 	"/etc/systemd/system/oraos-kiosk.service",
+	"/etc/firefox/policies/policies.json",
 }
 
 // Ordner, die nach dem Aufräumen leer sein dürfen (dann weg damit).
 var liveDirs = []string{
+	"/etc/firefox/policies",
+	"/etc/firefox",
 	"/etc/systemd/system/orad.service.d",
 	"/etc/systemd/system/ssh.service.d",
 }

@@ -140,6 +140,7 @@ func TestInstallComplete(t *testing.T) {
 	for _, f := range []string{
 		"etc/systemd/system/multi-user.target.wants/oraos-installer.service",
 		"etc/systemd/system/graphical.target.wants/oraos-kiosk.service",
+		"etc/firefox/policies/policies.json",
 		"etc/console-setup/cached_UTF-8_del.kmap.gz",
 	} {
 		if exists(p(f)) {
@@ -165,7 +166,7 @@ func TestInstallComplete(t *testing.T) {
 	calls := ds.Calls()
 	var purge, grubBIOS bool
 	for _, c := range calls {
-		if strings.Contains(c, " purge ") && strings.Contains(c, "live-boot") && strings.Contains(c, "cage") {
+		if strings.Contains(c, " purge ") && strings.Contains(c, "live-boot") && strings.Contains(c, "cage") && strings.Contains(c, "firefox-esr") {
 			purge = true
 		}
 		if strings.Contains(c, "grub-install") && strings.Contains(c, s.Disk) {

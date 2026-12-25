@@ -97,7 +97,14 @@ done
 # Änderungen zu überschreiben.
 (cd "$root" && find etc -type f | sort | sed 's|^|/|') >"$root/DEBIAN/conffiles"
 
-installed_size=$(du -sk --exclude=DEBIAN "$root" | cut -f1)
+# Debian Policy 5.6.20: pro Datei und Link auf volle KiB aufrunden,
+# sonst je 1 KiB. So bleibt der Wert unabhängig vom Build-Dateisystem.
+installed_size=$(
+	cd "$root"
+	find . -path ./DEBIAN -prune -o -printf '%y %s\n' |
+		awk '$1 == "f" || $1 == "l" { kib += int(($2 + 1023) / 1024); next }
+		     { kib++ } END { print kib }'
+)
 homepage=""
 if [[ -n ${ORAOS_REPO:-} ]]; then
 	homepage="Homepage: https://github.com/${ORAOS_REPO}"

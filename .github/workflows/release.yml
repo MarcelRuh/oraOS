@@ -185,6 +185,9 @@ jobs:
     if: needs.build.outputs.iso == 'true'
     permissions:
       contents: write
+      actions: read
     uses: ./.github/workflows/iso.yml
+    secrets:
+      ORAOS_RELEASE_KEY: ${{ secrets.ORAOS_RELEASE_KEY }}
     with:
       tag: ${{ github.ref_name }}

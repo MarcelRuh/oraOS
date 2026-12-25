@@ -85,6 +85,7 @@ function handle(call, body) {
     return Response.json(server.protection)
   }
   if (call === 'POST /backup-protection/key/import') return Response.json({ added: [KEY] })
+  if (call === 'POST /app-backups/run') return Response.json({})
   if (call === 'POST /system/backup') return new Response('test')
   if (call === 'POST /system/restore') return fail(400, 'Das Passwort passt nicht')
 }
@@ -335,3 +336,108 @@ for (const [tab, kind] of [['apps', 'app'], ['vms', 'vm'], ['folders', 'folder']
     assert.deepEqual([server.sent.revision, server.plan.folder, server.plan.time], ['other', '/neu', '05:00'])
   })
 }
+
+for (const [tab, path, loaded] of [['protection', '/backup-protection', CRYPT], ['apps', '/apps', 'Jetzt sichern'], ['apps', '/app-backups/settings', 'Jetzt sichern']]) {
+  test(path + ' – nach einem Ladefehler lässt sich das Laden wiederholen', async () => {
+    if (tab === 'apps') appPlan()
+    server.fail = (call) => call === 'GET ' + path
+    await open(tab)
+    find('Alert', '', 'Server nicht erreichbar')
+    await click('', 'Erneut versuchen')
+    find('Alert', '', 'Server nicht erreichbar') // scheitert es wieder, bleibt der Knopf
+    server.fail = undefined
+    await click('', 'Erneut versuchen')
+    assert.equal(all('Button').filter((b) => text(b.children) === 'Erneut versuchen').length, 0)
+    if (tab === 'apps') find('Button', '', loaded)
+    else find('Toggle', loaded)
+  })
+}
+
+function appPlan() {
+  server.tab = 'apps'
+  server.path = '/app-backups/settings'
+  server.plan = { revision: 'old', enabled: true, protectUpdates: false, folder: '/alt', time: '02:30', keep: 5, stop: false, apps: [], discord: 'off', hasWebhook: false, timezone: 'UTC' }
+}
+const timeField = () => all('Input').find((p) => p.type === 'time')
+const setTime = (value) => use(() => timeField().onChange({ target: { value } }))
+const submitPlan = () => use(() => find('form', '').onSubmit({ preventDefault() {} }))
+const planButtons = () => ({ save: !find('Button', '', 'Speichern').disabled, run: !find('Button', '', 'Jetzt sichern').disabled })
+// Ein anderes Gerät ändert den Stand; der Server meldet das wie im Betrieb.
+async function elsewhere(changes) {
+  const { startEvents, stopEvents } = await import('../src/lib/events.ts')
+  let sock
+  mock.property(globalThis, 'WebSocket', class {
+    constructor() { sock = this }
+    close() {}
+  })
+  server.plan = { ...server.plan, ...changes }
+  startEvents()
+  await use(() => sock.onmessage({ data: '{"type":"backups"}' }))
+  stopEvents()
+  mock.restoreAll()
+}
+
+test('App-Plan – ohne eigene Eingabe folgt das Formular der Änderung eines anderen Geräts', async () => {
+  appPlan()
+  await open('apps')
+  await elsewhere({ revision: 'other', folder: '/neu', time: '04:00', hasWebhook: true })
+  assert.equal(timeField().value, '04:00')
+  assert.ok(all('Input').some((p) => p.value === '/neu'))
+  find('Button', '', 'Webhook entfernen')
+  assert.deepEqual(planButtons(), { save: false, run: true })
+  await setTime('05:00')
+  await submitPlan()
+  assert.deepEqual([server.sent.revision, server.plan.folder, server.plan.time], ['other', '/neu', '05:00'])
+  assert.deepEqual(planButtons(), { save: false, run: true })
+})
+
+test('App-Plan – ein eigener Entwurf übersteht die fremde Änderung und überschreibt sie nicht', async () => {
+  appPlan()
+  await open('apps')
+  await setTime('03:00')
+  await elsewhere({ revision: 'other', time: '04:00' })
+  assert.equal(timeField().value, '03:00')
+  assert.deepEqual(planButtons(), { save: true, run: false })
+  await submitPlan()
+  assert.deepEqual([server.sent.revision, server.plan.time, timeField().value], ['old', '04:00', '03:00'])
+  await click('', 'Aktuellen Plan laden')
+  assert.equal(timeField().value, '04:00')
+  assert.deepEqual(planButtons(), { save: false, run: true })
+})
+
+test('App-Plan – ein zurückgenommener Entwurf gibt den frischen Stand frei', async () => {
+  appPlan()
+  await open('apps')
+  await setTime('03:00')
+  await elsewhere({ revision: 'other', time: '04:00' })
+  await setTime('02:30')
+  assert.equal(timeField().value, '04:00')
+  assert.deepEqual(planButtons(), { save: false, run: true })
+})
+
+for (const during of ['05:00', '02:30']) {
+  test('App-Plan – während des Speicherns auf ' + during + ' Geändertes bleibt stehen', async () => {
+    appPlan()
+    await open('apps')
+    await setTime('03:00')
+    server.hold = (call) => call === 'PUT /app-backups/settings'
+    await submitPlan()
+    await setTime(during)
+    await release()
+    assert.deepEqual([server.plan.time, timeField().value], ['03:00', during])
+    assert.deepEqual(planButtons(), { save: true, run: false })
+    await submitPlan()
+    assert.deepEqual([server.sent.revision, server.plan.time], ['new', during])
+  })
+}
+
+test('App-Plan – eine Statusmeldung verwirft weder Entwurf noch Rückmeldung', async () => {
+  appPlan()
+  await open('apps')
+  await click('', 'Jetzt sichern')
+  await elsewhere({ running: true })
+  find('Alert', '', 'Sicherung läuft')
+  await setTime('03:00')
+  await elsewhere({ running: false })
+  assert.equal(timeField().value, '03:00')
+})

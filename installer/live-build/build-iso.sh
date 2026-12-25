@@ -13,7 +13,7 @@
 #     wird auf dem Zielrechner)
 #   - eigener oraOS-Installer (Standard-Eintrag im Startmenü „oraOS
 #     installieren“, Kernel-Parameter oraos.install): orad installer zeigt die
-#     Installer-Oberfläche auf dem Bildschirm (Kiosk: cage + cog) und – mit
+#     Installer-Oberfläche auf dem Bildschirm (Kiosk: Cage + Firefox ESR) und – mit
 #     Zugangscode – per HTTPS im Netzwerk. Er kopiert das fertige System auf
 #     die gewählte Platte.
 #   - „Rettungssystem“ (Live-System ohne Installation): nur Konsole,
@@ -54,7 +54,9 @@ fi
 
 # Kernel-Parameter aller Einträge im Startmenü (oraos.install fügen die
 # Menüs selbst hinzu: config/bootloaders/).
-append="boot=live components hostname=oraos username=oraos locales=de_DE.UTF-8 keyboard-layouts=de timezone=Europe/Berlin"
+# Auf der ISO liegt ZFS nur als Quelltext. Nur beim Live-Start den
+# automatischen Import auslassen. Der Installer erzeugt eine eigene GRUB-Konfiguration.
+append="boot=live components hostname=oraos username=oraos locales=de_DE.UTF-8 keyboard-layouts=de timezone=Europe/Berlin systemd.mask=zfs.target"
 
 cd "$work"
 say "live-build-Konfiguration in $work (oraOS $version)"

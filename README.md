@@ -321,8 +321,10 @@ oraOS nach der Installation unter **System → Updates**.
 
 ### Variante 1: Neuinstallation mit der ISO (empfohlen für einen eigenen Rechner)
 
-1. `oraos-X.Y.Z-amd64.iso` und `oraos-X.Y.Z-amd64.iso.sha256` laden und prüfen:
-   `sha256sum -c oraos-X.Y.Z-amd64.iso.sha256`
+1. Die ISO und die zugehörigen Dateien `.iso.sha256` und `.iso.sha256.sig`
+   aus demselben Release laden. Vor dem Schreiben
+   [Signatur und Prüfsumme prüfen](installer/live-build/README.md#iso-prüfen).
+   Die Signatur für die ISO gibt es ab v0.70.7.
 2. Auf einen USB-Stick schreiben (z. B. mit balenaEtcher).
 3. Vom Stick starten – **„oraOS installieren“** ist vorausgewählt. Der
    oraOS-Installer erscheint auf dem Bildschirm (oder im Browser eines anderen

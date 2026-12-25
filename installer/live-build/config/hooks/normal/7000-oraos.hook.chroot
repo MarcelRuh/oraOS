@@ -65,7 +65,7 @@ EOF
 
 # 5) Installer-Oberfläche: orad im Installer-Modus (Weboberfläche auf
 #    127.0.0.1:8090 und – mit Zugangscode – per HTTPS auf Port 443) und ein
-#    Kiosk-Browser (cage + cog) auf tty1. Beides nur mit oraos.install.
+#    Kiosk-Browser (Cage + Firefox ESR) auf tty1. Beides nur mit oraos.install.
 for g in video render input; do
 	getent group "$g" >/dev/null || fail "Gruppe $g fehlt"
 done
@@ -93,6 +93,26 @@ RestartSec=2
 
 [Install]
 WantedBy=multi-user.target
+EOF
+
+# Der Live-Browser zeigt nur den Installer. Keine externen Seiten bei
+# Erststart, nach einem Update oder über Verknüpfungen im Kiosk.
+mkdir -p /etc/firefox/policies
+cat >/etc/firefox/policies/policies.json <<'EOF'
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisableProfileImport": true,
+    "DontCheckDefaultBrowser": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "WebsiteFilter": {
+      "Block": ["<all_urls>"],
+      "Exceptions": ["http://127.0.0.1/*"]
+    }
+  }
+}
 EOF
 
 cat >/etc/systemd/system/oraos-kiosk.service <<'EOF'
@@ -124,9 +144,13 @@ UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XKB_DEFAULT_LAYOUT=de
 Environment=WLR_NO_HARDWARE_CURSORS=1
+Environment=MOZ_ENABLE_WAYLAND=1
+Environment=MOZ_CRASHREPORTER_DISABLE=1
+IPAddressDeny=any
+IPAddressAllow=localhost
 # Warten, bis die Oberfläche antwortet (höchstens etwa 60 s).
 ExecStartPre=-/usr/bin/curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused --max-time 90 http://127.0.0.1:8090/
-ExecStart=/usr/bin/cage -s -- /usr/bin/cog --platform=wl http://127.0.0.1:8090/
+ExecStart=/usr/bin/cage -s -- /usr/bin/firefox-esr -no-remote -kiosk -private-window http://127.0.0.1:8090/
 Restart=always
 RestartSec=2
 
@@ -142,5 +166,8 @@ ln -sf ../oraos-installer.service /etc/systemd/system/multi-user.target.wants/or
 
 [ -x /usr/sbin/orad ] || fail "/usr/sbin/orad fehlt (oraos-Paket nicht installiert?)"
 [ -x /usr/bin/cage ] || fail "cage fehlt"
-[ -x /usr/bin/cog ] || fail "cog fehlt"
+[ -x /usr/bin/firefox-esr ] || fail "Firefox ESR fehlt"
+if dpkg-query -W -f='${db:Status-Status}\n' cog 'libwpewebkit-*' 2>/dev/null | grep -qx installed; then
+	fail "Cog oder WPE WebKit im Live-System gefunden"
+fi
 [ -x /usr/bin/unsquashfs ] || fail "unsquashfs fehlt (squashfs-tools)"

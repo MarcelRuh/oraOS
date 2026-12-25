@@ -438,7 +438,7 @@ function PasswordField({ label, value, onChange, error, hint }: { label: string;
       <button
         type="button"
         onClick={() => setShow((s) => !s)}
-        className="absolute top-7 right-1 grid size-10 place-items-center rounded-md text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white"
+        className="absolute top-6.5 right-0 grid size-11 place-items-center rounded-md text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white"
         aria-label={show ? t('Passwort verbergen', 'Hide password') : t('Passwort anzeigen', 'Show password')}
         aria-pressed={show}
       >
