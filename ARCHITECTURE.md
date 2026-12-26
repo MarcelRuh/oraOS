@@ -330,8 +330,14 @@ func ZpoolCreate(p PoolName, layout Layout, opts PoolOptions) (Cmd, error)
   übernimmt weder Sitzungen noch Passkeys aus der Sicherung.
 - **Sitzungen:** 256-Bit-Zufallstoken im Cookie `__Host-oraos_session`
   (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`). In der Datenbank liegt
-  nur der SHA-256 des Tokens. Ablauf nach 12 h Inaktivität bzw. 30 Tagen
-  („angemeldet bleiben“). Abmelden löscht die Sitzung serverseitig.
+  nur der SHA-256 des Tokens. Eine normale Anmeldung endet nach 12 Stunden
+  Inaktivität, spätestens nach 7 Tagen. „Angemeldet bleiben“ gilt 30 Tage.
+  Der Browser kennzeichnet automatische Lesezugriffe mit `X-OraOS-Background: 1`.
+  Sie und die periodischen WebSocket-Prüfungen verlängern die Sitzung nicht.
+  Bei Eingaben im sichtbaren Fenster aktualisiert der Browser die Sitzung
+  auch während der Konsolennutzung. Die Abmeldung prüft neben der Datenbank-ID
+  das Konto und das sitzungsgebundene CSRF-Token. Eine spätere Sitzung kann
+  dieselbe ID erhalten.
 - **CSRF:** Für jede ändernde Anfrage (POST/PUT/PATCH/DELETE) Pflicht-Header
   `X-CSRF-Token` (pro Sitzung, beim Login ausgegeben) **und** Prüfung von
   `Origin` bzw. `Sec-Fetch-Site`. Der WebSocket prüft `Origin` beim Aufbau.

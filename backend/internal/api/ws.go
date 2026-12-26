@@ -48,7 +48,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	sessionValid := func() bool {
 		if cookie != nil {
-			current, err := s.Auth.Authenticate(ctx, cookie.Value)
+			current, err := s.Auth.CheckSession(ctx, cookie.Value)
 			if err == nil && current.ID == sess.ID && current.User.IsAdmin() == sess.User.IsAdmin() {
 				return true
 			}

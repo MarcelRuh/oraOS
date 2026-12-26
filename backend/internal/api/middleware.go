@@ -76,8 +76,16 @@ func (r *statusRecorder) FlushError() error {
 // (wichtig später für WebSocket-Upgrades).
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
-// requestLog schreibt pro Anfrage eine Zeile ins Log (ohne Query-String,
-// damit keine Tokens oder Passwörter im Log landen).
+// logPath gibt nur das registrierte Muster aus. Pfade können Sitzungs-IDs,
+// Namen privater Datensätze oder beliebige nicht zugeordnete Eingaben enthalten.
+func logPath(r *http.Request) string {
+	if _, path, ok := strings.Cut(r.Pattern, " "); ok && strings.HasPrefix(path, "/") {
+		return path
+	}
+	return "-"
+}
+
+// requestLog schreibt pro Anfrage eine Zeile ins Log.
 func (s *Server) requestLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -85,7 +93,7 @@ func (s *Server) requestLog(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 		s.log.Debug("http",
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", logPath(r),
 			"status", rec.status,
 			"duration", time.Since(start).Round(time.Microsecond).String(),
 		)
@@ -112,7 +120,7 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 			if v == http.ErrAbortHandler {
 				panic(v)
 			}
-			s.log.Error("panic im Handler", "path", r.URL.Path, "panic", v,
+			s.log.Error("panic im Handler", "path", logPath(r), "panic", v,
 				"responseStarted", rec.wrote, "stack", string(debug.Stack()))
 			if rec.wrote {
 				panic(http.ErrAbortHandler)

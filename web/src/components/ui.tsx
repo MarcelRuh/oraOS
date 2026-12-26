@@ -259,7 +259,7 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
       </button>
       <label htmlFor={id} className="cursor-pointer text-sm">
         <span className="font-medium">{label}</span>
-        {hint && <span className="block text-xs text-stone-500 dark:text-stone-400">{hint}</span>}
+        {hint && <span className="block text-xs text-stone-600 dark:text-stone-400">{hint}</span>}
       </label>
     </div>
   )

@@ -38,6 +38,18 @@ function useSessionSync() {
   useEffect(() => {
     if (confirmPage) return
     const refresh = () => void checkSession()
+    // Nur echte Eingaben zählen. Auch Terminal und VM-Konsole funktionieren
+    // über längere Zeit ohne eigene HTTP-Anfragen.
+    let lastInput = 0
+    const input = (event: Event) => {
+      if (!event.isTrusted || document.hidden) return
+      const now = Date.now()
+      if (now >= lastInput && now - lastInput < 65_000) return
+      lastInput = now
+      void checkSession(undefined, true)
+    }
+    const inputs = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'click']
+    for (const type of inputs) document.addEventListener(type, input, { capture: true, passive: true })
     const visible = () => {
       if (!document.hidden) refresh()
     }
@@ -53,6 +65,7 @@ function useSessionSync() {
       // Bei gesperrtem Speicher bleibt der Abgleich beim Zurückkehren.
     }
     return () => {
+      for (const type of inputs) document.removeEventListener(type, input, true)
       document.removeEventListener('visibilitychange', visible)
       window.removeEventListener('pageshow', restored)
       channel.current?.close()
@@ -119,7 +132,7 @@ export function App() {
   }, [enter, leave])
 
   const notifyTabs = useSessionSync()
-  useEvents(['ws.reconnected'], () => void checkSession())
+  useEvents(['ws.closed', 'ws.reconnected'], () => void checkSession())
 
   const signedIn = (s: S['Session']) => {
     enter(s)

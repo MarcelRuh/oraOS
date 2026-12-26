@@ -543,3 +543,26 @@ func TestRunSetupCodeRegenerates(t *testing.T) {
 		t.Fatal("kein neuer Code")
 	}
 }
+
+func TestLateLogoutKeepsNewSession(t *testing.T) {
+	m, st, _ := newManager(t)
+	addUser(t, st, "robin", "sehr-geheimes-pw", store.RoleAdmin)
+	login := func() *Login {
+		l, err := m.Login(bg, "robin", "sehr-geheimes-pw", false, cl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	old := login()
+	if err := m.Logout(bg, old.Session); err != nil {
+		t.Fatal(err)
+	}
+	current := login()
+	if err := m.Logout(bg, old.Session); !errors.Is(err, ErrUnauthorized) {
+		t.Fatal(err)
+	}
+	if _, err := m.Authenticate(bg, current.Token); err != nil {
+		t.Fatalf("verspätete Abmeldung hat neue Sitzung beendet: %v", err)
+	}
+}

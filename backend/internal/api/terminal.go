@@ -78,7 +78,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	defer audit("done")
 	valid := func(ctx context.Context) bool {
-		session, err := s.Auth.Authenticate(ctx, cookie.Value)
+		session, err := s.Auth.CheckSession(ctx, cookie.Value)
 		return err == nil && session.ID == a.SessionID && session.User.IsAdmin()
 	}
 	serveTerminal(r.Context(), c, master, valid, 10*time.Second, 15*time.Minute)

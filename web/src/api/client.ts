@@ -14,6 +14,7 @@ export class ApiError extends Error {
 }
 
 const BASE = '/api/v1'
+const background = { 'X-OraOS-Background': '1' }
 let csrf = ''
 let activeUser: S['User'] | null = null
 let startedCheck = 0
@@ -57,13 +58,13 @@ async function ensureCsrf(): Promise<string> {
 
 // checkSession gleicht die Oberfläche mit der Sitzung im Cookie ab. true heißt:
 // dasselbe Konto mit unveränderter Rolle hat ein neues Token.
-export async function checkSession(used = csrf): Promise<boolean> {
+export async function checkSession(used = csrf, interactive = false): Promise<boolean> {
   if (activeUser === null) return false
   const check = ++startedCheck
   const mine = session
   let next: S['Session'] | null = null
   try {
-    const r = await fetch(BASE + '/auth/session', { credentials: 'same-origin' })
+    const r = await fetch(BASE + '/auth/session', { credentials: 'same-origin', headers: interactive ? {} : background })
     if (r.ok) next = (await r.json()) as S['Session']
     else if (r.status !== 401) return false
   } catch {
@@ -134,6 +135,9 @@ const SIGN_IN_PATHS = ['/auth/session', '/auth/login', '/auth/passkeys/login/beg
 
 async function send(method: string, path: string, body?: Body, retry = true, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
+  // Automatische Messungen dürfen einen verlassenen Schreibtisch nicht
+  // angemeldet halten. Echte Eingaben werden in useSessionSync erfasst.
+  if (activeUser && (method === 'GET' || method === 'HEAD')) Object.assign(headers, background)
   let payload: BodyInit | undefined
   if (body instanceof FormData) payload = body
   else if (body !== undefined) {

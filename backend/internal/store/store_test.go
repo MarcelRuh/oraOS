@@ -352,7 +352,7 @@ func TestSessions(t *testing.T) {
 	if n != 1 {
 		t.Errorf("nach Purge %d Sitzungen, erwartet 1", n)
 	}
-	if err := s.DeleteSession(ctx, s3.ID); err != nil {
+	if err := s.DeleteSession(ctx, s3); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SessionByToken(ctx, hash("tok3")); !errors.Is(err, ErrNotFound) {
@@ -493,7 +493,7 @@ func TestPlans(t *testing.T) {
 
 	// Abgemeldet → Plan nicht mehr ausführbar.
 	p4 := mkPlan(t, s, sess)
-	s.DeleteSession(ctx, sess.ID)
+	s.DeleteSession(ctx, sess)
 	if _, err := s.ClaimPlan(ctx, p4.ID, sess.ID); !errors.Is(err, ErrPlanNotReady) {
 		t.Errorf("Plan nach Abmelden: %v", err)
 	}

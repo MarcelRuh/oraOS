@@ -392,11 +392,24 @@ func (m *Manager) newSession(ctx context.Context, u store.User, remember bool, c
 
 // Authenticate liefert die Sitzung zu einem Cookie-Wert.
 func (m *Manager) Authenticate(ctx context.Context, token string) (store.Session, error) {
+	return m.authenticate(ctx, token, true)
+}
+
+// CheckSession prüft eine bestehende Verbindung ohne Benutzeraktivität.
+func (m *Manager) CheckSession(ctx context.Context, token string) (store.Session, error) {
+	return m.authenticate(ctx, token, false)
+}
+
+func (m *Manager) authenticate(ctx context.Context, token string, touch bool) (store.Session, error) {
 	h, ok := TokenHash(token)
 	if !ok {
 		return store.Session{}, ErrUnauthorized
 	}
-	sess, err := m.Store.SessionByToken(ctx, h)
+	lookup := m.Store.LookupSession
+	if touch {
+		lookup = m.Store.SessionByToken
+	}
+	sess, err := lookup(ctx, h)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.Session{}, ErrUnauthorized
 	}
@@ -408,7 +421,9 @@ func (m *Manager) Authenticate(ctx context.Context, token string) (store.Session
 
 // Logout beendet eine Sitzung serverseitig.
 func (m *Manager) Logout(ctx context.Context, sess store.Session) error {
-	if err := m.Store.DeleteSession(ctx, sess.ID); err != nil {
+	if err := m.Store.DeleteSession(ctx, sess); errors.Is(err, store.ErrNotFound) {
+		return ErrUnauthorized
+	} else if err != nil {
 		return errInternal(err)
 	}
 	m.log().Info("Abgemeldet", "user", sess.User.Name)

@@ -1,5 +1,9 @@
-import { useId, useLayoutEffect, useRef } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { HISTORY, getEnergy, type Health, type Level, type Sample } from '../lib/liveStats'
+import { usePrefs } from '../lib/prefs'
+import { Link } from '../lib/router'
+import { useSession } from '../lib/session'
+import { Icon } from './icons'
 import { cx } from './ui'
 
 // Der Ora-Puls zeigt den CPU-Verlauf in der Farbe der aktuellen Systemlast.
@@ -206,6 +210,41 @@ export function healthLabel(h: Health, t: T): string {
     default:
       return crit ? t('CPU am Limit', 'CPU maxed out') : t('Hohe CPU-Last', 'High CPU load')
   }
+}
+
+/** Kurzform für schmale Leisten – immer ein Teil von healthLabel, damit Sprachsteuerung sie findet. */
+export function healthShort(h: Health, t: T): string {
+  const crit = h.level === 'crit'
+  switch (h.reason) {
+    case 'pool':
+      return t('Speicher', 'Pool')
+    case 'mem':
+      return t('Arbeitsspeicher', 'Memory')
+    case 'temp':
+      return crit ? t('Zu heiß', 'Too hot') : t('Wird warm', 'Running warm')
+    default:
+      return 'CPU'
+  }
+}
+
+/** Seite, auf der sich eine Störung klären lässt; ohne Störung keine. */
+export function healthTarget(h: Health): string | undefined {
+  if (h.level === 'ok') return undefined
+  return h.reason === 'pool' ? '/storage' : '/tasks'
+}
+
+/** Status-Pille: Bei einer Störung führt sie Admins direkt zur passenden Seite. */
+export function HealthPill({ health, className, children }: { health: Health; className?: string; children: ReactNode }) {
+  const { t } = usePrefs()
+  const { isAdmin } = useSession()
+  const to = isAdmin ? healthTarget(health) : undefined
+  if (!to) return <span title={healthLabel(health, t)} className={className}>{children}</span>
+  return (
+    <Link to={to} title={healthLabel(health, t)} className={cx('ora-press', className)}>
+      {children}
+      <Icon name="chevron" className="size-3.5 shrink-0" />
+    </Link>
+  )
 }
 
 /** Textfarbe für Status-Pillen (lesbar auf hell und dunkel). */

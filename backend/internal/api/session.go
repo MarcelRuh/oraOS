@@ -166,12 +166,16 @@ func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 			s.writeErr(w, r, auth.ErrUnauthorized)
 			return
 		}
-		sess, err := s.Auth.Authenticate(r.Context(), c.Value)
+		authenticate := s.Auth.Authenticate
+		// Hintergrundabrufe und das Wiederverbinden des Ereignisstroms
+		// prüfen dieselben Rechte, ohne die Anmeldung wach zu halten.
+		if safeMethod(r.Method) && (r.Header.Get("X-OraOS-Background") == "1" || r.URL.Path == "/api/v1/ws") {
+			authenticate = s.Auth.CheckSession
+		}
+		sess, err := authenticate(r.Context(), c.Value)
 		if err != nil {
-			var ae *auth.Error
-			if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
-				clearCookie(w, r, name) // abgelaufenes Cookie aufräumen
-			}
+			// Kein Set-Cookie bei 401. Die Antwort kann nach einer neuen
+			// Anmeldung eintreffen und deren gültiges Cookie löschen.
 			s.writeErr(w, r, err)
 			return
 		}

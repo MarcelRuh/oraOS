@@ -212,7 +212,7 @@ func (s *Server) handleVMConsole(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-check.C:
-			current, err := s.Auth.Authenticate(ctx, cookie.Value)
+			current, err := s.Auth.CheckSession(ctx, cookie.Value)
 			if err != nil || current.ID != sess.ID || !current.User.IsAdmin() {
 				return
 			}

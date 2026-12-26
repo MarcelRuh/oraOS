@@ -43,3 +43,13 @@ func TestRevokeMySession(t *testing.T) {
 	e.c.Jar = first
 	e.fail("GET", "/api/v1/auth/session", nil, 401, auth.CodeUnauthorized)
 }
+
+func TestExpiredReadDoesNotClearNewCookie(t *testing.T) {
+	e := newEnv(t)
+	res := e.fail("GET", "/api/v1/auth/session", nil, http.StatusUnauthorized, auth.CodeUnauthorized, func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: "oraos_session", Value: "expired"})
+	})
+	if len(res.Cookies()) != 0 {
+		t.Fatal("eine verspätete 401-Antwort darf kein Cookie überschreiben")
+	}
+}

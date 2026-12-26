@@ -7,6 +7,7 @@ import { TemplateIcon } from './vms/TemplateIcon'
 import { LxcIcon } from './lxc/LxcIcon'
 import { stateView as lxcState } from './lxc/types'
 import { stateView, type Vm } from './vms/types'
+import { byUrgency, needsAttention } from './apps/attention'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
 import { useAutoEco } from '../lib/eco'
 import { useEvents } from '../lib/events'
@@ -22,7 +23,7 @@ import { AppLogo } from '../components/AppLogo'
 import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
-import { CurveMask, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
+import { CurveMask, HealthPill, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
 import { HISTORY, health as sysHealth, hottest, memPercent, nics, useEnergy, useLiveStats, type HomePools, type Sample } from '../lib/liveStats'
 import './dashboard-motion.css'
 
@@ -128,6 +129,8 @@ const accent = {
   crit: 'text-red-600 dark:text-red-400',
 }
 
+const pill = 'inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10'
+
 // Begrüßung mit dem Ora-Puls: Zustand, Kennzahlen und die lebende CPU-Linie.
 function Hero({ pools, info, active }: { pools?: S['Pool'][]; info: Loaded<S['SystemInfo']>; active: boolean }) {
   const { t, lang } = usePrefs()
@@ -145,12 +148,17 @@ function Hero({ pools, info, active }: { pools?: S['Pool'][]; info: Loaded<S['Sy
       <div className="ora-stagger flex flex-col gap-5 p-4 pb-0 @sm:p-5 @sm:pb-0 @xl:gap-6 @xl:p-7 @xl:pb-0">
         <div className="flex items-center justify-between gap-3 @xl:gap-6">
           <div className="min-w-0">
-            <p className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10">
-              {showHealth ? <PulseDot level={health.level} /> : <span aria-hidden="true" className="size-2 rounded-full bg-stone-400" />}
-              <span className={cx('truncate', showHealth ? healthText[health.level] : 'text-stone-600 dark:text-stone-300')}>
-                {showHealth ? healthLabel(health, t) : error || t('Verbinde …', 'Connecting …')}
-              </span>
-            </p>
+            {showHealth ? (
+              <HealthPill health={health} className={cx(pill, healthText[health.level], health.level !== 'ok' && 'hover:bg-white dark:hover:bg-white/10 pointer-coarse:min-h-11')}>
+                <PulseDot level={health.level} />
+                <span className="truncate">{healthLabel(health, t)}</span>
+              </HealthPill>
+            ) : (
+              <p className={cx(pill, 'text-stone-600 dark:text-stone-300')}>
+                <span aria-hidden="true" className="size-2 rounded-full bg-stone-400" />
+                <span className="truncate">{error || t('Verbinde …', 'Connecting …')}</span>
+              </p>
+            )}
             <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-[-0.035em] text-balance wrap-anywhere @xl:text-[2.125rem] @xl:leading-tight">
               {greeting(now.getHours(), t)}, {user.name}
             </h1>
@@ -225,7 +233,7 @@ function StorageRow({ icon, name, used, size, free, badge, note }: { icon: IconN
         {badge}
       </div>
       <Bar value={used} max={size} label={t(`Belegung ${name}`, `Usage ${name}`)} />
-      <p className="text-xs text-stone-500 tabular-nums dark:text-stone-400">
+      <p className="text-xs text-stone-600 tabular-nums dark:text-stone-400">
         {t(`${bytes(free, lang)} frei von ${bytes(size, lang)}`, `${bytes(free, lang)} free of ${bytes(size, lang)}`)}
         {note && ` · ${note}`}
       </p>
@@ -247,7 +255,7 @@ function StorageWidget({ pools }: { pools: HomePools }) {
       {size > 0 && (
         <p className="mb-4 flex flex-wrap items-baseline gap-x-1.5">
           <span className="font-display text-2xl font-bold tabular-nums">{bytes(size - free, lang)}</span>
-          <span className="text-sm text-stone-500 dark:text-stone-400">
+          <span className="text-sm text-stone-600 dark:text-stone-400">
             {t(`von ${bytes(size, lang)} belegt`, `of ${bytes(size, lang)} used`)}
           </span>
         </p>
@@ -297,14 +305,14 @@ function NetworkWidget({ active }: { active: boolean }) {
     <Widget title={t('Netzwerk', 'Network')} icon="network">
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <p className="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
+          <p className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
             <span className="size-2 rounded-full bg-ora-cyan shadow-[0_0_6px_rgb(58_134_255/0.8)]" />
             {t('Empfangen', 'Received')}
           </p>
           <p className="font-semibold tabular-nums">↓ {rate(now.rx, lang)}</p>
         </div>
         <div>
-          <p className="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
+          <p className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
             <span className="size-2 rounded-full bg-brand-500 shadow-[0_0_6px_rgb(255_0_110/0.8)]" />
             {t('Gesendet', 'Sent')}
           </p>
@@ -319,7 +327,7 @@ function NetworkWidget({ active }: { active: boolean }) {
           {list.map((n) => (
             <li key={n.name} className="flex items-center justify-between gap-3">
               <span className="font-semibold">{n.name}</span>
-              <span className="truncate font-mono text-stone-500 dark:text-stone-400">{n.addresses?.find((a) => a.includes('.')) ?? n.addresses?.[0] ?? '–'}</span>
+              <span className="truncate font-mono text-stone-600 dark:text-stone-400">{n.addresses?.find((a) => a.includes('.')) ?? n.addresses?.[0] ?? '–'}</span>
             </li>
           ))}
         </ul>
@@ -331,6 +339,7 @@ function NetworkWidget({ active }: { active: boolean }) {
 /* ---------------------------------------------------------------- App-Verbrauch */
 
 const APP_PREVIEW_COUNT = 3
+const footLink = 'inline-flex min-h-9 items-center gap-1 rounded px-2 text-xs font-semibold text-brand-700 hover:underline pointer-coarse:min-h-11 dark:text-brand-400'
 
 // Auch eingeklappte und in Ordnern abgelegte Apps zählen. Fehlende Werte
 // laufender Apps dürfen die Summe nicht unbemerkt zu klein machen.
@@ -361,22 +370,12 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S[
   const cpu = usage.items && appTotal(usage.items, 'cpuPercent')
   const ram = usage.items && appTotal(usage.items, 'memoryBytes')
   const title = t('App-Verbrauch', 'App usage')
+  const updates = apps?.filter((app) => app.updateAvailable).length ?? 0
   return (
     <Widget
       title={title}
       icon="cpu"
-      action={!usage.error && items.length > APP_PREVIEW_COUNT && (
-        <button
-          type="button"
-          className="-my-2 flex min-h-9 items-center gap-1 rounded text-xs font-semibold text-brand-700 hover:underline pointer-coarse:min-h-11 dark:text-brand-400"
-          aria-expanded={expanded}
-          aria-label={expanded ? t('Weniger Apps anzeigen', 'Show fewer apps') : t(`Alle ${items.length} Apps anzeigen`, `Show all ${items.length} apps`)}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? t('Weniger', 'Show fewer') : t(`Alle ${items.length}`, `Show all ${items.length}`)}
-          <Icon name="chevron" className={cx('size-3.5', expanded ? '-rotate-90' : 'rotate-90')} />
-        </button>
-      )}
+      action={<WidgetLink to="/apps?view=installed">{t('Verwalten', 'Manage')}</WidgetLink>}
     >
       {usage.error ? (
         <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
@@ -426,7 +425,29 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S[
               ))}
             </tbody>
           </table>
-          <p className="mt-3 text-xs text-stone-600 dark:text-stone-400">
+          {(items.length > APP_PREVIEW_COUNT || updates > 0) && (
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
+              {items.length > APP_PREVIEW_COUNT && (
+                <button
+                  type="button"
+                  className={footLink}
+                  aria-expanded={expanded}
+                  aria-label={expanded ? t('Weniger Apps anzeigen', 'Show fewer apps') : t(`Alle ${items.length} Apps anzeigen`, `Show all ${items.length} apps`)}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded ? t('Weniger', 'Show fewer') : t(`Alle ${items.length}`, `Show all ${items.length}`)}
+                  <Icon name="chevron" className={cx('size-3.5', expanded ? '-rotate-90' : 'rotate-90')} />
+                </button>
+              )}
+              {updates > 0 && (
+                <Link to="/apps?view=updates" className={footLink}>
+                  <Icon name="download" className="size-3.5" />
+                  {updates === 1 ? t('1 Update verfügbar', '1 update available') : t(`${updates} Updates verfügbar`, `${updates} updates available`)}
+                </Link>
+              )}
+            </div>
+          )}
+          <p className="mt-2 text-xs text-stone-600 dark:text-stone-400">
             {!usage.items ? t('CPU und RAM werden gemessen …', 'Measuring CPU and RAM…') : (
               <>
                 {t('100 % CPU = 1 ausgelasteter Kern.', '100% CPU = one fully used core.')}
@@ -460,6 +481,25 @@ function MyShares() {
   )
 }
 
+function NoticeLink({ to, children }: { to: string; children: ReactNode }) {
+  return <Link to={to} className="inline-flex items-center font-medium underline pointer-coarse:min-h-11">{children}</Link>
+}
+
+// Gestörte Apps fallen sonst erst auf, wenn man sie öffnen will.
+export function AppNotice({ apps }: { apps?: S['App'][] }) {
+  const { t } = usePrefs()
+  const bad = byUrgency((apps ?? []).filter(needsAttention))
+  if (!bad.length) return null
+  const line = (a: S['App']) => `${a.name}: ${appState(a.state, t).text}`
+  const more = bad.length - 3
+  return (
+    <Alert tone={bad[0].state === 'error' ? 'crit' : 'warn'} title={bad.length === 1 ? line(bad[0]) : t(`${bad.length} Apps brauchen Aufmerksamkeit`, `${bad.length} apps need attention`)}>
+      {bad.length > 1 && <p className="wrap-anywhere">{bad.slice(0, 3).map(line).join(' · ')}{more > 0 && t(` und ${more} weitere`, ` and ${more} more`)}</p>}
+      <NoticeLink to="/apps?view=installed">{t('Apps ansehen', 'View apps')}</NoticeLink>
+    </Alert>
+  )
+}
+
 function UpdateBanner() {
   const { t } = usePrefs()
   const up = useApi<S['UpdateStatus']>('/system/update')
@@ -467,9 +507,7 @@ function UpdateBanner() {
   if (!up.data?.available) return null
   return (
     <Alert tone="info" title={t(`Neue Version ${up.data.latest ?? ''} verfügbar`, `New version ${up.data.latest ?? ''} available`)}>
-      <Link to="/system" className="font-medium underline">
-        {t('Zum Update', 'Go to update')}
-      </Link>
+      <NoticeLink to="/system">{t('Zum Update', 'Go to update')}</NoticeLink>
     </Alert>
   )
 }
@@ -569,7 +607,12 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
   return (
     <div className={cx('ora-home', opening && 'ora-opening')} onAnimationEnd={opening ? (e) => !arriving(e.currentTarget) && setOpening(false) : undefined}>
       <WidgetLayout
-        banner={isAdmin && <UpdateBanner />}
+        banner={isAdmin && (
+          <div className="space-y-3">
+            <AppNotice apps={apps.data?.apps} />
+            <UpdateBanner />
+          </div>
+        )}
         cards={{
           system: <Hero pools={pools.data?.pools} info={info} active={active} />,
           launchpad: <Launchpad apps={apps} />,

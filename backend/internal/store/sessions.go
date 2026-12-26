@@ -77,10 +77,20 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, user User,
 // SessionByToken liefert eine gültige Sitzung samt Konto und frischt
 // last_seen auf. Abgelaufene Sitzungen und gesperrte Konten → ErrNotFound.
 func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, error) {
+	return s.sessionByToken(ctx, tokenHash, true)
+}
+
+// LookupSession prüft Ablauf und Kontostatus, ohne die Inaktivitätsfrist zu verlängern.
+func (s *Store) LookupSession(ctx context.Context, tokenHash []byte) (Session, error) {
+	return s.sessionByToken(ctx, tokenHash, false)
+}
+
+func (s *Store) sessionByToken(ctx context.Context, tokenHash []byte, touch bool) (Session, error) {
 	var sess Session
+	var now int64
 	var u User
 	err := s.db.QueryRowContext(ctx, `SELECT s.id, s.user_id, s.csrf_token, s.ip, s.user_agent,
-			s.idle_secs, s.created_at, s.last_seen, s.expires_at,
+			s.idle_secs, s.created_at, s.last_seen, s.expires_at, unixepoch(),
 			u.id, u.name, u.password_hash, u.role, u.lang, u.disabled, u.created_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?
@@ -88,7 +98,7 @@ func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, 
 		  AND s.last_seen + s.idle_secs > unixepoch()
 		  AND u.disabled = 0`, tokenHash).
 		Scan(&sess.ID, &sess.UserID, &sess.CSRFToken, &sess.IP, &sess.UserAgent,
-			&sess.IdleSecs, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt,
+			&sess.IdleSecs, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt, &now,
 			&u.ID, &u.Name, &u.PasswordHash, &u.Role, &u.Lang, &u.Disabled, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
@@ -97,17 +107,34 @@ func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, 
 		return Session{}, err
 	}
 	sess.User = u
+	// Regelmäßige Prüfungen und kurze Abrufintervalle brauchen keinen Schreibzugriff.
+	if !touch || now-sess.LastSeen < touchEvery {
+		return sess, nil
+	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen = unixepoch()
-		WHERE id = ? AND last_seen < unixepoch() - ?`, sess.ID, touchEvery); err != nil {
+		WHERE token_hash = ? AND last_seen = ? AND expires_at > unixepoch()
+		AND last_seen + idle_secs > unixepoch()`, tokenHash, sess.LastSeen); err != nil {
 		return Session{}, err
 	}
 	return sess, nil
 }
 
 // DeleteSession meldet ab (serverseitig).
-func (s *Store) DeleteSession(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", id)
-	return err
+// Eine ausstehende Abmeldung darf keine neu vergebene SQLite-ID treffen.
+// Das zufällige CSRF-Token bleibt für die Lebensdauer einer Sitzung gleich.
+func (s *Store) DeleteSession(ctx context.Context, sess Session) error {
+	res, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE id = ? AND user_id = ? AND csrf_token = ?", sess.ID, sess.UserID, sess.CSRFToken)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // DeleteUserSessions meldet alle Sitzungen eines Kontos ab.

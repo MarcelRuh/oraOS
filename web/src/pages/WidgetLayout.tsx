@@ -506,7 +506,8 @@ function Board({ current, cards, banner, editing, onSaved }: { current: Item[]; 
                 </div>
               )}
               {/* Beim Anpassen bleibt der Inhalt sichtbar, reagiert aber nicht. Auf dem Handy gekürzt, damit die Wege kurz sind. */}
-              <div inert={editing} className={cx('peer', editing && 'pointer-events-none', editing && cols === 1 && 'max-h-40 overflow-hidden rounded-b-2xl')}>
+              {/* @container: Der Inhalt richtet sich nach der Breite seiner Karte, nicht nach dem Bildschirm. */}
+              <div inert={editing} className={cx('peer @container', editing && 'pointer-events-none', editing && cols === 1 && 'max-h-40 overflow-hidden rounded-b-2xl')}>
                 {cards[item.id]}
               </div>
               {editing && (

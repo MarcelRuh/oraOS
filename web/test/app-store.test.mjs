@@ -116,17 +116,23 @@ test('Empfehlungen: höchstens sieben, Bekanntes zuerst, Installiertes nicht', (
   assert.equal(open().cards.length, 25)
 })
 
-test('Schnellwahl führt zu denselben Kategorien wie die Seitenleiste', () => {
+test('Schnellwahl führt zu denselben Bereichen und Kategorien wie die Seitenleiste', () => {
   const rail = (page) => [...(page.html.match(/<div[^>]*class="store-rail.*?<\/ul>/s)?.[0] ?? '').matchAll(/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/gs)].map(([, to, attrs, body]) => [text(body), to, attrs.includes('aria-current="page"')])
   assert.deepEqual(rail(open('?cat=photos')), [
     ['Entdecken', '/apps', false],
+    ['Installiert', '/apps?view=installed', false],
+    ['Updates', '/apps?view=updates', false],
     ['Alle', '/apps?view=all', false],
     ['ora', '/apps?cat=ora', false],
     ['Filme & Musik', '/apps?cat=media', false],
     ['Fotos', '/apps?cat=photos', true],
     ['Sicherheit', '/apps?cat=security', false],
   ])
-  assert.deepEqual(rail(open('?view=installed')), [])
+  // Auch „Installiert“ und „Updates“ sind am Handy ohne die Schublade erreichbar, Docker hat eigene Reiter.
+  assert.deepEqual(rail(open('?view=installed')).filter(([, , on]) => on), [['Installiert', '/apps?view=installed', true]])
+  store.data['/apps'] = { apps: [{ ...installed[0], updateAvailable: true }] }
+  assert.deepEqual(rail(open('?view=updates')).filter(([, , on]) => on), [['Updates 1', '/apps?view=updates', true]])
+  assert.deepEqual(rail(open('?view=docker')), [])
 })
 
 test('Knöpfe nennen ihre App, Laden und Fehler behaupten keinen Status', () => {

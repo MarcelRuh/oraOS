@@ -51,6 +51,7 @@ Object.assign(globalThis, {
     requests.push({
       call: `${method} ${String(url).replace('/api/v1', '')}`,
       token: headers['X-CSRF-Token'],
+      background: headers['X-OraOS-Background'],
       body: body && JSON.parse(body),
       answer: (json, status = 200) => resolve(Response.json(json, { status })),
     })
@@ -112,6 +113,23 @@ afterEach(() => {
   setSessionHandler(null)
   setSession(null)
   assert.deepEqual(requests.splice(0).map((r) => r.call), [])
+})
+
+test('Hintergrundabfragen und Eingaben unterscheiden sich beim Sitzungsabgleich', async () => {
+  const account = who(1, 'a')
+  setSession(account)
+  const read = api.get('/system/stats')
+  assert.equal((await answer('GET /system/stats', {})).background, '1')
+  await read
+  const passive = checkSession()
+  assert.equal((await answer('GET /auth/session', account)).background, '1')
+  await passive
+  const active = checkSession(undefined, true)
+  assert.equal((await answer('GET /auth/session', account)).background, undefined)
+  await active
+  const write = api.post('/plans', {})
+  assert.equal((await answer('POST /plans', {})).background, undefined)
+  await write
 })
 
 test('Enter in der Suche öffnet nur ein Ziel mit Suchbegriff, nie bei laufender Texteingabe', async () => {

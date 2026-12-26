@@ -20,6 +20,7 @@ import { JobProgress } from '../components/JobProgress'
 import { AppRemoveModal } from '../components/AppRemove'
 import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
+import { byUrgency, needsAttention } from './apps/attention'
 import { DockerView } from './apps/Docker'
 import { type AppLimits, AppLimitsModal } from './apps/Limits'
 import { limitsLine } from './apps/limitFields'
@@ -113,7 +114,7 @@ export function AppsPage() {
   const hit = (...v: (string | undefined)[]) => !q || v.some((s) => s?.toLocaleLowerCase().includes(q))
   const found = store.filter((a) => hit(a.name, a.description, a.descriptionEn))
   const storeShown = cat ? found.filter((a) => a.category.includes(cat)) : found
-  const appsShown = (view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId))
+  const appsShown = byUrgency((view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId)))
 
   const title = view === 'docker' ? 'Docker' : view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : view === 'all' ? t('Alle', 'All') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
   const shownCount = view === 'docker' ? undefined : view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
@@ -210,7 +211,7 @@ export function AppsPage() {
         </header>
 
         <div ref={scroller} className="scroll-thin @container min-h-0 flex-1 overflow-y-auto">
-          {inStore && <StoreRail view={view} cat={cat} counts={categoryCounts} t={t} />}
+          {view !== 'docker' && <StoreRail view={view} cat={cat} counts={categoryCounts} updates={updates.length} t={t} />}
           <div className="mx-auto max-w-6xl space-y-6 p-4 @xl:p-6">
             {(view === 'installed' || view === 'updates') && (
               <>
@@ -428,8 +429,8 @@ function StoreAction({ app, inst, onInstall, t }: { app: CatalogApp; inst?: App 
   )
 }
 
-// Kategorien als Leiste, solange die Seitenleiste in der Schublade steckt.
-function StoreRail({ view, cat, counts, t }: { view: View; cat?: Cat; counts: Map<Cat, number>; t: T }) {
+// Bereiche und Kategorien als Leiste, solange die Seitenleiste in der Schublade steckt.
+function StoreRail({ view, cat, counts, updates, t }: { view: View; cat?: Cat; counts: Map<Cat, number>; updates: number; t: T }) {
   const rail = useRef<HTMLDivElement>(null)
   const current = cat ?? view
   // Zuerst in Sicht holen, danach misst die Markierung ihren Weg.
@@ -441,6 +442,8 @@ function StoreRail({ view, cat, counts, t }: { view: View; cat?: Cat; counts: Ma
   useMarkerMotion(rail, current)
   const items = [
     { key: 'discover', to: '/apps', label: t('Entdecken', 'Discover') },
+    { key: 'installed', to: INSTALLED_HREF, label: t('Installiert', 'Installed') },
+    { key: 'updates', to: '/apps?view=updates', label: updates > 0 ? `Updates ${updates}` : 'Updates' },
     { key: 'all', to: ALL_HREF, label: t('Alle', 'All') },
     ...CATS.filter((c) => counts.has(c)).map((c) => ({ key: c, to: `/apps?cat=${c}`, label: catName(c, t) })),
   ]
@@ -637,7 +640,7 @@ function UpdateCheck({ st, reload }: { st: S['AppUpdates']; reload: () => void }
               ? t(`Zuletzt geprüft: ${at(st.checkedAt)}`, `Last checked: ${at(st.checkedAt)}`)
               : t('Noch nicht geprüft', 'Not checked yet')}
         </p>
-        <p className="text-xs text-stone-500 dark:text-stone-400">
+        <p className="text-xs text-stone-600 dark:text-stone-400">
           {st.disabled
             ? t('Die tägliche Prüfung ist aus. Von Hand prüfen geht trotzdem.', 'The daily check is off. You can still check by hand.')
             : st.nextRun > 0
@@ -706,9 +709,14 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
             const running = a.state === 'running' || a.state === 'partial'
             const off = a.busy || !!busy[a.id]
             const ver = versionText(a)
+            const bad = needsAttention(a)
+            // Eine gestoppte App lässt sich nicht öffnen – dort ist „Starten“ der nächste Schritt.
+            const stopped = a.state === 'stopped'
+            const named = (de: string, en: string) => t(`${de}: ${a.name}`, `${en}: ${a.name}`)
+            const auto = [a.autoUpdate && t('Updates', 'updates'), a.healthCheck?.enabled && t('Neustart', 'restart')].filter(Boolean).join(', ')
             return (
               <li key={a.id} className="flex">
-                <article className={cardClass}>
+                <article className={cardClass} aria-label={a.name}>
                   <div className="flex items-start gap-3">
                     <AppLogo src={appIconUrl(a)} name={a.name} />
                     <div className="min-w-0 flex-1 space-y-1">
@@ -722,46 +730,39 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                   </div>
                   <dl className="grid grid-cols-2 gap-2 text-xs">
                     <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
-                      <dt className="text-stone-500 dark:text-stone-400">{t('Version', 'Version')}</dt>
+                      <dt className="text-stone-600 dark:text-stone-400">{t('Version', 'Version')}</dt>
                       <dd className="truncate font-medium" title={ver.next ? `${ver.now} → ${ver.next}` : ver.now}>
                         {ver.now}
                         {ver.next ? ` → ${ver.next}` : ''}
                       </dd>
                     </div>
                     <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
-                      <dt className="text-stone-500 dark:text-stone-400">{t('Speicher', 'Storage')}</dt>
+                      <dt className="text-stone-600 dark:text-stone-400">{t('Speicher', 'Storage')}</dt>
                       <dd className="truncate font-medium">{storageName(a.pool, t)}</dd>
                     </div>
                     {limitsLine(a.limits, t) && (
                       <div className="col-span-2 min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
-                        <dt className="text-stone-500 dark:text-stone-400">{t('Grenzen je Container', 'Limits per container')}</dt>
+                        <dt className="text-stone-600 dark:text-stone-400">{t('Grenzen je Container', 'Limits per container')}</dt>
                         <dd className="font-medium">{limitsLine(a.limits, t)}</dd>
                       </div>
                     )}
                   </dl>
-                  {a.message && <p className="text-sm text-amber-700 dark:text-amber-400">{a.message}</p>}
+                  {(a.message || bad) && (
+                    <div className={cx('flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm', a.state === 'error' ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300')}>
+                      <p className="min-w-0 flex-1 basis-40 break-words">
+                        {a.message || (a.state === 'error' ? t('Die App läuft nicht richtig.', 'The app is not running properly.') : t('Nicht alle Teile der App laufen.', 'Some parts of the app are not running.'))}
+                      </p>
+                      {bad && (
+                        <Button size="sm" icon="log" aria-label={named('Protokoll ansehen', 'View log')} onClick={() => setLogs(a)}>
+                          {t('Protokoll ansehen', 'View log')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                   {a.updateBlocked && (
                     <p className="text-sm break-words text-amber-700 dark:text-amber-400">
                       {t('Neue Version passt nicht zu diesem Gerät.', 'The new version does not fit this device.')} {t(a.updateBlocked.de, a.updateBlocked.en)}
                     </p>
-                  )}
-                  {isAdmin && (
-                    <Toggle
-                      checked={!!a.autoUpdate}
-                      disabled={off}
-                      onChange={(v) => void setSwitch(a, 'autoupdate', v)}
-                      label={t('Automatisch aktualisieren', 'Update automatically')}
-                      hint={t('Neue Versionen spielt oraOS bei der täglichen Prüfung selbst ein.', 'oraOS installs new versions itself during the daily check.')}
-                    />
-                  )}
-                  {isAdmin && (
-                    <Toggle
-                      checked={!!a.healthCheck?.enabled}
-                      disabled={off}
-                      onChange={(v) => void setSwitch(a, 'health', v)}
-                      label={t('Bei Störung neu starten', 'Restart on failure')}
-                      hint={t('oraOS prüft die App jede Minute und startet sie höchstens dreimal neu. Gestoppte Apps bleiben aus.', 'oraOS checks the app every minute and restarts it three times at most. Stopped apps stay off.')}
-                    />
                   )}
                   {a.healthCheck?.enabled && a.healthCheck.restarts > 0 && <HealthNote h={a.healthCheck} />}
                   {a.links.some((l) => l.url !== a.webUrl) && (
@@ -769,46 +770,73 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                       {a.links
                         .filter((l) => l.url !== a.webUrl)
                         .map((l) => (
-                          <a key={l.name} href={l.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1 ring-stone-300 hover:bg-stone-100 dark:ring-white/15 dark:hover:bg-white/[0.06]">
+                          <a key={l.name} href={l.url} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs ring-1 pointer-coarse:min-h-11 ring-stone-300 hover:bg-stone-100 dark:ring-white/15 dark:hover:bg-white/[0.06]">
                             <Icon name="external" className="size-3.5" /> {t(l.title, l.titleEn)}
                           </a>
                         ))}
                     </div>
                   )}
-                  <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-stone-200/80 pt-3 dark:border-white/[0.07]">
-                    {a.webUrl && (
-                      <a href={a.webUrl} target="_blank" rel="noreferrer noopener" className="ora-press mr-1 inline-flex min-h-9 items-center gap-2 rounded-md bg-linear-to-r from-brand-600 to-ora-purple px-4 text-sm font-semibold text-white shadow-[0_0_18px_-6px_rgb(255_0_110/0.7)] hover:brightness-110">
+                  <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-stone-200/80 pt-3 dark:border-white/[0.07]">
+                    {stopped && (
+                      <Button size="sm" variant="primary" icon="play" className="px-4" aria-label={named('Starten', 'Start')} disabled={off} busy={busy[a.id] === 'start'} onClick={() => void act(a, 'start', t(`${a.name} wird gestartet`, `Starting ${a.name}`))}>
+                        {t('Starten', 'Start')}
+                      </Button>
+                    )}
+                    {a.webUrl && !stopped && (
+                      <a href={a.webUrl} target="_blank" rel="noreferrer noopener" aria-label={t(`Öffnen: ${a.name} (neuer Tab)`, `Open: ${a.name} (new tab)`)} className="ora-press inline-flex min-h-9 items-center pointer-coarse:min-h-11 gap-2 rounded-md bg-linear-to-r from-brand-600 to-ora-purple px-4 text-sm font-semibold text-white shadow-[0_0_18px_-6px_rgb(255_0_110/0.7)] hover:brightness-110">
                         <Icon name="external" className="size-4" /> {t('Öffnen', 'Open')}
                       </a>
                     )}
                     {a.updateAvailable && (
-                      <Button size="sm" variant={a.webUrl ? 'secondary' : 'primary'} icon="download" className="mr-1" disabled={off} busy={busy[a.id] === 'update'} onClick={() => void act(a, 'update', t(`${a.name} wird aktualisiert`, `Updating ${a.name}`))}>
+                      <Button size="sm" variant={a.webUrl || stopped ? 'secondary' : 'primary'} icon="download" aria-label={named('Aktualisieren', 'Update')} disabled={off} busy={busy[a.id] === 'update'} onClick={() => void act(a, 'update', t(`${a.name} wird aktualisiert`, `Updating ${a.name}`))}>
                         {t('Aktualisieren', 'Update')}
                       </Button>
                     )}
-                    <span className="flex-1" />
-                    {running ? (
-                      <IconButton icon="stop" label={t('Stoppen', 'Stop')} disabled={off} onClick={() => void act(a, 'stop', t(`${a.name} wird gestoppt`, `Stopping ${a.name}`))} />
-                    ) : (
-                      <IconButton icon="play" label={t('Starten', 'Start')} disabled={off} onClick={() => void act(a, 'start', t(`${a.name} wird gestartet`, `Starting ${a.name}`))} />
-                    )}
-                    <IconButton icon="refresh" label={t('Neu starten', 'Restart')} disabled={off} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))} />
-                    <IconButton icon="edit" label={t('Bearbeiten', 'Edit')} disabled={off} onClick={() => setEdit(a)} />
-                    {isAdmin && <IconButton icon="cpu" label={t('Grenzen', 'Limits')} disabled={off} onClick={() => setLimits(a)} />}
-                    <IconButton icon="log" label={t('Protokoll', 'Log')} onClick={() => setLogs(a)} />
-                    <IconButton icon="trash" label={t('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
+                    {/* Die Symbole bleiben beim Umbrechen als eine Gruppe zusammen. */}
+                    <div className="ml-auto flex flex-wrap justify-end">
+                      {running ? (
+                        <IconButton icon="stop" label={named('Stoppen', 'Stop')} disabled={off} onClick={() => void act(a, 'stop', t(`${a.name} wird gestoppt`, `Stopping ${a.name}`))} />
+                      ) : (
+                        !stopped && <IconButton icon="play" label={named('Starten', 'Start')} disabled={off} onClick={() => void act(a, 'start', t(`${a.name} wird gestartet`, `Starting ${a.name}`))} />
+                      )}
+                      {!stopped && <IconButton icon="refresh" label={named('Neu starten', 'Restart')} disabled={off} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))} />}
+                      <IconButton icon="edit" label={named('Bearbeiten', 'Edit')} disabled={off} onClick={() => setEdit(a)} />
+                      {isAdmin && <IconButton icon="cpu" label={named('Grenzen', 'Limits')} disabled={off} onClick={() => setLimits(a)} />}
+                      <IconButton icon="log" label={named('Protokoll', 'Log')} onClick={() => setLogs(a)} />
+                      <IconButton icon="trash" label={named('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
+                    </div>
                   </div>
+                  {isAdmin && (
+                    <Details summary={t(`Automatik: ${auto || 'aus'}`, `Automation: ${auto || 'off'}`)}>
+                      <div className="space-y-3">
+                        <Toggle
+                          checked={!!a.autoUpdate}
+                          disabled={off}
+                          onChange={(v) => void setSwitch(a, 'autoupdate', v)}
+                          label={t('Automatisch aktualisieren', 'Update automatically')}
+                          hint={t('Neue Versionen spielt oraOS bei der täglichen Prüfung selbst ein.', 'oraOS installs new versions itself during the daily check.')}
+                        />
+                        <Toggle
+                          checked={!!a.healthCheck?.enabled}
+                          disabled={off}
+                          onChange={(v) => void setSwitch(a, 'health', v)}
+                          label={t('Bei Störung neu starten', 'Restart on failure')}
+                          hint={t('oraOS prüft die App jede Minute und startet sie höchstens dreimal neu. Gestoppte Apps bleiben aus.', 'oraOS checks the app every minute and restarts it three times at most. Stopped apps stay off.')}
+                        />
+                      </div>
+                    </Details>
+                  )}
                   {a.containers.length > 0 && (
                     <Details summary={t('Technische Details', 'Technical details')}>
                       <ul className="space-y-1 text-xs">
                         {a.containers.map((c) => (
                           <li key={c.name} className="flex flex-wrap gap-2">
                             <span className="font-mono">{c.name}</span>
-                            <span className="text-stone-500">
+                            <span className="text-stone-600 dark:text-stone-400">
                               {c.state}
                               {c.health ? ` · ${c.health}` : ''}
                             </span>
-                            <span className="font-mono break-all text-stone-400">{c.image}</span>
+                            <span className="font-mono break-all text-stone-600 dark:text-stone-400">{c.image}</span>
                           </li>
                         ))}
                       </ul>

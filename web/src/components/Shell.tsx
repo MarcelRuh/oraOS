@@ -26,7 +26,7 @@ import { Icon, type IconName } from './icons'
 import { Horizon } from './Horizon'
 import { EnterHint, LauncherBar, QuickList, ResultHeading, fold, quickHits, rank, resultClass, type QuickAction } from './LauncherSearch'
 import { PowerHost, openPower } from './Power'
-import { PulseDot, healthLabel } from './Pulse'
+import { HealthPill, PulseDot, healthLabel, healthShort, healthText } from './Pulse'
 import { Logo, Wallpaper } from './Screen'
 import { TileMenu } from './TileMenu'
 import { Button, cx } from './ui'
@@ -388,10 +388,15 @@ function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool']
       <div className="ml-auto flex items-center gap-1">
         <div role="status" className="flex items-center">
           {health && !offline && (
-            <span title={healthLabel(health, t)} className="inline-flex h-8 items-center gap-2 rounded-full px-2.5 text-xs font-medium text-stone-700 dark:text-stone-300">
+            <HealthPill
+              health={health}
+              className={cx('inline-flex h-8 items-center gap-2 rounded-full px-2.5 text-xs pointer-coarse:min-h-11', health.level === 'ok' ? 'font-medium text-stone-700 dark:text-stone-300' : cx('font-semibold hover:bg-white/60 dark:hover:bg-ora-purple/15', healthText[health.level]))}
+            >
               <PulseDot level={health.level} />
+              {/* Auf dem Handy nennt die Kurzform den Bereich, vorgelesen wird immer der ganze Satz. */}
+              {health.level !== 'ok' && <span aria-hidden="true" className="whitespace-nowrap sm:hidden">{healthShort(health, t)}</span>}
               <span className={health.level === 'ok' ? 'sr-only lg:not-sr-only' : 'sr-only sm:not-sr-only'}>{healthLabel(health, t)}</span>
-            </span>
+            </HealthPill>
           )}
           {offline && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-amber-400/15 px-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-400/40 dark:text-amber-200">
@@ -708,6 +713,8 @@ function MobileDock({ dock, current, open, onLauncher, onMenu }: { dock: DockMod
   const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium select-none [-webkit-touch-callout:none]'
   const on = 'text-brand-600 dark:text-brand-300'
   const off = 'text-stone-600 dark:text-stone-400'
+  // Ist eine Seite offen, die hier keinen Platz hat, gehört sie zu „Mehr“ – sonst wäre nichts markiert.
+  const elsewhere = !!current && !entries.some((e) => e.app?.path === current)
   const mark = <span aria-hidden="true" data-ora-marker className="absolute top-0 h-[3px] w-8 rounded-full bg-current" />
   return (
     <nav
@@ -747,7 +754,8 @@ function MobileDock({ dock, current, open, onLauncher, onMenu }: { dock: DockMod
           )
         })}
         <li className="flex min-w-0 flex-1">
-          <button type="button" onClick={onLauncher} aria-haspopup="dialog" className={cx(item, off)}>
+          <button type="button" onClick={onLauncher} aria-haspopup="dialog" aria-current={elsewhere ? 'true' : undefined} className={cx(item, elsewhere ? on : off)}>
+            {elsewhere && mark}
             <Icon name="grid" className="size-6" />
             <span className="max-w-full truncate">{t('Mehr', 'More')}</span>
           </button>
