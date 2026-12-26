@@ -286,6 +286,7 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/backup-checks", s.admin(s.handleBackupChecks))
 	s.handle("POST /api/v1/backup-checks", s.admin(s.limited(s.writeLimit, s.handleStartBackupCheck)))
 	s.handle("DELETE /api/v1/backup-checks", s.admin(s.limited(s.writeLimit, s.handleStopBackupCheck)))
+	s.handle("GET /api/v1/apps/{id}/diagnosis", s.admin(s.handleAppDiagnosis))
 	s.handle("GET /api/v1/apps/{id}/logs", s.admin(s.handleAppLogs))
 	s.handle("GET /api/v1/apps/{id}/icon", s.admin(s.handleInstalledAppIcon))
 	s.handle("GET /api/v1/apps/{id}/config", s.admin(s.handleAppConfig))

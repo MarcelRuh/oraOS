@@ -20,8 +20,9 @@ import { JobProgress } from '../components/JobProgress'
 import { AppRemoveModal } from '../components/AppRemove'
 import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
-import { byUrgency, needsAttention } from './apps/attention'
+import { appCause, byUrgency, issueHref, needsAttention } from './apps/attention'
 import { DockerView } from './apps/Docker'
+import { IssueModal } from './apps/Issue'
 import { type AppLimits, AppLimitsModal } from './apps/Limits'
 import { limitsLine } from './apps/limitFields'
 import './apps.css'
@@ -80,6 +81,7 @@ export function AppsPage() {
     return () => clearTimeout(id)
   }, [viewQ])
   const catQ = useQuery('cat')
+  const issueQ = useQuery('issue')
   const [drawer, setDrawer] = useState(false)
   const [search, setSearch] = useState('')
   const searchBox = useRef<HTMLDivElement>(null)
@@ -115,6 +117,20 @@ export function AppsPage() {
   const found = store.filter((a) => hit(a.name, a.description, a.descriptionEn))
   const storeShown = cat ? found.filter((a) => a.category.includes(cat)) : found
   const appsShown = byUrgency((view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId)))
+
+  // Der Fehlerdialog steht in der Adresse, damit auch die Startseite ihn öffnen kann.
+  const listView = view === 'installed' || view === 'updates' ? view : undefined
+  const issueApp = listView && issueQ ? installed.find((a) => a.id === issueQ) : undefined
+  const closeIssue = () => {
+    navigate(listView === 'updates' ? '/apps?view=updates' : INSTALLED_HREF, true)
+    // Über einen Link geöffnet oder inzwischen behoben gibt es keinen Knopf, zu dem der Fokus zurückkehrt.
+    requestAnimationFrame(() => {
+      const card = scroller.current?.querySelector(`[data-app="${CSS.escape(issueQ)}"]`)
+      // Nach einem Link gibt der Dialog den Fokus nur an das Fenster zurück, das die Karte enthält.
+      if (!card || !document.activeElement?.contains(card)) return
+      card.querySelector<HTMLElement>('[data-issue], a[href], button:not(:disabled)')?.focus()
+    })
+  }
 
   const title = view === 'docker' ? 'Docker' : view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : view === 'all' ? t('Alle', 'All') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
   const shownCount = view === 'docker' ? undefined : view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
@@ -221,6 +237,7 @@ export function AppsPage() {
                 {apps.data && (
                   <Installed
                     apps={appsShown}
+                    onIssue={(a) => navigate(issueHref(a.id, listView), true)}
                     empty={
                       q ? (
                         nothing
@@ -282,6 +299,7 @@ export function AppsPage() {
 
       {install && <InstallModal app={install} onClose={() => setInstall(null)} onDone={installedDone} />}
       {custom && <CustomModal onClose={() => setCustom(false)} onDone={installedDone} />}
+      {issueApp && <IssueModal key={issueApp.id} app={issueApp} onClose={closeIssue} onChanged={() => void apps.reload()} />}
     </SplitLayout>
   )
 }
@@ -659,7 +677,7 @@ function UpdateCheck({ st, reload }: { st: S['AppUpdates']; reload: () => void }
 
 /* ---------------------------------------------------------------- Installiert */
 
-function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNode; reload: () => void }) {
+function Installed({ apps, empty, reload, onIssue }: { apps: App[]; empty: React.ReactNode; reload: () => void; onIssue: (a: App) => void }) {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
@@ -710,17 +728,18 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
             const off = a.busy || !!busy[a.id]
             const ver = versionText(a)
             const bad = needsAttention(a)
+            const cause = appCause(a, t)
             // Eine gestoppte App lässt sich nicht öffnen – dort ist „Starten“ der nächste Schritt.
             const stopped = a.state === 'stopped'
             const named = (de: string, en: string) => t(`${de}: ${a.name}`, `${en}: ${a.name}`)
             const auto = [a.autoUpdate && t('Updates', 'updates'), a.healthCheck?.enabled && t('Neustart', 'restart')].filter(Boolean).join(', ')
             return (
               <li key={a.id} className="flex">
-                <article className={cardClass} aria-label={a.name}>
+                <article className={cardClass} aria-label={a.name} data-app={a.id}>
                   <div className="flex items-start gap-3">
                     <AppLogo src={appIconUrl(a)} name={a.name} />
                     <div className="min-w-0 flex-1 space-y-1">
-                      <h3 className="truncate font-semibold">{a.name}</h3>
+                      <h2 className="truncate font-semibold">{a.name}</h2>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone={st.tone}>{st.text}</Badge>
                         {a.custom && <Badge>{t('Eigene App', 'Custom app')}</Badge>}
@@ -747,14 +766,12 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                       </div>
                     )}
                   </dl>
-                  {(a.message || bad) && (
+                  {cause && (
                     <div className={cx('flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm', a.state === 'error' ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300')}>
-                      <p className="min-w-0 flex-1 basis-40 break-words">
-                        {a.message || (a.state === 'error' ? t('Die App läuft nicht richtig.', 'The app is not running properly.') : t('Nicht alle Teile der App laufen.', 'Some parts of the app are not running.'))}
-                      </p>
+                      <p className="min-w-0 flex-1 basis-40 wrap-anywhere">{cause}</p>
                       {bad && (
-                        <Button size="sm" icon="log" aria-label={named('Protokoll ansehen', 'View log')} onClick={() => setLogs(a)}>
-                          {t('Protokoll ansehen', 'View log')}
+                        <Button size="sm" icon="alert" data-issue="" aria-label={named('Fehler anzeigen', 'Show error')} onClick={() => onIssue(a)}>
+                          {t('Fehler anzeigen', 'Show error')}
                         </Button>
                       )}
                     </div>
@@ -887,8 +904,8 @@ function HealthNote({ h }: { h: AppHealth }) {
   return h.gaveUp ? (
     <Alert tone="warn">
       {t(
-        `${h.restarts} Neustarts haben nicht geholfen, zuletzt ${last}. oraOS versucht es nicht weiter. Sieh ins Protokoll und starte die App danach selbst neu.`,
-        `${h.restarts} restarts did not help, the last one ${last}. oraOS has stopped trying. Check the log, then restart the app yourself.`,
+        `${h.restarts} Neustarts haben nicht geholfen, zuletzt ${last}. oraOS versucht es nicht weiter. Behebe die Ursache und starte die App danach selbst neu.`,
+        `${h.restarts} restarts did not help, the last one ${last}. oraOS has stopped trying. Fix the cause, then restart the app yourself.`,
       )}
     </Alert>
   ) : (

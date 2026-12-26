@@ -375,7 +375,7 @@ func TestUpdatePullFailureKeepsState(t *testing.T) {
 	e.run.set("pull", false)
 	e.run.set("up", true)
 	j = e.finish(t)(e.s.Action(ctx, admin, "jellyfin", "update"))
-	if j.State != store.JobFailed || !strings.Contains(j.Error, "Port") {
+	if j.State != store.JobFailed || !strings.Contains(j.Error, "gestartet") || strings.Contains(j.Error, "Port") {
 		t.Fatalf("Update = %s %q", j.State, j.Error)
 	}
 }

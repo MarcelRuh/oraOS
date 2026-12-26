@@ -7,7 +7,7 @@ import { TemplateIcon } from './vms/TemplateIcon'
 import { LxcIcon } from './lxc/LxcIcon'
 import { stateView as lxcState } from './lxc/types'
 import { stateView, type Vm } from './vms/types'
-import { byUrgency, needsAttention } from './apps/attention'
+import { byUrgency, isProblem, issueHref, needsAttention } from './apps/attention'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
 import { useAutoEco } from '../lib/eco'
 import { useEvents } from '../lib/events'
@@ -490,12 +490,16 @@ export function AppNotice({ apps }: { apps?: S['App'][] }) {
   const { t } = usePrefs()
   const bad = byUrgency((apps ?? []).filter(needsAttention))
   if (!bad.length) return null
-  const line = (a: S['App']) => `${a.name}: ${appState(a.state, t).text}`
+  const line = (a: S['App']) => `${a.name}: ${isProblem(a.issue) ? t(a.issue.title, a.issue.titleEn) : appState(a.state, t).text}`
   const more = bad.length - 3
   return (
     <Alert tone={bad[0].state === 'error' ? 'crit' : 'warn'} title={bad.length === 1 ? line(bad[0]) : t(`${bad.length} Apps brauchen Aufmerksamkeit`, `${bad.length} apps need attention`)}>
       {bad.length > 1 && <p className="wrap-anywhere">{bad.slice(0, 3).map(line).join(' · ')}{more > 0 && t(` und ${more} weitere`, ` and ${more} more`)}</p>}
-      <NoticeLink to="/apps?view=installed">{t('Apps ansehen', 'View apps')}</NoticeLink>
+      {bad.length === 1 ? (
+        <NoticeLink to={issueHref(bad[0].id)}>{t('Fehler anzeigen', 'Show error')}</NoticeLink>
+      ) : (
+        <NoticeLink to="/apps?view=installed">{t('Apps ansehen', 'View apps')}</NoticeLink>
+      )}
     </Alert>
   )
 }

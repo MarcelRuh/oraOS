@@ -229,6 +229,20 @@ func (s *Server) handleRemoveApp(w http.ResponseWriter, r *http.Request) {
 	s.jobAccepted(w, r)(s.Apps.Remove(r.Context(), actorOf(r), r.PathValue("id")))
 }
 
+// GET /apps/{id}/diagnosis
+func (s *Server) handleAppDiagnosis(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	d, err := s.Apps.Diagnosis(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, d)
+}
+
 // GET /apps/{id}/logs?lines=
 func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) {
 	if !s.appsReady(w) {

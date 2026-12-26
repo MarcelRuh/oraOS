@@ -229,7 +229,15 @@ func (c listedContainer) health() string {
 func viewContainers(list []listedContainer) []Container {
 	cs := make([]Container, 0, len(list))
 	for _, c := range list {
-		cs = append(cs, Container{Name: c.name(), State: c.State, Health: c.health(), Image: c.Image})
+		var exitCode int
+		if c.State == "exited" {
+			if after, ok := strings.CutPrefix(c.Status, "Exited ("); ok {
+				if value, _, ok := strings.Cut(after, ")"); ok {
+					exitCode, _ = strconv.Atoi(value)
+				}
+			}
+		}
+		cs = append(cs, Container{Name: c.name(), State: c.State, Health: c.health(), Image: c.Image, exitCode: exitCode})
 	}
 	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
 	return cs

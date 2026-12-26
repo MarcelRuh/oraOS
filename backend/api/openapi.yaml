@@ -1858,6 +1858,18 @@ paths:
       responses:
         "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/diagnosis:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getAppDiagnosis
+      summary: App-Fehler und empfohlene Schritte ohne Protokollinhalt (Verwalter)
+      responses:
+        "200":
+          description: Aktuelle Diagnose oder Status nach erneuter Prüfung
+          content: { application/json: { schema: { $ref: "#/components/schemas/AppIssue" } } }
+        default: { $ref: "#/components/responses/Error" }
   /apps/{id}/logs:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -4748,12 +4760,26 @@ components:
         path: { type: string, description: "Bei Ordnern: Pfad im Container (aus der Compose-Datei), sonst leer" }
         generate: { type: boolean, description: Bleibt das Feld leer, erzeugt oraOS ein sicheres Passwort }
         required: { type: boolean }
+    AppIssue:
+      type: object
+      required: [code, title, titleEn, detail, detailEn, hint, hintEn]
+      properties:
+        code: { type: string, description: "Fehlerklasse, unknown bei unklarer Ursache, ok bei aktuell fehlendem Befund" }
+        title: { type: string }
+        titleEn: { type: string }
+        detail: { type: string }
+        detailEn: { type: string }
+        hint: { type: string }
+        hintEn: { type: string }
+        container: { type: string }
+        exitCode: { type: integer }
     App:
       type: object
       required: [id, name, custom, state, pool, dataset, version, updateAvailable, ports, links, containers, busy, createdAt, hasIcon]
       properties:
         limits: { $ref: "#/components/schemas/AppLimits" }
         healthCheck: { $ref: "#/components/schemas/AppHealth" }
+        issue: { $ref: "#/components/schemas/AppIssue" }
         id: { type: string }
         catalogId: { type: string }
         name: { type: string }

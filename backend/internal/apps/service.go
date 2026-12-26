@@ -131,6 +131,7 @@ type Service struct {
 	reserved []PortUse
 	resSet   bool
 	health   healthState
+	issues   issueState
 	docker   dockerState
 
 	once    sync.Once
@@ -217,14 +218,16 @@ type Link struct {
 
 // Container ist ein Container einer App.
 type Container struct {
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Health string `json:"health"`
-	Image  string `json:"image"`
+	exitCode int
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Health   string `json:"health"`
+	Image    string `json:"image"`
 }
 
 // App ist eine installierte App für die Oberfläche.
 type App struct {
+	Issue           *AppIssue      `json:"issue,omitempty"`
 	ID              string         `json:"id"`
 	CatalogID       string         `json:"catalogId,omitempty"`
 	Name            string         `json:"name"`
@@ -360,26 +363,20 @@ func userErr(err error) error {
 
 // message liefert eine verständliche Meldung für Aufträge.
 func message(err error, fallback string) string {
-	var pe *pullError
-	var ue *upError
 	var ae *svc.Error
-	switch {
-	case errors.As(err, &ae) && ae.Code == "unsupported":
+	if errors.As(err, &ae) && ae.Code == "unsupported" {
 		return ae.Message
-	case errors.As(err, &pe):
-		return "Die App konnte nicht heruntergeladen werden. Bitte die Internetverbindung prüfen und es erneut versuchen."
-	case errors.As(err, &ue):
-		return "Die App konnte nicht gestartet werden. Oft ist ein Port doch belegt – die Protokolle der App zeigen mehr."
 	}
-	var se *svc.Error
-	if errors.As(userErr(err), &se) && se.Status < 500 {
-		return se.Message
+	code := failureCode(err)
+	if code == "download" || code == "start" {
+		d := issue(code)
+		return d.Detail + " " + d.Hint
 	}
-	if errors.As(userErr(err), &se) && se.Code == "docker_missing" {
-		return se.Message
+	if errors.As(userErr(err), &ae) && (ae.Status < 500 || ae.Code == "docker_missing") {
+		return ae.Message
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "Das hat zu lange gedauert und wurde abgebrochen. Bitte später noch einmal versuchen."
+	if d := issue(code); d != nil && code != "unknown" {
+		return d.Title + ". " + d.Hint
 	}
 	return fallback
 }
@@ -436,6 +433,7 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 	}
 	jobID := job.ID // die Goroutine darf job nicht teilen
 	s.mu.Lock()
+	op := s.busy[id]
 	s.wg.Add(1)
 	s.mu.Unlock()
 	go func() {
@@ -452,9 +450,11 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 		res, err := fn(jctx, progress)
 		fctx, fcancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer fcancel()
+		failure := s.jobIssue(fctx, id, op, err)
+		s.rememberIssue(fctx, id, failure)
 		if err != nil {
 			msg := message(err, failMsg)
-			s.log().Error("App-Auftrag fehlgeschlagen", "job", jobID, "kind", kind, "app", id, "err", err)
+			s.log().Error("App-Auftrag fehlgeschlagen", "job", jobID, "kind", kind, "app", id, "code", failure.Code)
 			_ = s.Store.FinishJob(fctx, jobID, false, nil, msg)
 			s.audit(fctx, a, kind, "failed", map[string]any{"id": id, "error": msg})
 		} else {
@@ -701,12 +701,13 @@ func (s *Service) containers(ctx context.Context, id string) ([]Container, error
 }
 
 type psEntry struct {
-	ID      string `json:"ID"`
-	Name    string `json:"Name"`
-	Service string `json:"Service"`
-	State   string `json:"State"`
-	Health  string `json:"Health"`
-	Image   string `json:"Image"`
+	ExitCode int    `json:"ExitCode"`
+	ID       string `json:"ID"`
+	Name     string `json:"Name"`
+	Service  string `json:"Service"`
+	State    string `json:"State"`
+	Health   string `json:"Health"`
+	Image    string `json:"Image"`
 }
 
 // parsePs liest die Ausgabe von "docker compose ps --format json" (je
@@ -718,7 +719,7 @@ func parsePs(out []byte) ([]Container, error) {
 	}
 	cs := make([]Container, 0, len(list))
 	for _, e := range list {
-		cs = append(cs, Container{Name: e.Name, State: strings.ToLower(e.State), Health: e.Health, Image: e.Image})
+		cs = append(cs, Container{Name: e.Name, State: strings.ToLower(e.State), Health: e.Health, Image: e.Image, exitCode: e.ExitCode})
 	}
 	sort.Slice(cs, func(i, j int) bool { return cs[i].Name < cs[j].Name })
 	return cs, nil
@@ -798,6 +799,7 @@ func (s *Service) view(ctx context.Context, a store.App, h string, cs []Containe
 		v.Containers = cs
 	}
 	v.State = deriveState(a.State, cs, known)
+	v.Issue = s.currentIssue(ctx, a, v.State, cs)
 	if v.State == StateRunning && a.State == StateError {
 		v.Message = ""
 	}
@@ -1285,7 +1287,7 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	s.publish(app.ID)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
 		return nil, s.runInstall(ctx, a, m, app, ov, progress)
-	}, "Die Installation hat nicht geklappt. Details stehen im Systemprotokoll.")
+	}, "Die Installation hat nicht geklappt.")
 }
 
 // extra sind die zusätzlichen Ports aus dem Formular (siehe extraKey).
@@ -1685,9 +1687,8 @@ func (s *Service) composeConfig(ctx context.Context, id string) ([]byte, error) 
 		if errors.Is(err, sysexec.ErrProgramMissing) {
 			return nil, err
 		}
-		msg := strings.TrimSpace(string(res.Stderr))
-		s.log().Warn("docker compose config fehlgeschlagen", "app", id, "stderr", msg, "err", err)
-		return nil, &ComposeError{Msg: "Die Compose-Datei ist fehlerhaft: " + shortLine(msg)}
+		s.log().Warn("docker compose config fehlgeschlagen", "app", id, "exitCode", res.ExitCode)
+		return nil, &ComposeError{Msg: "Die Compose-Datei ist fehlerhaft. Bitte Syntax, Dienste und Variablen prüfen."}
 	}
 	return res.Stdout, nil
 }
@@ -1792,7 +1793,7 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	compose := []byte(in.Compose)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
 		return nil, s.runCustom(ctx, a, app, compose, in.Env, userEnv, progress)
-	}, "Die Installation hat nicht geklappt. Details stehen im Systemprotokoll.")
+	}, "Die Installation hat nicht geklappt.")
 }
 
 func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, progress progressFn) error {
@@ -1963,10 +1964,10 @@ func (s *Service) Action(ctx context.Context, a plans.Actor, id, action string) 
 	}
 	s.audit(ctx, a, JobAction, "started", map[string]any{"id": id, "action": action})
 	fail := map[string]string{
-		"start":   "Die App konnte nicht gestartet werden. Die Protokolle der App zeigen mehr.",
-		"stop":    "Die App konnte nicht angehalten werden. Details stehen im Systemprotokoll.",
-		"restart": "Die App konnte nicht neu gestartet werden. Die Protokolle der App zeigen mehr.",
-		"update":  "Das Update hat nicht geklappt. Details stehen im Systemprotokoll.",
+		"start":   "Die App konnte nicht gestartet werden.",
+		"stop":    "Die App konnte nicht angehalten werden.",
+		"restart": "Die App konnte nicht neu gestartet werden.",
+		"update":  "Das Update hat nicht geklappt.",
 	}[action]
 	return s.startJob(ctx, a, JobAction, id, func(ctx context.Context, progress progressFn) (any, error) {
 		if action == "update" {
@@ -2033,7 +2034,7 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		state, msg := prev, app.Message
 		var pe *pullError
 		if !errors.As(err, &pe) {
-			state, msg = StateError, message(err, "Das Update hat nicht geklappt. Details stehen im Systemprotokoll.")
+			state, msg = StateError, message(err, "Das Update hat nicht geklappt.")
 		}
 		if state == StateUpdating || state == StateInstalling {
 			state = StateError
@@ -2182,7 +2183,7 @@ func (s *Service) Remove(ctx context.Context, a plans.Actor, id string) (store.J
 		}
 		progress(0.8, "Aufräumen …")
 		return nil, s.forget(ctx, id)
-	}, "Die App konnte nicht entfernt werden. Details stehen im Systemprotokoll.")
+	}, "Die App konnte nicht entfernt werden.")
 }
 
 // Vor dem Freigeben der Portreservierungen alle Container des Projekts
@@ -2243,6 +2244,7 @@ func (s *Service) forget(ctx context.Context, id string) error {
 	}
 	s.forgetUpdates(ctx, id)
 	s.forgetHealth(ctx, id)
+	s.rememberIssue(ctx, id, jobFailure{})
 	if err := os.RemoveAll(filepath.Join(s.Dir, id)); err != nil {
 		s.log().Error("App-Ordner konnte nicht entfernt werden", "app", id, "err", err)
 	}

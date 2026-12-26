@@ -257,10 +257,12 @@ func (s *Service) faulty(ctx context.Context, cs []listedContainer) ([]listedCon
 }
 
 type containerDetail struct {
-	ID       string `json:"id"`
-	Image    string `json:"image"`
-	Restart  string `json:"restart"`
-	ExitCode int    `json:"exitCode"`
+	ID        string `json:"id"`
+	Image     string `json:"image"`
+	Restart   string `json:"restart"`
+	ExitCode  int    `json:"exitCode"`
+	OOMKilled bool   `json:"oomKilled"`
+	StartedAt string `json:"startedAt"`
 }
 
 // containerDetails liest Image-ID, Neustart-Regel und Rückgabewert.
@@ -344,7 +346,7 @@ func (s *Service) giveUp(ctx context.Context, a store.App, bad []listedContainer
 	s.audit(ctx, SystemActor, "app.health", "failed", map[string]any{"id": a.ID, "containers": names})
 	s.publish(a.ID)
 	s.notify(ctx, "warning", "App braucht Hilfe", a.Name+" läuft auch nach mehreren Neustarts nicht fehlerfrei (Container: "+
-		strings.Join(names, ", ")+"). oraOS startet die App nicht weiter neu. Die Protokolle der App zeigen mehr.")
+		strings.Join(names, ", ")+"). oraOS startet die App nicht weiter neu. Öffne unter „Apps → Installiert“ die Fehlerdetails der App.")
 }
 
 // healthRestart startet die fehlerhaften Container einer App neu.
@@ -393,7 +395,7 @@ func (s *Service) healthRestart(ctx context.Context, a store.App, bad []listedCo
 			}
 		}
 		return nil, nil
-	}, "Der automatische Neustart hat nicht geklappt. Die Protokolle der App zeigen mehr.")
+	}, "Der automatische Neustart hat nicht geklappt. Öffne unter „Apps → Installiert“ die Fehlerdetails der App.")
 	if err != nil {
 		s.log().Warn("Neustart durch die Gesundheitsprüfung nicht möglich", "app", a.ID, "err", err)
 	}

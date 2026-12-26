@@ -16,7 +16,7 @@ const (
 	DockerVolumesFormat    = `{"name":{{json .Name}},"driver":{{json .Driver}},"project":{{json (.Label "com.docker.compose.project")}}}`
 	DockerNetworksFormat   = `{"id":{{json .ID}},"name":{{json .Name}},"driver":{{json .Driver}},"scope":{{json .Scope}},"internal":{{json .Internal}},"project":{{json (.Label "com.docker.compose.project")}}}`
 	// ContainerDetailsFormat: Image-ID, Neustart-Regel und Ende je Container.
-	ContainerDetailsFormat = `{"id":{{json .Id}},"image":{{json .Image}},"restart":{{json .HostConfig.RestartPolicy.Name}},"exitCode":{{json .State.ExitCode}}}`
+	ContainerDetailsFormat = `{"id":{{json .Id}},"image":{{json .Image}},"restart":{{json .HostConfig.RestartPolicy.Name}},"exitCode":{{json .State.ExitCode}},"oomKilled":{{json .State.OOMKilled}},"startedAt":{{json .State.StartedAt}}}`
 )
 
 // Arten von Docker-Objekten.

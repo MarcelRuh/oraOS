@@ -1807,6 +1807,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apps/{id}/diagnosis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** App-Fehler und empfohlene Schritte ohne Protokollinhalt (Verwalter) */
+        get: operations["getAppDiagnosis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/{id}/logs": {
         parameters: {
             query?: never;
@@ -4490,9 +4509,22 @@ export interface components {
             generate: boolean;
             required: boolean;
         };
+        AppIssue: {
+            /** @description Fehlerklasse, unknown bei unklarer Ursache, ok bei aktuell fehlendem Befund */
+            code: string;
+            title: string;
+            titleEn: string;
+            detail: string;
+            detailEn: string;
+            hint: string;
+            hintEn: string;
+            container?: string;
+            exitCode?: number;
+        };
         App: {
             limits?: components["schemas"]["AppLimits"];
             healthCheck?: components["schemas"]["AppHealth"];
+            issue?: components["schemas"]["AppIssue"];
             id: string;
             catalogId?: string;
             name: string;
@@ -8053,6 +8085,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAppDiagnosis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aktuelle Diagnose oder Status nach erneuter Prüfung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppIssue"];
                 };
             };
             default: components["responses"]["Error"];
