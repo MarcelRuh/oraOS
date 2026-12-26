@@ -161,8 +161,8 @@ export function Personalization({ account, names }: { account: number; names: Re
           }}
         />
       </label>
-      <p className="text-xs text-stone-600 dark:text-stone-300">
-        {t('Nur in diesem Browser · JPG, PNG oder WebP bis 20 MB', 'Only in this browser · JPG, PNG or WebP up to 20 MB')}
+      <p className="text-xs text-pretty text-stone-600 dark:text-stone-300">
+        {t('Nur in diesem Browser · JPG, PNG oder WebP bis 20\u00a0MB', 'Only in this browser · JPG, PNG or WebP up to 20\u00a0MB')}
       </p>
       <p className="ora-kicker pt-2 text-[0.65rem]">{t('Akzentfarbe', 'Accent colour')}</p>
       <div role="group" aria-label={t('Akzentfarbe', 'Accent colour')} className="grid grid-cols-6 justify-items-center">

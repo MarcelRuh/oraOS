@@ -59,6 +59,7 @@ install -D -m 0644 "$repo/README.md"                     "$root/usr/share/doc/or
 install -D -m 0644 "$repo/ARCHITECTURE.md"               "$root/usr/share/doc/oraos/ARCHITECTURE.md"
 install -D -m 0644 "$repo/docs/licenses/noVNC.txt"          "$root/usr/share/doc/oraos/noVNC.txt"
 # Update über die Weboberfläche (orad lädt und prüft, der Dienst installiert).
+install -D -m 0644 "$repo/backend/internal/system/release.pub" "$root/usr/share/oraos/release.pub"
 install -D -m 0755 "$repo/packaging/update/oraos-update"         "$root/usr/lib/oraos/oraos-update"
 install -D -m 0644 "$repo/packaging/systemd/oraos-update.service" "$root/usr/lib/systemd/system/oraos-update.service"
 install -D -m 0755 "$repo/packaging/network/oraos-network"        "$root/usr/lib/oraos/oraos-network"
@@ -119,7 +120,7 @@ fi
 	echo "Architecture: amd64"
 	echo "Maintainer: oraOS-Projekt <dev@oraos.local>"
 	echo "Installed-Size: $installed_size"
-	echo "Depends: systemd (>= 253), dbus | dbus-system-bus, passwd, udev, iproute2, iputils-arping, util-linux, ca-certificates, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3"
+	echo "Depends: systemd (>= 253), dbus | dbus-system-bus, passwd, udev, iproute2, iputils-arping, util-linux, ca-certificates, openssl, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3"
 	echo "Recommends: zfsutils-linux, zfs-zed, docker.io, docker-cli, docker-compose, unattended-upgrades, libnss-mdns"
 	echo "Section: admin"
 	echo "Priority: optional"

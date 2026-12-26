@@ -1,0 +1,61 @@
+.menu-panel.activity {
+  width: min(26rem, calc(100vw - 1.5rem));
+  padding: .65rem .5rem;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.activity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .75rem;
+  border-radius: .75rem;
+  font-size: .875rem;
+  line-height: 1.35rem;
+}
+.activity-row:hover, .activity-group[open] {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.activity-group { border-radius: .75rem; }
+.activity-group summary::-webkit-details-marker { display: none; }
+.activity-group[open] .activity-arrow { transform: rotate(90deg); }
+.activity-note { opacity: .8; font-size: .8125rem; line-height: 1.25rem; }
+.activity-action {
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: .875rem;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.activity-caption { padding: .75rem; font-size: .875rem; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .activity-arrow { transition: transform 165ms var(--ease-ora); }
+  .activity-group[open] > div { animation: activity-reveal 190ms var(--ease-ora); }
+  @keyframes activity-reveal { from { opacity: .5; transform: translateY(-4px); } }
+}
+
+.activity-phases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .25rem;
+  margin-block: .4rem;
+}
+.activity-phases i {
+  height: .3rem;
+  border-radius: 100px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.activity-phases i[data-state=past] { background: #0e9488; }
+.activity-phases i[data-state=current] {
+  background: linear-gradient(90deg, #ff006e, #8338ec);
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-phases i[data-state=current] { animation: stage-enter 260ms var(--ease-ora); }
+  @keyframes stage-enter { from { transform: scaleX(.05); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity progress.bar::-webkit-progress-value { transition: none; }
+}

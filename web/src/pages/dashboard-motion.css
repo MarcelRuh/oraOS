@@ -38,10 +38,9 @@
     animation: none;
   }
   .ora-opening .ora-card {
-    animation: ora-open-card 520ms var(--ease-ora) 160ms backwards;
+    /* Die Reihenfolge der Karten setzt WidgetLayout. */
+    animation: ora-open-card 520ms var(--ease-ora) calc(160ms + var(--home-i, 0) * 70ms) backwards;
   }
-  .ora-opening .ora-card:nth-child(2) { animation-delay: 230ms; }
-  .ora-opening .ora-card:nth-child(n + 3) { animation-delay: 300ms; }
 
   /* Wechselt die Systemlast ihre Stufe, läuft die Farbe der Linie weich über. */
   .ora-home .ora-pulse,

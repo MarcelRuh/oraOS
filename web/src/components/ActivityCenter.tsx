@@ -1,0 +1,160 @@
+import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import type { S } from '../api/client'
+import { grouped, seenKey, targetFor } from '../lib/activity'
+import { useEvents } from '../lib/events'
+import { dateTime } from '../lib/format'
+import { usePrefs } from '../lib/prefs'
+import { Link } from '../lib/router'
+import { useSession } from '../lib/session'
+import { useApi, useInterval } from '../lib/useApi'
+import { Transfers } from '../lib/windowActive'
+import { Icon } from './icons'
+import { cx } from './ui'
+import './activity.css'
+
+function readSeen(key: string) {
+  try { return Number(localStorage.getItem(key)) || 0 } catch { return 0 }
+}
+
+type Activity = { id: string; to: string; label: string; detail: string; percent?: number; phase?: number; live: boolean; paused?: boolean; failed?: boolean }
+
+export function ActivityCenter({ className }: { className: string }) {
+  const { t, lang } = usePrefs()
+  const { user } = useSession()
+  const key = seenKey(user.id, user.name)
+  const id = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [seen, setSeen] = useState(() => readSeen(key))
+  const channel = useContext(Transfers)
+  const transfer = useSyncExternalStore(channel.subscribe, channel.read)
+  const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=32')
+  const jobs = useApi<{ jobs: S['Job'][] }>('/jobs?limit=3&includeActive=true')
+  const update = useApi<S['UpdateStatus']>('/system/update')
+  const checks = useApi<S['BackupChecks']>('/backup-checks')
+  const list = log.data?.notifications ?? []
+  const unseen = list.filter(n => n.id > seen).length
+  const mark = () => {
+    if (!list.length) return
+    const latest = Math.max(readSeen(key), seen, ...list.map(n => n.id))
+    try { localStorage.setItem(key, String(latest)) } catch { /* private browsing */ }
+    setSeen(latest)
+  }
+  useEffect(() => {
+    const sync = (e: StorageEvent) => { if (e.key === key || !e.key) setSeen(readSeen(key)) }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [key])
+
+  function refresh() {
+    void jobs.reload()
+    void update.reload()
+    void checks.reload()
+    void log.reload()
+  }
+  useEvents(['notification'], () => void log.reload())
+  useEvents(['update'], () => void update.reload())
+  const backupDirty = useRef(false)
+  useEvents(['backups'], () => { backupDirty.current = true })
+  useEvents(['ws.reconnected'], refresh)
+  // Coalesce bursts of progress events, including the final state.
+  const dirty = useRef(false)
+  useEvents(['job'], () => { dirty.current = true })
+  useInterval(() => {
+    if (backupDirty.current) { backupDirty.current = false; void checks.reload() }
+    if (dirty.current) { dirty.current = false; void jobs.reload() }
+  }, 900)
+
+  const rows: Activity[] = []
+  if (transfer) {
+    const [done, total, percent, errors, paused] = transfer.split(',').map(Number)
+    const live = done + errors + paused < total
+    rows.push({ id: 'upload', to: '/files', label: t('Dateiimport', 'File upload'), live, percent, paused: paused > 0, failed: errors > 0,
+      detail: [t(`${done} von ${total} gespeichert`, `${done} of ${total} saved`), errors && t(`${errors} Fehler`, `${errors} failed`), paused && t(`${paused} pausiert`, `${paused} paused`)].filter(Boolean).join(' · ') })
+  }
+  const up = update.data
+  if (up && up.state !== 'idle') {
+    const state = {
+      checking: t('Suche läuft', 'Checking'), downloading: t('Laden und prüfen', 'Downloading and verifying'),
+      installing: t('Installation läuft', 'Installing'), failed: t('Update fehlgeschlagen', 'Update failed'), done: t('Installiert', 'Installed'),
+    }[up.state]
+    rows.push({ id: 'update', to: '/system?tab=update', label: 'oraOS Update', detail: state, phase: ['checking', 'downloading', 'installing'].indexOf(up.state) + 1, live: up.state !== 'failed' && up.state !== 'done', failed: up.state === 'failed' })
+  }
+  if (checks.data?.running) {
+    const p = checks.data.progress
+    rows.push({ id: 'check', to: '/backup?tab=protection', live: true, label: p?.mode === 'restore' ? t('Testwiederherstellung', 'Trial restore') : t('Sicherungen prüfen', 'Checking backups'),
+      detail: p ? t(`${p.done} von ${p.total} geprüft`, `${p.done} of ${p.total} checked`) : t('Läuft', 'Running'),
+      percent: p && p.total > 0 ? Math.floor(100 * p.done / p.total) : undefined })
+  }
+  const all = jobs.data?.jobs ?? []
+  const running = all.filter(j => j.state === 'running' || j.state === 'queued')
+  const recent = all.filter(j => j.state === 'done' || j.state === 'failed').slice(0, 3)
+  for (const j of [...running, ...recent]) {
+    const live = j.state === 'running' || j.state === 'queued'
+    rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: j.message || j.kind, live, failed: j.state === 'failed',
+      detail: j.state === 'queued' ? t('Wartet', 'Queued') : live ? j.kind : (j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
+      percent: j.state === 'running' ? Math.floor(j.progress * 100) : undefined })
+  }
+  const active = rows.filter(r => r.live)
+  const finished = rows.filter(r => !r.live)
+  useInterval(refresh, 6000, open && active.some(r => r.id !== 'upload'))
+  const error = jobs.error || checks.error || update.error || log.error
+  const hide = () => panel.current?.hidePopover()
+  const title = t('Aktivitätszentrum', 'Activity centre')
+  const label = [title, active.length && t(`${active.length} aktiv`, `${active.length} active`), unseen && t(`${unseen} neu`, `${unseen} new`)].filter(Boolean).join(' · ')
+  const render = (r: Activity) => (
+    <li key={r.id}>
+      <Link to={r.to} onClick={hide} className="activity-row">
+        <Icon name={r.failed ? 'alert' : r.live || r.paused ? 'clock' : 'check'} className={cx('mt-0.5 size-5', r.failed ? 'text-red-700 dark:text-red-300' : 'text-brand-700 dark:text-brand-300')} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2 font-semibold"><span>{r.label}</span>{r.live && r.percent != null && <span className="tabular-nums">{r.percent}%</span>}</div>
+          {r.live && r.percent != null && <progress className="bar my-1 block w-full" value={r.percent} max={100} aria-label={r.label} />}
+          {r.live && !!r.phase && <div className="activity-phases" aria-hidden="true">
+            {[1, 2, 3].map(step => <i key={step} data-state={step === r.phase ? 'current' : step < (r.phase ?? 0) ? 'past' : 'next'} />)}
+          </div>}
+          <div className="activity-note">{r.detail}</div>
+        </div>
+      </Link>
+    </li>
+  )
+  return <>
+    <button type="button" className={cx(className, 'relative w-9 px-0')} popoverTarget={id} title={label} aria-label={label}>
+      <Icon name="bell" className="size-[18px]" />
+      {!!active.length && <span className="absolute bottom-1 h-0.5 w-4 rounded-full bg-teal-700 dark:bg-teal-300" />}
+      {!!unseen && <span aria-hidden="true" className="absolute top-0 right-0 min-w-4 rounded-full bg-brand-700 px-1 text-[11px] font-bold text-white">{unseen > 9 ? '9+' : unseen}</span>}
+    </button>
+    <div id={id} ref={panel} popover="auto" className="menu-panel glass-strong scroll-thin activity" aria-labelledby={id+'-title'}
+      onToggle={e => {
+        const visible = e.newState === 'open'
+        setOpen(visible)
+        if (visible) refresh()
+      }}>
+      <h2 className="px-3 pt-2 text-xl font-bold tracking-tight" id={id+'-title'}>{title}</h2>
+      {error && <p className="px-3 py-2 text-sm text-red-700 dark:text-red-300" role="status">{t('Stand möglicherweise veraltet.', 'Status may be outdated.')} {error}</p>}
+      <p className="activity-caption" role="status">{active.length ? t(`${active.length} aktiv`, `${active.length} active`) : jobs.loading || checks.loading || update.loading ? t('Wird geladen …', 'Loading …') : error ? t('Status unvollständig', 'Partial status') : t('Keine laufenden Vorgänge', 'No active tasks')}</p>
+      <ul>{active.map(render)}</ul>
+      {!!finished.length && <details open={!active.length}><summary className="activity-caption cursor-pointer">{t('Zuletzt', 'Recent')} ({finished.length})</summary><ul>{finished.map(render)}</ul></details>}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 border-t border-current/15 px-3 pt-2">
+        <h3 className="font-bold">{t('Mitteilungen', 'Notifications')}</h3>
+        <Link className="activity-action" to="/notifications" onClick={hide}>{t('Alle anzeigen', 'Show all')}</Link>
+      </div>
+      {!!unseen && <button className="activity-action px-3" type="button" onClick={mark}>{t('Angezeigte als gelesen markieren', 'Mark displayed as read')}</button>}
+      {log.data && !list.length && <p className="activity-note px-3 py-2">{t('Keine Mitteilungen.', 'No notifications.')}</p>}
+      {grouped(list).map(group => {
+        const n = group[0]
+        const to = targetFor(n.source ?? '')
+        return <details key={JSON.stringify([n.source,n.level,n.title])} className="activity-group">
+          <summary className="activity-row cursor-pointer">
+            <Icon name={n.level === 'info' ? 'info' : 'alert'} className={cx('mt-0.5 size-5', n.level === 'critical' ? 'text-red-700 dark:text-red-300' : n.level === 'warning' ? 'text-amber-800 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300')} />
+            <span className="min-w-0 flex-1"><strong>{n.title}</strong> {group.length > 1 && <span>×{group.length}</span>}
+              <span className="activity-note block">{n.id > seen && <b>{t('Neu', 'New')} · </b>}{dateTime(n.at, lang)}</span></span>
+            <Icon name="chevron" className="activity-arrow size-4" />
+          </summary>
+          <div className="px-3 pb-2 text-sm">{group.map(m => <p className="mb-2" key={m.id}><span className="activity-note block">{dateTime(m.at, lang)}</span>{m.message}</p>)}
+            <Link to={to} className="activity-action" onClick={hide}>{t('Bereich öffnen', 'Open section')}</Link>
+          </div>
+        </details>
+      })}
+    </div>
+  </>
+}

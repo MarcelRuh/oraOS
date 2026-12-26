@@ -311,6 +311,15 @@ func TestUpdater(t *testing.T) {
 	if !strings.Contains(strings.Join(fs.Calls(), "\n"), "systemctl start --no-block oraos-update.service") {
 		t.Fatalf("Update-Unit nicht gestartet: %v", fs.Calls())
 	}
+	for _, proof := range []string{"pending.sums", "pending.sig"} {
+		info, err := os.Stat(filepath.Join(dir, "updates", proof))
+		if err != nil || info.Size() == 0 || info.Mode().Perm() != 0600 {
+			t.Fatalf("%s: %v %v", proof, info, err)
+		}
+	}
+	if NewUpdater(s, filepath.Join(dir, "updates")).Status().State != UpdateFailed {
+		t.Fatal("abgebrochene Installation nicht erkannt")
+	}
 	// Das Skript meldet einen Fehler → Status "failed".
 	write(t, filepath.Join(dir, "updates"), ResultFile, `{"state":"failed","version":"0.2.0","message":"apt kaputt"}`)
 	deadline = time.Now().Add(5 * time.Second)

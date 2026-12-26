@@ -204,6 +204,27 @@ func (s *Server) handleFileMkdir(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"path": p})
 }
 
+// POST /files/move
+func (s *Server) handleFileMove(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	var req struct {
+		Path        string `json:"path"`
+		Destination string `json:"destination"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p, err := s.Files.Move(r.Context(), actorOf(r), req.Path, req.Destination)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	s.Files.MoveFavorites(r.Context(), mustSession(r).UserID, req.Path, p)
+	writeJSON(w, http.StatusOK, map[string]any{"path": p})
+}
+
 // POST /files/rename
 func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
 	if !s.filesReady(w) {

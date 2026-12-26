@@ -172,7 +172,7 @@ export function App() {
       {welcome ? (
         <PageBoundary fullscreen><WelcomePage info={welcome} onDone={() => setWelcome(null)} /></PageBoundary>
       ) : (
-        <Shell key={ctx.user.id} render={(p, apps) => <PageBoundary key={p}>{pageFor(p, ctx.isAdmin, apps)}</PageBoundary>} />
+        <Shell key={`${ctx.user.id}:${ctx.user.role}:${ctx.user.name}`} render={(p, apps) => <PageBoundary key={p}>{pageFor(p, ctx.isAdmin, apps)}</PageBoundary>} />
       )}
       <Modal
         open={!!logoutError}

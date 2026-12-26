@@ -195,6 +195,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eigene aktive Sitzungen */
+        get: operations["listMySessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Eine andere Sitzung des eigenen Kontos beenden */
+        delete: operations["revokeMySession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/session": {
         parameters: {
             query?: never;
@@ -2453,6 +2487,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Datei oder Ordner im selben Speicherbereich verschieben, ohne zu überschreiben */
+        post: operations["moveFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/rename": {
         parameters: {
             query?: never;
@@ -3088,6 +3139,8 @@ export interface components {
                 checked: number;
                 failed: number;
                 restored: number;
+                restoreRequested?: boolean;
+                skipped?: number;
                 error?: string;
             } | null;
             checks: components["schemas"]["BackupCheck"][];
@@ -3362,12 +3415,17 @@ export interface components {
             image: string;
         };
         HomeLayout: {
-            /** @description Jede Karte höchstens einmal. Reihenfolge innerhalb der jeweiligen Spalte. */
+            /** @description Jede Karte höchstens einmal. Karten rücken in dieser Reihenfolge nach oben. */
             widgets: {
                 /** @enum {string} */
                 id: "system" | "apps" | "vms" | "lxc" | "storage" | "network" | "launchpad" | "shares";
-                /** @enum {string} */
+                /**
+                 * @description Breite im Raster aus drei Spalten: left 1, right 2, full 3.
+                 * @enum {string}
+                 */
                 position: "full" | "left" | "right" | "hidden";
+                /** @description Frei gewählte erste Spalte. Fehlt sie, gilt der Standardplatz der Breite. */
+                column?: number;
             }[];
         };
         HomeDock: {
@@ -3523,6 +3581,18 @@ export interface components {
             role: "admin" | "user";
             /** @example de */
             lang: string;
+        };
+        ActiveSession: {
+            id: string;
+            current: boolean;
+            ip: string;
+            agent: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastSeen: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         Session: {
             user: components["schemas"]["User"];
@@ -3821,7 +3891,7 @@ export interface components {
             /** @example pool.create */
             kind: string;
             /** @enum {string} */
-            state: "running" | "done" | "failed";
+            state: "queued" | "running" | "done" | "failed";
             progress: number;
             message: string;
             planId?: string;
@@ -4957,6 +5027,53 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listMySessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sitzungen ohne Anmeldedaten */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sessions: components["schemas"]["ActiveSession"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    revokeMySession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sitzung beendet */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     getSession: {
         parameters: {
             query?: never;
@@ -5294,6 +5411,8 @@ export interface operations {
     listJobs: {
         parameters: {
             query?: {
+                /** @description Laufende und wartende Aufträge außerhalb des Limits einschließen */
+                includeActive?: boolean;
                 limit?: number;
             };
             header?: never;
@@ -9129,6 +9248,36 @@ export interface operations {
                             size: number;
                         }[];
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    moveFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Vollständiger Quellpfad */
+                    path: string;
+                    /** @description Bestehender Zielordner */
+                    destination: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Verschoben */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilePath"];
                 };
             };
             default: components["responses"]["Error"];

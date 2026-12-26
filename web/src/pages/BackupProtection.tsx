@@ -653,6 +653,19 @@ function ScheduleCard({ data, reload, onSaved, t }: { data: Protection; reload: 
   )
 }
 
+function downloadReport(data: S['BackupChecks']) {
+  const blob = new Blob([JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    lastRun: data.last ?? null,
+    latestResultPerFile: data.checks,
+  }, null, 2)], { type: 'application/json' })
+  const link = document.createElement('a')
+  link.download = 'oraOS-backup-report.json'
+  link.href = URL.createObjectURL(blob)
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+}
+
 function StatusCard({ checks }: { checks: BackupChecks }) {
   const { t, lang } = usePrefs()
   const [busy, setBusy] = useState<'' | Mode | 'stop'>('')
@@ -706,12 +719,16 @@ function StatusCard({ checks }: { checks: BackupChecks }) {
                   <>
                     <p className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{at(last.at, lang)}</span>
-                      {last.failed > 0 || last.error ? <Badge tone="crit">{t('Mit Fehlern', 'With errors')}</Badge> : <Badge tone="ok">{t('In Ordnung', 'OK')}</Badge>}
+                      {last.failed > 0 || last.error ? <Badge tone="crit">{t('Mit Fehlern', 'With errors')}</Badge>
+                        : last.checked === 0 ? <Badge>{t('Keine Sicherungen geprüft', 'No backups checked')}</Badge>
+                        : last.skipped || (last.restoreRequested && !last.restored) ? <Badge tone="warn">{t('Unvollständig', 'Incomplete')}</Badge>
+                        : <Badge tone="ok">{t('In Ordnung', 'OK')}</Badge>}
                       <Badge>{last.scheduled ? t('geplant', 'scheduled') : t('von Hand', 'manual')}</Badge>
                     </p>
                     <p className="text-xs text-stone-500 dark:text-stone-400">
                       {t(`${last.checked} geprüft · ${last.failed} fehlgeschlagen · ${last.restored} testweise wiederhergestellt`, `${last.checked} checked · ${last.failed} failed · ${last.restored} trial-restored`)}
                     </p>
+                    {!!last.skipped && <p>{t(`${last.skipped} Testwiederherstellungen übersprungen`, `${last.skipped} trial restores skipped`)}</p>}
                     {last.error && <p className="text-xs break-words text-red-700 dark:text-red-300">{last.error}</p>}
                   </>
                 ) : (
@@ -721,6 +738,18 @@ function StatusCard({ checks }: { checks: BackupChecks }) {
             </div>
           </dl>
         )}
+        {data && (data.last || !!data.checks.length) && <details>
+          <summary className="cursor-pointer py-2 font-semibold">{t('Prüfbericht je Datei', 'Report by file')}</summary>
+          <p className="mb-2">{t('Letztes Ergebnis je Datei, auch aus früheren Läufen.', 'Latest result for each file, including earlier runs.')}</p>
+          <Button icon="download" onClick={() => downloadReport(data)}>{t('Bericht herunterladen', 'Download report')} · JSON</Button>
+          <ul className="mt-2 max-h-80 divide-y divide-current/15 overflow-auto">
+            {data.checks.map(c => <li key={checkKey(c.kind, c.folder, c.file)} className="py-2 [overflow-wrap:anywhere]">
+              <strong>{c.file}</strong> · {c.kind} · {at(c.checkedAt, lang)}
+              <p>{c.folder}</p>
+              <p>{!c.ok ? c.error || t('Fehlgeschlagen', 'Failed') : c.mode === 'restore' ? t('Testweise wiederhergestellt', 'Trial restore succeeded') : t('Geprüft', 'Checked')} {c.note}</p>
+            </li>)}
+          </ul>
+        </details>}
         {failed.length > 0 && (
           <div className="space-y-2">
             <h3 className="font-medium">{t('Fehlgeschlagen', 'Failed')}</h3>

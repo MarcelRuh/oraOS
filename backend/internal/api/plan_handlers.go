@@ -164,7 +164,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeBadRequest, "limit muss zwischen 1 und 200 liegen.")
 		return
 	}
-	jobs, err := s.Store.ListJobs(r.Context(), int(limit))
+	jobs, err := s.Store.RecentJobs(r.Context(), int(limit), r.URL.Query().Get("includeActive") == "true")
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

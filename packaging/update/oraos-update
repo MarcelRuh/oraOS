@@ -17,6 +17,12 @@ dir=${ORAOS_UPDATE_DIR:-/var/lib/oraos/updates}
 pending="$dir/pending.deb"
 work=/run/oraos-update
 version=""
+repair=false
+case "${1:-}" in
+	--repair) repair=true ;;
+	'') ;;
+	*) exit 2 ;;
+esac
 
 log() { echo "oraos-update: $*" >&2; }
 
@@ -34,7 +40,10 @@ result() {
 finish() {
 	state=$1 msg=$2
 	result "$state" "$msg" || log "Ergebnis konnte nicht gespeichert werden"
-	rm -f "$pending" "$work/oraos.deb"
+	rm -f "$work/oraos.deb"
+	if [ "$state" = "done" ]; then
+		rm -f "$pending" "$dir/pending.sums" "$dir/pending.sig"
+	fi
 	if [ "$state" = "done" ]; then
 		systemctl restart orad.service || log "orad startet nicht neu"
 	else
@@ -44,14 +53,29 @@ finish() {
 	exit $?
 }
 
+if [ ! -d "$dir" ]; then
+	log "Kein Update vorbereitet."
+	exit 1
+fi
+exec 9>"$dir/.install.lock"
+flock -n 9 || { log "Installation läuft bereits."; exit 1; }
+if "$repair" && systemctl is-active --quiet orad.service; then
+	log "Erst laufende Aufträge prüfen und orad stoppen."
+	exit 1
+fi
 if [ ! -f "$pending" ]; then
 	log "kein Update vorhanden ($pending)"
 	finish failed "Kein Update-Paket vorhanden"
 fi
 
-pkg=$(dpkg-deb -f "$pending" Package 2>/dev/null) || pkg=""
-arch=$(dpkg-deb -f "$pending" Architecture 2>/dev/null) || arch=""
-ver=$(dpkg-deb -f "$pending" Version 2>/dev/null) || ver=""
+# Nur die nach der Prüfung unverändert an apt übergebene Kopie verwenden.
+if ! mkdir -p "$work" || ! chmod 0755 "$work" ||
+	! cp -T "$pending" "$work/oraos.deb" || ! chmod 0644 "$work/oraos.deb"; then
+	finish failed "Paket konnte nicht bereitgestellt werden"
+fi
+pkg=$(dpkg-deb -f "$work/oraos.deb" Package 2>/dev/null) || pkg=""
+arch=$(dpkg-deb -f "$work/oraos.deb" Architecture 2>/dev/null) || arch=""
+ver=$(dpkg-deb -f "$work/oraos.deb" Version 2>/dev/null) || ver=""
 if [ "$pkg" != oraos ] || [ "$arch" != amd64 ]; then
 	log "falsches Paket: Package=$pkg Architecture=$arch"
 	finish failed "Das Paket ist kein oraOS-Paket"
@@ -62,11 +86,24 @@ if ! printf '%s\n' "$ver" | grep -Eq '^[0-9][0-9A-Za-z.+~-]{0,63}$'; then
 fi
 version=$ver
 
-# apt lädt lokale Pakete als Nutzer _apt – daher eine lesbare Kopie in /run.
-if ! mkdir -p "$work" || ! chmod 0755 "$work" ||
-	! cp -T "$pending" "$work/oraos.deb" || ! chmod 0644 "$work/oraos.deb"; then
-	log "Paket konnte nicht in /run bereitgestellt werden"
-	finish failed "Paket konnte nicht bereitgestellt werden"
+# Auch bei einer Reparatur nach Stromausfall nur das signierte Paket
+# dieser Version zulassen. Fehlende Nachweise erfordern einen neuen Download.
+if ! openssl pkeyutl -verify -pubin -inkey /usr/share/oraos/release.pub -rawin \
+	-in "$dir/pending.sums" -sigfile "$dir/pending.sig"; then
+	finish failed "Signaturpruefung fehlgeschlagen"
+fi
+digest=$(sha256sum "$work/oraos.deb") || finish failed "Paket nicht lesbar"
+if ! awk -v file="oraos_${version}_amd64.deb" -v hash="${digest%% *}" \
+	'$2 == file { count++; valid = (NF == 2 && $1 == hash) } END { exit !(count == 1 && valid) }' "$dir/pending.sums"; then
+	finish failed "Pruefsumme ungueltig"
+fi
+installed=$(dpkg-query -W -f='${Version}' oraos) || finish failed "Installierte Version unbekannt"
+if [ -z "$installed" ] || ! dpkg --compare-versions "$version" ge "$installed"; then
+	finish failed "Aeltere Version abgewiesen"
+fi
+set --
+if "$repair"; then
+	set -- --reinstall
 fi
 
 log "installiere oraOS $version"
@@ -75,7 +112,7 @@ log "installiere oraOS $version"
 # Konfigurationsdateien bleiben erhalten (confold).
 if ORAOS_NO_RESTART=1 DEBIAN_FRONTEND=noninteractive \
 	apt-get -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
-	install -y "$work/oraos.deb"; then
+	install -y "$@" "$work/oraos.deb"; then
 	finish "done" "installiert"
 else
 	log "apt-get ist fehlgeschlagen (Details oben im Journal)"

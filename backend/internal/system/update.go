@@ -140,7 +140,11 @@ func (u *Updater) loadResult() {
 	p := filepath.Join(u.Dir, ResultFile)
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) && u.st.State != UpdateInstalling {
-		return // Beim normalen Start gibt es kein Ergebnis.
+		if _, pendingErr := os.Stat(filepath.Join(u.Dir, PendingDeb)); pendingErr == nil {
+			u.st.State = UpdateFailed
+			u.st.Message = "Für ein vorbereitetes Update fehlt das Ergebnis. Prüfe Version und Updateprotokoll."
+		}
+		return
 	}
 	var r scriptResult
 	if err == nil {
@@ -161,7 +165,7 @@ func (u *Updater) loadResult() {
 		u.st.Message = "Das Update auf Version " + r.Version + " wurde installiert."
 	case UpdateFailed:
 		u.st.State = UpdateFailed
-		u.st.Message = "Das Update konnte nicht installiert werden. oraOS läuft mit der bisherigen Version weiter."
+		u.st.Message = "Das Update wurde nicht abgeschlossen. Prüfe die installierte Version und das Updateprotokoll."
 		u.S.log().Error("Update fehlgeschlagen", "version", r.Version, "detail", r.Message)
 	}
 }
@@ -538,6 +542,9 @@ func (u *Updater) install(rel *release) {
 	}
 	h := sha256.New()
 	_, err = u.download(ctx, deb.URL, maxDebSize, io.MultiWriter(f, h))
+	if err == nil {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -561,6 +568,16 @@ func (u *Updater) install(rel *release) {
 			return
 		}
 	}
+	// Bei einem abgebrochenen apt-Lauf lässt sich das Paket lokal erneut
+	// verifizieren. Die Prüfdaten vor dem Paket bereitstellen.
+	for name, body := range map[string][]byte{"pending.sums": sumsBody, "pending.sig": signature} {
+		dst := filepath.Join(u.Dir, name)
+		if err := writeProof(dst, body); err != nil {
+			_ = os.Remove(part)
+			u.fail("Die Prüfdaten konnten nicht gespeichert werden.", err)
+			return
+		}
+	}
 	pending := filepath.Join(u.Dir, PendingDeb)
 	if err := os.Rename(part, pending); err != nil {
 		u.fail("Das Update konnte nicht gespeichert werden.", err)
@@ -581,6 +598,24 @@ func (u *Updater) install(rel *release) {
 	// Normalerweise startet orad während der Installation neu. Scheitert das
 	// Skript vorher, steht das Ergebnis in result.json.
 	u.watchResult(ctx)
+}
+
+func writeProof(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".proof-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func (u *Updater) watchResult(ctx context.Context) {

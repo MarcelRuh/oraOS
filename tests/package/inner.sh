@@ -85,8 +85,36 @@ upd=/tmp/oraos-updates
 mkdir -p $upd
 if ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update; then fail "ohne Paket sollte es fehlschlagen"; fi
 grep -q '"state":"failed"' $upd/result.json || fail "Fehlschlag nicht gemeldet"
-cp "$deb" $upd/pending.deb
-ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update || fail "oraos-update fehlgeschlagen"
+# Ausschließlich eine Kopie des Installers vertraut dem flüchtigen Testschlüssel.
+test -s /usr/share/oraos/release.pub || fail "Release-Schlüssel fehlt"
+sed 's|/usr/share/oraos/release.pub|/tmp/oraos/test.pub|' /usr/lib/oraos/oraos-update >"$upd/test-update"
+stage() {
+	cp "$deb" "$upd/pending.deb"
+	cp SHA256SUMS "$upd/pending.sums"
+	cp SHA256SUMS.sig "$upd/pending.sig"
+}
+# Im Chroot liefert systemctl is-active auch ohne laufenden Dienst Erfolg.
+test ! -e /run/systemd/system && test ! -e /usr/sbin/systemctl && test ! -L /usr/sbin/systemctl || exit 1
+cat >/usr/sbin/systemctl <<'STUB'
+#!/bin/sh
+if [ "$*" = "is-active --quiet orad.service" ]; then exit "${TEST_ORAD_STATE:-3}"; fi
+exec /usr/bin/systemctl "$@"
+STUB
+chmod 0755 /usr/sbin/systemctl
+stage
+if TEST_ORAD_STATE=0 ORAOS_UPDATE_DIR=$upd sh "$upd/test-update" --repair; then fail "Reparatur trotz aktivem Dienst"; fi
+if ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update --repair; then fail "Fremde Signatur akzeptiert"; fi
+grep -q 'Signaturpruefung fehlgeschlagen' "$upd/result.json" || fail "Signatur nicht geprüft"
+test -s "$upd/pending.deb" || fail "Fehler hat das Reparaturpaket gelöscht"
+printf 'x' >>"$upd/pending.deb"
+if ORAOS_UPDATE_DIR=$upd sh "$upd/test-update" --repair; then fail "Verändertes Paket akzeptiert"; fi
+grep -q 'Pruefsumme ungueltig' "$upd/result.json" || fail "Prüfsumme nicht geprüft"
+stage
+ORAOS_UPDATE_DIR=$upd sh "$upd/test-update" || fail "oraos-update fehlgeschlagen"
+stage
+ORAOS_UPDATE_DIR=$upd sh "$upd/test-update" --repair || fail "Reparatur fehlgeschlagen"
+rm /usr/sbin/systemctl
+if [[ -e "$upd/pending.sig" || -e "$upd/pending.sums" ]]; then fail "Prüfdaten nicht entfernt"; fi
 cat $upd/result.json
 grep -q '"state":"done"' $upd/result.json || fail "Erfolg nicht gemeldet"
 test ! -e $upd/pending.deb || fail "pending.deb nicht entfernt"

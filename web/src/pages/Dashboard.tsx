@@ -1,7 +1,8 @@
+import { Horizon } from '../components/Horizon'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
 import { useApi, type Loaded } from '../lib/useApi'
-import { HomeLayout } from './HomeLayout'
+import { WidgetLayout } from './WidgetLayout'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { LxcIcon } from './lxc/LxcIcon'
 import { stateView as lxcState } from './lxc/types'
@@ -96,35 +97,6 @@ function greeting(h: number, t: T): string {
   return t('Guten Abend', 'Good evening')
 }
 
-// Die Bänder zeichnen sich nur beim Öffnen, unabhängig vom Takt der Messwerte.
-const Horizon = memo(function Horizon() {
-  const gradient = useId()
-  return (
-    <svg aria-hidden="true" focusable="false" className="ora-horizon" viewBox="0 0 900 190" preserveAspectRatio="none" fill="none">
-      <defs>
-        <linearGradient id={gradient} x1="0" x2="1" y1="0" y2="0">
-          <stop stopColor="#eb4196" stopOpacity="0" />
-          <stop offset=".28" stopColor="#f458a6" />
-          <stop offset=".52" stopColor="#a782ff" />
-          <stop offset=".76" stopColor="#5897ff" />
-          <stop offset="1" stopColor="#47dfea" />
-        </linearGradient>
-      </defs>
-      <g stroke={`url(#${gradient})`}>
-        {Array.from({ length: 32 }, (_, i) => (
-          <path
-            key={i}
-            vectorEffect="non-scaling-stroke"
-            strokeOpacity={0.78 - i * 0.018}
-            style={{ animationDelay: `${i * 12}ms` }}
-            d={`M-8 ${72 + i * 4} C180 ${246 - i * 6} 298 ${-100 + i * 7} 473 ${64 + i * 2} S759 ${205 - i * 6} 916 ${10 + i * 4}`}
-          />
-        ))}
-      </g>
-    </svg>
-  )
-})
-
 // Hält die zweite Zeile frei, damit beim ersten Messwert nichts nach unten springt.
 const blank = '\u00a0'
 
@@ -169,7 +141,7 @@ function Hero({ pools, active }: { pools?: S['Pool'][]; active: boolean }) {
   const showHealth = !!s || health.reason === 'pool'
   return (
     <section aria-labelledby="home-hello" className="glass ora-overview relative isolate overflow-hidden rounded-3xl">
-      <Horizon />
+      <Horizon className="ora-horizon" />
       <div className="ora-stagger flex flex-col gap-5 p-4 pb-0 @sm:p-5 @sm:pb-0 @xl:gap-6 @xl:p-7 @xl:pb-0">
         <div className="flex items-center justify-between gap-3 @xl:gap-6">
           <div className="min-w-0">
@@ -593,7 +565,7 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
   }, [opening])
   return (
     <div className={cx('ora-home', opening && 'ora-opening')} onAnimationEnd={opening ? (e) => !arriving(e.currentTarget) && setOpening(false) : undefined}>
-      <HomeLayout
+      <WidgetLayout
         banner={isAdmin && <UpdateBanner />}
         cards={{
           system: <Hero pools={pools.data?.pools} active={active} />,

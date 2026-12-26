@@ -208,7 +208,7 @@ func TestScheduledChecks(t *testing.T) {
 	e.Tick(ctx)
 	e.app.want(t, "restore a/neu", "restore b/neu")
 	v = e.wait(t)
-	if v.Last.Restored != 3 || v.Last.Failed != 0 || len(v.Checks) != 3 {
+	if !v.Last.RestoreRequested || v.Last.Skipped != 0 || v.Last.Restored != 3 || v.Last.Failed != 0 || len(v.Checks) != 3 {
 		t.Fatalf("Ansicht = %+v", v)
 	}
 	e.cfg.CheckDays = 0
@@ -217,6 +217,18 @@ func TestScheduledChecks(t *testing.T) {
 	e.app.want(t)
 	if v := e.wait(t); v.NextRun != 0 {
 		t.Fatalf("ausgeschaltet, aber nächster Lauf %d", v.NextRun)
+	}
+}
+
+func TestTrialReportPartial(t *testing.T) {
+	e := checker(t)
+	e.vm.errs["restore v/neu"] = []error{svc.Conflict("restore_test_no_space", "Kein Platz.")}
+	if err := e.Start(t.Context(), checkAdmin, CheckRequest{Mode: ModeRestore}); err != nil {
+		t.Fatal(err)
+	}
+	v := e.wait(t)
+	if v.Last == nil || !v.Last.RestoreRequested || v.Last.Checked != 4 || v.Last.Failed != 0 || v.Last.Restored != 2 || v.Last.Skipped != 1 {
+		t.Fatalf("unvollständiger Probelauf: %+v", v.Last)
 	}
 }
 

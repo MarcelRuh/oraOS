@@ -174,6 +174,8 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/system/network/confirm", s.preLogin(s.handleNetworkConfirm))
 
 	// Mit Sitzung.
+	s.handle("GET /api/v1/auth/sessions", s.authed(s.handleSessions))
+	s.handle("DELETE /api/v1/auth/sessions/{id}", s.authed(s.limited(s.writeLimit, s.revokeSession)))
 	s.handle("GET /api/v1/auth/session", s.authed(s.handleSession))
 	s.handle("POST /api/v1/auth/logout", s.authed(s.handleLogout))
 	s.handle("PUT /api/v1/auth/password", s.authed(s.limited(s.loginLimit, s.handleOwnPassword)))
@@ -335,6 +337,7 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/files/folder", s.admin(s.handleFileMkdir))
 	s.handle("POST /api/v1/files/chunk", s.admin(s.handleFileChunk))
 	s.handle("POST /api/v1/files/upload", s.admin(s.handleFileUpload))
+	s.handle("POST /api/v1/files/move", s.admin(s.handleFileMove))
 	s.handle("POST /api/v1/files/rename", s.admin(s.handleFileRename))
 	s.handle("POST /api/v1/files/delete", s.admin(s.handleFileDelete))
 	s.handle("GET /api/v1/files/trash", s.admin(s.handleTrash))

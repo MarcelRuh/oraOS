@@ -9,6 +9,7 @@ import { installWebApp, useWebApp } from '../lib/webApp'
 import { useSession } from '../lib/session'
 import { useApi, type Loaded } from '../lib/useApi'
 import { Alert, Badge, Button, Card, Details, ErrorText, Field, IconButton, Loading, Modal, PageHeader, Select, TextField } from '../components/ui'
+import { SecurityOverview } from './SecurityOverview'
 import { createPasskey, passkeyError, passkeySupport, supportText } from './passkeys'
 
 export function MePage() {
@@ -21,6 +22,7 @@ export function MePage() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
+  const sessions = useApi<{ sessions: S['ActiveSession'][] }>('/auth/sessions')
   const passkeys = useApi<S['PasskeyList']>('/auth/passkeys')
 
   const tooShort = [...pw].length < 10
@@ -38,6 +40,7 @@ export function MePage() {
           ? t('Passwort geändert. Andere Anmeldungen wurden abgemeldet.', 'Password changed. Other sessions were signed out.')
           : t('Passwort geändert. Andere Anmeldungen wurden abgemeldet und deine Passkeys entfernt.', 'Password changed. Other sessions were signed out and your passkeys were removed.'),
       )
+      void sessions.reload()
       void passkeys.reload()
       setCur('')
       setPw('')
@@ -52,6 +55,7 @@ export function MePage() {
   return (
     <>
       <PageHeader title={t('Mein Konto', 'My account')} subtitle={t('Passwort, Passkeys und Darstellung', 'Password, passkeys and appearance')} />
+      <SecurityOverview passkeys={passkeys} sessions={sessions} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title={t('Passwort ändern', 'Change password')} icon="key">
           <form className="space-y-4" onSubmit={(e) => void submit(e)}>

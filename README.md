@@ -17,9 +17,13 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Fenstern, Startmenü (`Strg+K`), Mitteilungen und Kontrollzentrum direkt im
   Browser. Helles und dunkles Design, mehrere Hintergründe und große
   Kacheln stehen am PC und am Handy zur Verfügung.
-- **Home anpassen** – Karten pro Konto ausblenden, über die volle Breite
-  oder in einer der beiden Spalten anzeigen und dort sortieren. Als Verwalter
+- **Home anpassen** – Ordne Karten pro Konto mit Maus, Touch oder Pfeiltasten
+  an. Wähle eine bis drei Spalten Breite oder blende Karten aus. Auf schmalen
+  Bildschirmen passt sich das Raster an. Als Verwalter
   kannst du den VM- und den LXC-Verbrauch einblenden.
+- **Aktivitätszentrum** – Über die Glocke sehen Verwalter laufende Aufträge,
+  Updates, Sicherungsprüfungen und Dateiimporte aus diesem Tab. Meldungen
+  sind gruppiert. Der Browser merkt sich pro Konto, was du gelesen hast.
 - **Energieprofil für Home** – Sparsam, Ausgeglichen oder Echtzeit im eigenen Profil wählen.
 - **Schnellsuche** – Öffne auf dem Handy **Mehr** und suche nach einem
   Programm oder einer Einstellung. Bei einem Treffer wie „Updates“ kannst
@@ -33,6 +37,10 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   speichert keine Dateien oder Kontodaten.
 
 ### Zugriff und Konten
+
+- **Mein Konto → Sicherheit** – Prüfe deine aktiven Sitzungen und beende bei
+  Bedarf eine andere Anmeldung. Vergleiche dazu Adresse, Browser und Zeitpunkt.
+  Verwalter finden hier auch Hinweise zu Updates und Sicherungsprüfungen.
 
 - **Alles lokal** – keine Telemetrie, keine Cloud-Pflicht, keine Schriften
   oder Skripte von fremden Servern.
@@ -61,6 +69,13 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   zerstörerische Aktion zeigt vorher genau, was passiert, und muss durch
   Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
 - **Speicher → Analyse** zeigt große Ordner, Dateien und Duplikate. In **Dateien** gibt es Reiter, zwei Ansichten und fortsetzbare Uploads.
+- **Dateien verschieben** – Öffne in der geteilten Ansicht zwei verschiedene
+  Ordner und wähle unter **Aktionen** den anderen Ordner als Ziel. Prüfe vor dem
+  Bestätigen beide Pfade. Das funktioniert innerhalb desselben Speicherbereichs
+  ohne Überschreiben. Auf dem Handy wechselst du oben zwischen den Ordnern.
+  Die Kachelansicht lädt Miniaturen für sichtbare Bilder bis 8 MiB.
+- **Laufwerke prüfen** – Öffne unter **Speicher** den Zustand eines Laufwerks
+  und die passenden Aktionen. Die Belegung bezieht sich auf den Speicherverbund.
 - **Dateien sortieren** – Über **Ansicht und Sortierung** wechselst du
   zwischen Liste und Symbolen und sortierst nach Name, Änderungsdatum oder
   Größe. Ordner stehen immer oben. Die Auswahl bleibt im Browser gespeichert.
@@ -397,6 +412,30 @@ Maschine mit durchgereichten Festplatten** installieren.
 Installationsskript. Warte, bis Sicherungen und Wiederherstellungen
 abgeschlossen sind. Die Oberfläche blockiert Installation, Neustart und
 Ausschalten, wenn oraOS noch solche Aufträge erkennt.
+
+### Unterbrochenes Update reparieren
+
+Prüfe zuerst die Version unter **System → Updates** und das Protokoll mit
+`sudo journalctl -u oraos-update.service`. Bei einem abgebrochenen Download
+kannst du die Suche und den Download wiederholen. Bei einem Fehler während
+der Installation bewahrt der Update-Dienst ab v0.71.0 das Paket und die
+signierten Prüfdaten unter `/var/lib/oraos/updates/` auf.
+
+Behebe zuerst die im Protokoll genannte Ursache und sichere deine Daten.
+Warte das Ende aller laufenden Aufträge ab. Führe die Befehle einzeln an der
+lokalen Konsole aus. Die Weboberfläche ist währenddessen nicht erreichbar.
+
+```sh
+sudo systemctl stop orad
+sudo /usr/lib/oraos/oraos-update --repair
+sudo systemctl start orad
+```
+
+Die Reparatur prüft die Signatur und die Prüfsumme erneut. Sie kann dasselbe
+Paket erneut installieren, aber keine ältere Version einspielen. Bei fehlenden
+Prüfdaten oder fehlendem Paket verwende das signierte Installationsverfahren.
+Prüfe danach die Version und den Dienststatus mit `systemctl status orad`.
+Für Updates, die noch aus v0.70.8 gestartet wurden, fehlen die lokalen Prüfdaten.
 
 **Entfernen:** `sudo apt remove oraos` (bzw. `purge` inkl. `/etc/default/orad`).
 Speicherpools und `/var/lib/oraos` bleiben erhalten.

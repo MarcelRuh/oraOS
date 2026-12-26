@@ -9,6 +9,8 @@ import (
 type homeWidget struct {
 	ID       string `json:"id"`
 	Position string `json:"position"`
+	// Frei gewählte erste Spalte (0 bis 2). Fehlt sie, gilt der Standardplatz der Breite.
+	Column *int `json:"column,omitempty"`
 }
 
 type homeLayout struct {
@@ -28,9 +30,17 @@ func (l homeLayout) valid() bool {
 		default:
 			return false
 		}
+		last := 0 // letzte Spalte, in der die Karte noch ganz ins Raster passt
 		switch item.Position {
-		case "full", "left", "right", "hidden":
+		case "full", "hidden":
+		case "left":
+			last = 2
+		case "right":
+			last = 1
 		default:
+			return false
+		}
+		if item.Column != nil && (*item.Column < 0 || *item.Column > last) {
 			return false
 		}
 		if seen[item.ID] {

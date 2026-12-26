@@ -2,7 +2,7 @@ import { Personalization } from './Personalization'
 // Die Desktop-Oberfläche von oraOS: obere Leiste, Dock, Fenster und Startmenü.
 // Jeder Bereich (Speicher, Freigaben, …) öffnet sich als eigenes Fenster;
 // geöffnete Fenster bleiben erhalten, bis man sie schließt.
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type ToggleEvent } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import type { S } from '../api/client'
 import { appForPath, type SystemApp } from '../lib/apps'
 import { dockMenu, sysKey, useDock, type Dock as DockModel, type DockEntry } from '../lib/dock'
@@ -15,15 +15,16 @@ import { useApi } from '../lib/useApi'
 import { useLongPress, type LongPressBind } from '../lib/useLongPress'
 import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
 import { clock, longDate, shortDate, useNow } from '../lib/useNow'
-import { dateTime } from '../lib/format'
-import { levelTone } from '../lib/labels'
+import { ActivityCenter } from './ActivityCenter'
+import { uploadChannel } from '../lib/activity'
 import { useHomePools, useLiveHealth } from '../lib/liveStats'
 import { useWebApp } from '../lib/webApp'
-import { UploadActivity, WindowActive } from '../lib/windowActive'
+import { Transfers, UploadActivity, WindowActive } from '../lib/windowActive'
 import { DashboardPage } from '../pages/Dashboard'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
-import { LauncherBar, QuickList, bestCls, fold, quickHits, rank, type QuickAction } from './LauncherSearch'
+import { Horizon } from './Horizon'
+import { EnterHint, LauncherBar, QuickList, ResultHeading, fold, quickHits, rank, resultClass, type QuickAction } from './LauncherSearch'
 import { PowerHost, openPower } from './Power'
 import { PulseDot, healthLabel } from './Pulse'
 import { Logo, Wallpaper } from './Screen'
@@ -64,6 +65,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
   const href = cut < 0 ? path : path + here.slice(cut)
   const current: WinApp | undefined = path === '/' ? undefined : (appForPath(path, isAdmin) ?? notFoundApp(path))
 
+  const [channel] = useState(uploadChannel)
   const [uploading, setUploading] = useState(false)
   const [wins, setWins] = useState<Win[]>([])
   const [maxed, setMaxed] = useState<Record<string, boolean>>({})
@@ -129,6 +131,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
   const selPath = sel?.app?.path
 
   return (
+    <Transfers.Provider value={channel}>
     <Wallpaper fixed className="ora-desktop flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       <a
         href="#content"
@@ -207,6 +210,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
         />
       )}
     </Wallpaper>
+    </Transfers.Provider>
   )
 }
 
@@ -397,7 +401,7 @@ function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool']
             </span>
           )}
         </div>
-        {isAdmin && <NotificationCenter />}
+        {isAdmin && <ActivityCenter className={barButton} />}
         <ControlCenter />
         <time dateTime={now.toISOString()} className="px-2 text-sm font-semibold whitespace-nowrap tabular-nums" aria-label={`${longDate(now, lang)}, ${clock(now, lang)}`}>
           <span className="hidden text-stone-600 sm:inline dark:text-stone-300">{shortDate(now, lang)}&nbsp;&nbsp;</span>
@@ -405,101 +409,6 @@ function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool']
         </time>
       </div>
     </header>
-  )
-}
-
-/* ---------------------------------------------------------------- Mitteilungen */
-
-const SEEN_KEY = 'oraos.notifySeen'
-
-function readSeen(): number {
-  try {
-    return Number(localStorage.getItem(SEEN_KEY)) || 0
-  } catch {
-    return 0
-  }
-}
-
-function toneClasses(level: string) {
-  const tone = levelTone(level)
-  if (tone === 'crit') return 'bg-brand-500/15 text-brand-700 ring-1 ring-brand-500/40 dark:text-brand-300'
-  if (tone === 'warn') return 'bg-amber-400/15 text-amber-800 ring-1 ring-amber-400/40 dark:text-amber-300'
-  return 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/35 dark:text-sky-300'
-}
-
-function NotificationCenter() {
-  const { t, lang } = usePrefs()
-  const id = useId()
-  const panel = useRef<HTMLDivElement>(null)
-  const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=8')
-  useEvents(['notification'], () => void log.reload())
-  const [seen, setSeen] = useState(readSeen)
-  const list = useMemo(() => log.data?.notifications ?? [], [log.data])
-  const unseen = list.filter((n) => Date.parse(n.at) > seen).length
-
-  const onToggle = (e: ToggleEvent<HTMLDivElement>) => {
-    if (e.newState !== 'open' || list.length === 0) return
-    const latest = Math.max(...list.map((n) => Date.parse(n.at) || 0))
-    try {
-      localStorage.setItem(SEEN_KEY, String(latest))
-    } catch {
-      // ignorieren
-    }
-    setSeen(latest)
-  }
-  const label = unseen > 0 ? t(`Mitteilungen – ${unseen} neu`, `Notifications – ${unseen} new`) : t('Mitteilungen', 'Notifications')
-
-  return (
-    <>
-      <button type="button" popoverTarget={id} aria-label={label} title={label} className={cx(barButton, 'relative w-9 px-0')}>
-        <Icon name="bell" className="size-[18px]" />
-        {unseen > 0 && (
-          <span
-            aria-hidden="true"
-            className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[10px] leading-none font-bold text-white shadow-[0_0_8px_rgb(255_0_110/0.8)]"
-          >
-            {unseen > 9 ? '9+' : unseen}
-          </span>
-        )}
-      </button>
-      <div ref={panel} id={id} popover="auto" onToggle={onToggle} aria-labelledby={`${id}-h`} className="menu-panel glass-strong scroll-thin">
-        <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
-          <h2 id={`${id}-h`} className="ora-kicker">
-            {t('Mitteilungen', 'Notifications')}
-          </h2>
-          <Link
-            to="/notifications"
-            onClick={() => panel.current?.hidePopover()}
-            className="ora-press rounded-sm px-2 py-1 text-sm font-semibold text-brand-700 hover:bg-stone-900/5 dark:text-brand-300 dark:hover:bg-ora-purple/15"
-          >
-            {t('Alle anzeigen', 'Show all')}
-          </Link>
-        </div>
-        {log.error && <p className="px-5 pb-5 text-sm text-red-700 dark:text-red-300">{log.error}</p>}
-        {log.data && list.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-5 pt-4 pb-8 text-center text-stone-600 dark:text-stone-300">
-            <Icon name="check" className="size-8 text-brand-600 dark:text-brand-400" />
-            {t('Alles ruhig – keine Mitteilungen.', 'All quiet – no notifications.')}
-          </div>
-        )}
-        {list.length > 0 && (
-          <ul className="space-y-1 px-2 pb-3">
-            {list.map((n) => (
-              <li key={n.id} className="flex gap-3 rounded-md px-3 py-2.5 hover:bg-stone-900/5 dark:hover:bg-ora-purple/10">
-                <span className={cx('mt-0.5 grid size-8 shrink-0 place-items-center rounded-md', toneClasses(n.level))}>
-                  <Icon name={levelTone(n.level) === 'info' ? 'info' : 'alert'} className="size-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">{n.title}</p>
-                  <p className="line-clamp-2 text-sm text-stone-600 dark:text-stone-300">{n.message}</p>
-                  <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">{dateTime(n.at, lang)}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </>
   )
 }
 
@@ -549,8 +458,7 @@ function ControlCenter() {
   const initial = (user.name.trim()[0] ?? '?').toUpperCase()
   const hide = () => panel.current?.hidePopover()
   const actionClass =
-    'ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap hover:bg-stone-900/5 dark:hover:bg-ora-purple/15'
-  const homeActionClass = cx(actionClass, 'max-[380px]:flex-col max-[380px]:gap-1 max-[380px]:px-1 max-[380px]:text-xs')
+    'ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap hover:bg-stone-900/5 max-[408px]:flex-col max-[408px]:gap-1 max-[408px]:px-1 max-[408px]:text-xs dark:hover:bg-ora-purple/15'
 
   const themes: { id: Theme; label: string; icon: IconName }[] = [
     { id: 'light', label: t('Hell', 'Light'), icon: 'sun' },
@@ -572,15 +480,16 @@ function ControlCenter() {
         </span>
       </button>
       <div ref={panel} id={id} popover="auto" aria-labelledby={`${id}-h`} className="menu-panel glass-strong scroll-thin">
-        <div className="flex items-center gap-3 px-5 pt-5 pb-4">
-          <span aria-hidden="true" className="ora-fill-3 grid size-12 place-items-center rounded-full font-display text-lg font-bold text-white shadow-[0_0_18px_-4px_rgb(255_0_110/0.7)]">
+        <div className="ora-profile relative isolate mb-4 flex items-center gap-3 overflow-hidden px-5 py-5">
+          <Horizon className="ora-profile-wave" />
+          <span aria-hidden="true" className="ora-fill-3 grid size-12 shrink-0 place-items-center rounded-full font-display text-lg font-bold text-white shadow-[0_0_18px_-4px_rgb(255_0_110/0.7)]">
             {initial}
           </span>
           <div className="min-w-0">
             <h2 id={`${id}-h`} className="truncate text-base font-bold">
               {user.name}
             </h2>
-            <p className="text-sm text-stone-600 dark:text-stone-300">{isAdmin ? t('Verwaltung', 'Administrator') : t('Benutzer', 'User')}</p>
+            <p className="text-sm text-stone-700 dark:text-stone-200">{isAdmin ? t('Verwaltung', 'Administrator') : t('Benutzer', 'User')}</p>
           </div>
         </div>
 
@@ -612,20 +521,20 @@ function ControlCenter() {
               hide()
               navigate('/?edit=home', location.pathname === '/')
             }}
-            className={homeActionClass}
+            className={actionClass}
           >
             <Icon name="edit" className="size-4" />
             {t('Home anpassen', 'Customize Home')}
           </button>
           {isAdmin && (
-            <Link to="/tasks" onClick={hide} className={homeActionClass}>
+            <Link to="/tasks" onClick={hide} className={actionClass}>
               <Icon name="cpu" className="size-4" />
               {t('Aufgabenmanager', 'Task manager')}
             </Link>
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-stone-900/5 p-3 dark:border-ora-purple/15">
+        <div className="flex flex-wrap gap-1 border-t border-stone-900/5 px-3 py-2 dark:border-ora-purple/15">
           <Link to="/me" onClick={hide} className={actionClass}>
             <Icon name="key" className="size-4" />
             {t('Mein Konto', 'My account')}
@@ -636,7 +545,7 @@ function ControlCenter() {
               hide()
               void logout()
             }}
-            className="ora-press flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold whitespace-nowrap text-brand-700 hover:bg-brand-500/10 dark:text-brand-300"
+            className={cx(actionClass, 'text-brand-700 dark:text-brand-300')}
           >
             <Icon name="logout" className="size-4" />
             {t('Abmelden', 'Sign out')}
@@ -988,16 +897,17 @@ function LauncherBody({
   sections.sort((a, b) => a.score - b.score)
   const top = needle ? sections[0]?.id : undefined
   const count = sys.length + ext.length + quick.length
+  const hit = top === 'quick' ? quick[0] : undefined
+  const first = top === 'ext' ? ext[0]?.e : top === 'sys' ? sys[0]?.e : undefined
+  const enterLabel = hit?.label ?? first?.label
 
   const onEnter = () => {
-    if (top === 'quick') {
-      const hit = quick[0]
+    if (hit) {
       done()
       hit.run()
       if (hit.to) navigate(hit.to)
       return true
     }
-    const first = (top === 'ext' ? ext : top === 'sys' ? sys : ranked)[0]?.e
     if (!first) return false
     if (first.href) window.open(first.href, '_blank', 'noopener')
     else if (first.to) navigate(first.to)
@@ -1018,11 +928,12 @@ function LauncherBody({
       data-close
       className="flex h-full flex-col items-center pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] in-data-keys:pb-2 md:h-auto md:min-h-full md:py-6 md:[@media(min-height:900px)]:py-12 md:[@media(max-height:500px)]:pt-4"
     >
-      <div data-close className={cx('flex w-full shrink-0 items-baseline justify-between gap-3 px-3 pb-2 md:flex-col md:items-center md:gap-2 md:pb-6 [@media(max-height:500px)]:hidden', needle && 'max-md:hidden')}>
+      <div data-close className={cx('relative isolate flex w-full max-w-5xl shrink-0 items-baseline justify-between gap-3 px-3 pb-2 md:flex-col md:items-center md:gap-2 md:pb-6 [@media(max-height:500px)]:hidden', needle && 'max-md:hidden')}>
+        <Horizon className="ora-launch-wave" />
         <p data-close className="ora-kicker">
           {longDate(now, lang)}
         </p>
-        <p data-close className="font-display text-2xl font-semibold tracking-tight text-stone-900 tabular-nums md:text-5xl dark:text-stone-100">
+        <p data-close className="ora-clock font-display text-2xl font-semibold tracking-tight text-stone-900 tabular-nums md:text-5xl dark:text-stone-100">
           {clock(now, lang)}
         </p>
       </div>
@@ -1036,19 +947,35 @@ function LauncherBody({
         onEnter={onEnter}
         onClose={done}
       />
-      <p role="status" className="sr-only">
+      <p role="status" aria-atomic="true" className="sr-only">
         {needle && (count === 1 ? t('1 Treffer', '1 result') : t(`${count} Treffer`, `${count} results`))}
+        {enterLabel && t(`. Mit Eingabetaste „${enterLabel}“ auswählen.`, `. Press Enter to select “${enterLabel}”.`)}
       </p>
 
       {/* Auf dem Handy rollt nur dieser Teil; kurze Trefferlisten liegen unten beim Daumen. */}
-      <div ref={area} data-close data-browse={!needle || undefined} className="scroll-thin flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-y-auto overscroll-contain pb-3 md:mt-6 md:flex-none md:overflow-visible md:pb-0 min-[74rem]:max-w-6xl">
-        <div data-close className="mt-auto space-y-5 pt-1 md:mt-0 md:pt-0 md:[@media(min-height:900px)]:space-y-8">
+      <div
+        ref={area}
+        data-close
+        data-browse={!needle || undefined}
+        className={cx(
+          'scroll-thin flex min-h-0 w-full flex-1 flex-col overflow-y-auto overscroll-contain pb-3 md:mt-6 md:flex-none md:overflow-visible md:pb-0',
+          needle ? 'max-w-xl' : 'max-w-4xl min-[74rem]:max-w-6xl',
+        )}
+      >
+        <div
+          data-close
+          className={cx(
+            'mt-auto space-y-5 md:mt-0',
+            needle ? 'ora-results glass-strong rounded-2xl px-2 py-4' : 'pt-1 md:pt-0 md:[@media(min-height:900px)]:space-y-8',
+          )}
+        >
           {sections.map(({ id }) =>
             id === 'quick' ? (
               <QuickList key={id} hits={quick} best={top === id ? quick[0] : undefined} onPick={done} />
             ) : (
               <HitGrid
                 key={id}
+                searching={!!needle}
                 title={id === 'sys' ? t('Programme', 'Programs') : t('Deine Apps', 'Your apps')}
                 hits={(id === 'sys' ? sys : ext).map((x) => x.e)}
                 best={top === id ? (id === 'sys' ? sys : ext)[0].e.key : undefined}
@@ -1058,41 +985,50 @@ function LauncherBody({
               />
             ),
           )}
-          {count === 0 && <p className="py-10 text-center text-stone-600 dark:text-stone-300">{t('Nichts gefunden. Versuch es mit einem anderen Wort.', 'Nothing found. Try another word.')}</p>}
-          <p data-close className={cx('text-center text-xs text-stone-600 dark:text-stone-400', needle && 'max-md:hidden')}>
-            <span className="pointer-coarse:hidden">{t('Tipp: Rechtsklick oder lange drücken – zum Anheften im Dock.', 'Tip: right-click or long-press to keep a program in the Dock.')}</span>
-            <span className="hidden pointer-coarse:inline">{t('Tipp: Programm lange drücken – zum Anheften im Dock.', 'Tip: long-press a program to keep it in the Dock.')}</span>
-          </p>
-          <div data-close className={cx('flex flex-wrap justify-center gap-2 pt-2', needle && 'max-md:hidden')}>
-            <Link to="/" onClick={done} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold hover:ring-ora-purple/60">
-              <Icon name="home" className="size-4" />
-              {t('Schreibtisch zeigen', 'Show desktop')}
-            </Link>
-            {dock.custom && (
-              <button type="button" onClick={() => dock.reset()} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold">
-                <Icon name="undo" className="size-4" />
-                {t('Dock zurücksetzen', 'Reset Dock')}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={signOut}
-              className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold text-brand-700 dark:text-brand-300"
-            >
-              <Icon name="logout" className="size-4" />
-              {t('Abmelden', 'Sign out')}
-            </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={power}
-                className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold"
-              >
-                <Icon name="power" className="size-4" />
-                {t('Ein/Aus', 'Power')}
-              </button>
-            )}
-          </div>
+          {count === 0 && (
+            <div className="px-3 py-5 text-center">
+              <p className="font-semibold">{t('Nichts gefunden', 'Nothing found')}</p>
+              <p className="mt-1 text-sm text-stone-600 dark:text-stone-300">{t('Versuch es mit einem anderen Wort.', 'Try another word.')}</p>
+            </div>
+          )}
+          {!needle && (
+            <>
+              <p data-close className="text-center text-xs text-stone-600 dark:text-stone-400">
+                <span className="pointer-coarse:hidden">{t('Tipp: Rechtsklick oder lange drücken – zum Anheften im Dock.', 'Tip: right-click or long-press to keep a program in the Dock.')}</span>
+                <span className="hidden pointer-coarse:inline">{t('Tipp: Programm lange drücken – zum Anheften im Dock.', 'Tip: long-press a program to keep it in the Dock.')}</span>
+              </p>
+              <div data-close className="flex flex-wrap justify-center gap-2 pt-2">
+                <Link to="/" onClick={done} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold hover:ring-ora-purple/60">
+                  <Icon name="home" className="size-4" />
+                  {t('Schreibtisch zeigen', 'Show desktop')}
+                </Link>
+                {dock.custom && (
+                  <button type="button" onClick={() => dock.reset()} className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold">
+                    <Icon name="undo" className="size-4" />
+                    {t('Dock zurücksetzen', 'Reset Dock')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold text-brand-700 dark:text-brand-300"
+                >
+                  <Icon name="logout" className="size-4" />
+                  {t('Abmelden', 'Sign out')}
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={power}
+                    className="glass ora-press inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold"
+                  >
+                    <Icon name="power" className="size-4" />
+                    {t('Ein/Aus', 'Power')}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
       {menu && sel && (
@@ -1119,27 +1055,36 @@ function LauncherBody({
   )
 }
 
-function HitGrid({ title, hits, best, onPick, dock, bind }: { title: string; hits: DockEntry[]; best?: string; onPick: () => void; dock: DockModel; bind: (key: string) => LongPressBind }) {
+function HitGrid({ title, hits, searching, best, onPick, dock, bind }: { title: string; hits: DockEntry[]; searching: boolean; best?: string; onPick: () => void; dock: DockModel; bind: (key: string) => LongPressBind }) {
   const { t } = usePrefs()
   const tileCls =
-    'ora-press group relative flex flex-col items-center gap-2 rounded-lg px-1.5 py-2.5 text-center ring-1 select-none md:py-3 [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
+    'ora-press group relative flex flex-col items-center gap-2 rounded-lg px-1.5 py-2.5 text-center ring-1 ring-transparent select-none md:py-3 [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
   return (
     <section>
-      <h2 className="ora-kicker mb-2 px-3">{title}</h2>
-      <ul className="ora-hits grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5 min-[74rem]:grid-cols-7">
+      <ResultHeading title={title} count={hits.length} />
+      <ul className={searching ? 'grid gap-1' : 'ora-hits grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5 min-[74rem]:grid-cols-7'}>
         {hits.map((h) => {
+          const iconClass = 'shrink-0 transition-transform motion-safe:group-hover:scale-105'
           const icon = h.img ? (
-            <img src={h.img} alt="" draggable={false} className="app-tile size-16 shrink-0 transition-transform motion-safe:group-hover:scale-105" />
+            <img src={h.img} alt="" draggable={false} className={cx('app-tile', iconClass, searching ? 'size-12' : 'size-16')} />
           ) : (
-            <AppTile app={h.app ?? { icon: 'apps', tile: 'violet' }} size="lg" className="transition-transform motion-safe:group-hover:scale-105" />
+            <AppTile app={h.app ?? { icon: 'apps', tile: 'violet' }} size={searching ? 'md' : 'lg'} className={iconClass} />
           )
           const pinned = dock.isPinned(h.key)
-          const cls = cx(tileCls, h.key === best ? bestCls : 'ring-transparent')
+          const cls = searching ? resultClass(h.key === best) : tileCls
           const body = (
             <>
               {icon}
-              {pinned && <span aria-hidden="true" className="absolute top-2 right-2 size-1.5 rounded-full bg-stone-500 dark:bg-stone-400" />}
-              <span className="line-clamp-3 w-full text-sm leading-tight font-semibold wrap-break-word text-balance hyphens-auto md:line-clamp-2">{h.label}</span>
+              {searching ? (
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm leading-tight font-semibold wrap-break-word">{h.label}</span>
+                  <span className="mt-0.5 block text-xs wrap-break-word text-stone-600 dark:text-stone-300">{h.desc}</span>
+                </span>
+              ) : (
+                <span className="line-clamp-3 w-full text-sm leading-tight font-semibold wrap-break-word text-balance hyphens-auto md:line-clamp-2">{h.label}</span>
+              )}
+              {h.key === best && <EnterHint />}
+              {pinned && !searching && <span aria-hidden="true" className="absolute bottom-0.5 h-[3px] w-3 rounded-full bg-cyan-700 dark:bg-cyan-300/80" />}
               {pinned && <span className="sr-only"> ({t('im Dock', 'in the Dock')})</span>}
             </>
           )
@@ -1148,7 +1093,7 @@ function HitGrid({ title, hits, best, onPick, dock, bind }: { title: string; hit
               {h.href ? (
                 <a href={h.href} target="_blank" rel="noopener noreferrer" onClick={onPick} title={h.desc} draggable={false} className={cls} {...bind(h.key)}>
                   {body}
-                  <span className="sr-only"> ({h.desc})</span>
+                  {!searching && <span className="sr-only"> ({h.desc})</span>}
                 </a>
               ) : (
                 <Link to={h.to ?? '/'} onClick={onPick} title={h.desc} draggable={false} className={cls} {...bind(h.key)}>

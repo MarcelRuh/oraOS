@@ -74,10 +74,22 @@ func (s *Store) JobByID(ctx context.Context, id string) (Job, error) {
 
 // ListJobs liefert die neuesten Aufträge.
 func (s *Store) ListJobs(ctx context.Context, limit int) ([]Job, error) {
+	return s.RecentJobs(ctx, limit, false)
+}
+
+// RecentJobs kann längere Aufträge auch jenseits der letzten Ergebnisse liefern.
+func (s *Store) RecentJobs(ctx context.Context, limit int, includeActive bool) ([]Job, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT "+jobCols+" FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", limit)
+	q := "SELECT " + jobCols + " FROM jobs "
+	const order = "ORDER BY created_at DESC, rowid DESC"
+	if includeActive {
+		q += "WHERE state IN ('queued','running') OR rowid IN (SELECT rowid FROM jobs " + order + " LIMIT ?) " + order
+	} else {
+		q += order + " LIMIT ?"
+	}
+	rows, err := s.db.QueryContext(ctx, q, limit)
 	if err != nil {
 		return nil, err
 	}

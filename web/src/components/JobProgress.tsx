@@ -12,7 +12,7 @@ type JobLite = Pick<S['Job'], 'id' | 'state' | 'progress' | 'message' | 'error'>
 export function useJob(jobId: string | undefined, initial?: JobLite) {
   const [job, setJob] = useState<JobLite | undefined>(initial)
   const current = job?.id === jobId ? job : initial?.id === jobId ? initial : undefined
-  const finished = !!current && current.state !== 'running'
+  const finished = !!current && current.state !== 'running' && current.state !== 'queued'
   useEffect(() => {
     if (!jobId || finished) return
     let request: AbortController | undefined
@@ -107,7 +107,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
         })}
       </ol>
     ) : null
-  if (!job || job.state === 'running') {
+  if (!job || job.state === 'running' || job.state === 'queued') {
     const p = job ? Math.round(job.progress * 100) : 0
     return (
       <div className="space-y-3" role="status">
@@ -151,7 +151,7 @@ export function RunningJobs({ prefix }: { prefix: string }) {
   const t = useT()
   const [jobs, setJobs] = useState<JobLite[]>([])
   const fetchRunning = () =>
-    api.get<{ jobs: S['Job'][] }>('/jobs?limit=20').then((r) => r.jobs.filter((j) => j.state === 'running' && j.kind.startsWith(prefix)))
+    api.get<{ jobs: S['Job'][] }>('/jobs?limit=20&includeActive=true').then((r) => r.jobs.filter((j) => (j.state === 'running' || j.state === 'queued') && j.kind.startsWith(prefix)))
   const load = () => {
     fetchRunning()
       .then(setJobs)
@@ -172,7 +172,7 @@ export function RunningJobs({ prefix }: { prefix: string }) {
     if (!j) return
     setJobs((list) => {
       const rest = list.filter((x) => x.id !== j.id)
-      if (j.state !== 'running') return rest
+      if (j.state !== 'running' && j.state !== 'queued') return rest
       if (j.kind && !j.kind.startsWith(prefix)) return rest
       return [...rest, j]
     })

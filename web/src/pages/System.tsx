@@ -2,6 +2,7 @@
 // (Diagnostics.tsx), Protokoll, Über oraOS – erst einrichten, dann nachsehen.
 // Die Sicherung ist ein eigenes Programm (Backup.tsx).
 import { useEffect, useState } from 'react'
+import { navigate, useQuery } from '../lib/router'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { checkUi, reloadUi, useUiStale } from '../lib/uiVersion'
@@ -18,7 +19,13 @@ type Tab = 'device' | 'network' | 'update' | 'energy' | 'diagnostics' | 'audit' 
 
 export function SystemPage() {
   const { t } = usePrefs()
-  const [tab, setTab] = useState<Tab>('device')
+  const requested = useQuery('tab')
+  const [chosen, choose] = useState<Tab>('device')
+  const tab = requested === 'update' ? requested : chosen
+  const setTab = (next: Tab) => {
+    choose(next)
+    if (requested === 'update') navigate('/system', true)
+  }
   return (
     <>
       <PageHeader title={t('System', 'System')} subtitle={t('Gerät, Netzwerk, Updates, Energie und Diagnose.', 'Device, network, updates, energy and diagnostics.')} />
@@ -281,7 +288,14 @@ function UpdateStatus() {
         )}
         {u.state === 'failed' && (
           <Alert tone="crit" title={stateText.failed}>
-            {u.message || t('Details stehen im Protokoll. Die bisherige Version läuft weiter.', 'Details are in the log. The previous version keeps running.')}
+            {u.message || t('Details stehen im Protokoll.', 'See the log for details.')}
+            <details className="mt-2 text-sm">
+              <summary className="cursor-pointer py-2 font-semibold">{t('Installation reparieren', 'Repair installation')}</summary>
+              <p>{t('Prüfe zuerst die Version und das Protokoll. Bei einem Downloadfehler erneut nach Updates suchen.', 'Check the version and log first. Retry the update check if the download failed.')}</p>
+              <code className="block py-2 break-all">sudo journalctl -u oraos-update.service</code>
+              <p>{t('Nur nach einem abgebrochenen Installationsversuch mit vorhandenem Paket und Prüfdaten. Sichere deine Daten und warte, bis alle Aufträge beendet sind. Führe diese Befehle einzeln an der lokalen Konsole aus. Die Weboberfläche wird gestoppt.', 'Only after an interrupted installation with a staged package and verification files. Back up your data and wait for all tasks to finish. Run these commands individually at the local console. The web interface will stop.')}</p>
+              <code className="block py-2 break-all">sudo systemctl stop orad<br />sudo /usr/lib/oraos/oraos-update --repair<br />sudo systemctl start orad</code>
+            </details>
           </Alert>
         )}
         {u.state === 'done' && <Alert tone="ok">{u.message || stateText.done}</Alert>}

@@ -195,11 +195,11 @@ export function LauncherBar({ input, value, onChange, onEnter, onClose }: { inpu
       // Erst die Suche leeren, beim nächsten Mal schließt Esc das Startmenü.
       e.preventDefault()
       onChange('')
-    } else if (e.key === 'Enter' && onEnter()) e.preventDefault()
+    } else if (e.key === 'Enter' && fold(value) && onEnter()) e.preventDefault()
   }
   return (
     <div role="search" className="relative z-10 order-last flex w-full shrink-0 animate-window-in items-center gap-2 md:order-none md:max-w-xl md:pointer-coarse:sticky md:pointer-coarse:top-2">
-      <div className="glass-strong flex h-14 min-w-0 flex-1 items-center rounded-lg pr-1.5 focus-within:shadow-[0_0_0_4px_rgb(255_0_110/0.15),0_0_30px_-6px_rgb(255_0_110/0.5)] focus-within:ring-2 focus-within:ring-brand-500">
+      <div className="ora-search-field glass-strong flex h-14 min-w-0 flex-1 items-center rounded-2xl pr-1.5">
         <label className="flex h-full min-w-0 flex-1 items-center gap-3 pl-4">
           <Icon name="search" className="size-5 shrink-0 text-brand-500 dark:text-brand-400" />
           <span className="sr-only">{t('Programme und Funktionen durchsuchen', 'Search programs and features')}</span>
@@ -245,13 +245,10 @@ export function QuickList({ hits, best, onPick }: { hits: QuickHit[]; best?: Qui
   const { t } = usePrefs()
   return (
     <section>
-      <h2 className="ora-kicker mb-2 px-3">{t('Einstellungen und Funktionen', 'Settings and features')}</h2>
-      <ul className="grid gap-1 md:grid-cols-2">
+      <ResultHeading title={t('Einstellungen und Funktionen', 'Settings and features')} count={hits.length} />
+      <ul className="grid gap-1">
         {hits.map((h) => {
-          const cls = cx(
-            'ora-press flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left ring-1 select-none hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:focus-visible:bg-ora-purple/10',
-            h === best ? bestCls : 'ring-transparent dark:hover:ring-ora-purple/30',
-          )
+          const cls = resultClass(h === best)
           const pick = (e: MouseEvent) => {
             onPick()
             // Mit Strg/⌘/Umschalt öffnet der Browser einen neuen Tab, hier bleibt alles.
@@ -259,13 +256,14 @@ export function QuickList({ hits, best, onPick }: { hits: QuickHit[]; best?: Qui
           }
           const body = (
             <>
-              <span className="glass grid size-10 shrink-0 place-items-center rounded-md text-brand-600 dark:text-brand-300">
+              <span className="glass grid size-12 shrink-0 place-items-center rounded-xl text-brand-600 dark:text-brand-300">
                 <Icon name={h.icon} className="size-5" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm leading-tight font-semibold wrap-break-word hyphens-auto">{h.label}</span>
                 <span className="mt-0.5 block text-xs wrap-break-word text-stone-600 dark:text-stone-400">{h.where}</span>
               </span>
+              {h === best && <EnterHint />}
             </>
           )
           return (
@@ -287,5 +285,32 @@ export function QuickList({ hits, best, onPick }: { hits: QuickHit[]; best?: Qui
   )
 }
 
-// So sieht der Treffer aus, den die Eingabetaste öffnet.
-export const bestCls = 'bg-white/60 ring-inset ring-brand-500/50 dark:bg-ora-purple/15 dark:ring-brand-400/50'
+export function ResultHeading({ title, count }: { title: string; count: number }) {
+  return (
+    <h2 className="ora-kicker mb-2 flex items-center gap-3 px-3">
+      {title}
+      <span aria-hidden="true" className="h-px flex-1 bg-current opacity-20" />
+      <span aria-hidden="true" className="font-mono text-xs font-medium text-stone-600 tabular-nums dark:text-stone-300">{count}</span>
+    </h2>
+  )
+}
+
+// Eingabe öffnet das erste Ergebnis. Tab und Klick steuern jedes Ziel einzeln an.
+export function EnterHint() {
+  const { t } = usePrefs()
+  return (
+    <span className="shrink-0">
+      <span className="sr-only"> ({t('Mit Eingabetaste im Suchfeld öffnen', 'Press Enter in the search field to open')})</span>
+      <kbd aria-hidden="true" className="hidden items-center gap-1 rounded-md border border-current/20 px-2 py-1 font-sans text-xs font-medium text-brand-700 md:inline-flex pointer-coarse:hidden dark:text-brand-300">
+        Enter <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3v7H2m4-4-4 4 4 4" /></svg>
+      </kbd>
+    </span>
+  )
+}
+
+export function resultClass(first: boolean) {
+  return cx(
+    'ora-press group flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2 text-left ring-1 ring-inset select-none hover:bg-white/80 dark:hover:bg-white/10',
+    first ? 'bg-brand-500/10 ring-brand-600/40 dark:ring-brand-400/50' : 'ring-transparent',
+  )
+}

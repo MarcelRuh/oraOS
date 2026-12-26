@@ -31,6 +31,7 @@ const sockets = []
 const document = Object.assign(new EventTarget(), { visibilityState: 'visible', activeElement: null, nodeType: 9, getElementById: () => null })
 const events = new EventTarget()
 let element // das eine <dialog> eines Tests
+let searchInput
 let powerStep
 let shown // seine zuletzt gezeichneten Angaben
 Object.assign(globalThis, {
@@ -55,6 +56,7 @@ Object.assign(globalThis, {
     })
   }),
   draw: (type, props) => {
+    if (type === 'input' && props.type === 'search') searchInput = props
     if (type?.name === 'PowerDialog') powerStep = props.step
     if (type === 'dialog') {
       shown = props
@@ -112,6 +114,19 @@ afterEach(() => {
   assert.deepEqual(requests.splice(0).map((r) => r.call), [])
 })
 
+test('Enter in der Suche öffnet nur ein Ziel mit Suchbegriff, nie bei laufender Texteingabe', async () => {
+  const { LauncherBar } = await import('../src/components/LauncherSearch.tsx')
+  const opened = []
+  const bar = (value) => createElement(LauncherBar, { value, onEnter: () => opened.push(value) })
+  const view = await mount(bar(''))
+  for (const [value, isComposing] of [['', false], [' … ', false], ['Apps', true], ['Updates', false]]) {
+    await view.render(bar(value))
+    searchInput.onKeyDown({ key: 'Enter', nativeEvent: { isComposing }, preventDefault() {} })
+  }
+  await view.unmount()
+  assert.deepEqual(opened, ['Updates'])
+})
+
 test('Ein spätes 401 der alten Sitzung meldet die neue nicht ab', async () => {
   const seen = []
   setSessionHandler((s) => seen.push(s))
@@ -148,6 +163,58 @@ test('Hat sich ein anderes Konto angemeldet, wird der Schreibzugriff nicht wiede
   await answer('GET /auth/session', who(2, 'b'))
   await write
   assert.deepEqual(seen, [2])
+})
+
+test('Bei einer neuen Rolle endet der alte Kontext, ohne einen Schreibzugriff zu wiederholen', async () => {
+  const seen = []
+  setSessionHandler((s) => {
+    seen.push(s?.user.role)
+    setSession(s)
+  })
+  setSession(who(1, 'a'))
+  const ended = sessionEnd()
+  const changed = who(1, 'b')
+  changed.user.role = 'user'
+  const write = assert.rejects(api.del('/apps/x'), { code: 'csrf_failed' })
+  await answer('DELETE /apps/x', failure('csrf_failed'), 403)
+  await answer('GET /auth/session', changed)
+  assert.deepEqual(requests.map((r) => r.call), [])
+  await write
+  assert.deepEqual(seen, ['user'])
+  assert.equal(ended.aborted, true)
+})
+
+test('Ein später Sitzungsabgleich überschreibt weder neuere Anmeldedaten noch das Token', async () => {
+  const seen = []
+  setSessionHandler((s) => seen.push(s))
+  setSession(who(1, 'a'))
+  const first = checkSession()
+  const second = checkSession()
+  const latest = checkSession()
+  const stale = await next('GET /auth/session')
+  const expired = await next('GET /auth/session')
+  await answer('GET /auth/session', who(1, 'c'))
+  assert.equal(await latest, true)
+  expired.answer(failure('unauthorized'), 401)
+  stale.answer(who(1, 'b'))
+  await Promise.all([first, second])
+  const write = api.post('/plans')
+  assert.equal((await answer('POST /plans', {})).token, 'c')
+  await write
+  assert.deepEqual(seen, [])
+})
+
+test('Zwei parallele Token-Erneuerungen verwenden beide den neuesten gültigen Stand', async () => {
+  setSession(who(1, 'a'))
+  const first = checkSession()
+  const second = checkSession()
+  const older = await next('GET /auth/session')
+  await answer('GET /auth/session', who(1, 'c'))
+  older.answer(who(1, 'b'))
+  assert.deepEqual(await Promise.all([first, second]), [true, true])
+  const write = api.post('/plans')
+  assert.equal((await answer('POST /plans', {})).token, 'c')
+  await write
 })
 
 test('Ist der Server nicht erreichbar, bleibt die Sitzung bestehen', async () => {

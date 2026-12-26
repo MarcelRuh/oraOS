@@ -15,7 +15,8 @@ import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
 import { DiskReview, PoolDiagram } from '../components/PoolWizard'
 import { RunningJobs } from '../components/JobProgress'
 import { Icon } from '../components/icons'
-import { diskLabel } from './Disks'
+import { diskOf } from '../components/DriveMap'
+import { diskLabel, SmartDialog } from './Disks'
 import { ExternalStorage } from './ExternalStorage'
 
 import { Analysis } from './Analysis'
@@ -77,6 +78,7 @@ function PoolsTab() {
   const plan = usePlan()
   const [creationDisks, setCreationDisks] = useState<string | null>(null)
   const [expandPool, setExpandPool] = useState<S['Pool'] | null>(null)
+  const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const [replacement, setReplacement] = useState<{ name: string; key: string } | null>(null)
   const list = pools.data?.pools ?? []
   const replacePool = list.find((pool) => pool.name === replacement?.name)
@@ -108,9 +110,21 @@ function PoolsTab() {
   }
 
   const unavailable = !pools.data?.zfsAvailable
+  const startCreate = () => { plan.setError(''); setCreationDisks(diskKey) }
+  const startExpand = (pool: S['Pool']) => { plan.setError(''); setExpandPool(pool) }
+  const startReplace = (pool: S['Pool']) => { plan.setError(''); setReplacement({ name: pool.name, key: replacementKey(pool) }) }
   return (
     <div className="space-y-3">
-      <StorageOverview disks={inv.error ? undefined : inv.data?.disks} freeCount={free.length} pools={list} />
+      <StorageOverview
+        disks={inv.error ? undefined : inv.data?.disks}
+        freeCount={free.length}
+        pools={list}
+        system={system}
+        onHealth={setSmartDisk}
+        onReplace={startReplace}
+        onExpand={unavailable ? undefined : startExpand}
+        onCreate={unavailable ? undefined : startCreate}
+      />
       {inv.loading && <Loading label={t('Laufwerke werden geladen …', 'Loading drives …')} />}
       {system && <SystemStorage root={system} />}
       {roots.error && (
@@ -145,7 +159,7 @@ function PoolsTab() {
       <RunningJobs prefix="pool." />
       {!unavailable && <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <h2 className="font-semibold">{t('Datenspeicher', 'Data pools')}</h2>
-        <Button size="sm" variant="primary" icon="plus" onClick={() => { plan.setError(''); setCreationDisks(diskKey) }} disabled={!!inv.error || free.length === 0}>
+        <Button size="sm" variant="primary" icon="plus" onClick={startCreate} disabled={!!inv.error || free.length === 0}>
           {t('Speicher anlegen', 'Create storage')}
         </Button>
       </div>}
@@ -165,8 +179,9 @@ function PoolsTab() {
               root={roots.data?.roots.find((r) => r.kind === 'pool' && r.name === p.name)}
               freeCount={inv.error ? 0 : free.length}
               onChanged={reload}
-              onExpand={() => { plan.setError(''); setExpandPool(p) }}
-              onReplace={() => { plan.setError(''); setReplacement({ name: p.name, key: replacementKey(p) }) }}
+              onExpand={() => startExpand(p)}
+              onReplace={() => startReplace(p)}
+              disks={inv.data?.disks ?? []}
               onDestroy={() => void plan.start(t(`Speicher „${p.name}“ löschen`, `Delete storage “${p.name}”`), { action: 'pool.destroy', poolDestroy: { pool: p.name } })}
             />
           ))}
@@ -216,6 +231,7 @@ function PoolsTab() {
           }}
         />
       )}
+      <SmartDialog key={smartDisk?.byId ?? 'none'} disk={smartDisk} onClose={() => setSmartDisk(null)} />
       <ConfirmPlan preview={plan.preview} title={plan.title} onClose={plan.clear} onDone={reload} />
     </div>
   )
@@ -240,6 +256,7 @@ function scanText(s: S['PoolScan'], t: T, lang: 'de' | 'en'): string {
 
 function PoolRow({
   pool,
+  disks,
   root,
   freeCount,
   onChanged,
@@ -248,6 +265,7 @@ function PoolRow({
   onDestroy,
 }: {
   pool: S['Pool']
+  disks: S['Disk'][]
   root?: S['FileRoot']
   freeCount: number
   onChanged: () => void
@@ -351,11 +369,11 @@ function PoolRow({
             {accessible && space.size > 0 && <span>{raw && t('Brutto ', 'Raw ')}{bytes(space.used, lang)} {t('belegt', 'used')}</span>}
           </div>
           <div>
-            <VdevTree vdevs={pool.vdevs} />
+            <VdevTree vdevs={pool.vdevs} disks={disks} />
             {groups.map(([label, devices]) => !!devices?.length && (
               <div key={label}>
                 <p className="mt-3 text-xs font-semibold text-stone-500 uppercase">{label}</p>
-                <VdevTree vdevs={devices} />
+                <VdevTree vdevs={devices} disks={disks} />
               </div>
             ))}
           </div>
@@ -399,18 +417,20 @@ function vdevTitle(v: S['Vdev'], t: T): string {
   return v.path ? v.path.split('/').pop() ?? v.name : v.name
 }
 
-function VdevTree({ vdevs, depth = 0 }: { vdevs: S['Vdev'][]; depth?: number }) {
-  const { t } = usePrefs()
+function VdevTree({ vdevs, disks, depth = 0 }: { vdevs: S['Vdev'][]; disks: S['Disk'][]; depth?: number }) {
+  const { t, lang } = usePrefs()
   return (
     <ul className={cx('space-y-1', depth > 0 && 'ml-5 border-l border-stone-300 pl-3 dark:border-stone-700')}>
       {vdevs.map((v) => {
         const h = poolHealth(v.state, t)
         const errs = v.readErrors + v.writeErrors + v.checksumErrors
+        const disk = v.children?.length ? undefined : diskOf(v, disks)
         return (
           <li key={v.guid ?? v.name} className="text-sm">
             <div className="flex flex-wrap items-center gap-2 py-0.5">
               <Icon name={v.children?.length ? 'storage' : 'disk'} className="size-4 text-stone-400" />
-              <span className="font-mono text-xs break-all">{vdevTitle(v, t)}</span>
+              {disk && <span>{diskLabel(disk, lang)}</span>}
+              <span className={cx('font-mono text-xs break-all', disk && 'text-stone-600 dark:text-stone-400')}>{vdevTitle(v, t)}</span>
               <Badge tone={h.tone}>{h.text}</Badge>
               {errs > 0 && (
                 <Badge tone="crit">
@@ -418,7 +438,7 @@ function VdevTree({ vdevs, depth = 0 }: { vdevs: S['Vdev'][]; depth?: number }) 
                 </Badge>
               )}
             </div>
-            {v.children && v.children.length > 0 && <VdevTree vdevs={v.children} depth={depth + 1} />}
+            {v.children && v.children.length > 0 && <VdevTree vdevs={v.children} disks={disks} depth={depth + 1} />}
           </li>
         )
       })}

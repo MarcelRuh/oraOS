@@ -221,6 +221,41 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Session" }
         default: { $ref: "#/components/responses/Error" }
+  /auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listMySessions
+      summary: Eigene aktive Sitzungen
+      responses:
+        "200":
+          description: Sitzungen ohne Anmeldedaten
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: "#/components/schemas/ActiveSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/sessions/{id}:
+    delete:
+      tags: [auth]
+      operationId: revokeMySession
+      summary: Eine andere Sitzung des eigenen Kontos beenden
+      security: [{sessionCookie: [], csrfHeader: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+      responses:
+        "204": { description: Sitzung beendet }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /auth/session:
     get:
       tags: [auth]
@@ -502,6 +537,10 @@ paths:
       operationId: listJobs
       summary: Letzte Aufträge (neueste zuerst)
       parameters:
+        - name: includeActive
+          in: query
+          description: Laufende und wartende Aufträge außerhalb des Limits einschließen
+          schema: { type: boolean, default: false }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
@@ -2603,6 +2642,27 @@ paths:
                     type: array
                     items: { type: object, required: [path, size], properties: { path: { type: string }, size: { type: integer, format: int64 } } }
         default: { $ref: "#/components/responses/Error" }
+  /files/move:
+    post:
+      tags: [files]
+      operationId: moveFile
+      summary: Datei oder Ordner im selben Speicherbereich verschieben, ohne zu überschreiben
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, destination]
+              properties:
+                path: { type: string, description: Vollständiger Quellpfad }
+                destination: { type: string, description: Bestehender Zielordner }
+      responses:
+        "200":
+          description: Verschoben
+          content: { application/json: { schema: { $ref: "#/components/schemas/FilePath" } } }
+        default: { $ref: "#/components/responses/Error" }
   /files/rename:
     post:
       tags: [files]
@@ -3241,6 +3301,8 @@ components:
             checked: { type: integer }
             failed: { type: integer }
             restored: { type: integer }
+            restoreRequested: { type: boolean }
+            skipped: { type: integer }
             error: { type: string }
         checks: { type: array, items: { $ref: "#/components/schemas/BackupCheck" } }
     VMBackupList:
@@ -3517,14 +3579,15 @@ components:
       properties:
         widgets:
           type: array
-          maxItems: 7
-          description: Jede Karte höchstens einmal. Reihenfolge innerhalb der jeweiligen Spalte.
+          maxItems: 8
+          description: Jede Karte höchstens einmal. Karten rücken in dieser Reihenfolge nach oben.
           items:
             type: object
             required: [id, position]
             properties:
               id: { type: string, enum: [system, apps, vms, lxc, storage, network, launchpad, shares] }
-              position: { type: string, enum: [full, left, right, hidden] }
+              position: { type: string, enum: [full, left, right, hidden], description: "Breite im Raster aus drei Spalten: left 1, right 2, full 3." }
+              column: { type: integer, minimum: 0, maximum: 2, description: "Frei gewählte erste Spalte. Fehlt sie, gilt der Standardplatz der Breite." }
     HomeDock:
       type: object
       required: [custom, keys]
@@ -3723,6 +3786,17 @@ components:
         name: { type: string }
         role: { type: string, enum: [admin, user] }
         lang: { type: string, examples: [de] }
+    ActiveSession:
+      type: object
+      required: [id, current, ip, agent, createdAt, lastSeen, expiresAt]
+      properties:
+        id: { type: string }
+        current: { type: boolean }
+        ip: { type: string }
+        agent: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastSeen: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
     Session:
       type: object
       required: [user, csrfToken, expiresAt, idleSeconds]
@@ -4069,7 +4143,7 @@ components:
         kind: { type: string, examples: [pool.create] }
         state:
           type: string
-          enum: [running, done, failed]
+          enum: [queued, running, done, failed]
         progress: { type: number, minimum: 0, maximum: 1 }
         message: { type: string }
         planId: { type: string }

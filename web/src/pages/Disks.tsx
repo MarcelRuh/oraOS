@@ -4,8 +4,10 @@ import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
-import { bytes, dateTime } from '../lib/format'
-import { diskRole, smartHealth } from '../lib/labels'
+import { bytes, dateTime, percent } from '../lib/format'
+import { smartHealth } from '../lib/labels'
+import { Link } from '../lib/router'
+import { DriveArt, driveGroups, driveLevel, driveState, needsAttention } from '../components/DriveMap'
 import { Alert, Badge, Button, Card, Details, Empty, KV, Loading, Modal, PageHeader } from '../components/ui'
 import { Icon } from '../components/icons'
 
@@ -18,7 +20,7 @@ export function diskLabel(d: Pick<S['Disk'], 'model' | 'sizeBytes' | 'rotational
   return `${d.model || kind} · ${bytes(d.sizeBytes, lang)}`
 }
 
-function SmartDialog({ disk, onClose }: { disk: S['Disk'] | null; onClose: () => void }) {
+export function SmartDialog({ disk, onClose }: { disk: S['Disk'] | null; onClose: () => void }) {
   const { t, lang } = usePrefs()
   const id = disk ? diskName(disk.byId) : ''
   const [refresh, setRefresh] = useState(0)
@@ -140,9 +142,16 @@ function SmartDialog({ disk, onClose }: { disk: S['Disk'] | null; onClose: () =>
 export function DisksPage() {
   const { t, lang } = usePrefs()
   const inv = useApi<S['Inventory']>('/disks')
-  useEvents(['disks.changed', 'pool.changed'], () => void inv.reload())
+  // Erst der Speicher weiß, ob eine Platte Fehler meldet oder fehlt. Ohne ihn bleibt die Liste nutzbar.
+  const pools = useApi<{ pools: S['Pool'][] }>('/pools')
+  useEvents(['disks.changed', 'pool.changed'], () => {
+    void inv.reload()
+    void pools.reload()
+  })
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const list = inv.data?.disks ?? []
+  const drives = driveGroups(list, inv.data ? pools.data?.pools ?? [] : []).flatMap((g) => g.drives)
+  drives.sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)))
 
   return (
     <>
@@ -150,7 +159,7 @@ export function DisksPage() {
         title={t('Festplatten', 'Disks')}
         subtitle={t('Alle eingebauten Platten. Die Systemplatte ist geschützt und kann nie gelöscht werden.', 'All installed disks. The system disk is protected and can never be erased.')}
         actions={
-          <Button icon="refresh" onClick={() => void inv.reload()}>
+          <Button icon="refresh" onClick={() => { void inv.reload(); void pools.reload() }}>
             {t('Neu einlesen', 'Rescan')}
           </Button>
         }
@@ -177,40 +186,44 @@ export function DisksPage() {
       ))}
       {inv.data && list.length === 0 && <Empty icon="disk" title={t('Keine Festplatten gefunden', 'No disks found')} />}
       <div className="grid gap-4 md:grid-cols-2">
-        {list.map((d) => {
-          const role = diskRole(d.role, t)
+        {drives.map((drive) => {
+          const { disk, pool } = drive
+          const state = driveState(drive, t)
+          const level = driveLevel(drive)
           return (
-            <Card key={d.byId || d.devPath}>
+            <Card key={drive.key}>
               <div className="flex items-start gap-4">
-                <span className="rounded-lg bg-stone-100 p-3 ring-1 ring-stone-900/5 dark:bg-ora-purple/10 dark:ring-ora-purple/25">
-                  <Icon name={d.role === 'system' ? 'shield' : 'disk'} className="size-6" />
-                </span>
+                <DriveArt disk={disk} level={level} tone={state.tone} missing={drive.condition === 'missing'} className="h-20 w-auto" />
                 <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-lg font-semibold">{bytes(d.sizeBytes, lang)}</p>
-                    <Badge tone={role.tone}>{role.text}</Badge>
-                    <Badge>{d.rotational ? 'HDD' : 'SSD'}</Badge>
-                    {d.pool && <Badge tone="info">{t('Speicher', 'Storage')}: {d.pool}</Badge>}
+                    <h2 className="text-lg font-semibold">{disk ? bytes(disk.sizeBytes, lang) : t('Fehlendes Laufwerk', 'Missing drive')}</h2>
+                    <Badge tone={state.tone}>{state.short}</Badge>
+                    {disk && <Badge>{disk.rotational ? 'HDD' : 'SSD'}</Badge>}
                   </div>
-                  <p className="text-sm">{d.model || t('Unbekanntes Modell', 'Unknown model')}</p>
-                  <p className="text-xs text-stone-500">
-                    {t('Seriennr.', 'Serial')} <span className="font-mono">{d.serial || '–'}</span>
-                    {d.transport && ` · ${d.transport.toUpperCase()}`}
-                  </p>
-                  {(d.reasons ?? []).length > 0 && <p className="text-sm text-stone-600 dark:text-stone-400">{d.reasons?.join(' · ')}</p>}
-                  {d.hasData && d.role === 'available' && (
-                    <p className="text-sm font-medium text-amber-700 dark:text-amber-400">
-                      {t('Enthält alte Daten', 'Contains old data')}
-                      {d.dataHints?.length ? `: ${d.dataHints.join(', ')}` : ''}
-                    </p>
+                  <p className="text-sm">{disk ? disk.model || t('Unbekanntes Modell', 'Unknown model') : <span className="font-mono text-xs">{drive.name}</span>}</p>
+                  {disk && <p className="text-xs text-stone-600 dark:text-stone-400">
+                    {t('Seriennr.', 'Serial')} <span className="font-mono">{disk.serial || '–'}</span>
+                    {disk.transport && ` · ${disk.transport.toUpperCase()}`} · <span className="font-mono">{disk.devPath.replace('/dev/', '')}</span>
+                  </p>}
+                  <p className="pt-1 text-sm text-stone-700 dark:text-stone-300">{state.text}</p>
+                  {disk?.reasons && disk.reasons.length > 0 && !drive.pool && !['busy', 'blocked'].includes(drive.condition) && (
+                    <p className="text-sm text-stone-600 dark:text-stone-400">{disk.reasons.join(' · ')}</p>
                   )}
                 </div>
               </div>
-              {d.byId && (
-                <div className="mt-4 flex justify-end">
-                  <Button size="sm" icon="shield" onClick={() => setSmartDisk(d)}>
-                    {t('Gesundheit', 'Health')}
-                  </Button>
+              {(pool || disk?.byId) && (
+                <div className="mt-4 flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                  {pool && (
+                    <Link to="/storage" className="mr-auto inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">
+                      {t(`Speicher „${pool.name}“`, `Storage “${pool.name}”`)}{level !== undefined && ` · ${percent(level * 100, lang)} ${t('belegt', 'used')}`}
+                      <Icon name="arrow" className="size-4" />
+                    </Link>
+                  )}
+                  {disk?.byId && (
+                    <Button size="sm" icon="shield" className="pointer-coarse:min-h-11" onClick={() => setSmartDisk(disk)}>
+                      {t('Gesundheit', 'Health')}
+                    </Button>
+                  )}
                 </div>
               )}
             </Card>

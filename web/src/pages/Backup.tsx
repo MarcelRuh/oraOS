@@ -2,6 +2,7 @@
 // und Einstellungen (verschlüsselte .oraosbak-Datei herunterladen/einspielen).
 // Früher lag das eine im App-Store, das andere unter System.
 import { useState } from 'react'
+import { navigate, useQuery } from '../lib/router'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
@@ -19,7 +20,13 @@ type Tab = 'apps' | 'vms' | 'folders' | 'move' | 'protection' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
-  const [tab, setTab] = useState<Tab>('apps')
+  const requested = useQuery('tab')
+  const [chosen, choose] = useState<Tab>('apps')
+  const tab = requested === 'protection' ? requested : chosen
+  const setTab = (next: Tab) => {
+    choose(next)
+    if (requested === 'protection') navigate('/backup', true)
+  }
   return (
     <>
       <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen, Ordner und Einstellungen sichern.', 'Back up apps, virtual machines, folders and settings.')} />

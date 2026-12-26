@@ -39,6 +39,7 @@ cp "$repo/installer/netinstall/install.sh" "$src/install.sh"
 testkey=$(mktemp "$work/test-key.XXXXXXXX")
 trap 'rm -f -- "$testkey"' EXIT
 openssl genpkey -algorithm ED25519 -out "$testkey"
+openssl pkey -in "$testkey" -pubout -out "$src/test.pub"
 pub=$(openssl pkey -in "$testkey" -pubout | sed -n '2p')
 sed -i "/^-----BEGIN PUBLIC KEY-----$/ {n;s|.*|$pub|;}" "$src/install.sh"
 openssl pkeyutl -sign -inkey "$testkey" -rawin -in "$src/SHA256SUMS" -out "$src/SHA256SUMS.sig"

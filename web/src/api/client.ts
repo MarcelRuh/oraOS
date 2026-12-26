@@ -15,7 +15,9 @@ export class ApiError extends Error {
 
 const BASE = '/api/v1'
 let csrf = ''
-let userId: number | null = null // null = nicht angemeldet
+let activeUser: S['User'] | null = null
+let startedCheck = 0
+let appliedCheck = 0
 let session = new AbortController()
 let onSession: ((s: S['Session'] | null) => void) | null = null
 
@@ -23,7 +25,7 @@ let onSession: ((s: S['Session'] | null) => void) | null = null
 // vorigen Sitzung wirken danach nicht mehr auf die neue.
 export function setSession(s: S['Session'] | null) {
   csrf = s?.csrfToken ?? ''
-  userId = s?.user.id ?? null
+  activeUser = s?.user ?? null
   session.abort()
   session = new AbortController()
 }
@@ -54,9 +56,10 @@ async function ensureCsrf(): Promise<string> {
 }
 
 // checkSession gleicht die Oberfläche mit der Sitzung im Cookie ab. true heißt:
-// dasselbe Konto hat ein neues Token, used gilt nicht mehr.
+// dasselbe Konto mit unveränderter Rolle hat ein neues Token.
 export async function checkSession(used = csrf): Promise<boolean> {
-  if (userId === null) return false
+  if (activeUser === null) return false
+  const check = ++startedCheck
   const mine = session
   let next: S['Session'] | null = null
   try {
@@ -67,11 +70,15 @@ export async function checkSession(used = csrf): Promise<boolean> {
     return false
   }
   if (mine !== session) return false
-  if (next?.user.id !== userId) {
-    onSession?.(next)
+  // Sichtbarkeit, ein anderer Tab und die Live-Verbindung können gleichzeitig
+  // prüfen. Eine ältere Antwort darf die neuere Entscheidung nicht zurückdrehen.
+  const stale = check < appliedCheck
+  if (!stale) appliedCheck = check
+  if (!next || next.user.id !== activeUser.id || next.user.role !== activeUser.role || next.user.name !== activeUser.name) {
+    if (!stale) onSession?.(next)
     return false
   }
-  csrf = next.csrfToken
+  if (!stale) csrf = next.csrfToken
   return csrf !== used
 }
 
@@ -79,7 +86,7 @@ export async function checkSession(used = csrf): Promise<boolean> {
 // /auth/csrf liefert nur das Token vor der Anmeldung.
 async function renewCsrf(mine: AbortController, used: string): Promise<boolean> {
   if (mine !== session) return false
-  if (userId !== null) return checkSession(used)
+  if (activeUser !== null) return checkSession(used)
   csrf = ''
   return true
 }
@@ -154,7 +161,7 @@ async function send(method: string, path: string, body?: Body, retry = true, sig
 }
 
 function expired(mine: AbortController) {
-  if (mine === session && userId !== null) onSession?.(null)
+  if (mine === session && activeUser !== null) onSession?.(null)
 }
 
 async function json<T>(method: string, path: string, body?: Body, signal?: AbortSignal): Promise<T> {

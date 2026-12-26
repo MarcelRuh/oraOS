@@ -101,12 +101,14 @@ type Check struct {
 
 // CheckRun fasst den letzten Lauf über alle Sicherungen zusammen.
 type CheckRun struct {
-	At        int64  `json:"at"`
-	Scheduled bool   `json:"scheduled"`
-	Checked   int    `json:"checked"`
-	Failed    int    `json:"failed"`
-	Restored  int    `json:"restored"`
-	Error     string `json:"error,omitempty"`
+	At               int64  `json:"at"`
+	Scheduled        bool   `json:"scheduled"`
+	Checked          int    `json:"checked"`
+	Failed           int    `json:"failed"`
+	Restored         int    `json:"restored"`
+	RestoreRequested bool   `json:"restoreRequested,omitempty"`
+	Skipped          int    `json:"skipped,omitempty"`
+	Error            string `json:"error,omitempty"`
 }
 
 // CheckProgress beschreibt die laufende Prüfung.
@@ -601,7 +603,7 @@ func (c *Checker) known(ctx context.Context, kind, folder string) bool {
 // all prüft alle Sicherungen nacheinander. slot 0 = von Hand gestartet.
 func (c *Checker) all(ctx context.Context, restore, scheduled bool, slot int64) {
 	c.publish(true)
-	res := CheckRun{At: c.now().Unix(), Scheduled: scheduled}
+	res := CheckRun{At: c.now().Unix(), Scheduled: scheduled, RestoreRequested: restore}
 	jobs, problems := c.jobs(ctx, restore)
 	var bad, notes []string
 	for i, j := range jobs {
@@ -624,6 +626,7 @@ func (c *Checker) all(ctx context.Context, restore, scheduled bool, slot int64) 
 		case r.Mode == ModeRestore:
 			res.Restored++
 		case r.Note != "":
+			res.Skipped++
 			notes = append(notes, fmt.Sprintf("%s: %s", cmp.Or(j.Name, j.File), r.Note))
 		}
 	}

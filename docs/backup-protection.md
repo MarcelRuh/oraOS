@@ -50,6 +50,11 @@ erhalten, und die Schlüsseldatei enthält immer alle.
 - Die regelmäßige Prüfung (Voreinstellung: alle 7 Tage um 04:30 Uhr) umfasst die
   Speicherorte der beiden Zeitpläne. Auf Wunsch wird je App und VM die neueste
   Sicherung testweise wiederhergestellt.
+- **Sicherung → Schutz → Prüfstand** zeigt das Ergebnis des letzten Gesamtlaufs
+  und zählt übersprungene Testwiederherstellungen separat. Im Prüfbericht
+  steht für jede Datei ihr letztes Ergebnis mit Zeitpunkt und Hinweisen.
+  Das kann aus einem früheren Lauf stammen. Der JSON-Download enthält
+  Dateinamen und Pfade. Bewahre ihn vertraulich auf.
 - Auffällige Sicherungen werden gemeldet, aber nie automatisch gelöscht. Sie
   zählen beim Aufräumen nicht mit und verdrängen keine heile Sicherung.
 - Die Sicherungsdatei von oraOS lässt sich mit „Nur prüfen“ testen, ohne etwas

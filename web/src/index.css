@@ -483,6 +483,67 @@
   }
 }
 
+/* Die Bänder bleiben hinter den Inhalten. Die Mitte um die Uhr bleibt frei. */
+.ora-launch-wave, .ora-profile-wave {
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  right: 0;
+  top: 0;
+  height: 100%;
+}
+.ora-launch-wave {
+  width: 100%;
+  opacity: 0.72;
+  mask-image: linear-gradient(90deg, transparent, black 19%, transparent 40% 60%, black 81%, transparent);
+}
+@media (width < 48rem) {
+  .ora-launch-wave { display: none; }
+}
+.ora-profile {
+  background: linear-gradient(105deg, transparent, color-mix(in srgb, var(--color-brand-500) 7%, transparent) 55%, rgb(78 153 240 / 0.16));
+  border-bottom: 1px solid rgb(133 142 184 / 0.2);
+}
+.ora-profile-wave {
+  width: 65%;
+  opacity: 0.8;
+  mask-image: linear-gradient(90deg, transparent 12%, black 70%);
+}
+.ora-search-field input { caret-color: var(--color-brand-700); }
+.dark .ora-search-field input { caret-color: var(--color-brand-300); }
+/* Die Vollbildsuche liegt bereits auf einem weichgezeichneten Hintergrund. */
+.ora-results {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (width < 48rem) {
+  /* Den Platz der unteren Leiste nimmt im Startmenü die Suche ein. */
+  .ora-tabs:has(~ .launcher[open]) { visibility: hidden; }
+  .ora-results {
+    box-shadow: inset 0 0 0 1px rgb(133 142 184 / 0.24);
+  }
+}
+.ora-search-field:focus-within {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-brand-500) 12%, transparent);
+}
+.dark .ora-search-field:focus-within {
+  outline-color: var(--color-brand-400);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .menu-panel:popover-open .ora-profile-wave, dialog[open] .ora-launch-wave {
+    animation: ora-unfold 640ms var(--ease-ora);
+  }
+  /* Nur beim Wechsel vom Raster in die Liste, nicht bei jedem Buchstaben. */
+  .ora-results {
+    animation: ora-arrive 180ms var(--ease-ora);
+  }
+  .ora-search-field {
+    transition: box-shadow 180ms var(--ease-ora);
+  }
+}
+
 /* ---------- Startmenü (Vollbild-Dialog) ---------- */
 dialog.launcher {
   width: 100%;

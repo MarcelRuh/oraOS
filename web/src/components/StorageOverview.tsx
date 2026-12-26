@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { enc, type S } from '../api/client'
-import { bytes } from '../lib/format'
+import { bytes, percent } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
 import { storageTotal } from '../lib/storageOverview'
 import { useApi } from '../lib/useApi'
-import { DriveRack } from './DriveRack'
+import { DriveMap, type DriveActions } from './DriveMap'
 import { Icon } from './icons'
 import { Button, cx } from './ui'
 import './storage.css'
@@ -15,14 +15,44 @@ const linkStyle = 'inline-flex size-11 shrink-0 items-center justify-center roun
 
 type Space = { size: number; used: number; free: number }
 
+const reducedMotion = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// Ab 80 % wird es knapp, ab 90 % dringend. Der Text daneben sagt es zusätzlich.
+const fill = (share: number) => (share >= 0.9 ? 'var(--color-red-500)' : share >= 0.8 ? 'var(--color-amber-500)' : undefined)
+
 // Die Zahlen direkt neben der Grafik sind auch ohne Farbe eindeutig.
 function Meter({ space, large = false }: { space: Space; large?: boolean }) {
+  const ref = useRef<HTMLProgressElement>(null)
+  const share = Math.min(1, Math.max(0, space.used / space.size))
+  const seen = useRef(0)
+  // Der Balken läuft vom zuletzt gezeigten zum neuen Stand. Die Zahlen gelten sofort.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const from = seen.current
+    if (reducedMotion() || document.hidden || Math.abs(share - from) < 0.001) {
+      el.value = seen.current = share
+      return
+    }
+    el.value = from
+    let id = 0
+    let start = 0
+    const draw = (now: number) => {
+      start ||= now
+      const p = Math.min(1, (now - start) / 700)
+      el.value = seen.current = from + (share - from) * (1 - (1 - p) ** 4)
+      if (p < 1) id = requestAnimationFrame(draw)
+    }
+    id = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(id)
+  }, [share])
   return (
     <progress
+      ref={ref}
       className={cx('storage-meter', large && 'storage-total')}
+      style={fill(share) ? { '--fill': fill(share) } as CSSProperties : undefined}
       aria-hidden="true"
-      max={space.size}
-      value={space.used}
+      max={1}
     />
   )
 }
@@ -30,12 +60,16 @@ function Meter({ space, large = false }: { space: Space; large?: boolean }) {
 export function Capacity({ space, raw = false }: { space: Space; raw?: boolean }) {
   const { t, lang } = usePrefs()
   if (!space.size) return <span className={cx('text-sm', muted)}>{t('Größe unbekannt', 'Unknown size')}</span>
+  const share = space.used / space.size
   return (
     <div className="min-w-0 space-y-1.5">
       <div className={cx('flex flex-wrap items-baseline gap-x-1 text-xs tabular-nums', muted)}>
         {raw && <span>{t('Brutto', 'Raw')}</span>}
         <span className="font-semibold text-stone-800 dark:text-stone-100">{bytes(space.free, lang)} {t('frei', 'free')}</span>
         <span>{t('von', 'of')} {bytes(space.size, lang)}</span>
+        <span className={cx('ml-auto', share >= 0.9 ? 'font-semibold text-red-700 dark:text-red-300' : share >= 0.8 && 'font-semibold text-amber-800 dark:text-amber-300')}>
+          {share >= 0.9 ? t('Fast voll · ', 'Almost full · ') : share >= 0.8 ? t('Wird knapp · ', 'Getting full · ') : ''}{percent(share * 100, lang)}
+        </span>
       </div>
       <Meter space={space} />
     </div>
@@ -53,26 +87,30 @@ export function FolderLink({ root }: { root: S['FileRoot'] }) {
   )
 }
 
-export function StorageOverview({ disks, freeCount, pools }: {
+export function StorageOverview({ disks, freeCount, pools, system, ...actions }: {
   disks: S['Disk'][] | undefined
   freeCount: number
   pools: S['Pool'][]
-}) {
+  system?: S['FileRoot']
+} & DriveActions) {
   const { t, lang } = usePrefs()
   const space = storageTotal(pools)
   return (
     <section className="ora-panel @container/overview rounded-lg">
-      <div className="flex flex-col gap-3 p-4 @min-[50rem]:flex-row @min-[50rem]:items-center @min-[50rem]:justify-between @2xl:px-5">
-        <div className="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-1 @min-[50rem]:block">
-          <h2 className="text-lg font-semibold tracking-tight">{t('Laufwerke', 'Drives')}</h2>
-          {disks && <p className={cx('col-start-1 row-start-2 text-sm', muted)}>
-            {t(`${disks.length} erkannt · ${freeCount} frei`, `${disks.length} detected · ${freeCount} available`)}
-          </p>}
-          <Link className="col-start-2 row-span-2 row-start-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-700 hover:underline dark:text-brand-400" to="/disks">
+      <div className="@container">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 px-4 pt-3 pb-2 @2xl:px-5">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h2 className="text-lg font-semibold tracking-tight">{t('Laufwerke', 'Drives')}</h2>
+            {disks && <p className={cx('text-sm', muted)}>
+              {t(`${disks.length} erkannt · ${freeCount} frei`, `${disks.length} detected · ${freeCount} available`)}
+            </p>}
+          </div>
+          <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-700 hover:underline dark:text-brand-400" to="/disks">
             {t('SMART & Tests', 'SMART & tests')} <Icon name="arrow" className="size-4" />
           </Link>
         </div>
-        {!!disks?.length && <div className="min-w-0 max-w-full @min-[50rem]:w-[36.625rem]"><DriveRack disks={disks} /></div>}
+        {!!disks?.length && <DriveMap disks={disks} pools={pools} {...actions}
+          system={system && { size: system.totalBytes, used: system.totalBytes - system.availableBytes }} />}
       </div>
       {pools.length > 0 && (
         <div className="space-y-2.5 border-t border-stone-200 p-4 @2xl:px-5 dark:border-ora-purple/20">
