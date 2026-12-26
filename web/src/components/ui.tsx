@@ -180,9 +180,13 @@ export function Alert({ tone = 'info', title, children, className }: { tone?: To
   )
 }
 
-export function ErrorText({ error }: { error: string }) {
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' })
+
+/** reveal holt eine neue Meldung unter einem langen Formular in den sichtbaren Bereich. */
+export function ErrorText({ error, reveal }: { error: string; reveal?: boolean }) {
   if (!error) return null
-  return <Alert tone="crit">{error}</Alert>
+  const alert = <Alert tone="crit">{error}</Alert>
+  return reveal ? <div key={error} ref={intoView}>{alert}</div> : alert
 }
 
 export function Empty({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {

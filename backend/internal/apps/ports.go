@@ -363,11 +363,17 @@ func (pp *portPlan) assignAll(m *Manifest, wanted, extra map[string]int) (map[st
 }
 
 // InputError ist eine ungültige Eingabe (HTTP 400).
-type InputError struct{ Msg string }
+type InputError struct {
+	Msg       string
+	issueCode string
+}
 
 func (e *InputError) Error() string { return e.Msg }
 
 // ConflictError ist ein Konflikt (HTTP 409).
-type ConflictError struct{ Msg string }
+type ConflictError struct {
+	Msg  string
+	port int // Nur aus der geprüften Portzuordnung, nie aus einem Fehlertext.
+}
 
 func (e *ConflictError) Error() string { return e.Msg }

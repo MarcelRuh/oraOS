@@ -94,17 +94,17 @@ async function renewCsrf(mine: AbortController, used: string): Promise<boolean> 
 
 const NETWORK_MSG = 'oraOS ist gerade nicht erreichbar. Bitte kurz warten und erneut versuchen.'
 
-async function toError(r: Response): Promise<ApiError> {
+async function toError(r: Response, installing: boolean): Promise<ApiError> {
   let text = ''
   try {
     text = await r.text()
   } catch {
     // Antwort nicht lesbar – Standardtext unten
   }
-  return errorFrom(r.status, text)
+  return errorFrom(r.status, text, installing)
 }
 
-function errorFrom(status: number, text: string): ApiError {
+function errorFrom(status: number, text: string, installing = false): ApiError {
   let code = 'http_' + status
   let msg = ''
   try {
@@ -122,7 +122,13 @@ function errorFrom(status: number, text: string): ApiError {
     else if (status === 404) msg = 'Nicht gefunden.'
     else if (status === 413) msg = 'Die Datei ist zu groß.'
     else if (status === 429) msg = 'Zu viele Versuche. Bitte einen Moment warten.'
-    else if (status >= 500) msg = 'Auf dem Server ist ein Fehler passiert. Details stehen im Protokoll.'
+    else if (status >= 500 && installing) {
+      const reason = status === 504 ? 'Die Antwort dauerte zu lange.'
+        : status === 503 ? 'Der Dienst ist vorübergehend nicht verfügbar.'
+        : status === 502 ? 'Das Gateway erhielt keine gültige Antwort.'
+        : 'Der Server meldete einen Fehler ohne weitere Angaben.'
+      msg = `${reason} (HTTP ${status}) Prüfe vor einem neuen Versuch den aktuellen Stand im Aktivitätszentrum.`
+    } else if (status >= 500) msg = 'Auf dem Server ist ein Fehler passiert. Details stehen im Protokoll.'
     else msg = 'Die Anfrage hat nicht geklappt.'
   }
   return new ApiError(status, code, msg)
@@ -157,7 +163,7 @@ async function send(method: string, path: string, body?: Body, retry = true, sig
     throw new ApiError(0, 'network', NETWORK_MSG)
   }
   if (r.ok) return r
-  const err = await toError(r)
+  const err = await toError(r, method === 'POST' && (path === '/apps' || path === '/apps/custom'))
   signal?.throwIfAborted()
   if (err.code === 'csrf_failed' && retry && (await renewCsrf(mine, token)) && mine === session) return send(method, path, body, false, signal)
   if (r.status === 401 && !SIGN_IN_PATHS.includes(path)) expired(mine)

@@ -3914,7 +3914,13 @@ export interface components {
             progress: number;
             message: string;
             planId?: string;
-            result?: Record<string, never>;
+            /** @description Auftragsspezifische Daten. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten. */
+            result?: {
+                appId?: string;
+                issue?: components["schemas"]["AppIssue"];
+            } & {
+                [key: string]: unknown;
+            };
             error?: string;
             /** Format: date-time */
             createdAt: string;

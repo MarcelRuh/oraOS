@@ -4159,7 +4159,13 @@ components:
         progress: { type: number, minimum: 0, maximum: 1 }
         message: { type: string }
         planId: { type: string }
-        result: { type: object }
+        result:
+          type: object
+          description: Auftragsspezifische Daten. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten.
+          additionalProperties: true
+          properties:
+            appId: { type: string }
+            issue: { $ref: "#/components/schemas/AppIssue" }
         error: { type: string }
         createdAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }

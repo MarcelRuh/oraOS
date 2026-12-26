@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"errors"
+	osuser "os/user"
 	"strings"
 	"syscall"
 
@@ -45,6 +46,30 @@ var issueTexts = map[string]issueText{
 		"Dateisystem schreibgeschützt", "Read-only file system",
 		"Die App kann in einem eingebundenen Dateisystem nicht schreiben.", "The app cannot write to a mounted file system.",
 		"Prüfe den Speicherzustand und ob der Datenordner schreibbar eingebunden ist.", "Check storage health and whether the data folder is mounted read-write."},
+	"not_directory": {
+		"Pfad ist kein Ordner", "Path is not a directory",
+		"An der Stelle des benötigten Ordners liegt eine Datei oder ein Verweis.", "A file or link occupies the required folder path.",
+		"Prüfe die Ordnerzuordnung der App und wähle einen vorhandenen Ordner oder einen freien Pfad.", "Check the app’s folder mapping and choose an existing directory or an unused path."},
+	"share_user": {
+		"Freigabekonto fehlt", "Share account missing",
+		"Das Systemkonto für gemeinsame App-Ordner ist nicht verfügbar.", "The system account for shared app folders is unavailable.",
+		"Prüfe die Einrichtung des Systemkontos oraos-share und der Dateifreigaben.", "Check the oraos-share system account and file sharing setup."},
+	"io": {
+		"Fehler beim Speicherzugriff", "Storage I/O error",
+		"Der Datenträger meldet einen Lese- oder Schreibfehler.", "The storage device reported a read or write error.",
+		"Prüfe den Laufwerkszustand und bei externem Speicher auch Kabel und Stromversorgung.", "Check drive health and, for external storage, the cable and power supply."},
+	"memory": {
+		"Zu wenig Arbeitsspeicher", "Not enough memory",
+		"Das System konnte keinen weiteren Arbeitsspeicher bereitstellen.", "The system could not allocate more memory.",
+		"Prüfe die Speicherauslastung und halte nicht benötigte Apps an.", "Check memory usage and stop apps you do not need."},
+	"network": {
+		"Netzwerk nicht erreichbar", "Network unreachable",
+		"Es besteht keine Netzwerkverbindung zum Ziel.", "There is no network route to the destination.",
+		"Prüfe die Netzwerkverbindung und das Standardgateway auf dem Gerät.", "Check the device’s network connection and default gateway."},
+	"tls": {
+		"Zertifikatsprüfung fehlgeschlagen", "Certificate verification failed",
+		"Die sichere Verbindung zur Gegenstelle konnte nicht bestätigt werden.", "The secure connection to the remote server could not be verified.",
+		"Prüfe Datum und Uhrzeit des Geräts sowie das Zertifikat der Gegenstelle.", "Check the device’s date and time and the remote server’s certificate."},
 	"mount": {
 		"Ordner nicht verfügbar", "Folder unavailable",
 		"Docker konnte einen benötigten Pfad nicht einbinden.", "Docker could not mount a required path.",
@@ -77,6 +102,18 @@ var issueTexts = map[string]issueText{
 		"Download-Limit erreicht", "Download limit reached",
 		"Die Image-Quelle nimmt vorerst keine weiteren Anfragen an.", "The image registry is temporarily limiting requests.",
 		"Warte vor dem nächsten Versuch, bis die Quelle wieder Downloads erlaubt.", "Wait for the registry to allow downloads again before retrying."},
+	"compose_missing": {
+		"Docker Compose fehlt", "Docker Compose missing",
+		"Docker kennt den Befehl für Compose nicht.", "Docker does not recognize the Compose command.",
+		"Prüfe, ob das Docker-Compose-Plugin auf dem Gerät installiert ist.", "Check that the Docker Compose plugin is installed on the device."},
+	"zfs": {
+		"ZFS nicht verfügbar", "ZFS unavailable",
+		"Das System kann den ZFS-Speicher nicht ansprechen.", "The system cannot access ZFS storage.",
+		"Prüfe, ob das ZFS-Modul für den laufenden Kernel geladen ist und der Pool bereitsteht.", "Check that the ZFS module for the running kernel is loaded and the pool is available."},
+	"restore_pending": {
+		"Wiederherstellung offen", "Restore pending",
+		"Eine frühere Wiederherstellung im Datenordner ist noch nicht abgeschlossen oder ihr Status ist unlesbar.", "An earlier restore in the data folder is unfinished or its status is unreadable.",
+		"Prüfe den Speicher und den Stand der Wiederherstellung, bevor du es erneut versuchst.", "Check storage and restore status before retrying."},
 	"docker": {
 		"Docker nicht erreichbar", "Docker unavailable",
 		"oraOS konnte den Containerdienst nicht erreichen.", "oraOS could not reach the container service.",
@@ -154,10 +191,16 @@ func matchFailure(text string) string {
 		code    string
 		markers []string
 	}{
+		{"compose_missing", []string{"'compose' is not a docker command", "unknown command: docker compose"}},
 		{"docker", []string{"cannot connect to the docker daemon", "is the docker daemon running"}},
 		{"port_busy", []string{"port is already allocated", "address already in use", "eaddrinuse"}},
 		{"disk_full", []string{"no space left on device", "disk quota exceeded", "enospc"}},
 		{"read_only", []string{"read-only file system", "erofs:"}},
+		{"not_directory", []string{"not a directory"}},
+		{"io", []string{"input/output error"}},
+		{"memory", []string{"cannot allocate memory", "out of memory"}},
+		{"network", []string{"network is unreachable", "no route to host"}},
+		{"tls", []string{"tls: failed to verify certificate", "x509: certificate"}},
 		{"mount", []string{"bind source path does not exist", "invalid mount config", "error while mounting volume"}},
 		{"architecture", []string{"no matching manifest for", "exec format error", "does not match the specified platform"}},
 		{"rate_limit", []string{"toomanyrequests", "pull rate limit"}},
@@ -182,14 +225,38 @@ func failureCode(err error) string {
 	var pe *pullError
 	var ue *upError
 	var se *svc.Error
+	var ce *ComposeError
+	var ie *InputError
+	var conflict *ConflictError
+	var missingUser osuser.UnknownUserError
 	switch {
 	case err == nil:
 		return ""
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.As(err, &ie) && ie.issueCode != "":
+		return ie.issueCode
+	case errors.As(err, &conflict) && conflict.port > 0:
+		return "port_busy"
+	case errors.As(err, &ce) && ce.issueCode != "":
+		return ce.issueCode
+	case errors.Is(err, sysexec.ErrZFSUnavailable):
+		return "zfs"
+	case errors.As(err, &se) && se.Code == "unsupported":
+		return "architecture"
+	case errors.As(err, &missingUser) && missingUser == "oraos-share":
+		return "share_user"
+	case errors.Is(err, syscall.ENOTDIR):
+		return "not_directory"
+	case errors.Is(err, syscall.EIO):
+		return "io"
+	case errors.Is(err, syscall.ENOMEM):
+		return "memory"
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		return "network"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, sysexec.ErrTimeout):
 		return "timeout"
 	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
 		return "disk_full"
-	case errors.Is(err, syscall.EACCES):
+	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
 		return "permission"
 	case errors.Is(err, syscall.EROFS):
 		return "read_only"
@@ -208,8 +275,8 @@ func failureCode(err error) string {
 		return "start"
 	case errors.As(userErr(err), &se):
 		switch se.Code {
-		case "unsupported":
-			return "architecture"
+		case "restore_pending":
+			return "restore_pending"
 		case "app_files_missing":
 			return "missing_files"
 		case "invalid_input", "compose_invalid":

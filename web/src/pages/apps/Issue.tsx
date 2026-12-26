@@ -2,6 +2,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { enc, type S } from '../../api/client'
 import { Icon } from '../../components/icons'
+import { IssueDetails } from '../../components/IssueDetails'
 import { Alert, Button, cx, Loading, Modal, Spinner } from '../../components/ui'
 import { usePrefs } from '../../lib/prefs'
 import { useApi } from '../../lib/useApi'
@@ -82,37 +83,13 @@ export function IssueModal({ app, onClose, onChanged }: { app: S['App']; onClose
 
 function IssueText({ issue, severe }: { issue: Issue; severe: boolean }) {
   const { t } = usePrefs()
-  const hint = t(issue.hint, issue.hintEn)
-  const facts: [string, string | undefined][] = [
-    [t('Container', 'Container'), issue.container],
-    [t('Exit-Code', 'Exit code'), issue.exitCode?.toString()],
-  ]
-  const shown = facts.filter(([, value]) => value)
   return (
-    <div className="space-y-4 wrap-anywhere">
-      <div className="flex gap-3">
-        <Icon name="alert" className={cx('mt-0.5 size-5 shrink-0', severe ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400')} />
-        <div className="min-w-0 space-y-1">
-          <h3 className="font-semibold">{t(issue.title, issue.titleEn)}</h3>
-          <p className="text-sm leading-relaxed text-stone-700 dark:text-stone-300">{t(issue.detail, issue.detailEn)}</p>
-        </div>
+    <div className="flex gap-3 wrap-anywhere">
+      <Icon name="alert" className={cx('mt-0.5 size-5 shrink-0', severe ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400')} />
+      <div className="min-w-0 space-y-1 text-stone-700 dark:text-stone-300">
+        <h3 className="font-semibold text-stone-900 dark:text-stone-100">{t(issue.title, issue.titleEn)}</h3>
+        <IssueDetails issue={issue} />
       </div>
-      {hint && (
-        <div className="space-y-1 pl-8">
-          <h3 className="text-sm font-semibold">{t('Das hilft', 'What to do')}</h3>
-          <p className="text-sm leading-relaxed text-stone-700 dark:text-stone-300">{hint}</p>
-        </div>
-      )}
-      {shown.length > 0 && (
-        <dl className="flex flex-wrap gap-x-6 gap-y-1 pl-8 text-xs text-stone-600 dark:text-stone-400">
-          {shown.map(([name, value]) => (
-            <div key={name} className="flex gap-1.5">
-              <dt className="shrink-0">{name}:</dt>
-              <dd className="font-mono">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
     </div>
   )
 }

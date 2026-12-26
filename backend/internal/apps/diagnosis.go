@@ -70,6 +70,17 @@ func (s *Service) lastIssue(ctx context.Context, id string) *AppIssue {
 		return nil
 	}
 	f := m[id]
+	d := f.diagnosis()
+	if d != nil {
+		if label, ok := failedActions[f.Action]; ok {
+			d.Detail = label[0] + " " + d.Detail
+			d.DetailEn = label[1] + " " + d.DetailEn
+		}
+	}
+	return d
+}
+
+func (f jobFailure) diagnosis() *AppIssue {
 	d := issue(f.Code)
 	if d == nil {
 		return nil
@@ -78,9 +89,49 @@ func (s *Service) lastIssue(ctx context.Context, id string) *AppIssue {
 		d.Title = "Port " + strconv.Itoa(f.Port) + " bereits belegt"
 		d.TitleEn = "Port " + strconv.Itoa(f.Port) + " already in use"
 	}
-	if label, ok := failedActions[f.Action]; ok {
-		d.Detail = label[0] + " " + d.Detail
-		d.DetailEn = label[1] + " " + d.DetailEn
+	return d
+}
+
+// Nur feste Schritttexte und Namen aus dem mitgelieferten Katalog verwenden.
+// Insbesondere keine Pfade, Formulareingaben oder Docker-Ausgaben übernehmen.
+type appStepError struct {
+	error
+	de, en string
+}
+
+func (e *appStepError) Unwrap() error { return e.error }
+
+func volumeError(name string, err error) error {
+	return &appStepError{err, "App-Ordner „" + name + "“ konnte nicht vorbereitet werden.", "Could not prepare app folder “" + name + "”."}
+}
+
+func (f jobFailure) jobDiagnosis(err error) *AppIssue {
+	d := f.diagnosis()
+	if d == nil {
+		d = issue("unknown")
+	}
+	var step *appStepError
+	if errors.As(err, &step) {
+		d.Detail = step.de + " " + d.Detail
+		d.DetailEn = step.en + " " + d.DetailEn
+	}
+	// Der CLI-Status ist kein Container-Exit-Code.
+	var ex *sysexec.ExitError
+	var ce *ComposeError
+	var exit int
+	switch {
+	case errors.As(err, &ex) && ex.Cmd == string(sysexec.Docker):
+		exit = ex.Code
+	case errors.As(err, &ce):
+		exit = ce.exitCode
+	}
+	if exit > 0 && exit <= 255 {
+		d.Detail += " Docker meldet Exit-Code " + strconv.Itoa(exit) + "."
+		d.DetailEn += " Docker reported exit code " + strconv.Itoa(exit) + "."
+	}
+	if f.Action == "install" && d.Code == "unknown" {
+		d.Hint = "Prüfe die App-Einstellungen, den Speicher und die Ordnerrechte. Versuche die Installation erneut."
+		d.HintEn = "Check app settings, storage and folder permissions, then retry installation."
 	}
 	return d
 }
@@ -113,16 +164,23 @@ func (s *Service) rememberIssue(ctx context.Context, id string, failure jobFailu
 // der gespeicherten Zuordnung der App übernehmen.
 var bindPort = regexp.MustCompile(`(?i)(?:bind for |listen (?:tcp|udp)(?:4|6)? |host port for )[^[:space:]]*:([0-9]{1,5})(?:[[:space:]:/]|$)`)
 
-func (s *Service) jobIssue(ctx context.Context, id, op string, err error) jobFailure {
+// Auch nach einer zurückgenommenen Installation gehört die Diagnose zum
+// Auftrag. An der App selbst darf sie nur hängen, solange diese existiert.
+func (s *Service) recordJobIssue(ctx context.Context, id, op string, err error) jobFailure {
 	if err == nil {
-		return jobFailure{}
-	}
-	app, e := s.Store.AppByID(ctx, id)
-	if e != nil {
-		// Etwa wenn die fehlgeschlagene Installation bereits zurückgenommen wurde.
+		s.rememberIssue(ctx, id, jobFailure{})
 		return jobFailure{}
 	}
 	f := jobFailure{Code: failureCode(err), Action: op}
+	var conflict *ConflictError
+	if errors.As(err, &conflict) {
+		f.Port = conflict.port
+	}
+	app, e := s.Store.AppByID(ctx, id)
+	if e != nil {
+		s.rememberIssue(ctx, id, jobFailure{})
+		return f
+	}
 	var ex *sysexec.ExitError
 	if f.Code == "port_busy" && errors.As(err, &ex) {
 		if pair := bindPort.FindStringSubmatch(ex.Stderr); len(pair) == 2 {
@@ -135,6 +193,7 @@ func (s *Service) jobIssue(ctx context.Context, id, op string, err error) jobFai
 			}
 		}
 	}
+	s.rememberIssue(ctx, id, f)
 	return f
 }
 

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -248,7 +249,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 func ensureDir(p string, mode os.FileMode) error {
 	if fi, err := os.Lstat(p); err == nil {
 		if !fi.IsDir() {
-			return fmt.Errorf("%s ist kein Ordner", p)
+			return &os.PathError{Op: "mkdir", Path: p, Err: syscall.ENOTDIR}
 		}
 		return nil
 	}

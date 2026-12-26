@@ -49,6 +49,46 @@ export function targetFor(kind: string) {
   }
 }
 
+const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+
+/** Der Befund eines gescheiterten App-Auftrags. Ältere und andere Aufträge haben keinen. */
+export function jobIssue(job: { state: string; error?: string; result?: unknown }): S['AppIssue'] | undefined {
+  if (job.state !== 'failed') return
+  const raw = (job.result as { issue?: unknown } | null | undefined)?.issue as Partial<Record<keyof S['AppIssue'], unknown>> | null | undefined
+  const [code, title, detail, hint] = [raw?.code, raw?.title, raw?.detail, raw?.hint].map(words)
+  if (!code || code === 'ok' || !title || !detail) return
+  const container = words(raw?.container)
+  // Die freigegebene Auftragsmeldung kann eine konkrete fehlerhafte Einstellung nennen.
+  const reason = words(job.error)
+  const extra = ['config', 'architecture', 'docker', 'unknown'].includes(code) && reason &&
+    reason !== title + '. ' + hint && reason !== detail + ' ' + hint && !detail.includes(reason)
+    ? ' ' + reason : ''
+  return {
+    code: code as S['AppIssue']['code'],
+    title, titleEn: words(raw?.titleEn) || title,
+    detail: detail + extra, detailEn: (words(raw?.detailEn) || detail) + extra,
+    hint, hintEn: words(raw?.hintEn) || hint,
+    ...(container && { container }),
+    ...(typeof raw?.exitCode === 'number' && { exitCode: raw.exitCode }),
+  }
+}
+
+export function jobAppId(job: { result?: unknown }) {
+  return words((job.result as { appId?: unknown } | null | undefined)?.appId)
+}
+
+/** Beendete Aufträge: die neuesten drei, dazu ältere Fehler mit Befund – je App nur der neueste. */
+export function recentJobs<J extends { state: string; result?: unknown }>(jobs: readonly J[]): J[] {
+  const known = new Set<string>()
+  return jobs.filter(j => j.state === 'done' || j.state === 'failed').filter((j, i) => {
+    if (!jobIssue(j)) return i < 3
+    const app = jobAppId(j)
+    const repeated = !!app && known.has(app)
+    known.add(app)
+    return i < 3 || !repeated
+  })
+}
+
 export function grouped(list: S['Notification'][]) {
   const groups = new Map<string, S['Notification'][]>()
   for (const entry of list) {

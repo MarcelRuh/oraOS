@@ -1272,7 +1272,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
               )}
             </>
           )}
-          <ErrorText error={err} />
+          <ErrorText error={err} reveal />
         </>
       )}
     </Modal>
@@ -1536,7 +1536,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
               <AddRow label={t('Variable hinzufügen', 'Add variable')} onClick={() => editX((x) => ({ ...x, vars: [...x.vars, { id: newRowId(), key: '', value: '', catalog: false, locked: false }] }))} />
             )}
           </EditSection>
-          <ErrorText error={err} />
+          <ErrorText error={err} reveal />
         </>
       )}
     </Modal>

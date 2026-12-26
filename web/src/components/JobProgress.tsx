@@ -4,10 +4,12 @@ import { api, ApiError, enc, type S } from '../api/client'
 import { onEvent, useEvents } from '../lib/events'
 import { useInterval } from '../lib/useApi'
 import { useT } from '../lib/prefs'
+import { jobIssue } from '../lib/activity'
 import { Alert, cx, Spinner } from './ui'
 import { Icon } from './icons'
+import { IssueDetails } from './IssueDetails'
 
-type JobLite = Pick<S['Job'], 'id' | 'state' | 'progress' | 'message' | 'error'>
+type JobLite = Pick<S['Job'], 'id' | 'state' | 'progress' | 'message' | 'error' | 'result'>
 
 export function useJob(jobId: string | undefined, initial?: JobLite) {
   const [job, setJob] = useState<JobLite | undefined>(initial)
@@ -71,6 +73,23 @@ export function stepLabel(cmd: string[], t: (de: string, en: string) => string):
   }
   if (prog === 'docker') return t('App stoppen', 'Stop app')
   return prog
+}
+
+/** Warum ein Auftrag gescheitert ist: mit Befund samt Abhilfe, sonst die Meldung des Auftrags. */
+export function JobFailure({ job }: { job: JobLite }) {
+  const t = useT()
+  const issue = jobIssue(job)
+  if (issue)
+    return (
+      <Alert tone="crit" title={t(issue.title, issue.titleEn)}>
+        <IssueDetails issue={issue} />
+      </Alert>
+    )
+  return (
+    <Alert tone="crit" title={t('Das hat nicht geklappt', 'That did not work')}>
+      {job.error || job.message || t('Details stehen im Protokoll.', 'Details are in the log.')}
+    </Alert>
+  )
 }
 
 export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: string[][]; onDone?: (ok: boolean) => void }) {
@@ -138,9 +157,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
     )
   return (
     <div className="space-y-3">
-      <Alert tone="crit" title={t('Das hat nicht geklappt', 'That did not work')}>
-        {job.error || job.message || t('Details stehen im Protokoll.', 'Details are in the log.')}
-      </Alert>
+      <JobFailure job={job} />
       {list}
     </div>
   )

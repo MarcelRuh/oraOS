@@ -115,6 +115,21 @@ afterEach(() => {
   assert.deepEqual(requests.splice(0).map((r) => r.call), [])
 })
 
+test('App-Installation ohne Fehlertext enthält HTTP-Status und Handlungshinweis', async () => {
+  setSession(who(1, 'a'))
+  for (const status of [500, 502, 503, 504]) {
+    const path = status % 2 ? '/apps' : '/apps/custom'
+    const checked = assert.rejects(api.post(path, {}), err => {
+      assert.match(err.message, new RegExp('HTTP ' + status))
+      assert.match(err.message, /prüfe/i)
+      assert.doesNotMatch(err.message, /Protokoll/i)
+      return true
+    })
+    await answer('POST ' + path, {}, status)
+    await checked
+  }
+})
+
 test('Hintergrundabfragen und Eingaben unterscheiden sich beim Sitzungsabgleich', async () => {
   const account = who(1, 'a')
   setSession(account)

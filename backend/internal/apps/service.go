@@ -450,12 +450,16 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 		res, err := fn(jctx, progress)
 		fctx, fcancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer fcancel()
-		failure := s.jobIssue(fctx, id, op, err)
-		s.rememberIssue(fctx, id, failure)
+		failure := s.recordJobIssue(fctx, id, op, err)
 		if err != nil {
+			d := failure.jobDiagnosis(err)
+			raw, _ := json.Marshal(map[string]any{"appId": id, "issue": d})
 			msg := message(err, failMsg)
+			if msg == failMsg && op == "install" {
+				msg = d.Detail + " " + d.Hint
+			}
 			s.log().Error("App-Auftrag fehlgeschlagen", "job", jobID, "kind", kind, "app", id, "code", failure.Code)
-			_ = s.Store.FinishJob(fctx, jobID, false, nil, msg)
+			_ = s.Store.FinishJob(fctx, jobID, false, raw, msg)
 			s.audit(fctx, a, kind, "failed", map[string]any{"id": id, "error": msg})
 		} else {
 			var raw json.RawMessage
@@ -1097,7 +1101,7 @@ func (s *Service) ownFolderPath(id, rel string, create bool) (string, error) {
 		return "", err
 	}
 	if !fi.IsDir() {
-		return "", &InputError{Msg: fmt.Sprintf("„%s“ ist kein Ordner. Bitte einen anderen Namen wählen.", safeName(AppDataDir+"/"+id+"/"+rel))}
+		return "", &InputError{issueCode: "not_directory", Msg: fmt.Sprintf("„%s“ ist kein Ordner. Bitte einen anderen Namen wählen.", safeName(AppDataDir+"/"+id+"/"+rel))}
 	}
 	return dir, nil
 }
@@ -1349,13 +1353,13 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
 		s.abortInstall(app.ID)
-		return err
+		return &appStepError{err, "App-Speicher konnte nicht vorbereitet werden.", "Could not prepare app storage."}
 	}
 	progress(0.15, "Einstellungen werden geschrieben …")
 	// Immer schreiben: Reste einer früheren Installation dürfen nicht mitwirken.
 	if err := s.saveOverride(app.ID, ov); err != nil {
 		s.abortInstall(app.ID)
-		return err
+		return &appStepError{err, "Einstellungen konnten nicht gespeichert werden.", "Could not save settings."}
 	}
 	pol, err := s.renderCatalog(ctx, m, app, dir)
 	if err == nil {
@@ -1363,7 +1367,11 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 	}
 	if err != nil {
 		s.abortInstall(app.ID)
-		return err
+		var step *appStepError
+		if errors.As(err, &step) {
+			return err
+		}
+		return &appStepError{err, "Die App-Konfiguration konnte nicht erstellt oder geprüft werden.", "Could not create or validate the app configuration."}
 	}
 	if err := s.deploy(ctx, app.ID, JobInstall, progress); err != nil {
 		s.failApp(app.ID, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
@@ -1506,11 +1514,11 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 		if sel := app.Settings[FolderKey(v.Name)]; sel != "" && !v.Certificate {
 			p, err := s.pickFolder(ctx, app.ID, app.Pool, sel, true)
 			if err != nil {
-				return Policy{}, err
+				return Policy{}, volumeError(v.Name, err)
 			}
 			if _, own := ownFolder(app.ID, sel); own && app.Pool == SystemDisk && v.Shared && s.Prepare != nil {
 				if err := s.Prepare(p); err != nil {
-					return Policy{}, err
+					return Policy{}, volumeError(v.Name, err)
 				}
 			}
 			vars[key] = p
@@ -1519,11 +1527,11 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 		}
 		dir := filepath.Join(hostMount, v.Name)
 		if err := ensureDir(dir, 0o755); err != nil {
-			return Policy{}, err
+			return Policy{}, volumeError(v.Name, err)
 		}
 		if v.Shared && s.Prepare != nil {
 			if err := s.Prepare(dir); err != nil {
-				return Policy{}, err
+				return Policy{}, volumeError(v.Name, err)
 			}
 		}
 		if v.Certificate {
@@ -1688,7 +1696,14 @@ func (s *Service) composeConfig(ctx context.Context, id string) ([]byte, error) 
 			return nil, err
 		}
 		s.log().Warn("docker compose config fehlgeschlagen", "app", id, "exitCode", res.ExitCode)
-		return nil, &ComposeError{Msg: "Die Compose-Datei ist fehlerhaft. Bitte Syntax, Dienste und Variablen prüfen."}
+		ce := &ComposeError{Msg: "Die Compose-Datei ist fehlerhaft. Bitte Syntax, Dienste und Variablen prüfen.", exitCode: res.ExitCode}
+		if code := failureCode(err); code != "unknown" {
+			if d := issue(code); d != nil {
+				ce.issueCode = code
+				ce.Msg = d.Title + ". " + d.Hint
+			}
+		}
+		return nil, ce
 	}
 	return res.Stdout, nil
 }
@@ -1801,13 +1816,13 @@ func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, c
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
 		s.abortInstall(app.ID)
-		return err
+		return &appStepError{err, "App-Speicher konnte nicht vorbereitet werden.", "Could not prepare app storage."}
 	}
 	progress(0.15, "Compose-Datei wird geprüft …")
 	ports, err := s.renderCustom(ctx, a, app, compose, userEnv, dir)
 	if err != nil {
 		s.abortInstall(app.ID)
-		return err
+		return &appStepError{err, "Die Compose-Datei konnte nicht eingerichtet werden.", "Could not apply the Compose file."}
 	}
 	if err := s.Store.UpdateAppPorts(ctx, app.ID, ports); err != nil {
 		s.abortInstall(app.ID)
@@ -1925,7 +1940,7 @@ func (s *Service) renderCustom(ctx context.Context, a plans.Actor, app store.App
 	ports := map[string]int{}
 	for _, pu := range chk.Ports {
 		if who, taken := pp.used[pu]; taken {
-			return nil, &ConflictError{Msg: fmt.Sprintf("Port %d ist schon belegt (%s). Bitte in der Compose-Datei einen anderen wählen.", pu.Port, who)}
+			return nil, &ConflictError{port: pu.Port, Msg: fmt.Sprintf("Port %d ist schon belegt (%s). Bitte in der Compose-Datei einen anderen wählen.", pu.Port, who)}
 		}
 		key := "p" + strconv.Itoa(pu.Port)
 		if pu.Proto == "udp" {

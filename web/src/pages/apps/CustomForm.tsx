@@ -478,7 +478,7 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
               </p>
             </div>
           </Details>
-          <ErrorText error={err} />
+          <ErrorText error={err} reveal />
         </>
       )}
     </Modal>

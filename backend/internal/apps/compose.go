@@ -17,7 +17,12 @@ const MaxComposeSize = 64 << 10
 
 // ComposeError ist ein Verstoß gegen die App-Regeln. Die Meldung ist für
 // Menschen gedacht und enthält nie Werte (Passwörter!) aus der Datei.
-type ComposeError struct{ Msg string }
+type ComposeError struct {
+	Msg string
+	// Bei „docker compose config“ nur die erkannte Klasse und den Status behalten.
+	issueCode string
+	exitCode  int
+}
 
 func (e *ComposeError) Error() string { return e.Msg }
 

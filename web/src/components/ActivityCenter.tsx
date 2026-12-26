@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { S } from '../api/client'
-import { grouped, seenKey, targetFor } from '../lib/activity'
+import { grouped, jobAppId, jobIssue, recentJobs, seenKey, targetFor } from '../lib/activity'
 import { useEvents } from '../lib/events'
 import { dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
@@ -9,6 +9,7 @@ import { useSession } from '../lib/session'
 import { useApi, useInterval } from '../lib/useApi'
 import { Transfers } from '../lib/windowActive'
 import { Icon } from './icons'
+import { IssueDetails } from './IssueDetails'
 import { cx } from './ui'
 import './activity.css'
 
@@ -16,7 +17,7 @@ function readSeen(key: string) {
   try { return Number(localStorage.getItem(key)) || 0 } catch { return 0 }
 }
 
-type Activity = { id: string; to: string; label: string; detail: string; percent?: number; phase?: number; live: boolean; paused?: boolean; failed?: boolean }
+type Activity = { id: string; to: string; label: string; detail: string; percent?: number; phase?: number; live: boolean; paused?: boolean; failed?: boolean; issue?: S['AppIssue'] }
 
 export function ActivityCenter({ className }: { className: string }) {
   const { t, lang } = usePrefs()
@@ -27,9 +28,9 @@ export function ActivityCenter({ className }: { className: string }) {
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState(() => readSeen(key))
   const channel = useContext(Transfers)
-  const transfer = useSyncExternalStore(channel.subscribe, channel.read)
+  const transfer = useSyncExternalStore(channel.subscribe, channel.read, channel.read)
   const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=32')
-  const jobs = useApi<{ jobs: S['Job'][] }>('/jobs?limit=3&includeActive=true')
+  const jobs = useApi<{ jobs: S['Job'][] }>('/jobs?limit=20&includeActive=true')
   const update = useApi<S['UpdateStatus']>('/system/update')
   const checks = useApi<S['BackupChecks']>('/backup-checks')
   const list = log.data?.notifications ?? []
@@ -88,10 +89,13 @@ export function ActivityCenter({ className }: { className: string }) {
   }
   const all = jobs.data?.jobs ?? []
   const running = all.filter(j => j.state === 'running' || j.state === 'queued')
-  const recent = all.filter(j => j.state === 'done' || j.state === 'failed').slice(0, 3)
-  for (const j of [...running, ...recent]) {
+  for (const j of [...running, ...recentJobs(all)]) {
     const live = j.state === 'running' || j.state === 'queued'
-    rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: j.message || j.kind, live, failed: j.state === 'failed',
+    const issue = jobIssue(j)
+    const app = issue && jobAppId(j)
+    const step = j.message || j.kind
+    const name = app && !step.toLowerCase().includes(app.toLowerCase()) ? `${app} · ${step}` : step
+    rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: name, live, failed: j.state === 'failed', issue,
       detail: j.state === 'queued' ? t('Wartet', 'Queued') : live ? j.kind : (j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
       percent: j.state === 'running' ? Math.floor(j.progress * 100) : undefined })
   }
@@ -102,7 +106,23 @@ export function ActivityCenter({ className }: { className: string }) {
   const hide = () => panel.current?.hidePopover()
   const title = t('Aktivitätszentrum', 'Activity centre')
   const label = [title, active.length && t(`${active.length} aktiv`, `${active.length} active`), unseen && t(`${unseen} neu`, `${unseen} new`)].filter(Boolean).join(' · ')
-  const render = (r: Activity) => (
+  const render = (r: Activity) => r.issue ? (
+    <li key={r.id}>
+      <details className="activity-group">
+        <summary className="activity-row cursor-pointer">
+          <Icon name="alert" className="mt-0.5 size-5 text-red-700 dark:text-red-300" />
+          <span className="min-w-0 flex-1"><strong>{r.label}</strong>
+            <span className="block">{t(r.issue.title, r.issue.titleEn)}</span>
+            <span className="activity-note block">{r.detail}</span></span>
+          <Icon name="chevron" className="activity-arrow size-4" />
+        </summary>
+        <div className="px-3 py-2">
+          <IssueDetails issue={r.issue} />
+          <Link to={r.to} className="activity-action" onClick={hide}>{t('Bereich öffnen', 'Open section')}</Link>
+        </div>
+      </details>
+    </li>
+  ) : (
     <li key={r.id}>
       <Link to={r.to} onClick={hide} className="activity-row">
         <Icon name={r.failed ? 'alert' : r.live || r.paused ? 'clock' : 'check'} className={cx('mt-0.5 size-5', r.failed ? 'text-red-700 dark:text-red-300' : 'text-brand-700 dark:text-brand-300')} />
