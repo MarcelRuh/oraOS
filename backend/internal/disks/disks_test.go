@@ -827,3 +827,10 @@ func TestScanLiveMediumDVD(t *testing.T) {
 		}
 	}
 }
+
+func TestPiBootPartitionProtected(t *testing.T) {
+	e := simpleSystem()
+	e.mounts = append(e.mounts, mountEntry{Target: "/boot/firmware", Source: "/dev/sdc1", FSType: "vfat", MajMin: "8:33"})
+	inv, _ := mustScan(t, e)
+	wantRole(t, inv, "/dev/sdc", RoleSystem, "Enthält den Systemstart (/boot/firmware).")
+}

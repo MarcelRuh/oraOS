@@ -40,7 +40,10 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -q shellcheck
+          sudo apt-get install -y -q shellcheck qemu-user
+
+      - name: ARM64 unter QEMU prüfen
+        run: make test-arm64
 
       - name: Tests und Lint
         run: make test
@@ -51,9 +54,10 @@ jobs:
       - name: Debian-Paket bauen
         run: |
           set -euo pipefail
-          make deb VERSION=0.0.0~ci
-          dpkg-deb --info dist/*.deb
-          dpkg-deb --contents dist/*.deb
+          make deb-all VERSION=0.0.0~ci
+          for arch in amd64 arm64; do
+            test "$(dpkg-deb -f "dist/oraos_0.0.0~ci_${arch}.deb" Architecture)" = "$arch"
+          done
           (cd dist && sha256sum -c SHA256SUMS)
 
       - name: Installationsskript rendern

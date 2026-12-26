@@ -98,6 +98,9 @@ type Manifest struct {
 
 	Compose  []byte `yaml:"-"`
 	IconData []byte `yaml:"-"`
+
+	// compat: auf welchen Architekturen die App läuft (siehe platforms.go).
+	compat compat
 }
 
 // Catalog ist der eingebaute App-Katalog.
@@ -210,7 +213,11 @@ func readApp(fsys fs.FS, dir string) (*Manifest, error) {
 	if m.Web != nil && m.Web.Path == "" {
 		m.Web.Path = "/"
 	}
-	return &m, m.validate()
+	if err := m.validate(); err != nil {
+		return &m, err
+	}
+	m.compat, err = catalogCompat(&m, knownPlatforms())
+	return &m, err
 }
 
 // FolderKey ist der Schlüssel der Einstellung, mit der für einen geteilten

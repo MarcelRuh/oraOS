@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,6 +110,7 @@ func newEnv(t *testing.T) *env {
 		Addresses:    func() []string { return []string{"192.168.1.10"} },
 		DeviceExists: func(string) bool { return false },
 		Reserved:     []PortUse{{443, "tcp"}},
+		Registry:     offlineRegistry("amd64"),
 	}
 	t.Cleanup(func() {
 		_ = s.Wait(context.Background())
@@ -118,6 +120,17 @@ func newEnv(t *testing.T) *env {
 	})
 	return &env{s: s, st: st, fs: fs, run: run, stor: stor, tmp: tmp}
 }
+
+// offlineRegistry: Tests fragen nie das echte Internet.
+func offlineRegistry(arch string) *Registry {
+	return &Registry{Arch: arch, Client: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("offline")
+	})}}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // finish wartet, bis der Auftrag fertig ist, und liefert ihn.
 func (e *env) finish(t *testing.T) func(store.Job, error) store.Job {

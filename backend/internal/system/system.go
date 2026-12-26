@@ -79,6 +79,7 @@ type Info struct {
 	Version        string         `json:"version"`
 	Kernel         string         `json:"kernel"`
 	OS             string         `json:"os,omitempty"`
+	Architecture   string         `json:"architecture"`
 	CPUModel       string         `json:"cpuModel"`
 	CPUCores       int            `json:"cpuCores"`
 	MemTotalBytes  uint64         `json:"memTotalBytes"`
@@ -170,6 +171,10 @@ func (s *Service) Timezone(ctx context.Context) string {
 }
 
 func (s *Service) cpuModel() string {
+	// Viele ARM-Boards melden unter /proc nur numerische CPU-IDs.
+	if board := strings.TrimRight(readTrim(s.sys("firmware/devicetree/base/model")), "\x00"); board != "" {
+		return board
+	}
 	f, err := os.Open(s.proc("cpuinfo"))
 	if err != nil {
 		return ""
@@ -340,6 +345,7 @@ func (s *Service) Info(ctx context.Context) Info {
 		Version:       s.Version,
 		Kernel:        readTrim(s.proc("sys/kernel/osrelease")),
 		OS:            s.osName(),
+		Architecture:  runtime.GOARCH,
 		CPUModel:      s.cpuModel(),
 		CPUCores:      runtime.NumCPU(),
 		MemTotalBytes: s.meminfo()["MemTotal"],

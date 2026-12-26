@@ -69,18 +69,25 @@ func NewSampler(s *Service) *Sampler {
 func (m *Sampler) Sample() Stats {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := m.S
-	now := time.Now().UTC()
-	if s.nowFn != nil {
-		now = s.nowFn()
+	return m.sampleLocked(m.now())
+}
+
+func (m *Sampler) now() time.Time {
+	if m.S.nowFn != nil {
+		return m.S.nowFn()
 	}
+	return time.Now().UTC()
+}
+
+func (m *Sampler) sampleLocked(now time.Time) Stats {
+	s := m.S
 	cpu := s.readCPU()
 	netNow := s.readNet()
 	st := Stats{At: now, UptimeSeconds: s.uptime(), Load: s.load(), Temps: s.temps(), Net: []NetRate{}}
-	if !m.at.IsZero() {
-		dt := cpu.total - m.cpu.total
-		if cpu.total > m.cpu.total && dt > 0 {
-			busy := float64(dt-(cpu.idle-m.cpu.idle)) / float64(dt) * 100
+	if !m.at.IsZero() && cpu.total > m.cpu.total && m.cpu.total > 0 && cpu.idle >= m.cpu.idle {
+		dt, idle := cpu.total-m.cpu.total, cpu.idle-m.cpu.idle
+		if idle <= dt {
+			busy := float64(dt-idle) / float64(dt) * 100
 			st.CPUPercent = math.Round(clamp(busy, 0, 100)*10) / 10
 		}
 	}
@@ -121,13 +128,13 @@ func (m *Sampler) Sample() Stats {
 // Latest liefert die letzte Messung; ist sie älter als 1,5 s, wird neu gemessen.
 func (m *Sampler) Latest() Stats {
 	m.mu.Lock()
-	fresh := m.hasLast && time.Since(m.at) < 1500*time.Millisecond
-	last := m.last
-	m.mu.Unlock()
-	if fresh {
-		return last
+	defer m.mu.Unlock()
+	now := m.now()
+	if age := now.Sub(m.at); m.hasLast && age >= 0 && age < 1500*time.Millisecond {
+		return m.last
 	}
-	return m.Sample()
+	// Auch bei gleichzeitigem Abruf aus mehreren Tabs nur einmal messen.
+	return m.sampleLocked(now)
 }
 
 // Run veröffentlicht alle interval eine Messung als "stats" – aber nur,
@@ -254,9 +261,11 @@ func (s *Service) temps() []Temp {
 			}
 		}
 	}
-	if len(out) > 0 {
+	// Auf ARM kann die SSD in hwmon stehen und die CPU nur in thermal_zone.
+	if slices.ContainsFunc(out, func(t Temp) bool { return strings.HasPrefix(t.Label, "Prozessor") }) {
 		return out
 	}
+	haveHW := len(out) > 0
 	zones, _ := filepath.Glob(s.sys("class/thermal/thermal_zone*"))
 	slices.Sort(zones)
 	for _, z := range zones {
@@ -264,7 +273,13 @@ func (s *Service) temps() []Temp {
 		if err != nil || v <= 0 {
 			continue
 		}
-		out = append(out, Temp{Label: tempLabel(readTrim(filepath.Join(z, "type")), ""), Celsius: math.Round(v/100) / 10})
+		label := tempLabel(readTrim(filepath.Join(z, "type")), "")
+		if !haveHW || label == "Prozessor" {
+			out = append(out, Temp{Label: label, Celsius: math.Round(v/100) / 10})
+			if len(out) >= 16 {
+				break
+			}
+		}
 	}
 	return out
 }
@@ -273,7 +288,7 @@ func (s *Service) temps() []Temp {
 func tempLabel(chip, label string) string {
 	name := chip
 	switch {
-	case chip == "coretemp" || chip == "k10temp" || chip == "zenpower" || strings.HasPrefix(chip, "x86_pkg"):
+	case chip == "cpu_thermal" || chip == "cpu-thermal" || chip == "soc_thermal" || chip == "coretemp" || chip == "k10temp" || chip == "zenpower" || strings.HasPrefix(chip, "x86_pkg"):
 		name = "Prozessor"
 	case chip == "drivetemp":
 		name = "Festplatte"

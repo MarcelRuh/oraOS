@@ -1,6 +1,6 @@
 id: neko-firefox
 name: "Neko"
-version: "firefox-1"
+version: "latest-1"
 category: [network]
 description:
   de: "Virtueller Browser, den mehrere Personen gemeinsam nutzen können."
@@ -61,4 +61,4 @@ env:
   - {name: SERVER_HOST, value: "{{system.hostname}}.local"}
 requirements:
   memoryMB: 256
-  arch: [amd64]
+  arch: [amd64, arm64]

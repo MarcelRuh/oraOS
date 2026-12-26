@@ -1,6 +1,6 @@
 id: tududi
 name: "tududi"
-version: "latest-1"
+version: "1.15.1-1"
 category: [productivity]
 icon: icon.png
 description:
@@ -10,11 +10,13 @@ website: "https://tududi.com"
 web: {port: web}
 ports:
   - name: web
-    container: 9292
+    container: 3002
     default: 9292
     description: {de: "Weboberfläche", en: "Web interface"}
 volumes:
   - name: tududi_db
+  - name: uploads
+  - name: backups
 requirements:
   memoryMB: 256
-  arch: [amd64]
+  arch: [amd64, arm64]

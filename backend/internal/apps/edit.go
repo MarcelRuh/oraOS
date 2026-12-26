@@ -576,6 +576,11 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 		return rollback(err)
 	}
 	if ov != nil {
+		old, err := s.loadOverride(app.ID)
+		if err != nil {
+			return rollback(err)
+		}
+		ov.Emulate = old.Emulate
 		if err := s.saveOverride(app.ID, ov); err != nil {
 			return rollback(err)
 		}

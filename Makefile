@@ -16,8 +16,10 @@ DIST_DIR   := dist
 BACKEND    := backend
 VM_SCRIPT  := scripts/vm/oraos-testvm.sh
 
-# orad wird immer als statisches Linux-amd64-Binary gebaut (Zielsystem: Debian 13).
+# Debian 13. Für Cross-Builds z. B. make deb ARCH=arm64.
 GO         ?= go
+ARCH       ?= $(shell $(GO) env GOHOSTARCH)
+ORAD       := $(BUILD_DIR)/$(if $(filter amd64,$(ARCH)),,$(ARCH)/)orad
 GOFLAGS    := -trimpath
 LDFLAGS    := -s -w \
 	-X oraos/internal/version.Version=$(VERSION) \
@@ -46,11 +48,12 @@ help: ## Diese Hilfe anzeigen
 
 # --- Backend ---------------------------------------------------------------------
 .PHONY: build
-build: check-go ## orad bauen (build/orad, linux/amd64, statisch)
-	@mkdir -p $(BUILD_DIR)
-	cd $(BACKEND) && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-		$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(BUILD_DIR)/orad ./cmd/orad
-	@echo "→ $(BUILD_DIR)/orad ($(VERSION))"
+build: check-go ## orad bauen (build/orad, linux/amd64 oder linux/arm64, statisch)
+	@case "$(ARCH)" in amd64|arm64) ;; *) echo "Ungültige Zielarchitektur: $(ARCH)" >&2; exit 2;; esac
+	@mkdir -p "$(dir $(ORAD))"
+	cd $(BACKEND) && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) \
+		$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(ORAD) ./cmd/orad
+	@echo "→ $(ORAD) ($(VERSION))"
 
 .PHONY: run
 run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
@@ -60,11 +63,25 @@ run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
 
 # --- Tests & Prüfungen -------------------------------------------------------------
 .PHONY: test
-test: test-go test-qmp lint ## Alle Tests und Prüfungen ausführen
+test: test-go test-qmp test-platforms lint ## Alle Tests und Prüfungen ausführen
+
+.PHONY: test-platforms
+test-platforms: ## Architekturwahl von Installer und Paketen testen
+	bash tests/package/platforms.sh
 
 .PHONY: test-go
 test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)
 	cd $(BACKEND) && $(GO) test $(RACE) -count=1 ./...
+
+.PHONY: test-arm64
+test-arm64: check-go ## ARM64-Plattformtests in QEMU (qemu-user)
+	cd $(BACKEND) && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+		$(GO) test -timeout 8m -exec qemu-aarch64 -count=1 ./internal/{system,apps,disks,vms} \
+		-run 'Update|PiModel|PiThermal|Digest|Signing|Hardware|Stats|Overview|TestInfo|Platform|CatalogCountPerArch|StoreOnARM|ArchBeforePull|ArchAfterPull|BootPartition'
+
+.PHONY: test-pi4
+test-pi4: ## Pi-Kernel und Dienst in QEMU prüfen (BUSYBOX_ARM64, nach pi-image)
+	bash tests/package/pi4.sh "$(DIST_DIR)/oraos-$(patsubst v%,%,$(VERSION))-raspberrypi-arm64.img.xz"
 
 .PHONY: test-qmp
 test-qmp: check-go ## Laufende VMs sichern (mit QEMU, falls installiert)
@@ -135,8 +152,23 @@ vm-replace-disk: ## Neue leere Platte einstecken: make vm-replace-disk DISK=3
 
 # --- Paket & Release ---------------------------------------------------------------
 .PHONY: deb
-deb: web build ## Debian-Paket bauen (inkl. Weboberfläche): make deb VERSION=0.1.0 → dist/oraos_0.1.0_amd64.deb
-	packaging/deb/build-deb.sh "$(VERSION)" "$(BUILD_DIR)/orad" "$(DIST_DIR)"
+deb: web ## Debian-Paket für ARCH=amd64 oder ARCH=arm64 bauen
+	$(MAKE) package
+
+.PHONY: package deb-all
+package: build
+	ARCH="$(ARCH)" packaging/deb/build-deb.sh "$(VERSION)" "$(ORAD)" "$(DIST_DIR)"
+
+deb-all: web ## Beide Architekturen mit denselben Webdateien und gemeinsamer Prüfliste
+	$(MAKE) package ARCH=amd64
+	$(MAKE) package ARCH=arm64
+	@cd "$(DIST_DIR)" && v="$(patsubst v%,%,$(VERSION))"; \
+	if [[ ! $$v =~ ^[0-9] ]]; then v=0.0.0~git$${v//-/.}; fi; \
+	sha256sum "oraos_$${v}_"{amd64,arm64}.deb >SHA256SUMS
+
+.PHONY: pi-image
+pi-image: ## Abbild für Raspberry Pi 4/5 nach make deb-all VERSION=…
+	installer/raspberrypi/build-image.sh "$(DIST_DIR)/oraos_$(patsubst v%,%,$(VERSION))_arm64.deb" "$(DIST_DIR)"
 
 .PHONY: install-script
 install-script: ## Installationsskript für ein Release: make install-script REPO=owner/name
@@ -150,7 +182,7 @@ iso: ## Installations-ISO bauen (sudo, live-build, ~8 GB frei, Internet): make i
 
 .PHONY: test-package
 test-package: ## Paket + Installer im Debian-13-Chroot testen (sudo, mmdebstrap): make test-package VERSION=0.1.0
-	@deb="$(DIST_DIR)/oraos_$(VERSION)_amd64.deb"; test -f "$$deb" || { echo "Paket fehlt: $$deb (erst make deb VERSION=…)"; exit 2; }; \
+	@deb="$(DIST_DIR)/oraos_$(VERSION)_$(ARCH).deb"; test -f "$$deb" || { echo "Paket fehlt: $$deb (erst make deb VERSION=…)"; exit 2; }; \
 	sudo tests/package/chroot-test.sh "$$deb"
 
 # --- Weboberfläche -----------------------------------------------------------------

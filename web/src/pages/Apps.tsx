@@ -375,6 +375,30 @@ function StoreSidebar({
 /* ---------------------------------------------------------------- Entdecken */
 
 // Aktion zu einer Katalog-App: öffnen (installiert), Hinweis oder Installieren.
+// Prozessor-Architekturen, auf denen alle Images der App laufen.
+const archNames: Record<string, string> = { amd64: 'Intel/AMD', arm64: 'ARM' }
+const archText = (app: CatalogApp) => app.architectures.map((a) => archNames[a] ?? a).join(' · ')
+
+// Warum es auf diesem Gerät nicht geht, steht vor dem Installieren da.
+function StoreWhy({ app, lang }: { app: CatalogApp; lang: string }) {
+  const why = lang === 'en' ? app.unsupportedReasonEn : app.unsupportedReason
+  if (app.supported || !why) return null
+  return (
+    <p className="store-why">
+      <Icon name="alert" className="size-4" />
+      <span>
+        {why}
+        {app.emulation === 'setup' && (lang === 'en'
+          ? ' For experimental emulation on Debian 13, set up qemu-user and qemu-user-binfmt, then reload the store.'
+          : ' Für experimentelle Emulation unter Debian 13 qemu-user und qemu-user-binfmt einrichten und den Store neu laden.')}
+        {app.emulation === 'available' && (lang === 'en'
+          ? ' Experimental with QEMU. May run slowly or fail to start.'
+          : ' Mit QEMU experimentell. Kann langsam sein oder beim Start scheitern.')}
+      </span>
+    </p>
+  )
+}
+
 function StoreAction({ app, inst, onInstall, t }: { app: CatalogApp; inst?: App | null; onInstall: (app: CatalogApp) => void; t: T }) {
   if (inst === null) return <Badge>{t('Installationsstatus unbekannt', 'Installation status unknown')}</Badge>
   if (inst?.webUrl)
@@ -390,6 +414,12 @@ function StoreAction({ app, inst, onInstall, t }: { app: CatalogApp; inst?: App 
       </a>
     )
   if (inst) return <Badge tone="ok">{t('Installiert', 'Installed')}</Badge>
+  if (!app.supported && app.emulation === 'available') return (
+    <Button size="sm" icon="cpu" aria-label={t(`Mit QEMU testen: ${app.name}`, `Try with QEMU: ${app.name}`)} onClick={() => onInstall(app)}>
+      {t('Mit QEMU testen', 'Try with QEMU')}
+    </Button>
+  )
+  if (!app.supported && app.emulation === 'setup') return <Badge tone="warn">{t('QEMU erforderlich', 'QEMU required')}</Badge>
   if (!app.supported) return <Badge tone="warn">{t('Auf diesem Gerät nicht möglich', 'Not possible on this device')}</Badge>
   return (
     <Button size="sm" variant="primary" icon="download" className="px-4" aria-label={`${t('Installieren', 'Install')}: ${app.name}`} onClick={() => onInstall(app)}>
@@ -495,6 +525,7 @@ function Hero({ apps, installed, instFor, onInstall }: { apps: CatalogApp[]; ins
         </div>
         <p className="store-about">{describe(a, lang)}</p>
         <div className="store-actions">
+          <StoreWhy app={a} lang={lang} />
           <StoreAction app={a} inst={instFor(a)} onInstall={onInstall} t={t} />
           {a.website && (
             <a
@@ -540,11 +571,20 @@ const StoreCard = memo(function StoreCard({ app, inst, onInstall, t, lang }: { a
         </div>
       </div>
       <p className="line-clamp-2 flex-1 text-sm text-stone-600 dark:text-stone-400">{describe(app, lang)}</p>
-      <div className="flex min-h-9 items-center justify-between gap-2">
-        <span className="inline-flex shrink-0 items-center gap-1 text-xs whitespace-nowrap text-stone-600 dark:text-stone-400">
-          <Icon name="cpu" className="size-3.5" />
-          {ram(app.memoryMB, lang)} RAM
-        </span>
+      <StoreWhy app={app} lang={lang} />
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 text-xs whitespace-nowrap text-stone-600 dark:text-stone-400">
+          <p className="flex items-center gap-1">
+            <Icon name="cpu" className="size-3.5" />
+            {ram(app.memoryMB, lang)} RAM
+          </p>
+          {app.architectures.length > 0 && (
+            <p>
+              <span className="sr-only">{t('Läuft auf: ', 'Runs on: ')}</span>
+              {archText(app)}
+            </p>
+          )}
+        </div>
         <StoreAction app={app} inst={inst} onInstall={onInstall} t={t} />
       </div>
     </article>
@@ -700,6 +740,11 @@ function Installed({ apps, empty, reload }: { apps: App[]; empty: React.ReactNod
                     )}
                   </dl>
                   {a.message && <p className="text-sm text-amber-700 dark:text-amber-400">{a.message}</p>}
+                  {a.updateBlocked && (
+                    <p className="text-sm break-words text-amber-700 dark:text-amber-400">
+                      {t('Neue Version passt nicht zu diesem Gerät.', 'The new version does not fit this device.')} {t(a.updateBlocked.de, a.updateBlocked.en)}
+                    </p>
+                  )}
                   {isAdmin && (
                     <Toggle
                       checked={!!a.autoUpdate}
@@ -1203,6 +1248,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
   const [jobId, setJobId] = useState('')
   const [done, setDone] = useState<boolean | null>(null)
 
+  const [emulate, setEmulate] = useState(false)
   const folders = app.settings.filter((s) => s.type === 'folder')
   const values = app.settings.filter((s) => !s.generate && s.type !== 'folder')
   const portVal = (p: CatalogApp['ports'][number]) => (p.fixed ? String(p.default) : (ports[p.name] ?? ''))
@@ -1214,6 +1260,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
   const folderErr = (s: CatalogApp['settings'][number]) => hostError(settings[s.key] ?? '', t)
 
   const allOk =
+    (app.supported || (app.emulation === 'available' && emulate)) &&
     folders.every((s) => !folderErr(s)) &&
     app.ports.every((p) => p.fixed || portOk(portVal(p))) &&
     values.filter((s) => s.required).every((s) => (settings[s.key] ?? '').trim() !== '') &&
@@ -1229,6 +1276,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
         .map((v) => ({ key: v.key.trim(), value: v.value }))
       const body: S['AppInstall'] = {
         catalogId: app.id,
+        ...(!app.supported && emulate ? { emulate: true } : {}),
         ports: Object.fromEntries(Object.entries(ports).map(([k, v]) => [k, Number(v)])),
         // Ordner nur mitschicken, wenn sie vom Vorschlag abweichen – den legt oraOS selbst an.
         settings: Object.fromEntries(
@@ -1288,6 +1336,16 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
         <JobProgress jobId={jobId} onDone={(ok) => setDone(ok)} />
       ) : (
         <>
+          {!app.supported && app.emulation === 'available' && (
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl bg-amber-500/10 p-4 text-sm">
+              <input type="checkbox" className="mt-1 size-5 shrink-0" checked={emulate} onChange={(e) => setEmulate(e.target.checked)} />
+              <span>
+                <strong className="block">{t('AMD64-Emulation für diese App erlauben', 'Allow AMD64 emulation for this app')}</strong>
+                {t('QEMU übersetzt Dienste ohne ARM64-Image auch bei Updates. Das ist experimentell, kostet Rechenleistung und kann fehlschlagen.',
+                  'QEMU translates services without an ARM64 image, including on updates. This is experimental, uses more CPU and may fail.')}
+              </span>
+            </label>
+          )}
           <div className="flex items-center gap-4 rounded-xl bg-linear-to-br from-brand-500/10 via-ora-purple/10 to-transparent p-4 ring-1 ring-ora-purple/20">
             <AppLogo src={catalogIcon(app.id)} name={app.name} size="lg" />
             <div className="min-w-0 flex-1 space-y-1">
@@ -1300,6 +1358,7 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
                   <Icon name="cpu" className="size-3.5" />
                   {t('braucht ca.', 'needs approx.')} {ram(app.memoryMB, lang)} RAM
                 </span>
+                <span>{t('läuft auf', 'runs on')} {archText(app)}</span>
                 {app.website && (
                   <a href={app.website} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-brand-600 hover:underline dark:text-brand-300">
                     <Icon name="globe" className="size-3.5" /> {t('Webseite', 'Website')}

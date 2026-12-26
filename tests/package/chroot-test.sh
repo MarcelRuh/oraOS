@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Paket- und Installer-Test in einem frischen Debian-13-Chroot (mmdebstrap).
 #
-#   sudo tests/package/chroot-test.sh dist/oraos_<VERSION>_amd64.deb [ARBEITSORDNER]
+#   sudo tests/package/chroot-test.sh dist/oraos_<VERSION>_<arch>.deb [ARBEITSORDNER]
 #   (normalerweise über:  make test-package)
 #
 # Prüft ohne VM und ohne echte Platten:
@@ -17,9 +17,10 @@ set -euo pipefail
 die() { echo "chroot-test: $*" >&2; exit 1; }
 
 [[ $(id -u) -eq 0 ]] || die "bitte mit sudo starten"
-[[ $# -ge 1 ]] || die "Aufruf: $0 <oraos_…_amd64.deb> [ARBEITSORDNER]"
+[[ $# -ge 1 ]] || die "Aufruf: $0 <oraos_…_<arch>.deb> [ARBEITSORDNER]"
 deb=$(readlink -f "$1")
 [[ -f $deb ]] || die "Paket fehlt: $1"
+[[ $(dpkg-deb -f "$deb" Architecture) == "$(dpkg --print-architecture)" ]] || die "Paket muss zur Testmaschine passen"
 command -v mmdebstrap >/dev/null || die "mmdebstrap fehlt (apt-get install mmdebstrap)"
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -34,6 +35,10 @@ mkdir -p "$src"
 # Lokale „Release“-Quelle wie auf GitHub: Paket, SHA256SUMS, install.sh.
 cp "$deb" "$src/"
 (cd "$src" && sha256sum ./*.deb | sed 's|  \./|  |' >SHA256SUMS)
+# Wie im Release stehen beide Architekturen in derselben signierten Datei.
+foreign=arm64
+if [[ $(dpkg --print-architecture) == arm64 ]]; then foreign=amd64; fi
+printf '%064d  oraos_%s_%s.deb\n' 0 "$(dpkg-deb -f "$deb" Version)" "$foreign" >>"$src/SHA256SUMS"
 cp "$repo/installer/netinstall/install.sh" "$src/install.sh"
 # Flüchtiger Testschlüssel außerhalb des Chroots. Nur die Testkopie ändern.
 testkey=$(mktemp "$work/test-key.XXXXXXXX")

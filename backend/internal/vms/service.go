@@ -124,11 +124,16 @@ func New(run sysexec.Runner, st *store.Store, f *files.Service, dev bool) *Servi
 		if unix.Sysinfo(&info) != nil || unix.Statfs(base, &disk) != nil {
 			return Overview{Reason: "Der freie Speicher konnte nicht ermittelt werden."}
 		}
-		kvm, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
-		if err == nil {
-			kvm.Close()
+		// Die vorhandenen Vorlagen und Sicherungen sind x86-Gäste.
+		// ARM-KVM kann diese nicht ausführen, auch wenn /dev/kvm existiert.
+		kvm := false
+		if runtime.GOARCH == "amd64" {
+			if fd, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err == nil {
+				fd.Close()
+				kvm = true
+			}
 		}
-		h := Overview{KVM: kvm != nil, MaxCPUs: min(64, runtime.NumCPU()), MaxMemory: max(0, int(uint64(info.Totalram)*uint64(info.Unit)>>20)-1024), Free: uint64(disk.Bavail) * uint64(disk.Bsize)}
+		h := Overview{KVM: kvm, MaxCPUs: min(64, runtime.NumCPU()), MaxMemory: max(0, int(uint64(info.Totalram)*uint64(info.Unit)>>20)-1024), Free: uint64(disk.Bavail) * uint64(disk.Bsize)}
 		if total, _ := memoryMiB(); total > 0 {
 			h.MaxMemory = min(h.MaxMemory, max(0, total-1024))
 		}

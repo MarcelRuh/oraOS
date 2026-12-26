@@ -8,7 +8,7 @@ fail() { echo "FEHLER: $*" >&2; exit 1; }
 count() { grep -c -- "$1" "$2" || true; }
 
 cd /tmp/oraos
-deb=$(ls oraos_*_amd64.deb)
+deb=$(ls oraos_*_"$(dpkg --print-architecture)".deb)
 
 step "Installationsskript verweigert manipulierte Prüfsummen"
 cp SHA256SUMS SHA256SUMS.orig

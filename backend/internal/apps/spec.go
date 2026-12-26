@@ -52,13 +52,14 @@ type ExtraInput struct {
 }
 
 type override struct {
+	Emulate bool              `json:"emulate,omitempty"`
 	Ports   []ExtraPort       `json:"ports,omitempty"`
 	Folders []ExtraFolder     `json:"folders,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 }
 
 func (ov *override) empty() bool {
-	return ov == nil || (len(ov.Ports) == 0 && len(ov.Folders) == 0 && len(ov.Env) == 0)
+	return ov == nil || (!ov.Emulate && len(ov.Ports) == 0 && len(ov.Folders) == 0 && len(ov.Env) == 0)
 }
 
 // loadOverride liest die Änderungen einer App (keine Datei: keine Änderungen).

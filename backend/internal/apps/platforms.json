@@ -1,0 +1,3248 @@
+{
+ "images": {
+  "2fauth/2fauth:latest": {
+   "digest": "sha256:b32d2096ea02496bd90d152e2f05f57fff8a048a363589823c554a9e07b55795",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "actualbudget/actual-server:latest": {
+   "digest": "sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "adguard/adguardhome:latest": {
+   "digest": "sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "alpine/git:2.54.0": {
+   "digest": "sha256:6a1fdb962814ca11508ca8d1bab94375b5b7ac4e4a9a40981c29fc32c02f095d",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "alpine:latest": {
+   "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "amruthpillai/reactive-resume:latest": {
+   "digest": "sha256:70a8d99ae3180c737d5745b65d620bdeb5e25aa08da8cfb7800d87bc8a8d2ce1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "appsmith/appsmith-ce:latest": {
+   "digest": "sha256:d98be9159ac539203ef7a0b9591ad2a5e4e9e97b5376a314d5b0db514e688ac2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "aptacode/rackpeek:latest": {
+   "digest": "sha256:644ac675ac45f2ddb2aae13f9aa9768f3a710ff6dd1bcd320816d20d784fc51b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "archivebox/archivebox:latest": {
+   "digest": "sha256:f63170551ec48d7aa087c71e2d093156dbf4b4ed8680e2f97f22483e3bc71e55",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "axarev/parsr:v1.2.2": {
+   "digest": "sha256:9b2b844474cd750aa026cc4bcbba55fb807f93cead9f0bec47f8ac1dc9e33280",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "axllent/mailpit:latest": {
+   "digest": "sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721",
+   "arch": [
+    "386",
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "axllent/mailpit:v1.32": {
+   "digest": "sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498",
+   "arch": [
+    "386",
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "b4bz/homer:latest": {
+   "digest": "sha256:8dfb24308e962e3fd0321d971103651263210ee591c85945bc05a9c755f65e92",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "baserow/baserow:latest": {
+   "digest": "sha256:0e69c80d50a508ad39b12837523b02ed86c95fd707ab757c9defcadf04411977",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "bellamy/wallos:latest": {
+   "digest": "sha256:4a1307d062877f39b741844dcd9b2ea33aaf7a9abf33590ecc0c72a186377225",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "binwiederhier/ntfy:latest": {
+   "digest": "sha256:0d9454429e6ae94723076da75068319e9ad6a9a0d1a4cf73004ba9f21a48e16d",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "budibase/budibase:latest": {
+   "digest": "sha256:5427faba683ecaa4a7dca5546d866292bf45ef53bc9011565b36d3c283ef0a4a",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "bytemark/webdav:latest": {
+   "digest": "sha256:21eed0df1238d17766080425f9ef46da2c1130e3e3aa9eaf36794d2a72e7c616",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "caddy:latest": {
+   "digest": "sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "calcom/cal.com:latest": {
+   "digest": "sha256:ace3bb1219fb7306585ab9f4d94d41af7ee064c343db0498173436bbe857bd49",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "chrisvel/tududi:1.15.1": {
+   "digest": "sha256:2b15d6b8ce51c61253cc9b588fa19abce6ce939565ff9683ffd56a1ab251b015",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "cloudreve/cloudreve:latest": {
+   "digest": "sha256:a71c51548f8c6795cd4d9a7a069768a3ffccf7494003bd05594f683a25232deb",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "codeberg.org/readeck/readeck:latest": {
+   "digest": "sha256:1bc8b0ad2c43fff8bababce4b586e5eaa1a0ad835abdbfadeeaef3330956d90d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "corentinth/it-tools:latest": {
+   "digest": "sha256:8b8128748339583ca951af03dfe02a9a4d7363f61a216226fc28030731a5a61f",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "cyfershepard/jellystat:latest": {
+   "digest": "sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "danielszabo99/microbin:latest": {
+   "digest": "sha256:6660e5ccad0d764fa3c0032464ffb8f4b4f28c92a2eb9e39202b94cdc5b68909",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "daya0576/beaverhabits:latest": {
+   "digest": "sha256:64d1a5e59d80c1715e2e6c1613c3b423705025ef64503de6ccb3a5fb9700ecac",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "dbgate/dbgate:latest": {
+   "digest": "sha256:f418a3d654a1de7ec62a46f35d3ac0926c6e175a4c2193620fa1e3819ef25668",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ddiu8081/anse:latest": {
+   "digest": "sha256:fd9afc84b9e1df02ca065170e72994b787e7d2ea881f22eda2fcd2c58e717164",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "deluan/navidrome:latest": {
+   "digest": "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "riscv64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "diegosouzapw/omniroute:latest": {
+   "digest": "sha256:8ec985a2da33731839d8c19810cc19736aee9907ef3869800e167918c090aded",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "diygod/rsshub:latest": {
+   "digest": "sha256:7cf4407d13de5155167083dfb0688b67726f200c6e899fb914507db62ee6f84c",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "docker.getoutline.com/outlinewiki/outline:1.10.1": {
+   "digest": "sha256:832051f039b446c87aa23929cf92c00980c66aaa2d744d118c48c016ec816ad8",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "docker.io/pgsty/silo:RELEASE.2026-08-06T00-00-00Z": {
+   "digest": "sha256:29a498b24669cae1fed11c1a2fb2b3d73c68829a0a9c0b14e71b386671d38fac",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "docmost/docmost:latest": {
+   "digest": "sha256:a1cb9a3350daeed0929217df75801962f60ad6552f471f03184eb1e5e5a438e5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "documenso/documenso:latest": {
+   "digest": "sha256:0a3221a7075fd88f029bfb132c1bf863f70cc8b2c2302535b983b6b47eca52c2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "docuseal/docuseal:latest": {
+   "digest": "sha256:50775ac082f1abcea36460c52a88a7bf7fab3624c47cf74acb9754699f65c0dd",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "donaldzou/wgdashboard:latest": {
+   "digest": "sha256:4fc01956ee2cd1e1ceb5d124225dc3f6c02e29167389cc7d72618c2d299cab64",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "drakkan/sftpgo:latest": {
+   "digest": "sha256:0696fa76dce518256ab2defbe64be3a2cc8ec3c64e419069ba35a877cc3f236a",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "dwaaan/hrconvert2-docker:latest": {
+   "digest": "sha256:b893624e4b4dad46469b30a1d094557670db1af3374394b4a4a60324df570652",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "dysta/playitgg:latest": {
+   "digest": "sha256:d26d21c5fca76253dbc45715f1556cdc29945648a11e0f63b01fb6a1c9b4a96a",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "eclipse-mosquitto:latest": {
+   "digest": "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "excalidraw/excalidraw:latest": {
+   "digest": "sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "farmos/farmos:latest": {
+   "digest": "sha256:98b50b7194f21262442e7ac39a945e93361cb3853168ee405a999e4c3698b1fc",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "fatedier/frpc:v0.72.1": {
+   "digest": "sha256:3029c5c8e8bed962eecedcda1d31b42b2be09c056ca33178c2b0c91155d2b3b6",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "fatedier/frps:v0.72.1": {
+   "digest": "sha256:046bd956b6c3cae4ce0756081536ec09d2fe797b4e55a0dcea3e8b63123a6b1a",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "filebrowser/filebrowser:s6": {
+   "digest": "sha256:ee4ac79e52966a5f6247f99c7d667c1debfb277a3a61ab829f505aa8f4c74b21",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "flowiseai/flowise:3.1.3": {
+   "digest": "sha256:fa39f54c82ebecabb817cbd2d01fc9fa7bb26d58a7e818c36bb6c2bad44b366a",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "forgejo.ellis.link/continuwuation/continuwuity:latest": {
+   "digest": "sha256:85e6ebbd27532cc71c7be3cd41357fb13c03ddf8cffce348eda396caf45e2fc2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "germannewsmaker/myspeed:latest": {
+   "digest": "sha256:3a3e774b3f78d930a5a962d625b99bcb3d71730bfeb4a6b93e04fd38cfe7d9a9",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/advplyr/audiobookshelf:latest": {
+   "digest": "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/aliasvault/aliasvault:latest": {
+   "digest": "sha256:4ee0cfffebad34d8fe126a92d57e7fbcdbc919ed0e3208afabfc98a27563d42c",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/bluegoosemedia/composetoolbox:latest": {
+   "digest": "sha256:1cb6f19f3ea5ef08467870f542155619f9389bcf0dc68499e2c57a7c540f39b2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/browserless/chromium:latest": {
+   "digest": "sha256:0ffc4058f63d11263408ecae3909443c5716de979511dc40092c5aa78ce7e2cf",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/c4illin/convertx:latest": {
+   "digest": "sha256:6259e0c1e063120b1ddbc6937372a83be58182b2c9dc82264f58e100907b3e51",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/cmintey/wishlist:latest": {
+   "digest": "sha256:408453763d6a4aa5b7343d916490dfafa495d9eca638cfd1e3164dd6fff72f35",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/damongolding/immich-kiosk:latest": {
+   "digest": "sha256:1ab6dde5900d73a71e5385f1d9b970d77dd3e96015d0a22ddd078b4b292122a1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/danvergara/morphos-server:latest": {
+   "digest": "sha256:3d6f64ef386cbb6a7c5d55526e1a69da2d3661a1996d757897e92bf4369088f5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/deiucanta/chatpad:latest": {
+   "digest": "sha256:15155e3a09fd677d578583f6bd3848c991cf768997400e37bc4c27e62a918a7e",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/dgtlmoon/changedetection.io:latest": {
+   "digest": "sha256:ec6510a6f983c9e472f88ab063c2b74b50d498b39ca57d0a1dd9c6051222b9be",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/diced/zipline:latest": {
+   "digest": "sha256:e2628430fa0af22771d87697e6c0801400b573756590b33e59f851e239e3adb5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/dictionarry-hub/profilarr:latest": {
+   "digest": "sha256:352e42dec74ecfd68d13bb198fbc6d9346e3a8c55003026e1814e59319a2176d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/donkie/spoolman:latest": {
+   "digest": "sha256:1ebb4f6a62c2e72a07f18b07ebfdbd96322f5bc2eb72570af3088f68d7c393b1",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/enchant97/note-mark-aio:latest": {
+   "digest": "sha256:a9b6939e43f6c6d963145263fed03f3327ca88db2ec6d646b86332624635a861",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/fclairamb/solidping:latest": {
+   "digest": "sha256:3b677e9b6f9963a866e60ed48159da1f29fcb6ea8b669c8be8bde2516a80b9b3",
+   "arch": [
+    "amd64",
+    "arm64",
+    "riscv64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/gchq/cyberchef:latest": {
+   "digest": "sha256:a9a35401a497fa2319d920e06b9e9bfeecb19b99fc9331ce21a5eefc61256c87",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/gotson/komga:latest": {
+   "digest": "sha256:3585021bc37f2a6dd4247c7501c918cf5d760f4e20aaded6cbdc02730369e115",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/immich-app/immich-machine-learning:release": {
+   "digest": "sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/immich-app/immich-server:release": {
+   "digest": "sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0": {
+   "digest": "sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/kiwix/kiwix-serve:latest": {
+   "digest": "sha256:7fb50a2b81e5806c63393c51d5777c71f18611b099ce90695e5cb973447a4ee3",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/linkwarden/linkwarden:latest": {
+   "digest": "sha256:10136c166f73e45e7db677bec1a8051353fff44dbef45875621719464f52da0d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/lissy93/domain-locker:latest": {
+   "digest": "sha256:270d1fceaf762ec4d2c655edd4fc7dbd8b3131d7a96d15582ed52e260d1d1b9b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/m1k1o/neko/firefox:latest": {
+   "digest": "sha256:415730ef9e3c35d850fdbbb95aa150cb9eda0b9c260c61d1974fb3af39cb71c3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/marcelruh/ora-music:1.4.1": {
+   "digest": "sha256:54c0fca622d57da8b24fa81deaf2f845a60800ca7d9ec9397af55bbc1a9014b0",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/maybe-finance/maybe:latest": {
+   "digest": "sha256:c2d398bfc334db4d9862f268401dbb46f97848eaaaad8295d1221f2d99d631cc",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/mealie-recipes/mealie:latest": {
+   "digest": "sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/netbootxyz/netbootxyz:latest": {
+   "digest": "sha256:2fa9e6bc7243f7530ce34774f05a6f4accf3a189c9db2bb7553f5bed9d7351a8",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/open-webui/open-webui:latest": {
+   "digest": "sha256:f910de1a833329094ae470cf4dafadebd11dbc597e18a40023e6dc1ae551edd6",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/paperclipai/paperclip:latest": {
+   "digest": "sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/plankanban/planka:latest": {
+   "digest": "sha256:f767ab97b878265ea1fff826867718d6ffa95dac04cd979fb5db82489806fb51",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/pocket-id/pocket-id:latest": {
+   "digest": "sha256:a8ea109244b62dec1384f70715ba6a9b1a3a155f86c6bcf8792a08915f85611d",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/pouzor/homelable-backend:latest": {
+   "digest": "sha256:a1e0cf0c138dcf3d5d07036079fa33fef5b6d37d55410f7dce9a367ea3e5f431",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/pouzor/homelable-frontend:latest": {
+   "digest": "sha256:7daa0cab8c23be473b683f3759ca6cc1099af055cf09ab88108b4e1e14303864",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/pterodactyl/panel:latest": {
+   "digest": "sha256:d51e724898d7dc67dabf4c0d9e805ae0146bb4cd539232bf993f8912e89bbae7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/raylabshq/gitea-mirror:latest": {
+   "digest": "sha256:f91398610b3bd63d6f46fbf90b824118be7fdc1c78321efc984d48e73edfcdd3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/seerr-team/seerr:latest": {
+   "digest": "sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/shirsakm/nightlio-api:latest": {
+   "digest": "sha256:4f9b88a3eba36b67457052d08b0a71bb3210b72276da0b6432235ce5372e3cb4",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/shirsakm/nightlio-frontend:latest": {
+   "digest": "sha256:0a2bd8ec3eefe6adfa79f4809bc57c9ef2d3094dcece13f7d3c5309bacfcc117",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/spacedriveapp/spacedrive/server:latest": {
+   "digest": "sha256:fd3bc896f3a5b8e429e008cedde361d6b9468c48d8c81996fdb1d99e90e0837b",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/tandoorrecipes/recipes:latest": {
+   "digest": "sha256:03b17d8e70b94ea940df0e2d4ce39eacf25f89e8e1d15faeab44d69db6aea2d4",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/tchapi/davis-standalone:latest": {
+   "digest": "sha256:9e05152f92b62a32e2c42672bcf983b9a5c4fec3b410aca5002990442fe97e3c",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/toeverything/affine:stable": {
+   "digest": "sha256:b649f5ce2384ffdf13c23bccf81d759e15973d59d0b0058af65d895a84373099",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/trackie-nz/trackie:latest": {
+   "digest": "sha256:ba4971b43f9767a17a0c00d639cca189d4abfce295f36361aa868b29c64a1e31",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/ulsklyc/yuvomi:latest": {
+   "digest": "sha256:9dd5d4a54eecacbfc528b03034e29d5ce080450a661b8fcd419d3eb70881268e",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/umami-software/umami:postgresql-latest": {
+   "digest": "sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/useindelible/ind-api:latest": {
+   "digest": "sha256:04604c1bd64148b1bbb4edac8d4cc395b8332de97da6e9ffedeb60faffb526ab",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/useindelible/ind-renderer:latest": {
+   "digest": "sha256:f43488ff9bc9c413b248a620ba9eed29e583699752305ed4cfbb63383e1af5cf",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/useindelible/ind-worker:latest": {
+   "digest": "sha256:4338ce6da40d7856fc8ad4eef567cfa8b5ec5b13f63a0a7e3bcd24efc394fa28",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/vert-sh/vert:latest": {
+   "digest": "sha256:67cc0ecfcc81ea6c0c7dd730582acc1093cd2e97a96f365fa5b69d7bc0edbd8b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghcr.io/windoze95/cantinarr:latest": {
+   "digest": "sha256:ec4ff1b67a0519d9ae2f63c399da5592320f72652871ab6ae8a8b6d5e460b9e3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghost:latest": {
+   "digest": "sha256:ed828750b117c82aa6d35fcb65e8581df2ac68a1820bc4cd10a0d81df1449295",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ghostfolio/ghostfolio:latest": {
+   "digest": "sha256:e760ae17f055ccf09810a922edd6d82b0b9a33c0876b0010361c027846d1967e",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "gitea/gitea:latest": {
+   "digest": "sha256:619803f3608fee9d3689e7747343f09ca341230a0c32122740802609b097fa3d",
+   "arch": [
+    "amd64",
+    "arm64",
+    "riscv64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "gotify/server:latest": {
+   "digest": "sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "riscv64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "grafana/otel-lgtm:latest": {
+   "digest": "sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "gtstef/filebrowser:stable": {
+   "digest": "sha256:a4b5a66f29307f288f38e418a0bf0ed0bd28b47f0993131339d84de07550022b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "guacamole/guacamole:1.6.0": {
+   "digest": "sha256:f344085e618bb05e22b964b0208dbd06d3468275bac70206f93805245e067b40",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "guacamole/guacd:1.6.0": {
+   "digest": "sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "henrygd/beszel:latest": {
+   "digest": "sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "homeassistant/home-assistant:stable": {
+   "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "hrfee/jfa-go:latest": {
+   "digest": "sha256:701cfca823f9278b65f4cf7706b0c7f89b3be33e17ca077f11d89dc119e9f307",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ihatemoney/ihatemoney:latest": {
+   "digest": "sha256:009d1520552782765c8c41750262cc69410be7ac616f93a9f371556e472f23c6",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "inglebard/retroarch-web:latest": {
+   "digest": "sha256:bf03014db81776a715b6289f017be2fc988688f9302590413cd6dcb615f07393",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "itzg/minecraft-server:latest": {
+   "digest": "sha256:4f89881b79a977bd64c1eb1a432bdd709a6218c024c4d89a1c9251018bab948e",
+   "arch": [
+    "amd64",
+    "arm64",
+    "riscv64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "jc21/nginx-proxy-manager:latest": {
+   "digest": "sha256:d2af7b6fd844a03d20a4db93d0ec78391d66a87d71682ea84865bbb2493ad7de",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "jellyfin/jellyfin:latest": {
+   "digest": "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "jgraph/drawio:latest": {
+   "digest": "sha256:81fd604e330b2c96fd057a7225361e2032b95a9bdafaeb19c84906fccd9a112d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "joomla:latest": {
+   "digest": "sha256:c02ed43cf567752a7d61d1f1f4e449a0065d0ff776e05afbedefb0e86b2c0620",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "joplin/server:latest": {
+   "digest": "sha256:389203934a6cd710742db0d760be0a71e0fe18777a7f6851dd6bfca6372fb232",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "jvmilazz0/kavita:latest": {
+   "digest": "sha256:699638256eaf484bb634deb9a68dbf93b9aeb77562bfe2f90c9b57dbdfff2571",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "kasmweb/brave:1.15.0-rolling": {
+   "digest": "sha256:679eefbde9b44b6de2a73a5b266790393cea11e5756a8ab884798944cfef6ea7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "kasmweb/chrome:1.15.0-rolling": {
+   "digest": "sha256:ae404814331aa0259bfc71cfb3a07e5aca4b147595b833c0552288305f273e1a",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "keyfactor/ejbca-ce:latest": {
+   "digest": "sha256:ef574ed81c1e2bb335902f1097b09f9408fe32f2c3abbccfe80999d1c9b50164",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lancachenet/lancache-dns:latest": {
+   "digest": "sha256:cdafae5ae148319976d5a883973603f6b3968c1ffc3d01322401e36a1bb37795",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lancachenet/monolithic:latest": {
+   "digest": "sha256:d51b8de81f4476d91554f975f1d4816b33c1510283c800131b3a2dd9fe0e1529",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "libredesk/libredesk:v0.7.4-alpha": {
+   "digest": "sha256:61dc7cea8d46d40d75b90a9ea0e4276d7d3092388e36ab7578049784fb96b57e",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "libretranslate/libretranslate:latest": {
+   "digest": "sha256:c8c79a3cb672ca300b0b34f2091c3ccf8027676305abd0f2a357d595e7e78bba",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linkstackorg/linkstack:latest": {
+   "digest": "sha256:2920f70e15ae01a9d943cc90b96fc6198f6ac79260491deabf96103c42d49357",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/adguardhome-sync:latest": {
+   "digest": "sha256:1b19da483f8c01ccff05c209b207856c6d2888de25654a981ac33ea4f50af0e4",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/airsonic-advanced:latest": {
+   "digest": "sha256:05ab3464406da71d377a8aef10a509022becbde3f6da1efece5f73bcb8ba3fc4",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/altus:latest": {
+   "digest": "sha256:0efd41708dbc8bb5ddd1bd4844ad3e910e376ca65fa4841f06de124e625273d5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/apprise-api:latest": {
+   "digest": "sha256:eeff48dc1ce0b15ab75a84fff7db7b3ee60324e7fc91dc71e08997f9d7fdedea",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ardour:latest": {
+   "digest": "sha256:2897c24b28f3f50512d52e84be122ccf515880aea09645ce0ed1a9ca3d98523b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/audacity:latest": {
+   "digest": "sha256:33eb9f165b13f60ae31a269329d16cbc4b04708c97041f5cd8a42e1719571705",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/azahar:latest": {
+   "digest": "sha256:79230da099f1144a2f54421bf0b22c19605e12c4860e3f2e6342653fcfd08a89",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/babybuddy:latest": {
+   "digest": "sha256:89f3703442eb2767ef5486e2b7a00c9ef7c1ee90ec7626030cacdb0ef647ff36",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/bambustudio:latest": {
+   "digest": "sha256:249ce317403dae972aa567d92472ab04dae87e057cfbe62c6d8b262e08ba72c1",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/beets:latest": {
+   "digest": "sha256:5f276c6d1622ee0e07c2d232afc0ab28705ae949700b95ffa4b94ef80506da2a",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/bitcoin-knots:latest": {
+   "digest": "sha256:d9fb8b50a6a729b995a308a27fcd137206da40ccac0d88137a35c70041a8a2f5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/blade-of-agony:latest": {
+   "digest": "sha256:107c88333787f2fac8f1777b6a7a743287feaac4f6cc0314236c33180fee0ac7",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/blender:latest": {
+   "digest": "sha256:c6a5a8d8695b2cff3a6a7f25705e46e2bcc7893f0b46abf45114593e53d988d9",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/boinc:latest": {
+   "digest": "sha256:f46e00b1e55b459601ee9eee567bdc60a82b6be85c7127966b6acd9c6371de64",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/bookstack:latest": {
+   "digest": "sha256:cf3c407ddca8e1bdfac13d0ef46e9c8cc1ae9972ac4b417a153fc5c7e90b3b78",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/calibre-web:latest": {
+   "digest": "sha256:280408b88e21b7ea835ab8b2840ac042fe82b22dfa06623439dafe1c88ead430",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/calligra:latest": {
+   "digest": "sha256:d265aa0f0c6ae8948fddc84e14d46d636fb2d133526c9f888946e0a6fa34cbf6",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/chromium:latest": {
+   "digest": "sha256:0f5eaa917f8fbe5cfbf828f7e3951668babf4d9995aa851020d9cbeda31e8bfb",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/code-server:latest": {
+   "digest": "sha256:79319c17d3ff708aa444eab426651e9979a768388c7e911ea7efb56bc096ac7b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/cops:latest": {
+   "digest": "sha256:846ddba9524df650c3eaa0588d804b94962f5a451d47eacaab909f412b31d72b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/cura:latest": {
+   "digest": "sha256:aeed044efae9f7497081f3f28322061de9e8f8e639908f22fba5d34ae6146e28",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/darktable:latest": {
+   "digest": "sha256:65c1033d827724e1529064d572bd7c2a46bb833e6501f2ef9169e817cbbba88d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ddclient:latest": {
+   "digest": "sha256:6861d9894690347c8d685b96c37bda2c0da1a03663696cda7d8ef18c23f15f7d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/digikam:latest": {
+   "digest": "sha256:5f5b5d080a874181c891058eb10275a7f5ad5497b53062a76fe217fa09a9f8e3",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/diskover:latest": {
+   "digest": "sha256:b8156a2f19d431cf1b02c8bce2adf1b7eeba64165fd6f41e96bde791e91a3dce",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/dogwalk:latest": {
+   "digest": "sha256:5ee8230f0c82f07aed7a90b30c081838bce4c7b5b56fba2742bc4847cce3d18e",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/dokuwiki:latest": {
+   "digest": "sha256:fddfa15edff7bdb1fc9661080b067395c216ccb58fff430d681d494b9d70f83d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/dolphin:latest": {
+   "digest": "sha256:fd22a529012502d3b38f80a0245811e53c807614988bebb3c501d91c7fa977f8",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/dosbox-staging:latest": {
+   "digest": "sha256:495926d7be138c7f168f5a68d8149113765981d3e47ae2e886246981e4d92e0e",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/doublecommander:latest": {
+   "digest": "sha256:5cd0d4e90eb532fa81805917daef5041522b2750cdc198b2e0e290bd109873ed",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/duckdns:latest": {
+   "digest": "sha256:9d0559727f19721dbb851ff69a7566bf9f61202ba961d2dc5a52833730bef786",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/duckstation:version-latest": {
+   "digest": "sha256:074cae0c0a257cba625266e7aa3fa5d4bcd0d50dbcbe9095a078f059c9ea0742",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/duplicati:latest": {
+   "digest": "sha256:3846db878ab3452e1be2e0094fab217821e3ccaa85a86074d90db91a7b390847",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/eden:latest": {
+   "digest": "sha256:7ee2911ee3ab390a03c181518a59b47d8d35123e76176021bff25128ae488179",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/fail2ban:latest": {
+   "digest": "sha256:4f7e8c4c2d43e855521a047547622e8d095b5d8a708bbcbc51eaa12c33d518f4",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/faster-whisper:latest": {
+   "digest": "sha256:4582a898d5ac7c2140985f1980145c177842ddd731f3817b70881941a6860fd5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ferdium:latest": {
+   "digest": "sha256:52e59e9a1098d68112d68d4284bacb8f356deeaf4d3ccc4874be2bf3a586e68e",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/filezilla:latest": {
+   "digest": "sha256:e7a69db80a07c6dad62fbbb107b8621f46c66f0499ccd17233b389be4249e2ba",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/firefox:latest": {
+   "digest": "sha256:0626248255c667be6143ab19b2cc24a17b57cdc6603686025a2ea3e4b77690df",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/flycast:latest": {
+   "digest": "sha256:233430d5367427fae6772066532c0e93e9aacb55ca191dd1aeaafaadb336b457",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/foldingathome:latest": {
+   "digest": "sha256:23aecbde4027333c0edacad498352dc5157e2eccbd9ca709779b35b3e84c3556",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/freecad:latest": {
+   "digest": "sha256:c546190d915c6001f6329cc1e64a0dec1e01994e16fed1e92ac072e337ea2a3d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/gimp:latest": {
+   "digest": "sha256:adcbc77eccd643e10969610494d823317759f00dd21f0312952dfeba5b143dc1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/github-desktop:latest": {
+   "digest": "sha256:0cd4678fe16b381ddb4311142b14f5ed8f56ab9bba89011b7b05ace895b48b1c",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/gitqlient:latest": {
+   "digest": "sha256:688e5aab442973663e357290bd51efc310c71ff739e2a74bada2de8fa9bb40a7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/grav:latest": {
+   "digest": "sha256:8b5eaaf918e27ed3d99fdfbb91fe936a0ad659e7dfbb9bbb5890ed2c3ba8beee",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/gzdoom:latest": {
+   "digest": "sha256:9668be4ce2d1bb74f3d1ea6d42fbcf99b8c6a44b31fa1332822af39e8309a3ce",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/habridge:latest": {
+   "digest": "sha256:72e7d26b3992ba24c51fadc90383759b47d3764c45fe88cc222a350db5acaf3f",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/handbrake:latest": {
+   "digest": "sha256:6c2418c2f1d9eab56c015fa4eaf587a7c7f2978999eddb417511e6182f508eb1",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/healthchecks:latest": {
+   "digest": "sha256:a09aba2f239ff338bd765952477454a6cfe4ab0e200235ed6a084affcbe9efee",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/heimdall:latest": {
+   "digest": "sha256:93133c855969ed6db1ca9ec4ffdf23d78d5e6edac7bd795d3a200447d4017d80",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/helium:latest": {
+   "digest": "sha256:e0e02686e97d4aec97ad0e8def71c3a631f0e0d0e92a4528479d825a54d7cc15",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/hishtory-server:latest": {
+   "digest": "sha256:744e3bef498c39a57133b2c68211d55c546a356ba23362762d4c63416025c6ea",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/inkscape:latest": {
+   "digest": "sha256:107faddd4eb6a24688416da0dac0720823a661b9a4e1d5382ce0dcf892a5128c",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/intellij-idea:latest": {
+   "digest": "sha256:62f96cd5c44be4610d44d47f5468e87b057bada61a7dcb485bf214f60efb08a4",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/kali-linux:latest": {
+   "digest": "sha256:bbf4befaa87131b4f6b1a447d4ca6dc6ddd795b80baec6ef0e96aebe7d71a0a1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/kdenlive:latest": {
+   "digest": "sha256:7f25f1116f604564665e968815c297fe69de6a15d9e49d9e75a522cafa295c01",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/keepassxc:latest": {
+   "digest": "sha256:411251fbeb8c763602b352a475912f75792e2028c9110f5a18625a9097d3eab8",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/kicad:latest": {
+   "digest": "sha256:7112520223bdbb3209c146b98a844505886461878a7185bcd1e680761a504722",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/kimai:latest": {
+   "digest": "sha256:5d9f366281ce505b214ad4b2a705361695d4e3a5e6d1b924a8adf3489f710085",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/kometa:latest": {
+   "digest": "sha256:9f13c2e8f483eea96278a3e48a98090bd9c048738716f916f2562a4d1a465cd1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/krita:latest": {
+   "digest": "sha256:c70fa4ed11677ff7c31cc1da10c5b2e7503d4d9d27dc359a6a26803cf584bc63",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ldap-auth:latest": {
+   "digest": "sha256:28435e27155c1220594abb0929c2682dd001b3ec9477417cf06f3c01e34854c0",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/libreoffice:latest": {
+   "digest": "sha256:69f76f9aed04264bf13557aaf43dcaa1db05feac1b97f6de311ac0bc82f4972d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/librespeed:latest": {
+   "digest": "sha256:1091b6a15fe7972bbd83ceee2dcc989e5111243226cb3c8cc606a796ca058080",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/librewolf:latest": {
+   "digest": "sha256:a9ebc2b93fb16d9748557347c6d70083d550f8346d397acf041d3e179645ace7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/limnoria:latest": {
+   "digest": "sha256:b10b34d9c8f2130014fe66aaf79fcddc9b869bf90742e7d9ef2d41b283a4afaf",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/lm-studio:latest": {
+   "digest": "sha256:ea65ee4cea2c0ebc171013e4b1f53a93ffb8117fb720e29f7cec15cacdd2f771",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/lollypop:latest": {
+   "digest": "sha256:1ce8c70cb967674d0bc1b8ac92cc38383c2775bcd616cfbdfea52b1116df7780",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/luanti:latest": {
+   "digest": "sha256:e38c47773cf750c16267ef9815459b189bccd5a1f362d94480b0bea1c5c38356",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/mame:latest": {
+   "digest": "sha256:3d8c493d3ed6e33d62bf44198b232745f2adaa0a2bd6e2bd3590d125698db77d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/manyfold:latest": {
+   "digest": "sha256:f1bc8b12afca96ab14e624f5739be823b2f15fce154276ebafa75af74223972d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/mariadb:10.11.6": {
+   "digest": "sha256:7e34d92147dd7e1b63f43b3e76af73c273d7c3677786c32164a485f2a04964d8",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/mariadb:11.8.8": {
+   "digest": "sha256:ba1b875720113e3fd1dbc2c5a52b7efa0b32cbf722e99003643c91e2cb99ec53",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/mediaelch:latest": {
+   "digest": "sha256:94c76530bdd8ff5c760b5433463df244bfa2a8784df1b6ba46bf806938bfd6ca",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/melonds:latest": {
+   "digest": "sha256:e85099f6f4a2d1acb64bce4f0bd423c36870a76579cea974e433d19753adf3e1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/minisatip:latest": {
+   "digest": "sha256:70de3e89cb6843a50e96e34cffc5c5b9df84f247a859008bd16e1cbf16f7121d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/modrinth:latest": {
+   "digest": "sha256:e3b140cfd065132f78a43aae443a97f884daf216390a13a31f273304a7cc78ec",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/msedge:latest": {
+   "digest": "sha256:c2d2219d7f950cc99c96f7f6f7def8ee38638f80e1ac3a3587af488d5df5083c",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/mstream:latest": {
+   "digest": "sha256:bc2a8176ffa42b1fd27e4a911b6ca32d707d3df166daa917865f465e976905df",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/mysql-workbench:8.0.47": {
+   "digest": "sha256:e4937fb74b31875d604535832dda65fb80be719c6bfdc3cae379d104546d4a24",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/nginx:latest": {
+   "digest": "sha256:989a40c65e631267d3c196e6dc4e8bf72bde7e7a25c43e1e0b2b178a47e32a5b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ngircd:latest": {
+   "digest": "sha256:05de90e6b9ddb0ef03d0cb2d7ea9ede1184277996c7afa2ac09399822219e4dc",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/obsidian:latest": {
+   "digest": "sha256:c7a5103a72a16119bf3fd96278cbd8d0dd121e572d7b56523be589f5646977a5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/openshot:latest": {
+   "digest": "sha256:fd2cf9984841b1d2d380565577a60f580741b424dbfd7b51dc9f9888d2599276",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/openssh-server:latest": {
+   "digest": "sha256:a4fbc36e47f31ff1c2283d010e71f8b6579e546b4cba90dde14610eeb710dc05",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/opera:latest": {
+   "digest": "sha256:16cb60e4f014ae54751402ffb5e9f322c839ca712aaf3167a05084109bf27e03",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/orcaslicer:latest": {
+   "digest": "sha256:8f273e639dd6e78a354015ee40e5764756c187ae7f9124f18f69f59b3db1d05c",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/pairdrop:latest": {
+   "digest": "sha256:e8b4f12dd28a89277916014e8a579b5ad94c87baec28b859ee45bbea2608021f",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/pcsx2:latest": {
+   "digest": "sha256:c412ad3441ddef15c98a3cddd731b9e4d0dd6005ac7f263455db060be317b02d",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/pelorus:latest": {
+   "digest": "sha256:5d4713085f7ebdf87d368f2b557c95eb432f3b1bfef7f2f88531fb650f810c83",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/pidgin:latest": {
+   "digest": "sha256:58fa9e7487112ca0f873fc471e2995474cf3f68dba663dd82221bc781119017a",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/piper:latest": {
+   "digest": "sha256:140b08d79150f6677e871568cd44338e847f83a5182989906badd5da33b72d0d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/piwigo:latest": {
+   "digest": "sha256:56f83ae35f071e4c0c56ec47d4699c75ae2c7fdec9987515c1b58f7c7ad91900",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ppsspp:latest": {
+   "digest": "sha256:83e0e1edc3de26be3cdeb36198561ed32e4030d06da8c69fd4be39260bd487d7",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/projectsend:latest": {
+   "digest": "sha256:5a916995eb46bff3e5d16b28a5d80c0cd40627569a187b189e23dd2cef24d044",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/pwndrop:latest": {
+   "digest": "sha256:0b577d506279bb9a62e8393f10e2d3347bdb1a7c3a0039837d0e76863d53f64d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/pycharm:latest": {
+   "digest": "sha256:baf9887b10bcd043133b96f729ad5a70799c166c6a409fb1da0379d4c134572c",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/pydio-cells:latest": {
+   "digest": "sha256:d3763a9ef6af541d97b32e0b6206d901c1377ba580943ba70059ae601906c2a3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/qdirstat:latest": {
+   "digest": "sha256:ed963a3b2f0e002353a88875d12c7c1e241d0a79fd90499c2c0652b7c8a8d6f1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/raneto:latest": {
+   "digest": "sha256:396673c0a99475a462555a7476dd854113463534e29d32d3a3f9c4616ec015e6",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/rawtherapee:latest": {
+   "digest": "sha256:45825a12ba848c300bbfae88199ee1227b0cc8f6f94f53a90ec78d977353d579",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/remmina:latest": {
+   "digest": "sha256:d8212ce04996facadd4ca95e2a104ee9c2e775cb5f5bf0cbc487ca33657e15fb",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/retroarch:latest": {
+   "digest": "sha256:6c711280e3e6a57305915c42e6ec017c092a8ec3f2d2ce928fd4380ae34c0aa7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/rpcs3:latest": {
+   "digest": "sha256:6913441483df047dd007f7774c53f199cfedc4a43484dc7269238636e643cdcf",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/rsnapshot:latest": {
+   "digest": "sha256:d9e8269e146105f468908a77fc194d39cc0edd9e447cd1d006c929ea4e47eaab",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/rustdesk:latest": {
+   "digest": "sha256:09f8228940cc15e07e5b2496026d87238910b43913a77708661911f23a69e892",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/scummvm:latest": {
+   "digest": "sha256:22e6cd4819a6a38c8683f027cd8e5bef0e63ce4903404bb8ae4f468dba64199a",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/series-troxide:latest": {
+   "digest": "sha256:a86c0f9b6500be2596e3fdf12bf3b341f6b842c1b1fc88d44b6ef3362f9b58df",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/shadps4:latest": {
+   "digest": "sha256:0c1943410dd1312e3a38dda88921ca3a24da1f2b84d8e81270bafbfe0d213bf3",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/shotcut:latest": {
+   "digest": "sha256:dd068ee4bf108e800a55783b55b34ba993e3df79112bd8ccb34e1da926d5629c",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/signal:latest": {
+   "digest": "sha256:4d61eff461d8756dd7d12202d904e51480f9b529cf8a1f0c033329ab6ca34757",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/smokeping:latest": {
+   "digest": "sha256:5a5907841f4a4f5dae037e704f6a9a4483b1db8bf802e99db0c257c7b7ae76c9",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/speedtest-tracker:latest": {
+   "digest": "sha256:0d89bd1c513f1ead8d926135c086fd46cc2b0f7e928922223c124498727d6cbf",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/sqlitebrowser:latest": {
+   "digest": "sha256:5b1c1d1b6f00df318d5e3d442da5d3f3e0b6ad510c09024a4a8c2d4af4b382e5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/steam:latest": {
+   "digest": "sha256:d226a05884b71069d4d24cfb0fb43d863e3bb6f6bb38759ca279f9d38503e0c6",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/swag:latest": {
+   "digest": "sha256:e777411b50e12917ccef20882c2fd5ba019b139ed064602171827ccff49d6cb2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/synclounge:latest": {
+   "digest": "sha256:bde0b96a6788076b7cd22cf9f7912efdb84ff5f96e5ab2f7d792a38f4aa68ab1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/tautulli:latest": {
+   "digest": "sha256:c8a800191a2d221642d436673f3bf3d08d39797dc71414e728499f8482cb3ef7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/telegram:latest": {
+   "digest": "sha256:794457a30da18cc478af648f907356b898cfaff04cfd961b7863246f14b3cd23",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/thelounge:latest": {
+   "digest": "sha256:34b780d60e71942fdbf7f0aa9b066eaa0748619adb2bec06c5be4ff2560c33d3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/thunderbird:latest": {
+   "digest": "sha256:60c2cd8d245e53e1fa8d589a87ade86be662e1dcfa1af69f04d343e6efb7ce7d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ubooquity:latest": {
+   "digest": "sha256:469c331a725ea49409c15b894eabe7047221fddfca57815d87d5fa8df29953ae",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/ungoogled-chromium:latest": {
+   "digest": "sha256:270b7d1edd44bfa57e0fa19875266c1c7bb2ee626007268f71a7f377aaf0c4b2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/vivaldi:latest": {
+   "digest": "sha256:14af3f89d4692f5600d9187ff8383767d0681527432589b283628ddae9f044de",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/vlc:latest": {
+   "digest": "sha256:1dd704d92886cd727214e0237ab0c34adf65c9384b6840cbf2f012b034fc691f",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/vscode:latest": {
+   "digest": "sha256:b7c3a850aa13540be928b7293ded751d1370b232e56e4b38517b425c97d87f9a",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/vscodium-web:latest": {
+   "digest": "sha256:35ff626e01e83b7607d7518ee21d013f3dee6abf4c472196581318b1c1e4d1d7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/vscodium:latest": {
+   "digest": "sha256:6aa4ffc5fd06b64b0df454846aaebff226bca3c539cb83fec303bdc049e94236",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/webcord:latest": {
+   "digest": "sha256:a28e636f922a5c044f38c72e32fb5c4a42c005c4cefb3790ccbb1cb377463636",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/webgrabplus:latest": {
+   "digest": "sha256:4d29fc70720ee730a63de52b130db111741b758cea428396d787aaa5f28873a8",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/webstation:0.15.3-romm": {
+   "digest": "sha256:d0f38ed2432346dec81765eca5573b5a9b05609498331c1a7203d0bd9f34b160",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/webtop:arch-kde": {
+   "digest": "sha256:644af4eb2e6f7df3a979aa92a7f09f36c8a7b5927cf1c8e133ebd5457127c815",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/weixin:latest": {
+   "digest": "sha256:ea34aa80f04c4ca9849e42869ab23099c5bb2dad38009f11c07ad934a1175ab0",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/winegui:latest": {
+   "digest": "sha256:72e9726acaca2723dfdb62e48627d66d52aa2e44b9298af03b5ecb10d5f26bc3",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/wireguard:latest": {
+   "digest": "sha256:86067540fddbd991baa16ddb21ece0f51af2fad829ab2221c443d3e6b243bff3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/wireshark:latest": {
+   "digest": "sha256:01d1e26fb70ea73251ae9e8a5aa715928150b3307842d417a292c0341680016d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/wps-office:latest": {
+   "digest": "sha256:bdcc9637d048e29e915a56d916815c9fb15ac133370c89169e3bdfc6bc96a983",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/xbackbone:latest": {
+   "digest": "sha256:639864b7f050ba6d1beeef8d9e7f6b1ae38c8d397a7ca4101ea6b29c27f03c19",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/xemu:latest": {
+   "digest": "sha256:6ca403358f9720e464ba55e6054060941ab50352df9191bb9a8e174f1be36870",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/yaak:latest": {
+   "digest": "sha256:38b6614acf56a1b5153580307d6bbc400554e80e7bd49ebacb60d55a57076c03",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/your_spotify:latest": {
+   "digest": "sha256:ea69759db02349625e3d7de7772cac8fc85c056a2f58d5e87f0fb9a4000ac579",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/zen:latest": {
+   "digest": "sha256:800e18be16c87a5f690e7f043ed3b188cc61389170189088416e386a09cceb36",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "linuxserver/znc:latest": {
+   "digest": "sha256:4149a82e150fdb816243ad14d1b4570c14edb9a36c96626eb91c3edea9a064bd",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lissy93/dashy:latest": {
+   "digest": "sha256:15b92152b19cd2dec175d7ea09d29148b39503d47402854b18f7a3c0570655b5",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lissy93/web-check:latest": {
+   "digest": "sha256:1eeee5ba663af9b6b39ecd4eade19779c440996ac159bbb1a741a278965f3add",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lmscommunity/lyrionmusicserver:9.2.0": {
+   "digest": "sha256:283b5f7244e21a153a7ad8b3677ed215caf98130a2f0b838e4ad30139584fc16",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lobehub/lobe-chat:latest": {
+   "digest": "sha256:b2d2454525523d9f0a19c79661f83ec45f13363dbadd5c1180887e77af35d872",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "louislam/uptime-kuma:2": {
+   "digest": "sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/bazarr:latest": {
+   "digest": "sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/freshrss:latest": {
+   "digest": "sha256:1ee400f50744decc9db26baabd3e0be73a4679516cd531afc14396583402408c",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/lidarr:latest": {
+   "digest": "sha256:a41dc107e2ef71a8f6dd4dffb0e3d996dbdf1861203198f59b8a522953d1e77d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/plex:latest": {
+   "digest": "sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/prowlarr:latest": {
+   "digest": "sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/qbittorrent:latest": {
+   "digest": "sha256:9bcd82a33cb07a1e22b132f3cc68bb3ac999442da8bed17728d5cf1f4b3eb5af",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/radarr:latest": {
+   "digest": "sha256:70ac2568d013c5dbdd19c4d44096aa21bf6bd4f72df1c0acbb5a032074b3ca3d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/sabnzbd:latest": {
+   "digest": "sha256:361b58afad0cd626c467b70ee96380e8d06b7770146d5013271245fa3cc9590a",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lscr.io/linuxserver/sonarr:latest": {
+   "digest": "sha256:d6bac2bcea29983e4588289bfcea8264639a7f2fce5d2a71af2c4283c15e9293",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "lukevella/rallly:latest": {
+   "digest": "sha256:bd50a353f0f2a568c7e19ac36724d0b6e26268f51186f01fd890a1a094d0e081",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mariadb:10": {
+   "digest": "sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mariadb:10.11": {
+   "digest": "sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mariadb:10.5": {
+   "digest": "sha256:a530aeeefd82f4fa5150f391b6c75462140904780338766f6b03acecb1cca3ce",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mariadb:10.6": {
+   "digest": "sha256:75079c0fb96894284d00d035bc4bef94234814f6f6c28b79877bc69d3285d760",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mariadb:10.8": {
+   "digest": "sha256:456709ab146585d6189da05669b84384518baecd83670c9e5221f8c20a47cf1e",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mariadb:11": {
+   "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mariadb:latest": {
+   "digest": "sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mattermost/focalboard:latest": {
+   "digest": "sha256:337346b132a7c1bd988b5fea59a9050ade42b9855399b0add5f95cf8f99ba800",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mongo:4.4": {
+   "digest": "sha256:4be76f674fc4b27859816811b8baa3c51830eb1dbf4ca81a51e26b79edd662ef",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mongo:8.2": {
+   "digest": "sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "monica:latest": {
+   "digest": "sha256:65095821c17843a0af17ddc9d6594084b15d824ca5bc1409037c9ccccb8e8318",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "moonrailgun/tianji:latest": {
+   "digest": "sha256:3056ce3afbaf16c21180b5c58e07c4d366886fc1545aa9b06faeed2f5d0e6617",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "morgankryze/cairn:latest": {
+   "digest": "sha256:5ae5d8c34543b7db0c395eec8a68aa7bc353e887d4cac1ac5bb50409b7c200ab",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mrantonsg/nova-dso-tracker:latest": {
+   "digest": "sha256:fb989077297242ccad5dafd67f3521be9031ad30e30abc0e735265cb3e2b0c5b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mrcas/mind:latest": {
+   "digest": "sha256:e1adb194411fe88d14b40fedf579c74c342eb31184dc2738b4464bc0c18ba1ba",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "msdeluise/plant-it-server:latest": {
+   "digest": "sha256:23ddf8660087d6b9f5dbdca2ca09817b84db45cb2d9d6e2e0176e70f514629e7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mumblevoip/mumble-server:latest": {
+   "digest": "sha256:57ba5de7c25697ecec9b8adce72e0bce90e27b0bac1e9702a6aec15266f26101",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mysql:8.0": {
+   "digest": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "mysql:9.7": {
+   "digest": "sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "neosmemo/memos:stable": {
+   "digest": "sha256:544d36b5f2a0747addb16e320bd601fddf626e29d71ddcbd371c3443c2636274",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nephatrine/write-freely:latest": {
+   "digest": "sha256:7378bf12017d9b7bd7d8e3dd3b1c5b45be28e4b873b4f66ff868dc6cc37a1150",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nextcloud:35-apache": {
+   "digest": "sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nexterm/aio:latest": {
+   "digest": "sha256:14e83f15d8261e4e41fbe7e931e40ecb5bbb7e00eae473e6c10850b7a6105be6",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nico640/docker-unms:latest": {
+   "digest": "sha256:6339e91f372e22204c0f61d9701e52d53878ed419ad543125750574e5b51072a",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nightscout/cgm-remote-monitor:latest": {
+   "digest": "sha256:28ec928271a293745724f934df2ed9f2cddaf66442de734c2780662171b611a2",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nocodb/nocodb:latest": {
+   "digest": "sha256:21ad9b7518dce838a8c858a642405b2341f1f795b0ac5f5f98e4c89fbdde9d11",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nodered/node-red:latest": {
+   "digest": "sha256:00fffe22270e5d7428240f1ba249dcb5ef7559e2744ffe0878d6d5eb94d032c8",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "nousresearch/hermes-agent:latest": {
+   "digest": "sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "octoprint/octoprint:latest": {
+   "digest": "sha256:8966e455ba4f4b17ab7cd7d7430c78329f141cab228e6d5194da593df8802aa8",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "odoo:20": {
+   "digest": "sha256:6db78f0b6876775dca62bd693b847e589b0c6b9c49ff5dea3a805c0f614d0655",
+   "arch": [
+    "amd64",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "onlyoffice/documentserver:latest": {
+   "digest": "sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "owncloud/server:latest": {
+   "digest": "sha256:da7a0f709f8a4d9452c9f301935661a522529f3c6bec98d830d5ff5d4a234ccb",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "paperlessngx/paperless-ngx:latest": {
+   "digest": "sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pd3f/pd3f-ocr:latest": {
+   "digest": "sha256:380112feae9819ae747ef2f3efbc264e027e67d1422e029f1dcd4c76de9872f7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pd3f/pd3f:latest": {
+   "digest": "sha256:0863c0fc5b9e277932a8035c1499d7dfbc59adee3440d7bee1cdbc2bff14ad70",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "penpotapp/admin-console:latest": {
+   "digest": "sha256:a63f5abc131274612235360ae94e062cda3f7c9dd2a05c097ebd9cbe18779e39",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "penpotapp/backend:latest": {
+   "digest": "sha256:0a851b670861bc58386c352bfa3b951af3b55842510951cb44a2c8019f7e5291",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "penpotapp/exporter:latest": {
+   "digest": "sha256:0f9594701fbdf085a1c143baf3660ff0c17db864201b4c2a7657651a29a5fe75",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "penpotapp/frontend:latest": {
+   "digest": "sha256:5b4669098f62e3d4dffc1fb692322bb3a2e9ba2c9c8f314ae093e45841e2306e",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "penpotapp/mcp:latest": {
+   "digest": "sha256:b47fb79fb8db9c2a15a4be6325a758f9d0c0ea6683967c73229266ba37b75f55",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pepperlabs/peppermint:latest": {
+   "digest": "sha256:d13932713561c8d69baea49820ba2d42ea145b28193b6a7e33950a05812406fd",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pglombardo/pwpush:latest": {
+   "digest": "sha256:1ff553ac3e305463e330a7e6ccccf66ed3e08d18fad90d549938f764558d24d0",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pgvector/pgvector:pg16": {
+   "digest": "sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pgvector/pgvector:pg18": {
+   "digest": "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "phalcode/gamevault-backend:latest": {
+   "digest": "sha256:a2d4fe2cb4bc6cc0cd6badb57162692b108a25a4dd7ac839ddeadfd3454ecf48",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "photoprism/photoprism:latest": {
+   "digest": "sha256:36c7e41be3a4acb6270e69c47613520cb3a6fd3938c118291d3c3203404bfb46",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "phpmyadmin:latest": {
+   "digest": "sha256:f56eda31dc741a8e2e785ca74afc825e368f1f6dc4ee2f85e70e69c47de5f0c1",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "piero24/gemdigest:1.0": {
+   "digest": "sha256:6f49c511af7f2f7a1b9e652e517e6a222760632e7b69801a4997787e40065cc6",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pihole/pihole:latest": {
+   "digest": "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "riscv64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "pommee/goaway:latest": {
+   "digest": "sha256:971efe3aca286accf2d2da24b28bac57354df29949f800d5c48134363c9533ac",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:13": {
+   "digest": "sha256:4689940c683801b4ab839ab3b0a0a3555a5fe425371422310944e89eca7d8068",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:14": {
+   "digest": "sha256:c0e9c0e9bac7e4c1834b698217a03ee5c708de30d313c84a506972de0e24b059",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:14-alpine": {
+   "digest": "sha256:e7d9e6aac7fe3232f7661da103aebc0ce38b04105b46af5e9edd5ef6bc343f20",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:15": {
+   "digest": "sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:15-alpine": {
+   "digest": "sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:16": {
+   "digest": "sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:16-alpine": {
+   "digest": "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:17": {
+   "digest": "sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:17-alpine": {
+   "digest": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "postgres:18": {
+   "digest": "sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "privatebin/nginx-fpm-alpine:latest": {
+   "digest": "sha256:bbfac6c86b0af050d7a8c3706ed21c9adf3e1ff792e3f790f683f279f682e47c",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "psitrax/psitransfer:latest": {
+   "digest": "sha256:cdee3d1011b4b0847fe2d92419549d240072368cd11f55564b488de2f4e7ebcd",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "redis:6": {
+   "digest": "sha256:c1198c5ef10fbd0fefe26662bf27eec3fec17dbae77b025e1a45aeb6b9a4f231",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "redis:6-alpine": {
+   "digest": "sha256:3f9c6e23ed6bea3b41d0ef709fc164c1a0b7c00d5a21a60e0e9c33ada5496881",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "redis:7": {
+   "digest": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "redis:7-alpine": {
+   "digest": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "redis:8": {
+   "digest": "sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "redis:8-alpine": {
+   "digest": "sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "registry.gitlab.com/duartesantos8/opengym/api:latest": {
+   "digest": "sha256:395ffa41fe51db9959688370339b080931f5919a182ec7f7886d82b4c9a6bb5e",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "registry.gitlab.com/duartesantos8/opengym/web:latest": {
+   "digest": "sha256:ba4c0ba9b2744fc991164b10818ccdca5c8c55ae7d7644f95c504cb45ee2300b",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "rocket.chat:latest": {
+   "digest": "sha256:e5472c9c3f806c833bdf431de2cf6a3ab4821e310500a8b7bf7c6d8d632f3831",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "roflcoopter/viseron:latest": {
+   "digest": "sha256:73ed6822f4878f2eb52b423e48d6077dbbc8c6aeb6d7636d5452b5c1271145e3",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "rommapp/romm:latest": {
+   "digest": "sha256:2a25d29b01e74189b6d64565a9a71ca4c5bd578a2acf45abdc13477599da7076",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "rustfs/rustfs:latest": {
+   "digest": "sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "samuel19982/podfetch:latest": {
+   "digest": "sha256:e5c7abc9cde453af2b372cc557929ba070294bbf473854ea347ef962451741d4",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "seafileltd/seafile-mc:14.0.9": {
+   "digest": "sha256:75d8b88e8bfaa54099082aec0e99ff1a962bd364bfc21da34125fa66998f0861",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "semaphoreui/semaphore:latest": {
+   "digest": "sha256:354676eb4ccf7e0cf136a68bbe59d1bce1dce63d286af84cb212177eecb6e33e",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "serversideup/financial-freedom:latest": {
+   "digest": "sha256:e36fc6e42b8fd41f9f715b2a26461f1c2365355ff139b8d5d2cfdc60593ccdf2",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "shaneisrael/fireshare:latest": {
+   "digest": "sha256:b146f1ac5ab5b04c7edfe8d7bfb04235e4413cf788b52385d2456a93e4858d55",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "sj26/mailcatcher:latest": {
+   "digest": "sha256:572048324658d2198e0a96785cca4f0260f2c4cadb2cb057bd837b9ee0c60533",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "skyfay/skysend:latest": {
+   "digest": "sha256:aef3d4571cc4607a2d256dd11f2f358cb9ab6380a14a01964dc9757f533c7215",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "snapotter/snapotter:latest": {
+   "digest": "sha256:98d34cf54e4063a475cd24f8b45d9948ea35e3cd96760124f698e3bd04f21819",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "sndxr/komf:latest": {
+   "digest": "sha256:88111b8a3ca83ce17f341fc63c1908388015e5b33fd08b1baf0d1eeaa026e176",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "stalwartlabs/stalwart:latest": {
+   "digest": "sha256:387e8b7a1ff8b51356c67b7f9df2e4832d6f9015ed17237324a5d0207619028a",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "statping/statping:latest": {
+   "digest": "sha256:e874da513a5cf0375fc8e7e8cde533934b57804760c9e2d745a584fc26a664cb",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "stirlingtools/stirling-pdf:latest": {
+   "digest": "sha256:140fb187a1a4d6b3fc2d10713c24c52eced6f0898743ce277a77d14ca57d8667",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "stonith404/pingvin-share:latest": {
+   "digest": "sha256:6bf2bcd3043ee68cb61264f0857511ccf7f212fdb984382b7f2d491635184ad6",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "syncthing/syncthing:latest": {
+   "digest": "sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "tombursch/kitchenowl:latest": {
+   "digest": "sha256:e7526a4df44c779dfd70da6e46d9ec77b2d934fbafd1e7ebbcab75e4d49d8ac1",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "triliumnext/trilium:latest": {
+   "digest": "sha256:c7552787839c7a4971d11680f414934115b352275dc4731822502fb88e0bdcbd",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "valkey/valkey:9-alpine": {
+   "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le"
+   ],
+   "checked": "2026-12-26"
+  },
+  "vaultwarden/server:latest": {
+   "digest": "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "vikunja/vikunja:latest": {
+   "digest": "sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "wallabag/wallabag:latest": {
+   "digest": "sha256:957dd984804462367132482c37d7bd1512cabe8a9503ec22e06efddc2872942b",
+   "arch": [
+    "amd64",
+    "arm",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "wardy784/erugo:latest": {
+   "digest": "sha256:a152ae0c7f18e4cda7d5f5784aadebc4c66340287a70993d3e93688f903925a7",
+   "arch": [
+    "amd64",
+    "arm64"
+   ],
+   "checked": "2026-12-26"
+  },
+  "wordpress:latest": {
+   "digest": "sha256:02ef7e6591ddaf2d34d17412c4b2119a49097a125739e59ff4cac4c7866e47e8",
+   "arch": [
+    "386",
+    "amd64",
+    "arm",
+    "arm64",
+    "ppc64le",
+    "riscv64",
+    "s390x"
+   ],
+   "checked": "2026-12-26"
+  },
+  "ynput/ayon:latest": {
+   "digest": "sha256:9a73c484ec8e93781ccf26d0b63805ff4ab70d2cdb3f4a72933e5ea0f8bcba42",
+   "arch": [
+    "amd64"
+   ],
+   "checked": "2026-12-26"
+  }
+ }
+}

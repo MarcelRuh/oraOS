@@ -69,6 +69,7 @@ function Device() {
             [t('Name', 'Name'), i.hostname],
             [t('oraOS-Version', 'oraOS version'), i.version],
             [t('Betriebssystem', 'Operating system'), i.os ?? '–'],
+            [t('Architektur', 'Architecture'), i.architecture ?? '–'],
             [t('Prozessor', 'Processor'), `${i.cpuModel} (${i.cpuCores} ${t('Kerne', 'cores')})`],
             [t('Arbeitsspeicher', 'Memory'), bytes(i.memTotalBytes, lang)],
             [t('Läuft seit', 'Up for'), duration(i.uptimeSeconds, lang)],

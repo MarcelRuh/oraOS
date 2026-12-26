@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 )
@@ -27,7 +28,7 @@ func TestSigningKey(t *testing.T) {
 
 func TestUnsignedUpdateRejected(t *testing.T) {
 	deb := []byte("Paket")
-	sums := []byte(fmt.Sprintf("%x  oraos_0.2.0_amd64.deb\n", sha256.Sum256(deb)))
+	sums := []byte(fmt.Sprintf("%x  oraos_0.2.0_"+runtime.GOARCH+".deb\n", sha256.Sum256(deb)))
 	signature := ed25519.Sign(testSigningKey, sums)
 	for _, tc := range []struct {
 		name string
@@ -61,7 +62,7 @@ func TestUnsignedUpdateRejected(t *testing.T) {
 				u.verificationKey = testSigningKey.Public().(ed25519.PublicKey)
 			}
 			rel := &release{Tag: "v0.2.0"}
-			for _, name := range []string{"SHA256SUMS", "SHA256SUMS.sig", "oraos_0.2.0_amd64.deb"} {
+			for _, name := range []string{"SHA256SUMS", "SHA256SUMS.sig", "oraos_0.2.0_" + runtime.GOARCH + ".deb"} {
 				if tc.sig == nil && name == "SHA256SUMS.sig" {
 					continue
 				}

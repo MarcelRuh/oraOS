@@ -1,22 +1,52 @@
 services:
   guacd:
-    image: guacamole/guacd:latest
+    image: guacamole/guacd:1.6.0
     restart: always
   app:
-    image: guacamole/guacamole:latest
+    image: guacamole/guacamole:1.6.0
     restart: always
-    links:
-    - guacd
+    depends_on:
+      guacd:
+        condition: service_started
+      mysql:
+        condition: service_healthy
     environment:
       GUACD_HOSTNAME: guacd
       MYSQL_HOSTNAME: mysql
       MYSQL_DATABASE: guacamole_db
-      MYSQL_USER: guacamole_user
+      MYSQL_USERNAME: guacamole_user
       MYSQL_PASSWORD: ${ORAOS_SECRET_MYSQL_PASSWORD}
     ports:
     - ${ORAOS_PORT_WEB}:8080
+  schema:
+    image: guacamole/guacamole:1.6.0
+    user: "0"
+    cap_drop: [ALL]
+    volumes:
+    - ${ORAOS_VOL_SCHEMA}:/schema
+    environment:
+      INITIAL_PASSWORD: ${GUAC_INITIAL_PASSWORD}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+    - |
+      set -o pipefail
+      # Existing installations may predate the initial password setting.
+      if [ -z "$$INITIAL_PASSWORD" ]; then exit 0; fi
+      salt=$$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]' | tr a-f A-F)
+      hash=$$(printf '%s%s' "$$INITIAL_PASSWORD" "$$salt" | sha256sum | cut -d' ' -f1)
+      /opt/guacamole/bin/initdb.sh --mysql > /schema/setup.tmp
+      echo "UPDATE guacamole_user u JOIN guacamole_entity e ON e.entity_id=u.entity_id SET u.password_salt=UNHEX('$$salt'), u.password_hash=UNHEX('$$hash') WHERE e.name='guacadmin' AND e.type='USER';" >> /schema/setup.tmp
+      mv /schema/setup.tmp /schema/setup.sql
   mysql:
-    image: mysql:5.7
+    image: mysql:8.0
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 48
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: ${ORAOS_SECRET_MYSQL_ROOT_PASSWORD}
@@ -25,3 +55,4 @@ services:
       MYSQL_PASSWORD: ${ORAOS_SECRET_MYSQL_PASSWORD}
     volumes:
     - ${ORAOS_VOL_MYSQL}:/var/lib/mysql
+    - ${ORAOS_VOL_SCHEMA}:/docker-entrypoint-initdb.d:ro

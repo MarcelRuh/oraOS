@@ -20,7 +20,7 @@ jobs:
   build:
     name: Paket bauen und prüfen
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     outputs:
       iso: ${{ steps.iso.outputs.iso }}
     steps:
@@ -67,7 +67,10 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -q shellcheck
+          sudo apt-get install -y -q shellcheck qemu-user e2fsprogs fdisk mtools xz-utils
+
+      - name: ARM64 unter QEMU prüfen
+        run: make test-arm64
 
       - name: Tests und Lint
         run: |
@@ -80,9 +83,10 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          make deb VERSION="$VERSION"
+          make deb-all VERSION="$VERSION"
           make install-script REPO="$REPO"
-          (cd dist && sha256sum -c SHA256SUMS)
+          make pi-image VERSION="$VERSION"
+          (cd dist && cat "oraos-$VERSION-raspberrypi-arm64.img.xz.sha256" >>SHA256SUMS && sha256sum -c SHA256SUMS)
           ls -l dist
 
       - name: Paket weitergeben
@@ -91,6 +95,8 @@ jobs:
           name: release-files
           path: |
             dist/oraos_*_amd64.deb
+            dist/oraos_*_arm64.deb
+            dist/oraos-*-raspberrypi-arm64.img.xz
             dist/install.sh
             dist/SHA256SUMS
           if-no-files-found: error
@@ -122,7 +128,7 @@ jobs:
           set -euo pipefail
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n release-files -D dist
           cd dist
-          sha256sum "oraos_${GITHUB_REF_NAME#v}_amd64.deb" install.sh | cmp - SHA256SUMS
+          sha256sum "oraos_${GITHUB_REF_NAME#v}_amd64.deb" "oraos_${GITHUB_REF_NAME#v}_arm64.deb" install.sh "oraos-${GITHUB_REF_NAME#v}-raspberrypi-arm64.img.xz" | cmp - SHA256SUMS
 
       - name: Prüfsummen signieren und gegen den eingebetteten Schlüssel prüfen
         env:
@@ -177,7 +183,8 @@ jobs:
             --repo "$REPO" \
             --title "oraOS $TAG (Testversion)" \
             --notes-file release-notes.md \
-            "dist/oraos_${TAG#v}_amd64.deb" dist/install.sh dist/SHA256SUMS dist/SHA256SUMS.sig
+            "dist/oraos_${TAG#v}_amd64.deb" "dist/oraos_${TAG#v}_arm64.deb" dist/install.sh \
+            "dist/oraos-${TAG#v}-raspberrypi-arm64.img.xz" dist/SHA256SUMS dist/SHA256SUMS.sig
 
   iso:
     name: Installations-ISO

@@ -188,7 +188,7 @@ func (r *Registry) client() *http.Client {
 // anonymen Token an (Bearer-Verfahren).
 func (r *Registry) get(ctx context.Context, method string, ref imageRef, path, accept string) (*http.Response, error) {
 	u := r.base(ref.Registry) + "/v2/" + ref.Repo + path
-	do := func(token string) (*http.Response, error) {
+	do := func(u, token string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, method, u, nil)
 		if err != nil {
 			return nil, err
@@ -203,7 +203,7 @@ func (r *Registry) get(ctx context.Context, method string, ref imageRef, path, a
 		return r.client().Do(req)
 	}
 	scopeKey := ref.Registry + "|" + ref.Repo
-	resp, err := do(r.cached(scopeKey))
+	resp, err := do(u, r.cached(scopeKey))
 	if err != nil {
 		return nil, err
 	}
@@ -211,13 +211,17 @@ func (r *Registry) get(ctx context.Context, method string, ref imageRef, path, a
 		return resp, nil
 	}
 	ch := resp.Header.Get("WWW-Authenticate")
+	// Manche Adressen leiten nur zu einer anderen Registry weiter (z. B.
+	// docker.getoutline.com → Docker Hub). Go schickt das Token bei einem
+	// Wechsel des Rechners nicht mit – deshalb gleich dort anfragen, wo es gilt.
+	final := resp.Request.URL.String()
 	drain(resp)
 	token, err := r.token(ctx, ch, ref)
 	if err != nil {
 		return nil, err
 	}
 	r.store(scopeKey, token)
-	return do(token)
+	return do(final, token)
 }
 
 func drain(resp *http.Response) {
@@ -388,23 +392,124 @@ func (r *Registry) Version(ctx context.Context, ref imageRef, digest string) (st
 	if !digestRe.MatchString(m.Config.Digest) {
 		return "", nil
 	}
-	resp, err := r.get(ctx, http.MethodGet, ref, "/blobs/"+m.Config.Digest, "")
+	cfg, err := r.imageConfig(ctx, ref, m.Config.Digest)
 	if err != nil {
 		return "", err
 	}
+	return labelVersion(cfg.Config.Labels), nil
+}
+
+// imageConfig ist der Teil der Image-Konfiguration, den oraOS braucht.
+type imageConfig struct {
+	OS           string `json:"os"`
+	Architecture string `json:"architecture"`
+	Config       struct {
+		Labels map[string]string `json:"Labels"`
+	} `json:"config"`
+}
+
+func (r *Registry) imageConfig(ctx context.Context, ref imageRef, digest string) (imageConfig, error) {
+	var cfg imageConfig
+	resp, err := r.get(ctx, http.MethodGet, ref, "/blobs/"+digest, "")
+	if err != nil {
+		return cfg, err
+	}
 	defer drain(resp)
 	if resp.StatusCode != http.StatusOK {
-		return "", statusErr(ref, resp.StatusCode)
+		return cfg, statusErr(ref, resp.StatusCode)
 	}
-	var cfg struct {
-		Config struct {
-			Labels map[string]string `json:"Labels"`
-		} `json:"config"`
+	err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&cfg)
+	return cfg, err
+}
+
+// Platforms nennt die Prozessor-Architekturen, für die es das Image unter
+// Linux gibt (sortiert, z. B. amd64, arm64). digest "" = der Tag. Bei Docker
+// Hub hilft zuerst die Tag-Übersicht: Sie zählt nicht als Pull. Sie gilt aber
+// nur, wenn sie denselben Digest nennt.
+func (r *Registry) Platforms(ctx context.Context, ref imageRef, digest string) ([]string, error) {
+	if ref.hub() {
+		if arch, d, err := r.hubPlatforms(ctx, ref); err == nil && len(arch) > 0 && (digest == "" || digest == d) {
+			return arch, nil
+		}
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&cfg); err != nil {
-		return "", err
+	want := digest
+	if want == "" {
+		want = ref.Tag
 	}
-	return labelVersion(cfg.Config.Labels), nil
+	m, err := r.manifest(ctx, ref, want)
+	if err != nil {
+		return nil, err
+	}
+	var arch []string
+	if len(m.Manifests) > 0 {
+		for _, e := range m.Manifests {
+			arch = append(arch, linuxArch(e.Platform.OS, e.Platform.Architecture))
+		}
+	} else if digestRe.MatchString(m.Config.Digest) {
+		cfg, err := r.imageConfig(ctx, ref, m.Config.Digest)
+		if err != nil {
+			return nil, err
+		}
+		arch = append(arch, linuxArch(cfg.OS, cfg.Architecture))
+	}
+	if arch = cleanArch(arch); len(arch) == 0 {
+		return nil, &errRegistry{fmt.Sprintf("Die Registry %s nennt für %s:%s keine Architektur.", ref.Registry, ref.Repo, ref.Tag)}
+	}
+	return arch, nil
+}
+
+var archRe = regexp.MustCompile(`^[a-z0-9_]{1,16}$`)
+
+// linuxArch lässt nur echte Linux-Images durch (Signaturen und Herkunfts-
+// nachweise stehen mit unknown/unknown im Index).
+func linuxArch(os, arch string) string {
+	if os != "linux" || arch == "unknown" || !archRe.MatchString(arch) {
+		return ""
+	}
+	return arch
+}
+
+func cleanArch(in []string) []string {
+	out := slices.DeleteFunc(slices.Clone(in), func(a string) bool { return a == "" })
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// hubPlatforms liest Architekturen und Digest eines Tags bei Docker Hub.
+func (r *Registry) hubPlatforms(ctx context.Context, ref imageRef) ([]string, string, error) {
+	base := r.HubAPI
+	if base == "" {
+		base = "https://hub.docker.com"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v2/repositories/"+ref.Repo+"/tags/"+url.PathEscape(ref.Tag), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("User-Agent", "oraOS")
+	resp, err := r.client().Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer drain(resp)
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", statusErr(ref, resp.StatusCode)
+	}
+	var tag struct {
+		Digest string `json:"digest"`
+		Images []struct {
+			OS           string `json:"os"`
+			Architecture string `json:"architecture"`
+			Digest       string `json:"digest"`
+		} `json:"images"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&tag); err != nil {
+		return nil, "", err
+	}
+	var arch []string
+	for _, i := range tag.Images {
+		arch = append(arch, linuxArch(i.OS, i.Architecture))
+	}
+	return cleanArch(arch), tag.Digest, nil
 }
 
 // versionLabels sind die üblichen Labels mit der Versionsnummer.

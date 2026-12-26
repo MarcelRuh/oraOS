@@ -1,7 +1,7 @@
 # oraOS
 
 **Ein einfaches Betriebssystem für den Heimserver / NAS** – auf Basis von
-Debian 13 „Trixie“ (amd64) mit OpenZFS, Docker-App-Store und einer
+Debian 13 „Trixie“ (amd64 und arm64) mit OpenZFS, Docker-App-Store und einer
 Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 > **oraOS ist eine Testversion.** Bewahre von wichtigen Daten immer eine
@@ -93,6 +93,8 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   viele mehr. Unter **Start → App-Verbrauch** siehst du als Verwalter die
   CPU-Last und den RAM-Verbrauch insgesamt und je App mit Symbol und Namen.
   Mehrere Container derselben App werden zusammengezählt.
+  Der Store nennt die nativen Architekturen jeder App. Auf ARM64 kannst du
+  für einzelne AMD64-Dienste [experimentelle QEMU-Emulation](docs/arm64.md#amd64-dienste-mit-qemu-testen) aktivieren.
 - **Virtuelle Maschinen** – x86-64-Gäste von einer ISO installieren und
   im Browser bedienen. QEMU nutzt KVM, wenn es verfügbar ist.
 - **[Linux-Container (LXC)](docs/lxc.md)** – Vorlagen, Terminal, feste IPs mit Adressprüfung, ZFS, Klone und tägliche Sicherungen neben deinen VMs.
@@ -334,7 +336,7 @@ Fehlt dort die ISO, nimm die letzte ISO aus der
 [Release-Liste](https://github.com/MarcelRuh/oraOS/releases) und aktualisiere
 oraOS nach der Installation unter **System → Updates**.
 
-### Variante 1: Neuinstallation mit der ISO (empfohlen für einen eigenen Rechner)
+### Variante 1: Neuinstallation mit der ISO für Intel- und AMD-PCs (amd64)
 
 1. Die ISO und die zugehörigen Dateien `.iso.sha256` und `.iso.sha256.sig`
    aus demselben Release laden. Vor dem Schreiben
@@ -351,7 +353,9 @@ oraOS nach der Installation unter **System → Updates**.
 Secure Boot bitte ausschalten oder den Schlüssel freigeben – Einzelheiten in
 [installer/live-build/README.md](installer/live-build/README.md).
 
-### Variante 2: Auf einem vorhandenen Debian 13 „Trixie“ (amd64)
+### Variante 2: Auf einem vorhandenen Debian 13 „Trixie“ (amd64 oder arm64)
+
+Für ARM benötigst du ein Release mit dem Paket `oraos_X.Y.Z_arm64.deb`. Die PC-ISO ist für amd64 bestimmt.
 
 ```sh
 curl -fsSL https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh | sudo bash
@@ -382,9 +386,15 @@ leeren Ordner. Prüfe dort mit OpenSSL und ersetze X.Y.Z durch die Version.
 
 ```sh
 openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig && \
-  sha256sum --strict -c SHA256SUMS && \
-  sudo apt install ./oraos_X.Y.Z_amd64.deb
+  sha256sum "oraos_X.Y.Z_$(dpkg --print-architecture).deb" | grep -Fx -f - SHA256SUMS && \
+  sudo apt install "./oraos_X.Y.Z_$(dpkg --print-architecture).deb"
 ```
+
+### Raspberry Pi 4 und 5
+
+Das [Pi-Abbild und die Anleitung](docs/arm64.md) verwenden Raspberry Pi OS
+Lite 64-Bit. Zur Ersteinrichtung sind Internet und ein lokaler Zugang nötig.
+Die Hardwareprüfung steht noch aus. Nutze ausschließlich Testdatenträger.
 
 ### In einem Container (LXC)?
 
@@ -461,12 +471,13 @@ Voraussetzungen: Go ≥ 1.26.0, Node.js ≥ 20 mit npm, `make`, optional `shellc
 ```sh
 make help      # alle Befehle anzeigen
 make web       # Weboberfläche bauen und einbetten
-make build     # baut build/orad (statisch, linux/amd64)
+make build     # baut build/orad (statisch, linux/amd64 oder linux/arm64)
 make test      # Unit-Tests + Prüfungen
 make web-lint  # Oberfläche prüfen (eslint + TypeScript)
 make run       # startet orad lokal auf http://127.0.0.1:8080 (Entwicklungsmodus)
 curl http://127.0.0.1:8080/api/v1/health
-make deb VERSION=0.1.0                 # dist/oraos_0.1.0_amd64.deb + SHA256SUMS
+make deb-all VERSION=0.1.0             # Pakete für amd64 und arm64 + SHA256SUMS
+make pi-image VERSION=0.1.0            # optionales Pi-Abbild aus dem ARM64-Paket
 make test-package VERSION=0.1.0        # Paket in einem Debian-13-chroot installieren und prüfen (sudo)
 make install-script REPO=konto/oraos   # dist/install.sh für ein Release
 make iso VERSION=0.1.0                 # Installations-ISO (sudo, live-build, ~8 GB frei)

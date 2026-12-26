@@ -4202,6 +4202,7 @@ components:
         version: { type: string }
         kernel: { type: string }
         os: { type: string }
+        architecture: { type: string, examples: [amd64, arm64] }
         cpuModel: { type: string }
         cpuCores: { type: integer }
         memTotalBytes: { type: integer }
@@ -4691,7 +4692,7 @@ components:
         source: { type: string, examples: [zfs, smart, apps, system] }
     CatalogApp:
       type: object
-      required: [id, name, description, descriptionEn, category, version, ports, settings, memoryMB, supported, installed, variables, hostNetwork]
+      required: [id, name, description, descriptionEn, category, version, ports, settings, memoryMB, supported, installed, variables, hostNetwork, architectures]
       properties:
         id: { type: string, examples: [jellyfin] }
         name: { type: string }
@@ -4709,7 +4710,11 @@ components:
         notes: { type: string }
         notesEn: { type: string }
         memoryMB: { type: integer, description: Empfohlener Arbeitsspeicher in MB (0 = keine Angabe) }
-        supported: { type: boolean, description: Läuft auf diesem Gerät (Prozessor-Architektur) }
+        supported: { type: boolean, description: Nativ für die Architektur dieses Geräts freigegeben }
+        emulation: { type: string, enum: [setup, available], description: "Experimentelle AMD64-Emulation auf ARM64. setup erfordert QEMU mit binfmt, available zusätzlich eine ausdrückliche Zustimmung." }
+        architectures: { type: array, description: "Architekturen, auf denen alle Images der App laufen (geprüfter Stand im App-Store)", items: { type: string, enum: [amd64, arm64] } }
+        unsupportedReason: { type: string, description: "Warum die App auf diesem Gerät nicht läuft (nur bei supported = false)" }
+        unsupportedReasonEn: { type: string }
         installed: { type: boolean }
         variables:
           type: array
@@ -4760,6 +4765,13 @@ components:
         imageVersion: { type: string, description: Versionsnummer des laufenden Images (aus Labels bzw. Tags), leer wenn unbekannt }
         newVersion: { type: string, description: Versionsnummer des neuen Images beim Hersteller }
         imageUpdate: { type: boolean, description: Der Hersteller hat ein neues Image unter demselben Tag veröffentlicht }
+        updateBlocked:
+          type: object
+          description: Der Hersteller hat eine neue Version, sie läuft aber nicht auf diesem Gerät. Sie wird weder angeboten noch eingespielt.
+          required: [de, en]
+          properties:
+            de: { type: string }
+            en: { type: string }
         autoUpdate: { type: boolean, description: App wird bei neuen Images automatisch aktualisiert }
         pool: { type: string, description: "Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter /DATA/AppData/<id>; Apps aus 0.3 behalten appdata/<id> im Datenordner von orad)" }
         dataset: { type: string, description: ZFS-Dataset der App-Daten; leer bei Apps auf der Systemplatte }
@@ -4797,6 +4809,7 @@ components:
       additionalProperties: false
       properties:
         catalogId: { type: string }
+        emulate: { type: boolean, description: "AMD64-Emulation für diese App ausdrücklich zulassen" }
         pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte; fehlt es, nutzt oraOS die Systemplatte (sonst den ersten Pool)" }
         ports: { type: object, additionalProperties: { type: integer } }
         settings: { type: object, additionalProperties: { type: string } }

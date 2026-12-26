@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,7 +73,7 @@ func (c *clock) set(t time.Time) {
 func releaseServer(t *testing.T, fail *atomic.Bool) *httptest.Server {
 	deb := []byte("!<arch>\nfake deb")
 	sum := sha256.Sum256(deb)
-	sums := []byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_amd64.deb\n")
+	sums := []byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_" + runtime.GOARCH + ".deb\n")
 	sig := ed25519.Sign(testSigningKey, sums)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,11 +86,11 @@ func releaseServer(t *testing.T, fail *atomic.Bool) *httptest.Server {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"tag_name": "v0.2.0", "body": "neu",
 				"assets": []map[string]any{
-					{"name": "oraos_0.2.0_amd64.deb", "browser_download_url": srv.URL + "/dl/oraos_0.2.0_amd64.deb"},
+					{"name": "oraos_0.2.0_" + runtime.GOARCH + ".deb", "browser_download_url": srv.URL + "/dl/oraos_0.2.0_" + runtime.GOARCH + ".deb"},
 					{"name": "SHA256SUMS", "browser_download_url": srv.URL + "/dl/SHA256SUMS"},
 					{"name": "SHA256SUMS.sig", "browser_download_url": srv.URL + "/dl/SHA256SUMS.sig"},
 				}})
-		case "/dl/oraos_0.2.0_amd64.deb":
+		case "/dl/oraos_0.2.0_" + runtime.GOARCH + ".deb":
 			_, _ = w.Write(deb)
 		case "/dl/SHA256SUMS":
 			_, _ = w.Write(sums)
@@ -347,7 +348,7 @@ func TestAutoRecheckAfterSearch(t *testing.T) {
 				case "Fenster abgelaufen":
 					c.set(c.now().Add(AutoInstallWindow + time.Second))
 				}
-				_ = json.NewEncoder(w).Encode(map[string]string{"tag_name": "v0.2.0"})
+				_ = json.NewEncoder(w).Encode(release{Tag: "v0.2.0", Assets: testAssets("v0.2.0")})
 			}))
 			defer srv.Close()
 			a.U.API = srv.URL

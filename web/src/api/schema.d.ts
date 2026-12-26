@@ -3958,6 +3958,11 @@ export interface components {
             version: string;
             kernel: string;
             os?: string;
+            /**
+             * @example amd64
+             * @example arm64
+             */
+            architecture?: string;
             cpuModel: string;
             cpuCores: number;
             memTotalBytes: number;
@@ -4431,8 +4436,18 @@ export interface components {
             notesEn?: string;
             /** @description Empfohlener Arbeitsspeicher in MB (0 = keine Angabe) */
             memoryMB: number;
-            /** @description Läuft auf diesem Gerät (Prozessor-Architektur) */
+            /** @description Nativ für die Architektur dieses Geräts freigegeben */
             supported: boolean;
+            /**
+             * @description Experimentelle AMD64-Emulation auf ARM64. setup erfordert QEMU mit binfmt, available zusätzlich eine ausdrückliche Zustimmung.
+             * @enum {string}
+             */
+            emulation?: "setup" | "available";
+            /** @description Architekturen, auf denen alle Images der App laufen (geprüfter Stand im App-Store) */
+            architectures: ("amd64" | "arm64")[];
+            /** @description Warum die App auf diesem Gerät nicht läuft (nur bei supported = false) */
+            unsupportedReason?: string;
+            unsupportedReasonEn?: string;
             installed: boolean;
             /** @description Umgebungsvariablen des Hauptdienstes aus dem Katalog (für das Formular beim Installieren); locked = setzt oraOS selbst */
             variables: components["schemas"]["AppEnvVar"][];
@@ -4495,6 +4510,11 @@ export interface components {
             newVersion?: string;
             /** @description Der Hersteller hat ein neues Image unter demselben Tag veröffentlicht */
             imageUpdate?: boolean;
+            /** @description Der Hersteller hat eine neue Version, sie läuft aber nicht auf diesem Gerät. Sie wird weder angeboten noch eingespielt. */
+            updateBlocked?: {
+                de: string;
+                en: string;
+            };
             /** @description App wird bei neuen Images automatisch aktualisiert */
             autoUpdate?: boolean;
             /** @description Speicher-Pool der App-Daten; „@system“ = Systemplatte (Daten unter /DATA/AppData/<id>; Apps aus 0.3 behalten appdata/<id> im Datenordner von orad) */
@@ -4550,6 +4570,8 @@ export interface components {
         };
         AppInstall: {
             catalogId: string;
+            /** @description AMD64-Emulation für diese App ausdrücklich zulassen */
+            emulate?: boolean;
             /** @description Name eines Speicher-Pools oder „@system“ für die Systemplatte; fehlt es, nutzt oraOS die Systemplatte (sonst den ersten Pool) */
             pool?: string;
             ports?: {

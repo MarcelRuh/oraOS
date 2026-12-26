@@ -71,6 +71,7 @@ type fakeRegistry struct {
 	heads   int
 	gets    int
 	down    bool
+	arch    []string // Architekturen im Index (nil = arm64 und amd64)
 }
 
 const (
@@ -136,10 +137,19 @@ func (f *fakeRegistry) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Docker-Content-Digest", f.digest)
 	case strings.Contains(p, "/manifests/") && ref == f.digest:
 		f.gets++
-		_ = json.NewEncoder(w).Encode(map[string]any{"mediaType": mtOCIIndex, "manifests": []map[string]any{
-			{"digest": dgA, "platform": map[string]string{"os": "linux", "architecture": "arm64"}},
-			{"digest": dgP, "platform": map[string]string{"os": "linux", "architecture": "amd64"}},
-		}})
+		arch := f.arch
+		if arch == nil {
+			arch = []string{"arm64", "amd64"}
+		}
+		list := []map[string]any{}
+		for _, a := range arch {
+			dg := dgP
+			if a == "arm64" {
+				dg = dgA
+			}
+			list = append(list, map[string]any{"digest": dg, "platform": map[string]string{"os": "linux", "architecture": a}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"mediaType": mtOCIIndex, "manifests": list})
 	case strings.Contains(p, "/manifests/") && ref == dgP:
 		f.gets++
 		_ = json.NewEncoder(w).Encode(map[string]any{"mediaType": mtOCIManifest, "config": map[string]string{"digest": dgC}})

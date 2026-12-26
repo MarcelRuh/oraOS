@@ -6,15 +6,17 @@ services:
       NODE_ENV: production
       CACHE_TYPE: redis
       REDIS_URL: redis://redis:6379/
-      PUPPETEER_WS_ENDPOINT: ws://browserless:3000
+      PLAYWRIGHT_CDP_ENDPOINT: ws://browserless:3000?token=${ORAOS_SECRET_BROWSERLESS_TOKEN}
     ports:
     - ${ORAOS_PORT_WEB}:1200
     depends_on:
     - redis
     - browserless
   browserless:
-    image: browserless/chrome:1-puppeteer-10.4.0
+    image: ghcr.io/browserless/chromium:latest
     restart: unless-stopped
+    environment:
+      TOKEN: ${ORAOS_SECRET_BROWSERLESS_TOKEN}
     ulimits:
       core:
         hard: 0

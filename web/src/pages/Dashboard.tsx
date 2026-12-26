@@ -8,6 +8,7 @@ import { LxcIcon } from './lxc/LxcIcon'
 import { stateView as lxcState } from './lxc/types'
 import { stateView, type Vm } from './vms/types'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
+import { useAutoEco } from '../lib/eco'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
@@ -128,11 +129,10 @@ const accent = {
 }
 
 // Begrüßung mit dem Ora-Puls: Zustand, Kennzahlen und die lebende CPU-Linie.
-function Hero({ pools, active }: { pools?: S['Pool'][]; active: boolean }) {
+function Hero({ pools, info, active }: { pools?: S['Pool'][]; info: Loaded<S['SystemInfo']>; active: boolean }) {
   const { t, lang } = usePrefs()
   const { user } = useSession()
   const now = useNow()
-  const info = useApi<S['SystemInfo']>('/system/info')
   const { s, hist, health, error } = useLiveStats(pools, active, 'home')
   // CPU-Kachel und Verlauf färben nur nach Systemlast – ein Pool-Problem steht in der Pille.
   const load = health.reason === 'pool' ? sysHealth(s, hist).level : health.level
@@ -547,6 +547,9 @@ const arriving = (el: Element) => el.getAnimations?.({ subtree: true }).some((a)
 
 export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S['App'][] }>; pools: HomePools; active: boolean }) {
   const { isAdmin } = useSession()
+  // Hier statt in der Kachel: Der Sparmodus gilt auch, wenn „System“ ausgeblendet ist.
+  const info = useApi<S['SystemInfo']>('/system/info')
+  useAutoEco(info.data)
   // Der Auftritt läuft einmal. Danach käme er sonst nach jedem geschlossenen Fenster wieder,
   // weil der Schreibtisch solange ausgeblendet ist.
   const [opening, setOpening] = useState(() => !lessMotion())
@@ -568,7 +571,7 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
       <WidgetLayout
         banner={isAdmin && <UpdateBanner />}
         cards={{
-          system: <Hero pools={pools.data?.pools} active={active} />,
+          system: <Hero pools={pools.data?.pools} info={info} active={active} />,
           launchpad: <Launchpad apps={apps} />,
           shares: !isAdmin && <MyShares />,
           apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} />,

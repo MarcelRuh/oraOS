@@ -15,7 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -191,8 +191,15 @@ type CatalogApp struct {
 	Notes         string           `json:"notes,omitempty"`
 	NotesEn       string           `json:"notesEn,omitempty"`
 	MemoryMB      int              `json:"memoryMB"`
-	Supported     bool             `json:"supported"`
-	Installed     bool             `json:"installed"`
+	// Supported: läuft auf diesem Gerät. Architectures sind die geprüften
+	// Prozessor-Architekturen (alle Images der App), UnsupportedReason nennt
+	// den genauen Grund, falls die App hier nicht läuft.
+	Supported           bool     `json:"supported"`
+	Architectures       []string `json:"architectures"`
+	Emulation           string   `json:"emulation,omitempty"`
+	UnsupportedReason   string   `json:"unsupportedReason,omitempty"`
+	UnsupportedReasonEn string   `json:"unsupportedReasonEn,omitempty"`
+	Installed           bool     `json:"installed"`
 	// Variables sind die Umgebungsvariablen des Hauptdienstes aus dem
 	// Katalog (locked = setzt oraOS selbst), HostNetwork: keine
 	// zusätzlichen Ports möglich – beides für das Formular beim Installieren.
@@ -244,6 +251,9 @@ type App struct {
 	NewVersion   string `json:"newVersion,omitempty"`
 	// ImageUpdate: Beim Hersteller gibt es ein neueres Image.
 	ImageUpdate bool `json:"imageUpdate"`
+	// UpdateBlocked: Der Hersteller hat eine neue Version, sie läuft aber auf
+	// der Architektur dieses Geräts nicht. Die installierte Version bleibt.
+	UpdateBlocked *Localized `json:"updateBlocked,omitempty"`
 	// AutoUpdate: Die App wird nach der täglichen Prüfung automatisch
 	// aktualisiert.
 	AutoUpdate bool `json:"autoUpdate"`
@@ -255,6 +265,7 @@ type App struct {
 
 // InstallInput ist die Eingabe für eine App aus dem Katalog.
 type InstallInput struct {
+	Emulate   bool              `json:"emulate,omitempty"`
 	CatalogID string            `json:"catalogId"`
 	Pool      string            `json:"pool"`
 	Ports     map[string]int    `json:"ports"`
@@ -351,7 +362,10 @@ func userErr(err error) error {
 func message(err error, fallback string) string {
 	var pe *pullError
 	var ue *upError
+	var ae *svc.Error
 	switch {
+	case errors.As(err, &ae) && ae.Code == "unsupported":
+		return ae.Message
 	case errors.As(err, &pe):
 		return "Die App konnte nicht heruntergeladen werden. Bitte die Internetverbindung prüfen und es erneut versuchen."
 	case errors.As(err, &ue):
@@ -512,15 +526,6 @@ func localized(l *Localized) (string, string) {
 	return l.De, l.En
 }
 
-func archSupported(m *Manifest) bool {
-	for _, a := range m.Requirements.Arch {
-		if a == runtime.GOARCH {
-			return true
-		}
-	}
-	return false
-}
-
 // Catalog liefert den Katalog mit Port-Vorschlägen.
 func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
 	if err := s.ready(); err != nil {
@@ -543,13 +548,23 @@ func (s *Service) Catalog(ctx context.Context) ([]CatalogApp, error) {
 		installed[a.ID] = true
 	}
 	out := []CatalogApp{}
+	arch := s.arch()
+	ready := arch == "arm64" && runsOn(arch, "amd64")
 	for _, m := range cat.Apps() {
+		why := m.unsupported(arch)
 		ca := CatalogApp{
 			ID: m.ID, Name: m.Name, Description: m.Description.De, DescriptionEn: m.Description.En,
 			Category: m.Category, Version: m.Version, Website: m.Website, MemoryMB: m.Requirements.MemoryMB,
-			Supported: archSupported(m), Installed: installed[m.ID],
+			Supported: m.supports(arch), Installed: installed[m.ID],
+			Architectures: slices.Clone(m.compat.arch), UnsupportedReason: why.De, UnsupportedReasonEn: why.En,
 			Ports: []CatalogPort{}, Settings: []CatalogSetting{},
 			Variables: catalogEnv(m.Compose), HostNetwork: m.Requirements.HostNetwork,
+		}
+		if m.canEmulate(arch) {
+			ca.Emulation = "setup"
+			if ready {
+				ca.Emulation = "available"
+			}
 		}
 		if ca.Variables == nil {
 			ca.Variables = []EnvVar{}
@@ -788,6 +803,7 @@ func (s *Service) view(ctx context.Context, a store.App, h string, cs []Containe
 	}
 	u, auto := s.appUpdate(ctx, a.ID)
 	v.ImageVersion, v.NewVersion, v.ImageUpdate, v.AutoUpdate = u.Current, u.New, u.Available, auto
+	v.UpdateBlocked = u.Blocked
 	v.Limits, v.HealthCheck = s.limitsOf(a.ID), s.autoHealth(ctx, a.ID)
 	v.UpdateAvailable = u.Available
 	var m *Manifest
@@ -1233,8 +1249,8 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	if !ok {
 		return store.Job{}, svc.NotFound("app_not_found", "Diese App gibt es nicht im Katalog.")
 	}
-	if !archSupported(m) {
-		return store.Job{}, svc.Bad("unsupported", "Diese App läuft auf diesem Gerät leider nicht.")
+	if arch := s.arch(); !m.supports(arch) && !(in.Emulate && m.canEmulate(arch) && runsOn(arch, "amd64")) {
+		return store.Job{}, svc.Bad("unsupported", "Diese App läuft auf diesem Gerät leider nicht. "+m.unsupported(arch).De)
 	}
 	if in.Pool == "" {
 		in.Pool = s.defaultPool(ctx)
@@ -1252,12 +1268,16 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 			return store.Job{}, userErr(err)
 		}
 	}
+	ov.Emulate = in.Emulate && m.canEmulate(s.arch())
 	app, err := s.prepareInstall(ctx, m, in, ov.extraPortMap())
 	if err != nil {
 		s.release(m.ID)
 		return store.Job{}, userErr(err)
 	}
 	details := map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports}
+	if ov.Emulate {
+		details["emulation"] = "amd64"
+	}
 	if !ov.empty() {
 		details["folders"], details["variables"] = len(ov.Folders), sortedKeys(ov.Env)
 	}
@@ -1380,13 +1400,27 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 	if err != nil {
 		return err
 	}
+	services, err := s.projectImages(ctx, id)
+	if err != nil {
+		return err
+	}
 	if !s.localImages(ctx, images) {
+		// Updates sind schon geprüft, feste Fassungen (Wiederherstellung) liefen
+		// bereits auf diesem Gerät oder fallen nach dem Laden auf.
+		if op != "app.update" && len(images) == 0 {
+			if err := s.checkPlatforms(ctx, services, true); err != nil {
+				return err
+			}
+		}
 		if _, err := svc.Do(ctx, s.Run, op, pull); err != nil {
 			if errors.Is(err, sysexec.ErrProgramMissing) {
 				return err
 			}
 			return &pullError{err}
 		}
+	}
+	if err := s.checkPulled(ctx, services, images); err != nil {
+		return err
 	}
 	progress(0.85, "App wird gestartet …")
 	up, err := upCmd(p)
@@ -1401,6 +1435,19 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 	}
 	progress(0.98, "Fast fertig …")
 	return nil
+}
+
+// projectImages liest die Images aller Dienste eines Projekts.
+func (s *Service) projectImages(ctx context.Context, id string) ([]serviceImage, error) {
+	raw, err := s.composeConfig(ctx, id)
+	if err != nil {
+		return nil, &pullError{err}
+	}
+	out, err := serviceImages(raw)
+	if err != nil {
+		return nil, &pullError{err}
+	}
+	return out, nil
 }
 
 type pullError struct{ err error }
@@ -1521,15 +1568,18 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 		exists = deviceExists
 	}
 	devices := presentDevices(m.Requirements.Devices, exists)
-	compose := m.Compose
+	ov, err := s.loadOverride(app.ID)
+	if err != nil {
+		return Policy{}, err
+	}
+	compose, err := m.composeFor(s.arch(), ov.Emulate)
+	if err != nil {
+		return Policy{}, err
+	}
 	if len(devices) > 0 {
 		if compose, err = addDevices(compose, devices); err != nil {
 			return Policy{}, err
 		}
-	}
-	ov, err := s.loadOverride(app.ID)
-	if err != nil {
-		return Policy{}, err
 	}
 	if !ov.empty() {
 		folders := make([]string, 0, len(ov.Folders))
@@ -1966,6 +2016,10 @@ func (s *Service) runSimple(ctx context.Context, app store.App, action string, p
 func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, progress progressFn) error {
 	// Die App-Sperre ist bereits belegt. Erst nach vollständiger Sicherung
 	// dürfen sich Status, Compose-Projekt und Images für das Update ändern.
+	// Gibt es ein neues Image nicht für dieses Gerät, bleibt alles, wie es ist.
+	if err := s.checkUpdatePlatforms(ctx, app.ID, app.Custom); err != nil {
+		return err
+	}
 	var guard updateGuard
 	if err := s.protectUpdate(ctx, a, app, progress, &guard); err != nil {
 		return err

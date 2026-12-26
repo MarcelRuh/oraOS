@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -103,7 +104,7 @@ func TestInfo(t *testing.T) {
 	if info.Hostname != "oraos" || info.Timezone != "Europe/Berlin" || info.Kernel != "6.12.0-test" {
 		t.Fatalf("Info = %+v", info)
 	}
-	if info.CPUModel != "Test CPU 3000" || info.MemTotalBytes != 4000000*1024 || info.UptimeSeconds != 1234 {
+	if info.Architecture != runtime.GOARCH || info.CPUModel != "Test CPU 3000" || info.MemTotalBytes != 4000000*1024 || info.UptimeSeconds != 1234 {
 		t.Fatalf("Info = %+v", info)
 	}
 	if info.OS != "Debian GNU/Linux 13 (trixie)" || info.ZFSVersion != "2.3.1-1" || info.WizardDone {
@@ -223,7 +224,7 @@ func TestUpdater(t *testing.T) {
 	s, fs, admin, dir := newService(t)
 	deb := []byte("!<arch>\nfake deb")
 	sum := sha256.Sum256(deb)
-	sums := []byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_amd64.deb\nabc  install.sh\n")
+	sums := []byte(hex.EncodeToString(sum[:]) + "  oraos_0.2.0_" + runtime.GOARCH + ".deb\nabc  install.sh\n")
 	sig := ed25519.Sign(testSigningKey, sums)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -232,11 +233,11 @@ func TestUpdater(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"tag_name": "v0.2.0", "body": "Neu: alles besser",
 				"assets": []map[string]any{
-					{"name": "oraos_0.2.0_amd64.deb", "browser_download_url": srv.URL + "/dl/oraos_0.2.0_amd64.deb"},
+					{"name": "oraos_0.2.0_" + runtime.GOARCH + ".deb", "browser_download_url": srv.URL + "/dl/oraos_0.2.0_" + runtime.GOARCH + ".deb"},
 					{"name": "SHA256SUMS", "browser_download_url": srv.URL + "/dl/SHA256SUMS"},
 					{"name": "SHA256SUMS.sig", "browser_download_url": srv.URL + "/dl/SHA256SUMS.sig"},
 				}})
-		case "/dl/oraos_0.2.0_amd64.deb":
+		case "/dl/oraos_0.2.0_" + runtime.GOARCH + ".deb":
 			_, _ = w.Write(deb)
 		case "/dl/SHA256SUMS":
 			_, _ = w.Write(sums)
@@ -288,7 +289,7 @@ func TestUpdater(t *testing.T) {
 	if !strings.Contains(u.Status().Message, "Sicherung") || strings.Contains(strings.Join(fs.Calls(), " "), "oraos-update.service") {
 		t.Fatalf("Auftrag während Download übersehen: %+v", u.Status())
 	}
-	for _, name := range []string{PendingDeb, "oraos_0.2.0_amd64.deb.part"} {
+	for _, name := range []string{PendingDeb, "oraos_0.2.0_" + runtime.GOARCH + ".deb.part"} {
 		if _, err := os.Stat(filepath.Join(u.Dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("Datei übrig: %s (%v)", name, err)
 		}

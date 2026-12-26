@@ -1,12 +1,12 @@
 id: guacamole
 name: "Guacamole"
-version: "latest-1"
+version: "1.6.0-1"
 category: [network]
 description:
   de: "Remote-Desktop-Gateway für RDP, VNC und SSH im Browser."
   en: "Remote desktop gateway for RDP, VNC and SSH in the browser."
 website: "https://guacamole.apache.org"
-web: {port: web}
+web: {port: web, path: "/guacamole/"}
 ports:
   - name: web
     container: 8080
@@ -14,6 +14,17 @@ ports:
     description: {de: "Weboberfläche", en: "Web interface"}
 volumes:
   - name: mysql
+  - name: schema
+settings:
+  - key: admin_password
+    title: {de: "Startpasswort für guacadmin", en: "Initial password for guacadmin"}
+    type: password
+    required: true
+env:
+  - {name: GUAC_INITIAL_PASSWORD, value: "{{setting:admin_password}}"}
+notes:
+  de: "Bei einer neuen Datenbank mit guacadmin und deinem Startpasswort anmelden. Spätere Passwortänderungen in Guacamole vornehmen. Bestehende Konten bleiben erhalten."
+  en: "For a new database, sign in as guacadmin with your initial password. Change passwords later in Guacamole. Existing accounts are preserved."
 requirements:
   memoryMB: 768
-  arch: [amd64]
+  arch: [amd64, arm64]

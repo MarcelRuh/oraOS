@@ -1,7 +1,8 @@
 # packaging – Debian-Paket und Systemdienste
 
-Gebaut mit `make deb VERSION=X.Y.Z` (ohne debhelper, reproduzierbar über
-`SOURCE_DATE_EPOCH`) → `dist/oraos_X.Y.Z_amd64.deb` + `SHA256SUMS`.
+Gebaut mit `make deb-all VERSION=X.Y.Z` (ohne debhelper, reproduzierbar über
+`SOURCE_DATE_EPOCH`) → `dist/oraos_X.Y.Z_amd64.deb`, `dist/oraos_X.Y.Z_arm64.deb` und `SHA256SUMS`.
+Einzelne Pakete lassen sich mit `make deb ARCH=arm64 VERSION=X.Y.Z` oder `ARCH=amd64` bauen. Der Paketbau vergleicht den ELF-Header mit dem Ziel.
 Getestet mit `make test-package` (Installieren, Entfernen, erneut Installieren
 in einem frischen Debian-13-Chroot).
 

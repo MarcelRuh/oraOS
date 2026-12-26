@@ -626,6 +626,17 @@ Im Entwicklungsmodus wird kein Socket konfiguriert.
 
 ### 10.1 Katalog-Format
 
+`internal/apps/platforms.json` enthält die Linux-Architekturen je Image,
+den geprüften Digest und das Prüfdatum. Die native Freigabe ergibt sich aus
+der Schnittmenge aller Dienste und der Deklaration der App. Fehlende
+Nachweise sperren die Neuinstallation. Die zusätzliche Option `emulation`
+setzt eine vollständige AMD64-Freigabe voraus. Erst nach Einwilligung
+(`emulate` in `AppInstall`, gespeichert im lokalen Override) setzt oraOS
+auf ARM64 für Dienste ohne natives Image `platform: linux/amd64`.
+Die Prüfung des globalen binfmt-Status und des QEMU-Handlers mit Flag F
+erfolgt auch vor einem Update. Details stehen in der [ARM-Anleitung](docs/arm64.md).
+
+
 ```
 catalog/schema/app.schema.json          JSON-Schema für app.yaml (make lint-catalog)
 backend/internal/apps/catalog/jellyfin/
@@ -837,7 +848,7 @@ Systemkonfiguration und den Sicherungen der VMs. Details in [docs/lxc.md](docs/l
 
 ### Virtuelle Maschinen
 
-`internal/vms` verwaltet x86-64-Gäste unabhängig von Docker. Nur Verwalter
+`internal/vms` verwaltet x86-64-Gäste unabhängig von Docker. KVM wird dafür nur auf amd64 verwendet. Auf ARM64 erfolgt die Emulation über QEMU TCG. Nur Verwalter
 dürfen `/api/v1/vms` nutzen. In `-dev` bleibt die Funktion deaktiviert.
 Pro VM liegen Konfiguration, reservierte RAW-Datei und optionale ISO-Kopie
 unter `/var/lib/oraos-vms/<id>` außerhalb von Dateien und Systemsicherung.
@@ -957,7 +968,7 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
   empfohlen werden `zfsutils-linux`, `zfs-zed`, `docker.io`, `docker-cli`,
   `docker-compose`, `unattended-upgrades`, `libnss-mdns` (Einzelheiten:
   `packaging/README.md`).
-- **Bezugsquelle**: GitHub-Releases (`oraos_X.Y.Z_amd64.deb`, `install.sh`,
+- **Bezugsquelle**: GitHub-Releases (`oraos_X.Y.Z_amd64.deb`, `oraos_X.Y.Z_arm64.deb`, `install.sh`, [Pi-Abbild](docs/arm64.md),
   `SHA256SUMS`, `SHA256SUMS.sig`, optional ISO mit `.sha256` und `.sha256.sig`), gebaut von `.github/workflows/release.yml`
   bei jedem Tag `vX.Y.Z`. Ein eigenes APT-Repository gibt es (noch) nicht.
 - **oraOS-Updates**: `orad` fragt 10 Minuten nach dem Start und danach
@@ -966,7 +977,7 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
   der Oberfläche unter *System* auch per Knopf. Installieren (nur
   Administratoren, mit Audit-Eintrag):
   1. `orad` prüft zuerst die Ed25519-Signatur von `SHA256SUMS`, lädt
-     das Paket mit dem zur Version passenden Namen, vergleicht die
+     genau ein Paket für die laufende Architektur und Version, vergleicht die
      SHA-256-Prüfsumme und legt es als
      `/var/lib/oraos/updates/pending.deb` ab.
   2. `orad` startet `oraos-update.service` (eigener Dienst, weil apt beim
@@ -983,7 +994,7 @@ unter 127.0.0.53 und 127.0.0.54 sind ausgenommen.
   übernommen. Daten auf den Pools sind nicht enthalten (dafür Snapshots bzw.
   eine eigene Datensicherung).
 - **Installation auf vorhandenem Debian 13**: `install.sh` prüft root,
-  Debian 13 und amd64, lädt Paket und Prüfsummen, vergleicht die Prüfsumme,
+  Debian 13 und die Paketarchitektur (amd64 oder arm64), lädt Paket und Prüfsummen, vergleicht die Prüfsumme,
   schaltet `contrib` frei, installiert ZFS (`zfs-dkms`), oraOS, Samba, Avahi,
   Docker und automatische Sicherheitsupdates – alles aus Debian – und zeigt
   am Ende Adresse und Einrichtungs-Code. Platten fasst es nie an. Optionen:

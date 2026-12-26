@@ -5,7 +5,7 @@
 #   (normalerweise über:  make deb VERSION=0.1.0)
 #
 # Ergebnis im Ausgabeordner:
-#   oraos_<VERSION>_amd64.deb   – das Paket
+#   oraos_<VERSION>_<ARCH>.deb   – das Paket
 #   SHA256SUMS                  – Prüfsumme (wird neu geschrieben)
 #
 # Bewusst ohne debhelper: Das Paket ist klein, und so baut es auf jedem
@@ -34,6 +34,16 @@ fi
 [[ -f $binary ]] || die "orad-Binary fehlt: $binary (zuerst: make build)"
 command -v dpkg-deb >/dev/null || die "dpkg-deb fehlt (sudo apt-get install dpkg)"
 
+# ELF64 Little Endian, e_machine an Offset 18. Auch bei Cross-Builds
+# das tatsächliche Ziel prüfen, bevor das Paket beschriftet wird.
+[[ $(od -An -tx1 -N6 "$binary" | tr -d '[:space:]') == 7f454c460201 ]] || die "Kein ELF64-Binary"
+case $(od -An -tx1 -j18 -N2 "$binary" | tr -d '[:space:]') in
+	3e00) arch=amd64 ;;
+	b700) arch=arm64 ;;
+	*) die "Nicht unterstütztes ELF-Ziel" ;;
+esac
+[[ ${ARCH:-$arch} == "$arch" ]] || die "Binary passt nicht zur Zielarchitektur $ARCH"
+
 # --- Paketinhalt zusammenstellen ------------------------------------------------
 root=$(mktemp -d)
 chmod 0755 "$root"   # mktemp legt 0700 an – das Paket-Wurzelverzeichnis muss 0755 sein
@@ -56,6 +66,7 @@ install -D -m 0644 "$here/orad.default"                  "$root/etc/default/orad
 install -D -m 0644 "$here/copyright"                     "$root/usr/share/doc/oraos/copyright"
 install -D -m 0644 "$repo/docs/lxc.md" "$root/usr/share/doc/oraos/lxc.md"
 install -D -m 0644 "$repo/README.md"                     "$root/usr/share/doc/oraos/README.md"
+install -D -m 0644 "$repo/docs/arm64.md"                 "$root/usr/share/doc/oraos/docs/arm64.md"
 install -D -m 0644 "$repo/ARCHITECTURE.md"               "$root/usr/share/doc/oraos/ARCHITECTURE.md"
 install -D -m 0644 "$repo/docs/licenses/noVNC.txt"          "$root/usr/share/doc/oraos/noVNC.txt"
 # Update über die Weboberfläche (orad lädt und prüft, der Dienst installiert).
@@ -117,7 +128,7 @@ fi
 {
 	echo "Package: oraos"
 	echo "Version: $version"
-	echo "Architecture: amd64"
+	echo "Architecture: $arch"
 	echo "Maintainer: oraOS-Projekt <dev@oraos.local>"
 	echo "Installed-Size: $installed_size"
 	echo "Depends: systemd (>= 253), dbus | dbus-system-bus, passwd, udev, iproute2, iputils-arping, util-linux, ca-certificates, openssl, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3"
@@ -137,7 +148,7 @@ fi
 
 # --- Bauen -------------------------------------------------------------------------
 mkdir -p "$outdir"
-deb="oraos_${version}_amd64.deb"
+deb="oraos_${version}_${arch}.deb"
 # Reproduzierbare Zeitstempel: Zeit des letzten Commits (falls git vorhanden).
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$repo" log -1 --format=%ct 2>/dev/null || date +%s)}
 export SOURCE_DATE_EPOCH

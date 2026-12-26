@@ -22,4 +22,4 @@ env:
   - {name: PGID, value: "{{system.shareGid}}"}
 requirements:
   memoryMB: 256
-  arch: [amd64]
+  arch: [amd64, arm64]

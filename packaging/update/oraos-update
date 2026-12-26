@@ -76,7 +76,9 @@ fi
 pkg=$(dpkg-deb -f "$work/oraos.deb" Package 2>/dev/null) || pkg=""
 arch=$(dpkg-deb -f "$work/oraos.deb" Architecture 2>/dev/null) || arch=""
 ver=$(dpkg-deb -f "$work/oraos.deb" Version 2>/dev/null) || ver=""
-if [ "$pkg" != oraos ] || [ "$arch" != amd64 ]; then
+host=$(dpkg --print-architecture) || finish failed "Systemarchitektur unbekannt"
+case "$host" in amd64|arm64) ;; *) finish failed "Systemarchitektur nicht unterstützt" ;; esac
+if [ "$pkg" != oraos ] || [ "$arch" != "$host" ]; then
 	log "falsches Paket: Package=$pkg Architecture=$arch"
 	finish failed "Das Paket ist kein oraOS-Paket"
 fi
@@ -93,7 +95,7 @@ if ! openssl pkeyutl -verify -pubin -inkey /usr/share/oraos/release.pub -rawin \
 	finish failed "Signaturpruefung fehlgeschlagen"
 fi
 digest=$(sha256sum "$work/oraos.deb") || finish failed "Paket nicht lesbar"
-if ! awk -v file="oraos_${version}_amd64.deb" -v hash="${digest%% *}" \
+if ! awk -v file="oraos_${version}_${host}.deb" -v hash="${digest%% *}" \
 	'$2 == file { count++; valid = (NF == 2 && $1 == hash) } END { exit !(count == 1 && valid) }' "$dir/pending.sums"; then
 	finish failed "Pruefsumme ungueltig"
 fi

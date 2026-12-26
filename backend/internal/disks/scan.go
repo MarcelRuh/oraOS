@@ -83,6 +83,7 @@ func (s *Scanner) Identify(ctx context.Context) (*Inventory, error) {
 var systemTargets = []struct{ target, reason string }{
 	{"/", "Hier ist das Betriebssystem installiert."},
 	{"/boot", "Enthält den Systemstart (/boot)."},
+	{"/boot/firmware", "Enthält den Systemstart (/boot/firmware)."},
 	{"/boot/efi", "Enthält den Systemstart (/boot/efi)."},
 	{"/usr", "Enthält Systemprogramme (/usr)."},
 	{"/var", "Enthält Systemdaten (/var)."},

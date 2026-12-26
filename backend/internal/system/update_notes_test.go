@@ -87,7 +87,7 @@ func TestUpdateNotesOnlyWhenAvailable(t *testing.T) {
 	s, _, _, dir := newService(t)
 	var tag, body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": tag, "body": body})
+		_ = json.NewEncoder(w).Encode(release{Tag: tag, Body: body, Assets: testAssets(tag)})
 	}))
 	defer srv.Close()
 	u := NewUpdater(s, filepath.Join(dir, "updates"))

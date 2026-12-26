@@ -67,6 +67,8 @@ type AppUpdate struct {
 	Key      string `json:"key,omitempty"`
 	Notified string `json:"notified,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Blocked: Es gibt eine neue Version, aber nicht für dieses Gerät.
+	Blocked *Localized `json:"blocked,omitempty"`
 }
 
 // UpdatesView geht an die Oberfläche.
@@ -89,6 +91,8 @@ type updates struct {
 	auto     map[string]bool
 	checking bool
 	reg      *Registry
+	// platforms: Image mit Digest → Architekturen (siehe digestPlatforms).
+	platforms map[string][]string
 	// sched liefert die nächste geplante Prüfung (vom UpdateChecker).
 	disabled string
 	next     func(ctx context.Context) time.Time
@@ -385,8 +389,10 @@ func composeImages(raw []byte, id string) (images map[string]string, main string
 }
 
 type localImage struct {
-	RepoDigests []string `json:"RepoDigests"`
-	Config      struct {
+	// Architecture ist leer, wenn Docker sie nicht nennt.
+	Architecture string   `json:"Architecture"`
+	RepoDigests  []string `json:"RepoDigests"`
+	Config       struct {
 		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
 }
@@ -417,6 +423,12 @@ func (s *Service) checkApp(ctx context.Context, id string, prev AppUpdate, versi
 	if err != nil {
 		return keep, 0, 0
 	}
+	platform := map[string]string{}
+	if list, err := serviceImages(raw); err == nil {
+		for _, i := range list {
+			platform[i.Service] = i.Platform
+		}
+	}
 	// Nach einer Rücksetzung zeigt das lokale Tag noch auf das neue Image.
 	// Bei fest gestarteten Containern deshalb den Digest des Containers prüfen.
 	pinned := map[string]string{}
@@ -431,7 +443,7 @@ func (s *Service) checkApp(ctx context.Context, id string, prev AppUpdate, versi
 	reg := s.registry()
 	refs := map[string]bool{}
 	var keys []string
-	checked, failed := 0, 0
+	checked, failed, blocked := 0, 0, Localized{}
 	for _, svcName := range append([]string{main}, sortedKeys(images)...) {
 		ref := images[svcName]
 		if ref == "" || refs[ref] {
@@ -478,11 +490,23 @@ func (s *Service) checkApp(ctx context.Context, id string, prev AppUpdate, versi
 		if slices.Contains(local, remote) {
 			continue
 		}
+		// Ein Update, das hier nicht läuft, bietet oraOS gar nicht erst an.
+		if has, err := s.digestPlatforms(ctx, ir, remote); err != nil {
+			s.log().Debug("Architektur nicht prüfbar", "image", ref, "err", err)
+		} else if msg := s.fits(serviceImage{svcName, ref, platform[svcName]}, has); msg.De != "" {
+			blocked = msg
+			continue
+		}
 		r.Available = true
 		keys = append(keys, ir.key()+":"+ir.Tag+"@"+remote)
 		if isMain {
 			r.New = s.cachedVersion(ctx, reg, ir, remote, versions, false)
 		}
+	}
+	if blocked.De != "" {
+		// Die Dienste einer App gehören zusammen: kein halbes Update.
+		s.log().Warn("App-Update passt nicht zu diesem Gerät", "app", id, "grund", blocked.De)
+		r.Available, r.New, r.Blocked, keys = false, "", &blocked, nil
 	}
 	if r.Available && r.New == r.Current {
 		r.New = ""

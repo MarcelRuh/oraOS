@@ -16,7 +16,7 @@ registerComponents(stubs)
 // Vite bindet die Gestaltung ein, für Node zählt nur das Markup.
 registerHooks({ resolve: (name, context, next) => (name.endsWith('.css') ? { url: 'data:text/javascript,export default ""', shortCircuit: true } : next(name, context)) })
 
-const app = (id, name, category) => ({ id, name, category, description: name, descriptionEn: name, version: '1', ports: [], settings: [], variables: [], memoryMB: 256, supported: true, installed: false, hostNetwork: false })
+const app = (id, name, category) => ({ id, name, category, description: name, descriptionEn: name, version: '1', ports: [], settings: [], variables: [], memoryMB: 256, supported: true, architectures: ['amd64', 'arm64'], installed: false, hostNetwork: false })
 const catalog = [app('jellyfin', 'Jellyfin', ['media']), app('ora-music', 'ora-music', ['ora', 'media']), app('immich', 'Immich', ['photos', 'media']), app('vaultwarden', 'Vaultwarden', ['security'])]
 const installed = [{ id: 'jf', name: 'Mein Jellyfin', catalogId: 'jellyfin', state: 'running', updateAvailable: false, custom: false, version: '1', pool: '', dataset: '', ports: {}, links: [], containers: [], busy: false, createdAt: '2026-01-01T00:00:00Z', hasIcon: false }]
 
@@ -151,4 +151,49 @@ test('apps.css: nur eigene Klassen, Bewegung nur ohne reduzierte Bewegung', () =
     if (selectors.trim().startsWith('@')) continue
     for (const one of selectors.split(',')) assert.match(one.trim(), /^(\.dark )?\.store-/)
   }
+})
+
+const card = (page, name) => page.html.match(/<article.*?<\/article>/gs).find((c) => text(c.match(/<h3.*?<\/h3>/s)[0]) === name)
+
+test('Architekturen stehen auf jeder Karte, der Grund nur bei unpassenden Apps', () => {
+  const de = 'Das Image rsshub:latest gibt es nicht für ARM (arm64), nur für Intel/AMD (amd64).'
+  const en = 'The image rsshub:latest is not available for ARM (arm64), only for Intel/AMD (amd64).'
+  store.data['/apps/catalog'] = { apps: [...catalog, { ...app('rsshub', 'RSSHub', ['media']), supported: false, architectures: ['amd64'], unsupportedReason: de, unsupportedReasonEn: en }] }
+  let page = open('?view=all')
+  assert.match(text(card(page, 'Immich')), /Läuft auf: Intel\/AMD · ARM/)
+  assert.doesNotMatch(page.html, /aria-label="Installieren: RSSHub"/)
+  assert.ok(text(card(page, 'RSSHub')).includes(de))
+  assert.match(text(card(page, 'RSSHub')), /Läuft auf: Intel\/AMD Auf diesem Gerät nicht möglich/)
+  assert.equal(page.html.split('store-why').length, 2)
+  store.lang = 'en'
+  page = open('?view=all')
+  assert.ok(text(card(page, 'RSSHub')).includes(en))
+  assert.ok(!page.text.includes(de))
+  assert.match(text(card(page, 'RSSHub')), /Runs on: Intel\/AMD Not possible on this device/)
+})
+
+test('Unpassendes Update: Hinweis in beiden Sprachen statt Update-Knopf', () => {
+  const updateBlocked = { de: 'Dienst „db“: nur für Intel/AMD (amd64).', en: 'Service “db”: only for Intel/AMD (amd64).' }
+  store.data['/apps'] = { apps: [{ ...installed[0], updateBlocked }] }
+  const mine = open('?view=installed')
+  assert.ok(mine.text.includes(`Neue Version passt nicht zu diesem Gerät. ${updateBlocked.de}`))
+  assert.doesNotMatch(mine.html, /<button[^>]*>(?:(?!<\/button>).)*Aktualisieren/s)
+  store.lang = 'en'
+  assert.ok(open('?view=installed').text.includes(`The new version does not fit this device. ${updateBlocked.en}`))
+  store.data['/apps'] = { apps: installed }
+  assert.doesNotMatch(open('?view=installed').text, /does not fit/)
+})
+
+test('Die Emulationsoption bleibt von der nativen Freigabe getrennt', () => {
+  const item = { ...app('audacity', 'Audacity', ['media']), supported: false, architectures: ['amd64'], unsupportedReason: 'Kein ARM64-Image.', unsupportedReasonEn: 'No ARM64 image.' }
+  store.data['/apps/catalog'] = { apps: [{ ...item, emulation: 'setup' }] }
+  let page = open('?view=all')
+  assert.match(page.text, /qemu-user-binfmt/)
+  assert.doesNotMatch(page.html, /aria-label="Mit QEMU testen: Audacity"/)
+  store.data['/apps/catalog'] = { apps: [{ ...item, emulation: 'available' }] }
+  page = open('?view=all')
+  assert.match(page.html, /aria-label="Mit QEMU testen: Audacity"/)
+  assert.doesNotMatch(page.html, /aria-label="Installieren: Audacity"/)
+  store.lang = 'en'
+  assert.match(open('?view=all').html, /aria-label="Try with QEMU: Audacity"/)
 })

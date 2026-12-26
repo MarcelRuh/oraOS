@@ -5,6 +5,7 @@
 // Vorschau, Freigabelinks und frühere Versionen liegen in files/.
 import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, type Ref, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { api, ApiError, enc, errorText, sessionEnd, upload, type S } from '../api/client'
+import { isAutoEco } from '../lib/eco'
 import { useEnergy } from '../lib/liveStats'
 import { Transfers, UploadActivity } from '../lib/windowActive'
 import { transferStatus } from '../lib/activity'
@@ -1399,7 +1400,8 @@ type EntryProps = { dir: string; entries: Entry[]; favs: Map<string, Fav>; favBu
 
 function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone }: EntryProps) {
   const { t, lang } = usePrefs()
-  const pictures = useEnergy() !== 'eco' && !savesData()
+  // Nur das selbst gewählte „Sparsam“ verzichtet auf Vorschaubilder, nicht das automatische.
+  const pictures = (useEnergy() !== 'eco' || isAutoEco()) && !savesData()
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1.5 p-3 sm:p-4">
       {entries.map((e) => {

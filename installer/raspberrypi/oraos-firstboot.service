@@ -1,0 +1,20 @@
+[Unit]
+Description=oraOS – Raspberry Pi einrichten
+Wants=network-online.target
+After=network-online.target cloud-config.service rpi-resize.service
+ConditionPathExists=!/var/lib/oraos-firstboot/done
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/oraos-firstboot
+ExecStart=/bin/bash /opt/oraos-firstboot/firstboot.sh
+Restart=on-failure
+RestartSec=3min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+[Install]
+WantedBy=multi-user.target

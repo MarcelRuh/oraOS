@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -222,7 +223,9 @@ func (u *Updater) check(ctx context.Context, prev *UpdateStatus) (string, error)
 		return "", err
 	}
 	latest := strings.TrimPrefix(rel.Tag, "v")
-	avail := newerVersion(latest, u.S.Version)
+	newer := newerVersion(latest, u.S.Version)
+	deb, sums, sig := rel.packages()
+	avail := newer && deb != nil && sums != nil && sig != nil
 	var notes string
 	if avail {
 		notes = releaseNotes(rel.Body, latest)
@@ -237,6 +240,8 @@ func (u *Updater) check(ctx context.Context, prev *UpdateStatus) (string, error)
 		switch {
 		case avail:
 			st.Message = "Version " + latest + " ist verfügbar."
+		case newer:
+			st.Message = "Für Version " + latest + " fehlt ein eindeutiges Paket mit Signatur für " + runtime.GOARCH + "."
 		case prev != nil && prev.State == UpdateDone:
 			// Die Meldung „Update installiert“ bleibt sichtbar.
 			st.State, st.Message = prev.State, prev.Message
@@ -487,32 +492,42 @@ func (u *Updater) fail(msg string, err error) {
 	u.set(func(st *UpdateStatus) { st.State, st.Message = UpdateFailed, msg })
 }
 
+// packages liefert nur eindeutige Dateien. Die CPU des Builds ist bei
+// plattformübergreifenden Builds nicht die CPU des Zielsystems.
+func (rel *release) packages() (deb, sums, sig *releaseAsset) {
+	name := "oraos_" + strings.TrimPrefix(rel.Tag, "v") + "_" + runtime.GOARCH + ".deb"
+	for i := range rel.Assets {
+		a := &rel.Assets[i]
+		var target **releaseAsset
+		switch a.Name {
+		case name:
+			target = &deb
+		case "SHA256SUMS":
+			target = &sums
+		case "SHA256SUMS.sig":
+			target = &sig
+		default:
+			continue
+		}
+		if *target != nil {
+			return nil, nil, nil
+		}
+		*target = a
+	}
+	return
+}
+
 func (u *Updater) install(rel *release) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	version := strings.TrimPrefix(rel.Tag, "v")
-	debName := "oraos_" + version + "_amd64.deb"
-	var deb, sums, sig *releaseAsset
-	for i := range rel.Assets {
-		switch rel.Assets[i].Name {
-		case debName:
-			deb = &rel.Assets[i]
-		case "SHA256SUMS":
-			sums = &rel.Assets[i]
-		case "SHA256SUMS.sig":
-			sig = &rel.Assets[i]
-		}
-	}
-	if deb == nil || sums == nil {
-		u.fail("Zu dieser Version gibt es kein passendes Paket.", errors.New("asset fehlt"))
+	deb, sums, sig := rel.packages()
+	if deb == nil || sums == nil || sig == nil {
+		u.fail("Zu dieser Version gibt es kein eindeutiges Paket mit Signatur.", errors.New("asset fehlt oder doppelt"))
 		return
 	}
+	debName := deb.Name
 	if err := os.MkdirAll(u.Dir, 0o700); err != nil {
 		u.fail("Das Update konnte nicht gespeichert werden.", err)
-		return
-	}
-	if sig == nil {
-		u.fail("Die Signatur des Updates fehlt. Es wurde nichts installiert.", errors.New("SHA256SUMS.sig fehlt"))
 		return
 	}
 	sumsBody, err := u.download(ctx, sums.URL, maxSumsSize, nil)
@@ -674,16 +689,21 @@ func (u *Updater) download(ctx context.Context, url string, limit int64, w io.Wr
 
 // sumFor sucht die Prüfsumme einer Datei in einer SHA256SUMS-Liste.
 func sumFor(sums []byte, name string) (string, error) {
+	var hash string
 	sc := bufio.NewScanner(strings.NewReader(string(sums)))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name && len(f[0]) == 64 {
-			if _, err := hex.DecodeString(f[0]); err == nil {
-				return strings.ToLower(f[0]), nil
+		if len(f) >= 2 && strings.TrimPrefix(f[1], "*") == name {
+			if _, err := hex.DecodeString(f[0]); err != nil || len(f[0]) != 64 || len(f) != 2 || hash != "" {
+				return "", fmt.Errorf("ungültige oder mehrdeutige Prüfsumme für %s", name)
 			}
+			hash = strings.ToLower(f[0])
 		}
 	}
-	return "", fmt.Errorf("keine prüfsumme für %s", name)
+	if sc.Err() != nil || hash == "" {
+		return "", fmt.Errorf("keine Prüfsumme für %s", name)
+	}
+	return hash, nil
 }
 
 // parseVersion zerlegt "1.2.3" (ohne Vorabversionen).

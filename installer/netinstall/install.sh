@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# oraOS – Installation auf einem vorhandenen Debian 13 „Trixie“ (amd64)
+# oraOS – Installation auf einem vorhandenen Debian 13 „Trixie“ (amd64 oder arm64)
 #
 #   curl -fsSL https://github.com/@ORAOS_REPO@/releases/latest/download/install.sh | sudo bash
 #
 # Was das Skript tut:
-#   1. prüft: root, Debian 13, amd64
+#   1. prüft: root, Debian 13, amd64 oder arm64
 #   2. lädt das neueste oraos-Paket und die Prüfsummen aus den GitHub-Releases
 #      und prüft Ed25519-Signatur und SHA-256-Prüfsumme
 #   3. schaltet den Debian-Bereich „contrib“ frei und installiert ZFS
@@ -87,9 +87,11 @@ check_system() {
 	[[ $id == debian && $codename == trixie ]] ||
 		die "oraOS braucht Debian 13 (Trixie). Gefunden: ${id:-unbekannt} ${codename:-}"
 
-	local arch
 	arch=$(dpkg --print-architecture)
-	[[ $arch == amd64 ]] || die "oraOS gibt es nur für 64-Bit-PCs (amd64). Dieses System: $arch"
+	case "$arch" in
+		amd64|arm64) ;;
+		*) die "oraOS benötigt ein 64-Bit-System (amd64 oder arm64). Gefunden: $arch" ;;
+	esac
 
 	if [[ ! -d /run/systemd/system ]]; then
 		warn "systemd läuft nicht (Container?) – oraOS wird installiert, aber nicht gestartet."
@@ -132,6 +134,17 @@ enable_contrib() {
 	echo "   contrib eingetragen (/etc/apt/sources.list.d/oraos-contrib.sources)."
 }
 
+# Beim Pi die Header für den tatsächlich gestarteten Board-Kernel verwenden.
+header_package() {
+	case "$1:$2" in
+		arm64:*-rpi-2712) echo linux-headers-rpi-2712 ;;
+		arm64:*-rpi-v8) echo linux-headers-rpi-v8 ;;
+		arm64:*-rpi-*) return 0 ;;
+		*:*-cloud-"$1") echo "linux-headers-cloud-$1" ;;
+		*) echo "linux-headers-$1" ;;
+	esac
+}
+
 # install_zfs – ZFS-Werkzeuge und (falls nötig) das Kernelmodul per DKMS.
 install_zfs() {
 	local pkgs=(zfsutils-linux zfs-zed)
@@ -139,13 +152,18 @@ install_zfs() {
 		echo "   Das ZFS-Kernelmodul ist bereits vorhanden."
 	else
 		# Kernel-Header passend zum laufenden Kernel, damit DKMS bauen kann.
-		local kver headers=linux-headers-amd64
+		local kver headers
 		kver=$(uname -r)
-		[[ $kver == *-cloud-amd64 ]] && headers=linux-headers-cloud-amd64
-		pkgs+=(zfs-dkms "$headers")
-		if apt-cache show "linux-headers-$kver" >/dev/null 2>&1; then
-			pkgs+=("linux-headers-$kver")
+		headers=$(header_package "$arch" "$kver")
+		pkgs+=(zfs-dkms)
+		if [[ ! -e /lib/modules/$kver/build/Makefile ]]; then
+			if apt-cache show "linux-headers-$kver" >/dev/null 2>&1; then
+				pkgs+=("linux-headers-$kver")
+			elif [[ $kver == *-rpi-* ]]; then
+				die "Kernel-Header für $kver fehlen. Raspberry Pi OS aktualisieren und neu starten."
+			fi
 		fi
+		[[ -z $headers ]] || pkgs+=("$headers")
 		# Kein debconf-Preseed für den Lizenzhinweis von zfs-dkms: Vor der
 		# Installation gibt es die Frage noch nicht, debconf-set-selections
 		# bricht dann ab. Mit DEBIAN_FRONTEND=noninteractive (siehe main)
@@ -185,6 +203,12 @@ show_access() {
 		echo "  2. Mit dem Admin-Konto anmelden."
 	fi
 	echo '  3. Unter „Speicher“ die Datenplatten einrichten.'
+}
+
+package_line() {
+	local arch=$1
+	case "$arch" in amd64|arm64) ;; *) return 1;; esac
+	grep -E '^[0-9a-f]{64}  oraos_[0-9][0-9A-Za-z.+~-]*_'"$arch"'\.deb$' "$2"
 }
 
 main() {
@@ -229,9 +253,9 @@ KEY
 
 	# Genau ein Paket mit erwartbarem Namen – keine Pfade, keine Sonderzeichen.
 	local line deb expected actual
-	line=$(grep -E '^[0-9a-f]{64}  oraos_[0-9][0-9A-Za-z.+~-]*_amd64\.deb$' "$tmp/SHA256SUMS" || true)
+	line=$(package_line "$arch" "$tmp/SHA256SUMS" || true)
 	[[ -n $line && $(wc -l <<<"$line") -eq 1 ]] ||
-		die "SHA256SUMS enthält nicht genau ein oraos-Paket – Release beschädigt?"
+		die "SHA256SUMS enthält nicht genau ein oraos-Paket für $arch – Release beschädigt?"
 	expected=${line%% *}
 	deb=${line##* }
 	fetch "$base/$deb" "$tmp/$deb" || die "Konnte $base/$deb nicht laden."
@@ -239,8 +263,15 @@ KEY
 	actual=$(sha256sum "$tmp/$deb" | cut -d' ' -f1)
 	[[ $actual == "$expected" ]] ||
 		die "Prüfsumme stimmt nicht – Download beschädigt oder verändert. Abbruch, nichts installiert."
+	[[ $(dpkg-deb -f "$tmp/$deb" Package) == oraos && $(dpkg-deb -f "$tmp/$deb" Architecture) == "$arch" &&
+		oraos_$(dpkg-deb -f "$tmp/$deb" Version)_${arch}.deb == "$deb" ]] || die "Paketmetadaten passen nicht zum Download."
 	echo "   $deb ok ($expected)"
 
+	provision "$tmp/$deb"
+}
+
+provision() {
+	local package=$1
 	export DEBIAN_FRONTEND=noninteractive
 	local ctr
 	ctr=$(container_kind)
@@ -253,7 +284,11 @@ KEY
 	if [[ -z ${ORAOS_NO_ZFS:-} ]]; then
 		enable_contrib
 	fi
-	apt-get update -qq || warn "apt-get update meldete Fehler – versuche trotzdem zu installieren."
+	if [[ -n ${ORAOS_FIRSTBOOT:-} ]]; then
+		apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update -qq
+	else
+		apt-get update -qq || warn "apt-get update meldete Fehler – versuche trotzdem zu installieren."
+	fi
 
 	if [[ -z ${ORAOS_NO_ZFS:-} ]]; then
 		say "3/5 Installiere ZFS …"
@@ -269,7 +304,7 @@ KEY
 	fi
 	# Empfohlene Pakete gezielt statt pauschal: ZFS kommt aus Schritt 3
 	# (oder gar nicht), große Extras wie samba-ad-dc braucht oraOS nicht.
-	apt-get install -y -q --no-install-recommends "$tmp/$deb" "${extra[@]}"
+	apt-get install -y -q --no-install-recommends "$package" "${extra[@]}"
 
 	say "5/5 Prüfe die Weboberfläche …"
 	if [[ -d /run/systemd/system ]]; then
@@ -283,7 +318,7 @@ KEY
 		done
 		if [[ -n $ok ]]; then
 			say "Fertig – oraOS läuft."
-			show_access
+			if [[ -z ${ORAOS_FIRSTBOOT:-} ]]; then show_access; fi
 		else
 			warn "Die Weboberfläche antwortet (noch) nicht. Status: systemctl status orad"
 			warn "Protokoll: journalctl -u orad -n 50"

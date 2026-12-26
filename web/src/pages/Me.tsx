@@ -110,7 +110,7 @@ export function MePage() {
                   <option value="dark">{t('Dunkel', 'Dark')}</option>
                 </Select>
               </Field>
-              <Field htmlFor="me-energy" label={t('Energieprofil für Home', 'Home energy profile')} hint={t('Bestimmt, wie oft CPU und Netzwerk neu gezeichnet werden. Sparsam aktualisiert auch den Verbrauch von Apps, VMs und LXC-Containern seltener. Warnungen erscheinen sofort.', 'Controls CPU and network redraws. Power saver also refreshes app, VM and LXC usage less often. Alerts appear immediately.')}>
+              <Field htmlFor="me-energy" label={t('Energieprofil für Home', 'Home energy profile')} hint={t('Bestimmt, wie oft CPU und Netzwerk neu gezeichnet werden. Sparsam aktualisiert auch den Verbrauch von Apps, VMs und LXC-Containern seltener. Warnungen erscheinen sofort. Ohne eigene Wahl läuft Home auf kleinen Geräten (bis 4 GB RAM oder 2 Kerne) sparsam.', 'Controls CPU and network redraws. Power saver also refreshes app, VM and LXC usage less often. Alerts appear immediately. Unless you choose a profile, Home uses power saver on small devices (up to 4 GB RAM or 2 cores).')}>
                 <Select id="me-energy" value={profile} onChange={(e) => {
                   const value = e.target.value as Energy
                   setEnergy(value)
