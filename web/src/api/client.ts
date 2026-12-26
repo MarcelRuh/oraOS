@@ -135,6 +135,8 @@ async function send(method: string, path: string, body?: Body, retry = true, sig
   }
   const mine = session
   const token = method === 'GET' || method === 'HEAD' ? '' : await ensureCsrf()
+  // Während der Token-Abfrage kann das Konto gewechselt haben.
+  if (mine !== session) throw new ApiError(0, 'aborted', 'Abgebrochen.')
   if (token) headers['X-CSRF-Token'] = token
   let r: Response
   try {
@@ -146,7 +148,7 @@ async function send(method: string, path: string, body?: Body, retry = true, sig
   if (r.ok) return r
   const err = await toError(r)
   signal?.throwIfAborted()
-  if (err.code === 'csrf_failed' && retry && (await renewCsrf(mine, token))) return send(method, path, body, false, signal)
+  if (err.code === 'csrf_failed' && retry && (await renewCsrf(mine, token)) && mine === session) return send(method, path, body, false, signal)
   if (r.status === 401 && !SIGN_IN_PATHS.includes(path)) expired(mine)
   throw err
 }
@@ -178,7 +180,7 @@ export function upload<T>(path: string, form: FormData | Blob, onProgress?: (loa
     if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
     const mine = session
     const token = await ensureCsrf()
-    if (signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
+    if (mine !== session || signal?.aborted) throw new ApiError(0, 'aborted', 'Abgebrochen.')
     const res = await new Promise<{ status: number; text: string }>((resolve, reject) => {
       const x = new XMLHttpRequest()
       const stop = () => x.abort()
@@ -197,7 +199,7 @@ export function upload<T>(path: string, form: FormData | Blob, onProgress?: (loa
     })
     if (res.status >= 200 && res.status < 300) return (res.text ? JSON.parse(res.text) : undefined) as T
     const err = errorFrom(res.status, res.text)
-    if (err.code === 'csrf_failed' && retry && (await renewCsrf(mine, token))) return once(false)
+    if (err.code === 'csrf_failed' && retry && (await renewCsrf(mine, token)) && mine === session) return once(false)
     if (res.status === 401) expired(mine)
     throw err
   }

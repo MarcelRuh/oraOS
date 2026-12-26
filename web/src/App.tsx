@@ -1,5 +1,5 @@
 // Einstieg: Ersteinrichtung → Anmeldung → Desktop-Oberfläche mit Fenstern.
-import { Component, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Component, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, checkSession, errorText, sessionEnd, setSession, setSessionHandler, type S } from './api/client'
 import { startEvents, stopEvents, useEvents } from './lib/events'
 import { usePrefs } from './lib/prefs'
@@ -31,6 +31,36 @@ const NetworkConfirmPage = lazy(() => import('./pages/Network').then((m) => ({ d
 const confirmPage = location.pathname === '/network-confirm'
 
 type Boot = { kind: 'loading' } | { kind: 'offline' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'ready'; session: S['Session'] }
+
+function useSessionSync() {
+  // Zwischen Tabs nur den Anlass zum Abgleich melden. Die Sitzung kommt immer vom Server.
+  const channel = useRef<BroadcastChannel | null>(null)
+  useEffect(() => {
+    if (confirmPage) return
+    const refresh = () => void checkSession()
+    const visible = () => {
+      if (!document.hidden) refresh()
+    }
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh()
+    }
+    document.addEventListener('visibilitychange', visible)
+    window.addEventListener('pageshow', restored)
+    try {
+      channel.current = new BroadcastChannel('ora.session')
+      channel.current.onmessage = refresh
+    } catch {
+      // Bei gesperrtem Speicher bleibt der Abgleich beim Zurückkehren.
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', visible)
+      window.removeEventListener('pageshow', restored)
+      channel.current?.close()
+      channel.current = null
+    }
+  }, [])
+  return useCallback(() => channel.current?.postMessage('changed'), [])
+}
 
 export function App() {
   const { t } = usePrefs()
@@ -88,8 +118,13 @@ export function App() {
     return () => setSessionHandler(null)
   }, [enter, leave])
 
-  // Der Server trennt die Verbindung, wenn sich ein anderer Tab abmeldet.
+  const notifyTabs = useSessionSync()
   useEvents(['ws.reconnected'], () => void checkSession())
+
+  const signedIn = (s: S['Session']) => {
+    enter(s)
+    notifyTabs()
+  }
 
   const logout = useCallback(async () => {
     const signal = sessionEnd()
@@ -106,8 +141,9 @@ export function App() {
       setLoggingOut(false)
     }
     if (!signal.aborted) leave()
+    notifyTabs()
     navigate('/', true)
-  }, [leave])
+  }, [leave, notifyTabs])
 
   const session = boot.kind === 'ready' ? boot.session : null
   const ctx = useMemo<SessionCtx | null>(() => (session ? { user: session.user, isAdmin: session.user.role === 'admin', logout } : null), [session, logout])
@@ -128,8 +164,8 @@ export function App() {
         {t('Vielleicht startet das Gerät gerade neu. Warte einen Moment und versuche es erneut.', 'The device may be restarting. Wait a moment and try again.')}
       </MessageScreen>
     )
-  if (boot.kind === 'setup') return <SetupPage onDone={enter} />
-  if (boot.kind === 'login' || !ctx) return <LoginPage onDone={enter} />
+  if (boot.kind === 'setup') return <SetupPage onDone={signedIn} />
+  if (boot.kind === 'login' || !ctx) return <LoginPage onDone={signedIn} />
 
   return (
     <SessionContext.Provider value={ctx}>

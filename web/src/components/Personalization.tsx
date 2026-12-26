@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { usePrefs, wallpapers, type Wallpaper } from '../lib/prefs'
+import { Icon } from './icons'
 import { cx } from './ui'
 
 const palettes = {
@@ -108,7 +109,7 @@ export function Personalization({ account, names }: { account: number; names: Re
   return (
     <div className="space-y-2">
       <p className="ora-kicker text-[0.65rem]">{t('Hintergrund', 'Wallpaper')}</p>
-      <div role="group" aria-label={t('Hintergrund', 'Wallpaper')} className="flex flex-wrap gap-3">
+      <div role="group" aria-label={t('Hintergrund', 'Wallpaper')} className="grid grid-cols-4 gap-2.5">
         {wallpapers.map((w) => {
           const name = t(...names[w])
           return (
@@ -126,17 +127,23 @@ export function Personalization({ account, names }: { account: number; names: Re
               }}
               className={cx(
                 'swatch-' + w,
-                'ora-press size-11 rounded-md shadow-inner ring-offset-2 ring-offset-white dark:ring-offset-card',
+                'ora-press relative h-12 rounded-lg shadow-inner ring-offset-2 ring-offset-white dark:ring-offset-card',
                 !photo && wallpaper === w
                   ? 'ring-2 ring-brand-500'
                   : 'ring-1 ring-stone-900/10 hover:ring-ora-purple/60 dark:ring-ora-purple/30',
               )}
-            />
+            >
+              {!photo && wallpaper === w && (
+                <span aria-hidden="true" className="ora-picked absolute right-1.5 bottom-1.5 grid size-5 place-items-center rounded-full bg-white text-stone-950 shadow-sm">
+                  <Icon name="check" className="size-3.5" />
+                </span>
+              )}
+            </button>
           )
         })}
       </div>
-      <label className="relative flex min-h-11 cursor-pointer items-center gap-2 rounded-md text-sm font-medium focus-within:outline-2 focus-within:outline-brand-500">
-        {photo && <img alt="" className="size-9 rounded object-cover" src={photo} />}
+      <label className="ora-press relative flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-stone-900/5 text-sm font-medium hover:bg-stone-900/10 focus-within:outline-2 focus-within:outline-brand-500 dark:bg-white/5 dark:hover:bg-white/10">
+        {photo ? <img alt="" className="size-8 rounded object-cover" src={photo} /> : <Icon name="image" className="size-4" />}
         {busy
           ? t('Bild wird geladen …', 'Loading image …')
           : photo
@@ -158,12 +165,12 @@ export function Personalization({ account, names }: { account: number; names: Re
         {t('Nur in diesem Browser · JPG, PNG oder WebP bis 20 MB', 'Only in this browser · JPG, PNG or WebP up to 20 MB')}
       </p>
       <p className="ora-kicker pt-2 text-[0.65rem]">{t('Akzentfarbe', 'Accent colour')}</p>
-      <div role="group" aria-label={t('Akzentfarbe', 'Accent colour')} className="flex flex-wrap">
+      <div role="group" aria-label={t('Akzentfarbe', 'Accent colour')} className="grid grid-cols-6 justify-items-center">
         {(Object.keys(labels) as Accent[]).map((a) => (
           <button
             key={a}
             type="button"
-            className="grid size-11 place-items-center rounded-full"
+            className="ora-press grid h-11 w-full max-w-11 place-items-center rounded-full hover:bg-stone-900/5 dark:hover:bg-white/10"
             aria-label={labels[a]}
             title={labels[a]}
             aria-pressed={a === accent}
@@ -177,14 +184,24 @@ export function Personalization({ account, names }: { account: number; names: Re
               className="grid size-8 place-items-center rounded-full font-bold text-white"
               style={{ backgroundColor: palettes[a][3] }}
             >
-              {a === accent ? '✓' : ''}
+              {a === accent && <Icon name="check" className="ora-picked size-5" />}
             </span>
           </button>
         ))}
-        <label className="flex items-center gap-2 text-sm">
+        <label
+          className="relative grid h-11 w-full max-w-11 place-items-center rounded-full focus-within:outline-2 focus-within:outline-brand-500"
+          title={t('Eigene Farbe', 'Custom colour')}
+        >
+          <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-conic from-pink-500 via-cyan-400 via-55% to-pink-500">
+            <span className="grid size-6 place-items-center rounded-full bg-white text-stone-900 dark:bg-card dark:text-white">
+              {accent.startsWith('#')
+                ? <span className="ora-picked size-5 rounded-full" style={{ backgroundColor: accent }} />
+                : <Icon name="plus" className="size-4" />}
+            </span>
+          </span>
           <input
             type="color"
-            className="size-11 cursor-pointer bg-transparent p-1"
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
             value={accent.startsWith('#') ? accent : palettes[accent as Accent][2]}
             onChange={(e) => {
               const color = e.target.value
@@ -193,7 +210,7 @@ export function Personalization({ account, names }: { account: number; names: Re
               setAccent(color as Choice)
             }}
           />
-          {t('Eigene Farbe', 'Custom colour')}
+          <span className="sr-only">{t('Eigene Farbe', 'Custom colour')}</span>
         </label>
       </div>
       {error && (

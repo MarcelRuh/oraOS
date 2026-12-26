@@ -77,6 +77,9 @@ const icons = {
   upload: { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m14-7-5-5-5 5m5-5v12' },
   shield: { d: SHIELD, f: SHIELD },
   camera: { d: CAMERA, f: CAMERA, e: true },
+  memory: { d: rr(2, 5, 20, 12, 2) + 'M6 9v4m4-4v4m4-4v4m4-4v4M5 17v2m4-2v2m6-2v2m4-2v2' },
+  temperature: { d: 'M9 13.1V5a3 3 0 0 1 6 0v8.1a5 5 0 1 1-6 0zM12 9v8m5-11h2m-2 4h2', f: circ(12, 17, 1.75) },
+  clock: { d: circ(12, 12, 9.5) + 'M12 6v6l4 2' },
   cpu: {
     d: rr(6, 6, 12, 12, 2.5) + rr(9.5, 9.5, 5, 5, 1) + 'M9 2.5V6m6-3.5V6M9 18v3.5m6-3.5v3.5M18 9h3.5M18 15h3.5M2.5 9H6m-3.5 6H6',
     f: rr(9.5, 9.5, 5, 5, 1),

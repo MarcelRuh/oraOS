@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
 import { useApi, type Loaded } from '../lib/useApi'
 import { HomeLayout } from './HomeLayout'
@@ -20,18 +20,19 @@ import { AppLogo } from '../components/AppLogo'
 import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
-import { Pulse, PulseDot, healthLabel, healthText } from '../components/Pulse'
+import { CurveMask, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
 import { HISTORY, health as sysHealth, hottest, memPercent, nics, useEnergy, useLiveStats, type HomePools, type Sample } from '../lib/liveStats'
+import './dashboard-motion.css'
 
 type T = (de: string, en: string) => string
 /* ---------------------------------------------------------------- Bausteine */
 
 function Widget({ title, icon, action, children, className }: { title: string; icon: IconName; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('glass rounded-xl p-4 sm:p-5', className)}>
+    <section className={cx('glass ora-card rounded-2xl p-4 sm:p-5', className)}>
       <header className="mb-4 flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
-          <Icon name={icon} className="size-4 text-brand-600 drop-shadow-[0_0_6px_rgb(255_0_110/0.5)] dark:text-brand-400" />
+          <Icon name={icon} className="size-[1.125rem] text-brand-600 dark:text-brand-400" />
           {title}
         </h2>
         {action}
@@ -57,22 +58,31 @@ function points(vals: number[], max: number): string {
   return vals.map((v, i) => `${(off + i * step).toFixed(2)},${(31 - (v / max) * 27).toFixed(2)}`).join(' ')
 }
 
+const netTop = (hist: Sample[]) => Math.max(64 * 1024, ...hist.map((h) => Math.max(h.rx, h.tx)))
+
 function NetChart({ hist }: { hist: Sample[] }) {
-  const max = Math.max(64 * 1024, ...hist.map((h) => Math.max(h.rx, h.tx)))
+  const id = 'n' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const { line } = useGlide(hist, netTop, 31)
+  const max = netTop(hist)
   const rx = hist.map((h) => h.rx)
   const tx = hist.map((h) => h.tx)
   const start = (100 - (hist.length - 1) * (100 / (HISTORY - 1))).toFixed(2)
   return (
     <svg viewBox="0 0 100 32" preserveAspectRatio="none" className="h-16 w-full" aria-hidden="true">
+      <defs>
+        <CurveMask id={id} />
+      </defs>
       {[8, 16, 24].map((y) => (
         <line key={y} x1="0" x2="100" y1={y} y2={y} strokeWidth="1" strokeDasharray="2 3" vectorEffect="non-scaling-stroke" className="stroke-stone-900/10 dark:stroke-white/[0.07]" />
       ))}
       {hist.length > 1 && (
-        <>
-          <polygon points={`${start},32 ${points(rx, max)} 100,32`} className="fill-ora-cyan/15" />
-          <polyline points={points(rx, max)} fill="none" strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="stroke-ora-cyan" />
-          <polyline points={points(tx, max)} fill="none" strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="stroke-brand-500" />
-        </>
+        <g mask={`url(#${id})`}>
+          <g ref={line}>
+            <polygon points={`${start},32 ${points(rx, max)} 100,32`} className="fill-ora-cyan/15" />
+            <polyline points={points(rx, max)} fill="none" strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="stroke-ora-cyan" />
+            <polyline points={points(tx, max)} fill="none" strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="stroke-brand-500" />
+          </g>
+        </g>
       )}
     </svg>
   )
@@ -86,18 +96,64 @@ function greeting(h: number, t: T): string {
   return t('Guten Abend', 'Good evening')
 }
 
-// Kennzahl im Hero; der CPU-Wert trägt die Farbe der Pulslinie.
-function Stat({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: string }) {
+// Die Bänder zeichnen sich nur beim Öffnen, unabhängig vom Takt der Messwerte.
+const Horizon = memo(function Horizon() {
+  const gradient = useId()
   return (
-    <div className={cx('min-w-0 border-l-2 pl-3', accent ?? 'border-stone-900/10 dark:border-white/10')}>
-      <dt className="text-xs font-medium text-stone-600 dark:text-stone-400">{label}</dt>
-      <dd className="truncate text-lg font-semibold tabular-nums sm:text-xl">{value}</dd>
-      {sub && <dd className="truncate text-xs text-stone-500 tabular-nums dark:text-stone-400">{sub}</dd>}
+    <svg aria-hidden="true" focusable="false" className="ora-horizon" viewBox="0 0 900 190" preserveAspectRatio="none" fill="none">
+      <defs>
+        <linearGradient id={gradient} x1="0" x2="1" y1="0" y2="0">
+          <stop stopColor="#eb4196" stopOpacity="0" />
+          <stop offset=".28" stopColor="#f458a6" />
+          <stop offset=".52" stopColor="#a782ff" />
+          <stop offset=".76" stopColor="#5897ff" />
+          <stop offset="1" stopColor="#47dfea" />
+        </linearGradient>
+      </defs>
+      <g stroke={`url(#${gradient})`}>
+        {Array.from({ length: 32 }, (_, i) => (
+          <path
+            key={i}
+            vectorEffect="non-scaling-stroke"
+            strokeOpacity={0.78 - i * 0.018}
+            style={{ animationDelay: `${i * 12}ms` }}
+            d={`M-8 ${72 + i * 4} C180 ${246 - i * 6} 298 ${-100 + i * 7} 473 ${64 + i * 2} S759 ${205 - i * 6} 916 ${10 + i * 4}`}
+          />
+        ))}
+      </g>
+    </svg>
+  )
+})
+
+// Hält die zweite Zeile frei, damit beim ersten Messwert nichts nach unten springt.
+const blank = '\u00a0'
+
+function Stat({ icon, label, value, sub, tone }: { icon: IconName; label: string; value: string; sub?: string; tone: string }) {
+  // Die Zahl wechselt sofort auf den echten Wert und setzt sich nur weich ab, ohne Hochzählen.
+  const ref = useRef<HTMLElement>(null)
+  const shown = useRef(value)
+  useLayoutEffect(() => {
+    if (shown.current === value) return
+    shown.current = value
+    play(ref.current, [{ opacity: 0.7 }, { opacity: 1 }], 420, 'ease-out')
+  }, [value])
+  return (
+    <div className="min-w-0">
+      <dt className="flex items-center gap-1.5 text-xs font-medium text-stone-600 @xl:gap-2 @xl:text-sm dark:text-stone-300">
+        <Icon name={icon} className={cx('size-4 shrink-0 @xl:size-5', tone)} />
+        {label}
+      </dt>
+      <dd ref={ref} className="mt-1 text-[1.0625rem] font-semibold tracking-tight tabular-nums @md:text-xl @3xl:text-2xl">{value}</dd>
+      {sub && <dd className="text-xs leading-5 text-pretty text-stone-600 tabular-nums dark:text-stone-400">{sub}</dd>}
     </div>
   )
 }
 
-const accent = { ok: 'border-brand-500', warn: 'border-[#ffb000]', crit: 'border-ora-orange' }
+const accent = {
+  ok: 'text-brand-600 dark:text-brand-400',
+  warn: 'text-amber-700 dark:text-amber-300',
+  crit: 'text-red-600 dark:text-red-400',
+}
 
 // Begrüßung mit dem Ora-Puls: Zustand, Kennzahlen und die lebende CPU-Linie.
 function Hero({ pools, active }: { pools?: S['Pool'][]; active: boolean }) {
@@ -108,68 +164,78 @@ function Hero({ pools, active }: { pools?: S['Pool'][]; active: boolean }) {
   const { s, hist, health, error } = useLiveStats(pools, active, 'home')
   // CPU-Kachel und Verlauf färben nur nach Systemlast – ein Pool-Problem steht in der Pille.
   const load = health.reason === 'pool' ? sysHealth(s, hist).level : health.level
-  const net = hist[hist.length - 1] ?? { rx: 0, tx: 0 }
+  const net = hist.at(-1)
   const temp = s ? hottest(s) : undefined
+  const showHealth = !!s || health.reason === 'pool'
   return (
-    <section aria-labelledby="home-hello" className="glass relative isolate overflow-hidden rounded-2xl">
-      <span aria-hidden="true" className="pointer-events-none absolute -top-24 -right-10 -z-10 size-72 rounded-full bg-ora-purple/25 blur-3xl" />
-      <span aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/4 -z-10 size-64 rounded-full bg-brand-500/15 blur-3xl" />
-
-      <div className="ora-stagger flex flex-col gap-5 p-5 pb-0 @xl:p-7 @xl:pb-0">
-        <div className="flex items-start justify-between gap-6">
+    <section aria-labelledby="home-hello" className="glass ora-overview relative isolate overflow-hidden rounded-3xl">
+      <Horizon />
+      <div className="ora-stagger flex flex-col gap-5 p-4 pb-0 @sm:p-5 @sm:pb-0 @xl:gap-6 @xl:p-7 @xl:pb-0">
+        <div className="flex items-center justify-between gap-3 @xl:gap-6">
           <div className="min-w-0">
             <p className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10">
-              <PulseDot level={health.level} />
-              <span className={cx('truncate', s ? healthText[health.level] : 'text-stone-600 dark:text-stone-300')}>
-                {s ? healthLabel(health, t) : error || t('Verbinde …', 'Connecting …')}
+              {showHealth ? <PulseDot level={health.level} /> : <span aria-hidden="true" className="size-2 rounded-full bg-stone-400" />}
+              <span className={cx('truncate', showHealth ? healthText[health.level] : 'text-stone-600 dark:text-stone-300')}>
+                {showHealth ? healthLabel(health, t) : error || t('Verbinde …', 'Connecting …')}
               </span>
             </p>
-            <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-tight text-balance @xl:text-3xl">
+            <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-[-0.035em] text-balance wrap-anywhere @xl:text-[2.125rem] @xl:leading-tight">
               {greeting(now.getHours(), t)}, {user.name}
             </h1>
-            <p className="mt-1 text-sm text-pretty text-stone-600 dark:text-stone-400">
+            <p className="mt-1.5 text-[0.8125rem] text-pretty @max-xs:min-h-[2lh] wrap-anywhere text-stone-600 @xl:text-sm dark:text-stone-300">
               {longDate(now, lang)}
               {info.data && (
                 <>
                   <span aria-hidden="true"> · </span>
-                  <span className="whitespace-nowrap">{info.data.hostname}</span>
+                  <bdi>{info.data.hostname}</bdi>
                   <span aria-hidden="true"> · </span>
                   <span className="whitespace-nowrap">oraOS {info.data.version}</span>
                 </>
               )}
             </p>
           </div>
-          <p className="hidden shrink-0 font-display text-5xl leading-none font-bold tracking-wide tabular-nums @2xl:block @4xl:text-6xl" aria-hidden="true">
+          <p className="ora-clock hidden shrink-0 font-display text-4xl leading-none font-semibold tracking-tight tabular-nums @2xl:block @4xl:text-5xl @5xl:text-6xl" aria-hidden="true">
             {clock(now, lang)}
           </p>
         </div>
 
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-4">
+        <dl className="ora-metrics grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-4">
           <Stat
+            icon="cpu"
             label={t('Prozessor', 'CPU')}
             value={s ? `${Math.round(s.cpuPercent)} %` : '–'}
-            sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : undefined}
-            accent={accent[load]}
+            sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : blank}
+            tone={accent[load]}
           />
           <Stat
+            icon="memory"
+            tone="text-violet-700 dark:text-violet-300"
             label={t('Arbeitsspeicher', 'Memory')}
             value={s ? `${Math.round(memPercent(s))} %` : '–'}
-            sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : undefined}
+            sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : blank}
           />
-          <Stat label={t('Netzwerk', 'Network')} value={`↓ ${rate(net.rx, lang)}`} sub={`↑ ${rate(net.tx, lang)}`} />
+          <Stat
+            icon="network"
+            tone="text-sky-700 dark:text-sky-300"
+            label={t('Netzwerk', 'Network')}
+            value={net ? `↓ ${rate(net.rx, lang)}` : '–'}
+            sub={net ? `↑ ${rate(net.tx, lang)}` : blank}
+          />
           {temp !== undefined ? (
-            <Stat label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
+            <Stat icon="temperature" tone="text-red-700 dark:text-red-300" label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
           ) : (
-            <Stat label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
+            <Stat icon="clock" tone="text-emerald-700 dark:text-emerald-300" label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
           )}
         </dl>
       </div>
 
-      <div className="relative mt-1 h-20 sm:h-24">
-        <Pulse hist={hist} level={load} className="absolute inset-0 size-full" />
-        <span className="absolute bottom-2 left-5 text-[11px] font-medium text-stone-500 sm:left-7 dark:text-stone-400">
-          {t('CPU · letzte 80 s', 'CPU · last 80 s')}
+      <div className="mx-4 my-3 flex items-center gap-1 @sm:mx-5 @xl:mx-7 @xl:my-4 @xl:gap-3">
+        <span className="shrink-0 text-xs font-medium text-stone-600 dark:text-stone-400">
+          {t('CPU-Verlauf', 'CPU history')}
         </span>
+        <div className="ora-trace relative h-11 min-w-0 flex-1 @xl:h-14">
+          <Pulse hist={hist} level={load} className="absolute inset-0 size-full" />
+        </div>
       </div>
     </section>
   )
@@ -504,21 +570,42 @@ const LxcUsageWidget = memo(function LxcUsageWidget({ active }: { active: boolea
   )
 })
 
+// Endliche CSS-Animationen, die noch laufen oder auf ihren Einsatz warten.
+const arriving = (el: Element) => el.getAnimations?.({ subtree: true }).some((a) => typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation && Number.isFinite(a.effect?.getComputedTiming().endTime))
+
 export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S['App'][] }>; pools: HomePools; active: boolean }) {
   const { isAdmin } = useSession()
+  // Der Auftritt läuft einmal. Danach käme er sonst nach jedem geschlossenen Fenster wieder,
+  // weil der Schreibtisch solange ausgeblendet ist.
+  const [opening, setOpening] = useState(() => !lessMotion())
+  // Auch unterbrochen beginnt der Auftritt später nicht von vorn: weder nach einem Fenster noch nach „weniger Bewegung“.
+  const [seen, setSeen] = useState(active)
+  if (seen !== active) {
+    setSeen(active)
+    if (seen) setOpening(false)
+  }
+  useEffect(() => {
+    if (!opening) return
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const stop = () => setOpening(false)
+    motion.addEventListener?.('change', stop)
+    return () => motion.removeEventListener?.('change', stop)
+  }, [opening])
   return (
-    <HomeLayout
-      banner={isAdmin && <UpdateBanner />}
-      cards={{
-        system: <Hero pools={pools.data?.pools} active={active} />,
-        launchpad: <Launchpad apps={apps} />,
-        shares: !isAdmin && <MyShares />,
-        apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} />,
-        vms: isAdmin && <VmUsageWidget active={active} />,
-        lxc: isAdmin && <LxcUsageWidget active={active} />,
-        storage: isAdmin && <StorageWidget pools={pools} />,
-        network: <NetworkWidget active={active} />,
-      }}
-    />
+    <div className={cx('ora-home', opening && 'ora-opening')} onAnimationEnd={opening ? (e) => !arriving(e.currentTarget) && setOpening(false) : undefined}>
+      <HomeLayout
+        banner={isAdmin && <UpdateBanner />}
+        cards={{
+          system: <Hero pools={pools.data?.pools} active={active} />,
+          launchpad: <Launchpad apps={apps} />,
+          shares: !isAdmin && <MyShares />,
+          apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} />,
+          vms: isAdmin && <VmUsageWidget active={active} />,
+          lxc: isAdmin && <LxcUsageWidget active={active} />,
+          storage: isAdmin && <StorageWidget pools={pools} />,
+          network: <NetworkWidget active={active} />,
+        }}
+      />
+    </div>
   )
 }

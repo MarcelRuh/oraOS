@@ -185,15 +185,15 @@ export function DisksPage() {
                 <span className="rounded-lg bg-stone-100 p-3 ring-1 ring-stone-900/5 dark:bg-ora-purple/10 dark:ring-ora-purple/25">
                   <Icon name={d.role === 'system' ? 'shield' : 'disk'} className="size-6" />
                 </span>
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-lg font-semibold">{bytes(d.sizeBytes, lang)}</p>
                     <Badge tone={role.tone}>{role.text}</Badge>
                     <Badge>{d.rotational ? 'HDD' : 'SSD'}</Badge>
                     {d.pool && <Badge tone="info">{t('Speicher', 'Storage')}: {d.pool}</Badge>}
                   </div>
-                  <p className="truncate text-sm">{d.model || t('Unbekanntes Modell', 'Unknown model')}</p>
-                  <p className="truncate text-xs text-stone-500">
+                  <p className="text-sm">{d.model || t('Unbekanntes Modell', 'Unknown model')}</p>
+                  <p className="text-xs text-stone-500">
                     {t('Seriennr.', 'Serial')} <span className="font-mono">{d.serial || '–'}</span>
                     {d.transport && ` · ${d.transport.toUpperCase()}`}
                   </p>

@@ -1,0 +1,341 @@
+/*
+ * App-Store.
+ *
+ * Gestaltungsidee: Das Symbol der empfohlenen App ist die Lichtquelle. Es wirft
+ * seine eigenen Farben auf die Bühne; alles andere bleibt ruhig und lesbar.
+ * Bewegung gibt es nur als Antwort auf eine Auswahl, nie von selbst.
+ *
+ * Nur für .store-*: globale Farben und Bausteine kommen aus index.css.
+ */
+.store-view {
+  --store-surface: rgb(255 255 255 / 0.84);
+  --store-surface-hover: #fff;
+  --store-line: rgb(60 48 140 / 0.14);
+  --store-line-hover: rgb(131 56 236 / 0.46);
+  --store-stage: linear-gradient(115deg, #fff 20%, #f3effe 62%, #e6f4f9);
+  --store-stage-shadow: 0 28px 56px -36px rgb(38 26 92 / 0.45);
+  --store-text: #14122b;
+  --store-muted: var(--color-stone-600);
+  --store-ice: #00708a;
+  --store-halo: 0.42;
+}
+.dark .store-view {
+  --store-surface: rgb(255 255 255 / 0.035);
+  --store-surface-hover: rgb(255 255 255 / 0.065);
+  --store-line: rgb(150 160 255 / 0.13);
+  --store-line-hover: rgb(169 139 255 / 0.5);
+  --store-stage: linear-gradient(115deg, #12122c 20%, #14112f 62%, #0c1a2c);
+  --store-stage-shadow: 0 36px 72px -40px rgb(0 0 0 / 0.95);
+  --store-text: #f5f4ff;
+  --store-muted: #b4b4cc;
+  --store-ice: #7be0f5;
+  --store-halo: 0.5;
+}
+
+/* ---------- Suche ---------- */
+.store-search input::-webkit-search-cancel-button {
+  display: none; /* eigener Knopf: größer, beschriftet, in jedem Browser gleich */
+}
+
+/* ---------- Schnellwahl der Kategorien (kleine Fenster) ---------- */
+.store-rail {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-inline: 0.5rem 2rem;
+  border-bottom: 1px solid var(--store-line);
+  scrollbar-width: none;
+  -webkit-mask: linear-gradient(to left, transparent, #000 2rem);
+  mask: linear-gradient(to left, transparent, #000 2rem);
+}
+.store-rail ul {
+  display: flex;
+  width: max-content;
+}
+.store-rail a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3rem;
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+  color: var(--store-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.store-rail a:focus-visible {
+  outline-offset: -3px;
+}
+.store-rail a[aria-current="page"] {
+  color: var(--store-text);
+}
+.store-mark {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0;
+  left: 0.75rem;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--color-brand-500);
+}
+
+/* ---------- Bühne mit Empfehlungen ---------- */
+.store-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--store-line);
+  border-radius: 1.25rem;
+  background: var(--store-stage);
+  box-shadow: var(--store-stage-shadow);
+  color: var(--store-text);
+}
+.store-stage::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(60% 70% at 78% 0%, var(--color-ora-cyan), var(--color-ora-purple) 45%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.store-wait {
+  min-height: 22.5rem; /* Platz halten, bis feststeht, was schon installiert ist */
+}
+.store-panel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem 1.25rem 1rem;
+}
+.store-logo {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.store-logo .app-tile {
+  width: 5rem;
+  height: 5rem;
+}
+.store-halo {
+  position: absolute;
+  z-index: -1;
+  width: 15rem;
+  max-width: none;
+  height: 15rem;
+  opacity: var(--store-halo);
+  filter: blur(44px) saturate(1.7);
+  pointer-events: none;
+}
+.store-head {
+  align-content: center;
+  min-height: 6.5rem; /* Platz für zweizeilige Namen: die Bühne behält ihre Höhe */
+}
+.store-kicker {
+  color: var(--store-ice);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.store-name {
+  overflow-wrap: anywhere;
+  font-size: clamp(1.5rem, 7cqi, 3rem);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.store-meta {
+  display: flex;
+  white-space: pre;
+  margin-top: 0.375rem;
+  color: var(--store-muted);
+  font-size: 0.8125rem;
+}
+.store-meta > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.store-about {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  min-height: 4.5rem; /* immer drei Zeilen: beim Wechsel springt nichts */
+  max-width: 38rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--store-muted);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+.store-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.store-picks {
+  display: flex;
+  padding: 0.5rem 0.375rem;
+  border-top: 1px solid var(--store-line);
+}
+.store-pick {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 0;
+  min-height: 3.25rem;
+  border-radius: 0.75rem;
+  color: var(--store-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.store-pick:focus-visible {
+  outline-offset: -3px;
+}
+.store-pick[aria-selected="true"] {
+  color: var(--store-text);
+}
+.store-pick .app-tile {
+  width: 2rem;
+  height: 2rem;
+}
+.store-pick-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.store-pick .store-mark {
+  right: 25%;
+  bottom: 0;
+  left: 25%;
+}
+@container (min-width: 36rem) {
+  .store-wait {
+    min-height: 23.25rem;
+  }
+  .store-panel {
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    column-gap: 2rem;
+    padding: 1.75rem 2rem;
+  }
+  .store-panel > * {
+    grid-column: 1;
+  }
+  .store-about {
+    font-size: 1rem;
+  }
+  .store-panel > .store-logo {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+  }
+  .store-logo .app-tile {
+    width: 8.5rem;
+    height: 8.5rem;
+  }
+  .store-halo {
+    width: 24rem;
+    height: 24rem;
+    filter: blur(64px) saturate(1.7);
+  }
+}
+@container (min-width: 42rem) {
+  .store-wait {
+    min-height: 24.5rem;
+  }
+  .store-pick {
+    min-height: 4.5rem;
+    padding-inline: 0.25rem;
+  }
+  .store-pick-name {
+    position: static;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    clip-path: none;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ---------- Karten ---------- */
+.store-list > li {
+  display: flex;
+  content-visibility: auto; /* 335 Apps: nur sichtbare Karten zeichnen */
+  contain-intrinsic-size: auto 11.5rem;
+}
+.store-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--store-line);
+  border-radius: 1rem;
+  background-color: var(--store-surface);
+}
+.store-plate {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.store-plate .app-tile {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+.store-tile:focus-within {
+  border-color: var(--store-line-hover);
+}
+@media (hover: hover) {
+  .store-rail a:hover,
+  .store-pick:hover {
+    color: var(--store-text);
+  }
+  .store-pick:hover {
+    background-color: rgb(131 56 236 / 0.09);
+  }
+  .store-tile:hover {
+    border-color: var(--store-line-hover);
+    background-color: var(--store-surface-hover);
+  }
+}
+
+/* ---------- Bewegung: nur als Antwort auf eine Auswahl ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .store-card,
+  .store-pick,
+  .store-rail a {
+    transition:
+      background-color 160ms var(--ease-ora),
+      border-color 160ms var(--ease-ora),
+      color 160ms var(--ease-ora);
+  }
+  .store-plate .app-tile,
+  .store-pick .app-tile {
+    transition: transform 220ms var(--ease-ora);
+  }
+  .store-tile:focus-within .store-plate .app-tile,
+  .store-pick[aria-selected="true"] .app-tile {
+    transform: scale(1.07);
+  }
+  .store-pick:active .app-tile {
+    transform: scale(0.92);
+  }
+  @media (hover: hover) {
+    .store-tile:hover .store-plate .app-tile {
+      transform: translateY(-2px) scale(1.07);
+    }
+  }
+}

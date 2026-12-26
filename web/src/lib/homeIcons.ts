@@ -2,24 +2,33 @@
 // Ein Store auf Modulebene, damit Startseite und Dock dieselben Bilder sehen.
 // Schlüssel wie auf der Startseite: "app:<id>" oder "link:<id>".
 import { useSyncExternalStore } from 'react'
-import { api, type S } from '../api/client'
+import { api, sessionEnd, type S } from '../api/client'
 import { onEvent } from './events'
 
 type Icons = Record<string, string>
 
-let icons: Icons = {}
+const empty: Icons = {}
+let icons = empty
+let owner: AbortSignal | undefined
+let revision = 0
 const listeners = new Set<() => void>()
 let off: (() => void) | null = null
 
 function set(next: Icons) {
+  owner = sessionEnd()
   icons = next
+  revision++
   for (const fn of listeners) fn()
 }
 
 function load() {
+  const signal = sessionEnd()
+  const request = ++revision
   api
-    .get<S['HomeIcons']>('/home/icons')
-    .then((r) => set(r.icons ?? {}))
+    .get<S['HomeIcons']>('/home/icons', signal)
+    .then((r) => {
+      if (!signal.aborted && request === revision) set(r.icons ?? empty)
+    })
     .catch(() => {
       // ohne eigene Bilder weiter – die Standardbilder bleiben sichtbar
     })
@@ -36,11 +45,14 @@ function subscribe(fn: () => void) {
     if (listeners.size === 0) {
       off?.()
       off = null
+      icons = empty
+      owner = undefined
+      revision++
     }
   }
 }
 
-const snapshot = () => icons
+const snapshot = () => owner?.aborted ? empty : icons
 
 // useHomeIcons liefert alle eigenen Bilder (Schlüssel → data:-Adresse).
 export function useHomeIcons(): Icons {
@@ -49,8 +61,9 @@ export function useHomeIcons(): Icons {
 
 // setHomeIcon speichert ein Bild (data:-Adresse) oder entfernt es (null).
 export async function setHomeIcon(key: string, image: string | null): Promise<void> {
+  const signal = sessionEnd()
   const r = await api.put<S['HomeIcons']>('/home/icons', { key, image: image ?? '' })
-  set(r.icons ?? {})
+  if (!signal.aborted) set(r.icons ?? empty)
 }
 
 const MAX_BYTES = 38_000

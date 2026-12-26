@@ -1,0 +1,296 @@
+/*
+ * Anmeldung, erste Einrichtung und Willkommen.
+ *
+ * Gestaltungsidee: „ora“ ist italienisch für „Stunde“. Ein Bogen über dem Horizont
+ * zeigt, wie weit der Tag ist (Anmeldung) bzw. wie weit die Einrichtung ist. Er ist
+ * das einzige auffällige Element; sein Licht fällt als Kante auf die Karte.
+ *
+ * Nur für .auth-*: globale Farben und Bausteine kommen aus index.css.
+ */
+.auth-screen {
+  --wp-grid: 0.2; /* Raster des Hintergrunds zurücknehmen, damit der Bogen wirkt */
+  --auth-surface: rgb(255 255 255 / 0.84);
+  --auth-line: rgb(60 48 140 / 0.14);
+  --auth-shadow: 0 32px 64px -32px rgb(38 26 92 / 0.38);
+  --auth-track: rgb(48 40 110 / 0.2);
+  --auth-tick: rgb(48 40 110 / 0.34);
+  --auth-text: #14122b;
+  --auth-muted: var(--color-stone-600);
+  --auth-ice: #0090ad;
+}
+.dark .auth-screen {
+  --auth-surface: rgb(11 14 30 / 0.82);
+  --auth-line: rgb(150 160 255 / 0.13);
+  --auth-shadow: 0 40px 80px -32px rgb(0 0 0 / 0.9);
+  --auth-track: rgb(160 168 255 / 0.17);
+  --auth-tick: rgb(170 178 255 / 0.36);
+  --auth-text: #f5f4ff;
+  --auth-muted: #b4b4cc;
+  --auth-ice: #7be0f5;
+}
+
+/* ---------- Aufteilung: Bogen über der Karte, ab 1024 px daneben ---------- */
+.auth-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: center;
+  gap: 1.75rem;
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding: 0.5rem 1rem 2.5rem;
+}
+.auth-stage {
+  container-type: inline-size;
+  display: grid;
+  width: min(100%, 20rem);
+  color: var(--auth-text);
+}
+.auth-card {
+  position: relative;
+  width: 100%;
+  max-width: 28rem;
+  padding: 1.5rem;
+  border: 1px solid var(--auth-line);
+  border-radius: var(--radius-2xl);
+  background-color: var(--auth-surface);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  backdrop-filter: blur(20px) saturate(1.25);
+  box-shadow: var(--auth-shadow);
+}
+/* Lichtkante auf der Seite, die zum Bogen zeigt */
+.auth-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(75% 55% at 50% 0%, var(--color-ora-cyan), var(--color-ora-purple) 45%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* Bei der Einrichtung zählt auf kleinen Bildschirmen zuerst das Formular */
+.auth-stage[data-large-only] {
+  display: none;
+}
+@media (min-width: 40rem) {
+  .auth-stage {
+    width: 24rem;
+  }
+  .auth-card {
+    padding: 2rem;
+  }
+}
+@media (max-width: 63.99rem) and (max-height: 45rem) {
+  .auth-stage {
+    width: 14rem;
+  }
+}
+@media (min-width: 64rem) {
+  .auth-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
+    align-items: center;
+    gap: clamp(3rem, 6vw, 6rem);
+    padding: 1rem 2.5rem 4rem;
+  }
+  .auth-main[data-wide] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 32rem);
+  }
+  .auth-main[data-wide] > .auth-card {
+    max-width: 32rem;
+  }
+  .auth-stage,
+  .auth-stage[data-large-only] {
+    display: grid;
+    width: min(100%, 40rem);
+  }
+  .auth-card::before {
+    background: radial-gradient(55% 75% at 0% 50%, var(--color-ora-cyan), var(--color-ora-purple) 45%, transparent);
+  }
+}
+
+/* ---------- Der Bogen ---------- */
+.auth-arc {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  fill: none;
+}
+.auth-arc stop:nth-child(1) {
+  stop-color: var(--color-ora-pink);
+}
+.auth-arc stop:nth-child(2) {
+  stop-color: var(--color-ora-purple);
+}
+.auth-arc stop:nth-child(3) {
+  stop-color: var(--color-ora-cyan);
+}
+.auth-track {
+  stroke: var(--auth-track);
+  stroke-width: 1.5;
+}
+.auth-ticks {
+  stroke: var(--auth-tick);
+  stroke-width: 5;
+}
+.auth-hour {
+  display: none;
+  fill: var(--auth-muted);
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.auth-lit {
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.auth-lit-soft {
+  stroke-width: 11;
+  opacity: 0.14;
+}
+.auth-dot {
+  fill: #fff;
+  stroke: var(--auth-ice);
+  stroke-width: 2;
+}
+@media (min-width: 64rem) {
+  .auth-hour {
+    display: block;
+  }
+}
+
+/* Inhalt auf dem Horizont: Uhrzeit, Logo oder Servername; Größen folgen dem Bogen */
+.auth-now,
+.auth-name,
+.auth-mark {
+  grid-area: 1 / 1;
+  place-self: end center;
+}
+.auth-now {
+  padding-bottom: 3.9cqi;
+  font-size: 23cqi;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.auth-name {
+  max-width: 78cqi;
+  padding-bottom: 5.5cqi;
+  overflow: hidden;
+  font-size: 11cqi;
+  font-weight: 350;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auth-mark {
+  padding-bottom: 9cqi;
+}
+.auth-date {
+  justify-self: center;
+  margin-top: 0.5rem;
+  color: var(--auth-muted);
+  font-size: max(1rem, 3cqi);
+}
+
+/* ---------- Willkommen: Schritte unter dem Bogen, nächste Ziele als Liste ---------- */
+.auth-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 0.75rem;
+  color: var(--auth-muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+.auth-steps > li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+}
+.auth-steps > [aria-current] {
+  color: var(--auth-text);
+  font-weight: 600;
+}
+.auth-next > li + li {
+  border-top: 1px solid var(--auth-line);
+}
+.auth-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.875rem 0.5rem;
+  border-radius: var(--radius-lg);
+  text-align: left;
+}
+.auth-row:hover {
+  background-color: rgb(131 56 236 / 0.09);
+}
+.auth-row > svg {
+  color: var(--auth-muted);
+}
+
+/* ---------- Bewegung: einmal beim Öffnen, danach nur als Antwort auf eine Eingabe ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .auth-lit {
+    transition: stroke-dasharray 700ms var(--ease-ora);
+    animation: auth-draw 900ms var(--ease-ora) backwards;
+  }
+  .auth-point {
+    animation: auth-appear 360ms 620ms var(--ease-ora) backwards;
+  }
+  .auth-card {
+    animation: auth-in 360ms var(--ease-ora) backwards;
+  }
+  .auth-card::before {
+    animation: auth-appear 700ms 620ms var(--ease-ora) backwards;
+  }
+  .auth-step {
+    animation: auth-in 300ms var(--ease-ora) backwards;
+  }
+  .auth-form[data-failed] {
+    animation: auth-nudge 320ms ease-out;
+  }
+  .auth-row > svg {
+    transition: transform 160ms var(--ease-ora);
+  }
+  .auth-row:hover > svg {
+    transform: translateX(3px);
+  }
+}
+@keyframes auth-draw {
+  from {
+    stroke-dasharray: 0 1000;
+  }
+}
+@keyframes auth-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes auth-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes auth-nudge {
+  20% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+  80% {
+    transform: translateX(-2px);
+  }
+}

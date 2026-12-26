@@ -1,10 +1,10 @@
 // Prüft die Rubriken im App-Store: „Alle“ und „ora“ oben in den Kategorien,
 // Anzahl, Adresse und Inhalt – ohne die übrigen Bereiche zu verändern.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { beforeEach, test } from 'node:test'
-import ts from 'typescript'
+import { registerComponents } from './components.mjs'
 
 // Daten, Sprache und Rechte kommen aus dem Test statt vom Server.
 const stubs = {
@@ -12,22 +12,9 @@ const stubs = {
   '/lib/prefs.tsx': 'export const usePrefs = () => ({ lang: store.lang, t: (de, en) => (store.lang === "en" ? en : de) }); export const useT = () => usePrefs().t',
   '/lib/session.tsx': 'export const useSession = () => ({ isAdmin: store.admin })',
 }
-const compilerOptions = { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX }
-
-// Vite löst Importe ohne Endung auf und übersetzt JSX, Node nicht.
-registerHooks({
-  resolve(name, context, next) {
-    if (!name.startsWith('.') || !/\.tsx?$/.test(context.parentURL ?? '')) return next(name, context)
-    if (name.endsWith('.svg')) return { url: 'data:text/javascript,export default ""', shortCircuit: true }
-    return next(name + (existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '.tsx'), context)
-  },
-  load(url, context, next) {
-    const stub = Object.keys(stubs).find((path) => url.endsWith(path))
-    if (!stub && !url.endsWith('.tsx')) return next(url, context)
-    const source = stub ? stubs[stub] : ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions }).outputText
-    return { format: 'module', source, shortCircuit: true }
-  },
-})
+registerComponents(stubs)
+// Vite bindet die Gestaltung ein, für Node zählt nur das Markup.
+registerHooks({ resolve: (name, context, next) => (name.endsWith('.css') ? { url: 'data:text/javascript,export default ""', shortCircuit: true } : next(name, context)) })
 
 const app = (id, name, category) => ({ id, name, category, description: name, descriptionEn: name, version: '1', ports: [], settings: [], variables: [], memoryMB: 256, supported: true, installed: false, hostNetwork: false })
 const catalog = [app('jellyfin', 'Jellyfin', ['media']), app('ora-music', 'ora-music', ['ora', 'media']), app('immich', 'Immich', ['photos', 'media']), app('vaultwarden', 'Vaultwarden', ['security'])]
@@ -56,6 +43,7 @@ function open(search = '') {
     cards: [...html.matchAll(/<article.*?<h3[^>]*>(.*?)<\/h3>/gs)].map((m) => m[1]),
     hero: html.includes('aria-roledescription'),
     text: text(html),
+    html,
   }
 }
 
@@ -113,4 +101,54 @@ test('Ohne passende Einträge fehlen leere Rubriken', () => {
   assert.deepEqual(categories(open()).slice(0, 2).map(([label]) => label), ['Alle 3', 'Filme & Musik 2'])
   store.data['/apps/catalog'] = undefined
   assert.deepEqual(categories(open()), [])
+})
+
+const tabs = (page) => [...page.html.matchAll(/<button[^>]*role="tab"[^>]*>.*?<\/button>/gs)].map(([tab]) => ({ name: text(tab), on: tab.includes('aria-selected="true"'), focus: tab.includes('tabindex="0"') }))
+
+test('Empfehlungen: höchstens sieben, Bekanntes zuerst, Installiertes nicht', () => {
+  const many = Array.from({ length: 20 }, (_, i) => app(`extra-${i}`, `Extra ${i}`, ['media']))
+  store.data['/apps/catalog'] = { apps: [...many, ...catalog, { ...app('nextcloud', 'Nextcloud', ['media']), supported: false }] }
+  const list = tabs(open())
+  assert.equal(list.length, 7)
+  assert.deepEqual(list.slice(0, 3).map((x) => x.name), ['Immich', 'Vaultwarden', 'Extra 0'])
+  assert.deepEqual(list.filter((x) => x.on || x.focus), [{ name: 'Immich', on: true, focus: true }])
+  // Alle übrigen Apps stehen weiterhin genau einmal in der Liste darunter.
+  assert.equal(open().cards.length, 25)
+})
+
+test('Schnellwahl führt zu denselben Kategorien wie die Seitenleiste', () => {
+  const rail = (page) => [...(page.html.match(/<div[^>]*class="store-rail.*?<\/ul>/s)?.[0] ?? '').matchAll(/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/gs)].map(([, to, attrs, body]) => [text(body), to, attrs.includes('aria-current="page"')])
+  assert.deepEqual(rail(open('?cat=photos')), [
+    ['Entdecken', '/apps', false],
+    ['Alle', '/apps?view=all', false],
+    ['ora', '/apps?cat=ora', false],
+    ['Filme & Musik', '/apps?cat=media', false],
+    ['Fotos', '/apps?cat=photos', true],
+    ['Sicherheit', '/apps?cat=security', false],
+  ])
+  assert.deepEqual(rail(open('?view=installed')), [])
+})
+
+test('Knöpfe nennen ihre App, Laden und Fehler behaupten keinen Status', () => {
+  const page = open('?view=all')
+  assert.match(page.html, /aria-label="Installieren: Immich"/)
+  assert.doesNotMatch(page.html, /aria-label="Installieren: Jellyfin"/)
+  store.lang = 'en'
+  assert.match(open('?view=all').html, /aria-label="Install: Immich"/)
+  store.data['/apps'] = undefined
+  const waiting = open()
+  assert.deepEqual(tabs(waiting), [])
+  assert.doesNotMatch(waiting.html, /aria-label="Install: /)
+})
+
+test('apps.css: nur eigene Klassen, Bewegung nur ohne reduzierte Bewegung', () => {
+  const css = readFileSync(new URL('../src/pages/apps.css', import.meta.url), 'utf8').replace(/\/\*.*?\*\//gs, '')
+  assert.doesNotMatch(css, /@import|url\(|infinite|@keyframes|transition:\s*all/)
+  const at = css.indexOf('@media (prefers-reduced-motion: no-preference)')
+  assert.ok(at > 0)
+  assert.doesNotMatch(css.slice(0, at), /transition|animation/)
+  for (const [, selectors] of css.matchAll(/([^{};]+)\{/g)) {
+    if (selectors.trim().startsWith('@')) continue
+    for (const one of selectors.split(',')) assert.match(one.trim(), /^(\.dark )?\.store-/)
+  }
 })

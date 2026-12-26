@@ -1,7 +1,7 @@
 // Ein/Aus: Neustart und Ausschalten des Geräts aus Kontrollzentrum, Startmenü und System-App.
 // Ein gemeinsamer Ablauf: Rückfrage → Befehl → Wartebildschirm, der nach dem Neustart selbst neu lädt.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, errorText } from '../api/client'
+import { api, errorText, sessionEnd } from '../api/client'
 import { usePrefs } from '../lib/prefs'
 import { Icon } from './icons'
 import { Button, ErrorText, Modal, Spinner, cx } from './ui'
@@ -21,8 +21,15 @@ const subscribe = (f: () => void) => {
   }
 }
 
+function resetPower() {
+  asked = null
+  running = null
+  emit()
+}
+
 // openPower öffnet die Rückfrage – ohne Aktion zuerst die Auswahl Neu starten/Ausschalten.
 export function openPower(action?: PowerAction) {
+  sessionEnd().addEventListener('abort', resetPower, { once: true })
   asked = action ?? 'choose'
   emit()
 }
@@ -63,8 +70,9 @@ function PowerDialog({ step }: { step: Step | null }) {
     setBusy(true)
     setErr('')
     try {
+      const signal = sessionEnd()
       await api.post('/system/power', { action: a })
-      setRunning(a)
+      if (!signal.aborted) setRunning(a)
     } catch (e) {
       setErr(errorText(e))
     } finally {

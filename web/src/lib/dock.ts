@@ -4,7 +4,7 @@
 //   "app:<id>"    – installierte App
 // Solange nichts gespeichert ist (custom=false), gilt die Standardauswahl.
 import { useRef, useState } from 'react'
-import { api, errorText, type S } from '../api/client'
+import { api, errorText, sessionEnd, type S } from '../api/client'
 import { appIconUrl } from './appIcon'
 import { appsFor, type SystemApp } from './apps'
 import { useHomeIcons } from './homeIcons'
@@ -31,6 +31,7 @@ export type Dock = ReturnType<typeof useDock>
 export function useDock(installed: S['App'][] | undefined) {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
+  const [session] = useState(sessionEnd)
   const saved = useApi<S['HomeDock']>('/home/dock')
   const [local, setLocal] = useState<S['HomeDock'] | null>(null)
   const [err, setErr] = useState('')
@@ -73,9 +74,13 @@ export function useDock(installed: S['App'][] | undefined) {
     const mine = ++queue.current.last
     setLocal(next)
     queue.current.chain = queue.current.chain
-      .then(write)
-      .then(() => saved.reload())
+      .then(async () => {
+        if (session.aborted) return
+        await write()
+        if (!session.aborted) await saved.reload()
+      })
       .catch((e: unknown) => {
+        if (session.aborted) return
         // Folgt noch eine Änderung, gilt deren Stand.
         if (mine === queue.current.last) setLocal(null)
         setErr(errorText(e))

@@ -1,0 +1,51 @@
+/* Schreibtisch: der einmalige Auftritt. Grundform und Farben stehen in index.css.
+   Bewegung bei neuen Messwerten steht in Pulse.tsx (play, useGlide). */
+
+/* Die eingebauten Hintergründe sind schon weich gezeichnet. Nur vor eigenen Fotos
+   müssen die Karten das Bild hinter den Messwerten zusätzlich glätten. */
+.ora-desktop:not(.with-photo) .ora-home :is(.ora-overview, .ora-card) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Nach dem Auftritt bleibt alles stehen, auch wenn der Schreibtisch hinter einem Fenster hervorkommt. */
+.ora-home:not(.ora-opening) :is(.ora-horizon, .ora-stagger > *, .ora-metrics > div, .ora-pulse) {
+  animation: none;
+}
+
+@keyframes ora-open-light {
+  from { opacity: 0; }
+}
+/* Alle Bänder liegen zuerst als eine Linie am Horizont. */
+@keyframes ora-open-band {
+  from { transform: scaleY(0.04); }
+}
+@keyframes ora-open-card {
+  from { opacity: 0; transform: translateY(0.625rem); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ora-opening .ora-horizon {
+    animation: ora-open-light 600ms ease-out;
+  }
+  /* Die Verzögerung je Band setzt Horizon. */
+  .ora-opening .ora-horizon path {
+    transform-origin: 0 50%;
+    animation: ora-open-band 1000ms cubic-bezier(0.3, 0.1, 0.1, 1) backwards;
+  }
+  /* Hier treten die vier Kennzahlen einzeln auf, nicht zusätzlich als Gruppe. */
+  .ora-opening .ora-metrics {
+    animation: none;
+  }
+  .ora-opening .ora-card {
+    animation: ora-open-card 520ms var(--ease-ora) 160ms backwards;
+  }
+  .ora-opening .ora-card:nth-child(2) { animation-delay: 230ms; }
+  .ora-opening .ora-card:nth-child(n + 3) { animation-delay: 300ms; }
+
+  /* Wechselt die Systemlast ihre Stufe, läuft die Farbe der Linie weich über. */
+  .ora-home .ora-pulse,
+  .ora-home .ora-pulse stop {
+    transition: color 500ms ease-out, stop-color 500ms ease-out;
+  }
+}

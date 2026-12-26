@@ -1,12 +1,13 @@
 // App-Store: Apps entdecken und installieren, installierte Apps steuern,
 // eigene Compose-Apps. Aufbau wie Dateien: Seitenleiste (Bereiche und
 // Kategorien), Kopfzeile mit Suche, Inhalt.
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
-import { navigate, useQuery } from '../lib/router'
+import { playMotion, useMarkerMotion } from '../lib/motion'
+import { Link, navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
 import { AppLogo } from '../components/AppLogo'
@@ -22,6 +23,7 @@ import { CustomModal } from './apps/CustomForm'
 import { DockerView } from './apps/Docker'
 import { type AppLimits, AppLimitsModal } from './apps/Limits'
 import { limitsLine } from './apps/limitFields'
+import './apps.css'
 
 type AppHealth = { enabled: boolean; restarts: number; lastRestart: number; gaveUp: boolean }
 type App = S['App'] & { limits?: AppLimits; healthCheck?: AppHealth }
@@ -79,6 +81,8 @@ export function AppsPage() {
   const catQ = useQuery('cat')
   const [drawer, setDrawer] = useState(false)
   const [search, setSearch] = useState('')
+  const searchBox = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
   const [install, setInstall] = useState<CatalogApp | null>(null)
   const [custom, setCustom] = useState(false)
 
@@ -103,18 +107,44 @@ export function AppsPage() {
   }, [apps.data])
   const instFor = (c: CatalogApp) => apps.data && !apps.error ? byCatalogId.get(c.id) : null
 
-  const q = search.trim().toLocaleLowerCase()
+  // Das Feld reagiert sofort, die lange Liste darf beim Tippen einen Moment später folgen.
+  const needle = useDeferredValue(search).trim()
+  const q = needle.toLocaleLowerCase()
   const hit = (...v: (string | undefined)[]) => !q || v.some((s) => s?.toLocaleLowerCase().includes(q))
-  const storeShown = store.filter((a) => (!cat || a.category.includes(cat)) && hit(a.name, a.description, a.descriptionEn))
+  const found = store.filter((a) => hit(a.name, a.description, a.descriptionEn))
+  const storeShown = cat ? found.filter((a) => a.category.includes(cat)) : found
   const appsShown = (view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId))
 
   const title = view === 'docker' ? 'Docker' : view === 'installed' ? t('Installiert', 'Installed') : view === 'updates' ? t('Updates', 'Updates') : view === 'all' ? t('Alle', 'All') : cat ? catName(cat, t) : t('Entdecken', 'Discover')
   const shownCount = view === 'docker' ? undefined : view === 'installed' || view === 'updates' ? (apps.data ? appsShown.length : undefined) : catalog.data ? storeShown.length : undefined
 
+  const inStore = view === 'discover' || view === 'all' || view === 'cat'
+  // Neue Rubrik oder neue Suche beginnt oben; Datenupdates lassen die Stelle stehen.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [view, cat, q])
+
   const reload = () => {
     void apps.reload()
     void catalog.reload()
   }
+  const clearSearch = () => {
+    setSearch('')
+    searchBox.current?.querySelector('input')?.focus()
+  }
+  const nothing = (
+    <Empty icon="search" title={t('Nichts gefunden', 'Nothing found')}>
+      <p>{t(`Kein Treffer für „${needle}“. Prüfe die Schreibweise oder suche nach einem anderen Begriff.`, `No match for “${needle}”. Check the spelling or try another term.`)}</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        {cat && found.length > 0 && (
+          <Button variant="primary" onClick={() => navigate(ALL_HREF)}>
+            {t(`In allen Apps suchen (${found.length})`, `Search all apps (${found.length})`)}
+          </Button>
+        )}
+        <Button onClick={clearSearch}>{t('Suche zurücksetzen', 'Clear search')}</Button>
+      </div>
+    </Empty>
+  )
   const searchLabel = view === 'docker' ? t('Docker durchsuchen', 'Search Docker') : t('Apps suchen', 'Search apps')
   const installedDone = () => {
     reload()
@@ -141,26 +171,28 @@ export function AppsPage() {
 
   return (
     <SplitLayout side={side} drawer={drawer} onDrawerClose={() => setDrawer(false)}>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="store-view flex min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-stone-200/80 px-2 py-2 sm:px-3 dark:border-ora-purple/15">
           <IconButton icon="menu" label={t('Bereiche anzeigen', 'Show sections')} className="lg:hidden" onClick={() => setDrawer(true)} />
           <div className="flex min-w-0 flex-1 items-center gap-3 pl-1">
-            <h1 className="truncate text-xl font-bold tracking-tight sm:text-2xl">{title}</h1>
+            <h1 className="ora-title truncate text-xl sm:text-2xl">{title}</h1>
             {shownCount !== undefined && <CountChip>{shownCount === 1 ? t('1 App', '1 app') : t(`${shownCount} Apps`, `${shownCount} apps`)}</CountChip>}
           </div>
           <div className="flex items-center gap-1">
             {view !== 'docker' && <IconButton icon="refresh" label={t('Neu laden', 'Reload')} onClick={reload} />}
-            <Button variant="primary" size="sm" icon="plus" className="ml-1" onClick={() => setCustom(true)} aria-label={t('Eigene App installieren', 'Install custom app')}>
+            <Button variant="primary" size="sm" icon="plus" className="ml-1 pointer-coarse:min-w-11" onClick={() => setCustom(true)} aria-label={t('Eigene App installieren', 'Install custom app')}>
               <span className="hidden sm:inline">{t('Eigene App', 'Custom app')}</span>
             </Button>
           </div>
-          <div className={'relative order-last w-full sm:order-none sm:w-64'}>
-            <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
+          <div ref={searchBox} className="store-search relative order-last w-full sm:order-none sm:w-72">
+            <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-500 dark:text-stone-400" />
             <Input
               type="search"
-              className="min-h-10! pl-9"
-              placeholder={searchLabel}
+              className="min-h-11! pr-11 pl-9"
+              placeholder={`${searchLabel}…`}
               aria-label={searchLabel}
+              autoComplete="off"
+              enterKeyHint="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -170,10 +202,15 @@ export function AppsPage() {
                 }
               }}
             />
+            {search && <IconButton icon="x" label={t('Suche leeren', 'Clear search')} className="absolute inset-y-0 right-0 size-11!" onClick={clearSearch} />}
+            <span className="sr-only" role="status">
+              {q && shownCount !== undefined ? (shownCount === 1 ? t('1 Treffer', '1 result') : t(`${shownCount} Treffer`, `${shownCount} results`)) : ''}
+            </span>
           </div>
         </header>
 
-        <div className="scroll-thin @container min-h-0 flex-1 overflow-y-auto">
+        <div ref={scroller} className="scroll-thin @container min-h-0 flex-1 overflow-y-auto">
+          {inStore && <StoreRail view={view} cat={cat} counts={categoryCounts} t={t} />}
           <div className="mx-auto max-w-6xl space-y-6 p-4 @xl:p-6">
             {(view === 'installed' || view === 'updates') && (
               <>
@@ -185,7 +222,7 @@ export function AppsPage() {
                     apps={appsShown}
                     empty={
                       q ? (
-                        <p className="py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>
+                        nothing
                       ) : view === 'updates' ? (
                         <Empty icon="check" title={t('Alles auf dem neuesten Stand', 'Everything is up to date')}>
                           {t('Sobald es für eine App eine neue Version gibt, erscheint sie hier.', 'As soon as an app has a new version, it shows up here.')}
@@ -207,7 +244,7 @@ export function AppsPage() {
 
             {view === 'docker' && <DockerView search={search} />}
 
-            {(view === 'discover' || view === 'all' || view === 'cat') && (
+            {inStore && (
               <>
                 {apps.error && (
                   <Alert tone="crit" title={t('Installierte Apps konnten nicht geladen werden.', 'Could not load installed apps.')}>
@@ -217,19 +254,19 @@ export function AppsPage() {
                 )}
                 {catalog.loading && <Loading />}
                 {catalog.error && <Alert tone="crit">{catalog.error}</Alert>}
-                {catalog.data && view === 'discover' && !q && <Hero apps={store} instFor={instFor} onInstall={setInstall} />}
+                {catalog.data && view === 'discover' && !q && (apps.loading ? <div className="store-stage store-wait" aria-hidden="true" /> : <Hero apps={store} installed={byCatalogId} instFor={instFor} onInstall={setInstall} />)}
                 {catalog.data && (
                   <section aria-labelledby="store-all" className="space-y-3">
-                    <h2 id="store-all" className="flex items-center gap-2 text-lg font-semibold">
+                    <h2 id="store-all" className="ora-title text-xl">
                       {q ? t('Suchergebnisse', 'Search results') : view === 'cat' ? t('Apps in dieser Kategorie', 'Apps in this category') : t('Alle Apps', 'All apps')}
                     </h2>
                     {storeShown.length === 0 ? (
-                      <p className="py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>
+                      q ? nothing : <p className="py-12 text-center text-sm text-stone-600 dark:text-stone-400">{t('Hier gibt es noch keine Apps.', 'There are no apps here yet.')}</p>
                     ) : (
-                      <ul className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
+                      <ul className="store-list grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
                         {storeShown.map((a) => (
-                          <li key={a.id} className="flex">
-                            <StoreCard app={a} inst={instFor(a)} onInstall={() => setInstall(a)} t={t} lang={lang} />
+                          <li key={a.id}>
+                            <StoreCard app={a} inst={instFor(a)} onInstall={setInstall} t={t} lang={lang} />
                           </li>
                         ))}
                       </ul>
@@ -338,7 +375,7 @@ function StoreSidebar({
 /* ---------------------------------------------------------------- Entdecken */
 
 // Aktion zu einer Katalog-App: öffnen (installiert), Hinweis oder Installieren.
-function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?: App | null; onInstall: () => void; t: T; hero?: boolean }) {
+function StoreAction({ app, inst, onInstall, t }: { app: CatalogApp; inst?: App | null; onInstall: (app: CatalogApp) => void; t: T }) {
   if (inst === null) return <Badge>{t('Installationsstatus unbekannt', 'Installation status unknown')}</Badge>
   if (inst?.webUrl)
     return (
@@ -346,10 +383,8 @@ function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?
         href={inst.webUrl}
         target="_blank"
         rel="noreferrer noopener"
-        className={cx(
-          'ora-press inline-flex min-h-9 items-center gap-2 rounded-md px-4 text-sm font-semibold',
-          hero ? 'bg-white text-ink hover:bg-stone-100' : 'bg-stone-900/[0.06] text-stone-800 ring-1 ring-stone-300 hover:ring-ora-purple/50 dark:bg-white/[0.06] dark:text-white dark:ring-white/15 dark:hover:ring-ora-purple/60',
-        )}
+        aria-label={t(`Öffnen: ${app.name} (neuer Tab)`, `Open: ${app.name} (new tab)`)}
+        className="ora-press inline-flex min-h-9 items-center gap-2 rounded-md bg-stone-900/[0.06] px-4 text-sm font-semibold text-stone-800 ring-1 ring-stone-300 hover:ring-ora-purple/50 pointer-coarse:min-h-11 dark:bg-white/[0.06] dark:text-white dark:ring-white/15 dark:hover:ring-ora-purple/60"
       >
         <Icon name="external" className="size-4" /> {t('Öffnen', 'Open')}
       </a>
@@ -357,86 +392,156 @@ function StoreAction({ app, inst, onInstall, t, hero }: { app: CatalogApp; inst?
   if (inst) return <Badge tone="ok">{t('Installiert', 'Installed')}</Badge>
   if (!app.supported) return <Badge tone="warn">{t('Auf diesem Gerät nicht möglich', 'Not possible on this device')}</Badge>
   return (
-    <Button size="sm" variant="primary" icon="download" className="px-4" onClick={onInstall}>
+    <Button size="sm" variant="primary" icon="download" className="px-4" aria-label={`${t('Installieren', 'Install')}: ${app.name}`} onClick={() => onInstall(app)}>
       {t('Installieren', 'Install')}
     </Button>
   )
 }
 
-// Großes Banner oben mit empfohlenen Apps (noch nicht installiert), zum Durchblättern.
-function Hero({ apps, instFor, onInstall }: { apps: CatalogApp[]; instFor: (a: CatalogApp) => App | null | undefined; onInstall: (a: CatalogApp) => void }) {
-  const { t, lang } = usePrefs()
-  const fresh = apps.filter((a) => a.supported && instFor(a) === undefined)
-  const list = fresh.length > 0 ? fresh : apps
-  const [i, setI] = useState(0)
-  if (list.length === 0) return null
-  const a = list[i % list.length]
-  const inst = instFor(a)
+// Kategorien als Leiste, solange die Seitenleiste in der Schublade steckt.
+function StoreRail({ view, cat, counts, t }: { view: View; cat?: Cat; counts: Map<Cat, number>; t: T }) {
+  const rail = useRef<HTMLDivElement>(null)
+  const current = cat ?? view
+  // Zuerst in Sicht holen, danach misst die Markierung ihren Weg.
+  useLayoutEffect(() => {
+    const el = rail.current
+    const on = el?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (el && on) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2
+  }, [current])
+  useMarkerMotion(rail, current)
+  const items = [
+    { key: 'discover', to: '/apps', label: t('Entdecken', 'Discover') },
+    { key: 'all', to: ALL_HREF, label: t('Alle', 'All') },
+    ...CATS.filter((c) => counts.has(c)).map((c) => ({ key: c, to: `/apps?cat=${c}`, label: catName(c, t) })),
+  ]
   return (
-    <section aria-roledescription={t('Karussell', 'carousel')} aria-label={t('Empfohlene Apps', 'Featured apps')} className="relative isolate overflow-hidden rounded-2xl bg-linear-to-br from-[#2b0a3d] via-[#150f2c] to-ink text-white shadow-[0_20px_50px_-28px_rgb(131_56_236/0.8)] ring-1 ring-ora-purple/30">
-      <div aria-hidden="true" className="pointer-events-none absolute -top-28 -right-16 -z-10 size-80 rounded-full bg-brand-500/30 blur-3xl" />
-      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/4 -z-10 size-80 rounded-full bg-ora-cyan/15 blur-3xl" />
-      <div key={a.id} className="flex animate-fade-in flex-col-reverse gap-6 p-6 pb-2 @xl:flex-row @xl:items-center @xl:px-8 @xl:pt-8 @4xl:px-10 @4xl:pt-10">
-        <div className="min-w-0 flex-1 space-y-3">
-          <p className="text-xs font-semibold tracking-wide text-brand-200 uppercase">{fresh.length > 0 ? t('Empfohlen', 'Featured') : t('Im App-Store', 'In the app store')}</p>
-          <h2 className="text-3xl font-bold tracking-tight @xl:text-4xl">{a.name}</h2>
-          <p className="line-clamp-3 max-w-xl text-sm leading-relaxed text-stone-300 @xl:text-base">{describe(a, lang)}</p>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
-            {a.category.map((c) => (
-              <span key={c} className="rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/10">
-                {catName(c, t)}
-              </span>
-            ))}
-            <span className="inline-flex items-center gap-1 px-1">
-              <Icon name="cpu" className="size-3.5" />
-              {t('ca.', 'approx.')} {ram(a.memoryMB, lang)} RAM
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <StoreAction app={a} inst={inst} onInstall={() => onInstall(a)} t={t} hero />
-            {a.website && (
-              <a href={a.website} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm text-stone-300 hover:bg-white/10 hover:text-white">
-                <Icon name="globe" className="size-4" /> {t('Webseite', 'Website')}
-              </a>
-            )}
-          </div>
-        </div>
-        <div className="relative grid shrink-0 place-items-center self-start @xl:mr-4 @xl:self-auto">
-          <div aria-hidden="true" className="absolute size-24 rounded-full bg-ora-purple/50 blur-2xl @xl:size-36" />
+    <div ref={rail} role="group" aria-label={t('Schnellwahl', 'Quick selection')} className="store-rail relative lg:hidden">
+      <ul>
+        {items.map((i) => (
+          <li key={i.key}>
+            <Link to={i.to} aria-current={i.key === current ? 'page' : undefined}>
+              {i.label}
+              {i.key === current && <span className="store-mark" data-ora-marker="" aria-hidden="true" />}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+// Beliebte Einstiege zuerst; fehlt etwas davon oder läuft es schon, rücken andere nach.
+const PICKS = ['jellyfin', 'immich', 'nextcloud', 'vaultwarden', 'homeassistant', 'paperless-ngx', 'adguardhome', 'syncthing', 'navidrome', 'mealie', 'uptime-kuma']
+const PICK_COUNT = 7
+
+function picksFrom(apps: CatalogApp[], installed: Map<string, App>) {
+  const fresh = apps.filter((a) => a.supported && !installed.has(a.id))
+  const list = fresh.length > 0 ? fresh : apps
+  const rank = (a: CatalogApp) => (PICKS.includes(a.id) ? PICKS.indexOf(a.id) : PICKS.length)
+  return { fresh: fresh.length > 0, list: list.toSorted((a, b) => rank(a) - rank(b)).slice(0, PICK_COUNT) }
+}
+
+// Bühne mit wenigen empfohlenen Apps. Gemerkt wird die App, nicht ihr Platz:
+// Ein Datenupdate wechselt die Auswahl nicht und löst keine Bewegung aus.
+function Hero({ apps, installed, instFor, onInstall }: { apps: CatalogApp[]; installed: Map<string, App>; instFor: (a: CatalogApp) => App | null | undefined; onInstall: (a: CatalogApp) => void }) {
+  const { t, lang } = usePrefs()
+  const id = useId()
+  const { fresh, list } = useMemo(() => picksFrom(apps, installed), [apps, installed])
+  const [picked, setPicked] = useState<string>()
+  const a = list.find((x) => x.id === picked) ?? list[0]
+  const bar = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const logo = useRef<HTMLDivElement>(null)
+  const turn = useRef(0)
+  useMarkerMotion(bar, a?.id)
+  useLayoutEffect(() => {
+    const dir = turn.current
+    turn.current = 0
+    if (!dir || !panel.current || !logo.current) return
+    const stops = [
+      playMotion(panel.current, 'store-turn', [{ opacity: 0, transform: `translateX(${dir * 14}px)` }, { opacity: 1, transform: 'none' }], 240),
+      playMotion(logo.current, 'store-logo', [{ transform: `translateX(${dir * 26}px) scale(.86)` }, { transform: 'none' }], 380),
+    ]
+    return () => stops.forEach((stop) => stop?.())
+  }, [a?.id])
+  if (!a) return null
+
+  const at = list.indexOf(a)
+  const pick = (n: number) => {
+    turn.current = Math.sign(n - at)
+    setPicked(list[n].id)
+  }
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const to = { ArrowRight: (at + 1) % list.length, ArrowLeft: (at + list.length - 1) % list.length, Home: 0, End: list.length - 1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    pick(to)
+    e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[to].focus()
+  }
+  return (
+    <section aria-roledescription={t('Karussell', 'carousel')} aria-label={t('Empfohlene Apps', 'Featured apps')} className="store-stage">
+      <div ref={panel} id={`${id}panel`} role={list.length > 1 ? 'tabpanel' : undefined} aria-labelledby={list.length > 1 ? `${id}${a.id}` : undefined} className="store-panel">
+        <div ref={logo} className="store-logo">
+          <img src={catalogIcon(a.id)} alt="" className="store-halo" />
           <AppLogo src={catalogIcon(a.id)} name={a.name} size="xl" />
+        </div>
+        <div className="store-head min-w-0">
+          <p className="store-kicker">{fresh ? t('Empfohlen', 'Featured') : t('Im App-Store', 'In the app store')}</p>
+          <h2 className="store-name ora-title" translate="no">{a.name}</h2>
+          <p className="store-meta">
+            <span>{catLine(a, t)}</span>
+            <span>{` · ${t('ca.', 'approx.')} ${ram(a.memoryMB, lang)} RAM`}</span>
+          </p>
+        </div>
+        <p className="store-about">{describe(a, lang)}</p>
+        <div className="store-actions">
+          <StoreAction app={a} inst={instFor(a)} onInstall={onInstall} t={t} />
+          {a.website && (
+            <a
+              href={a.website}
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label={t(`Webseite von ${a.name} (neuer Tab)`, `Website of ${a.name} (new tab)`)}
+              className="ora-press inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm font-semibold hover:bg-ora-purple/10 pointer-coarse:min-h-11"
+            >
+              <Icon name="globe" className="size-4" /> {t('Webseite', 'Website')}
+            </a>
+          )}
         </div>
       </div>
       {list.length > 1 && (
-        <div className="mx-4 mb-3 flex items-center justify-end gap-2 text-sm text-white">
-          <button type="button" aria-label={t('Vorherige Empfehlung', 'Previous recommendation')} onClick={() => setI((n) => (n + list.length - 1) % list.length)} className="ora-press grid size-11 place-items-center rounded-md hover:bg-white/10">
-            <Icon name="back" className="size-5" />
-          </button>
-          <span className="tabular-nums" aria-hidden="true">{i % list.length + 1} / {list.length}</span>
-          <span className="sr-only" role="status">{t(`Empfehlung ${i % list.length + 1} von ${list.length}`, `Recommendation ${i % list.length + 1} of ${list.length}`)} · {a.name}</span>
-          <button type="button" aria-label={t('Nächste Empfehlung', 'Next recommendation')} onClick={() => setI((n) => (n + 1) % list.length)} className="ora-press grid size-11 place-items-center rounded-md hover:bg-white/10">
-            <Icon name="chevron" className="size-5" />
-          </button>
+        <div ref={bar} role="tablist" aria-label={t('Empfehlung auswählen', 'Choose a recommendation')} className="store-picks" onKeyDown={onKey}>
+          {list.map((x, n) => (
+            <button key={x.id} id={`${id}${x.id}`} type="button" role="tab" aria-selected={x === a} aria-controls={`${id}panel`} tabIndex={x === a ? 0 : -1} className="store-pick" title={x.name} onClick={() => pick(n)}>
+              <AppLogo src={catalogIcon(x.id)} name={x.name} size="sm" />
+              <span className="store-pick-name" translate="no">{x.name}</span>
+              {x === a && <span className="store-mark" data-ora-marker="" aria-hidden="true" />}
+            </button>
+          ))}
         </div>
       )}
     </section>
   )
 }
 
-const cardClass = 'flex w-full flex-col gap-3 rounded-xl bg-white/80 p-4 ring-1 ring-stone-200/90 transition-shadow dark:bg-white/[0.035] dark:ring-white/[0.07]'
+const cardClass = 'store-card'
 
-function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: App | null; onInstall: () => void; t: T; lang: string }) {
+// Beim Tippen bleiben unveränderte Karten unberührt.
+const StoreCard = memo(function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: App | null; onInstall: (app: CatalogApp) => void; t: T; lang: string }) {
   return (
-    <article className={cx(cardClass, 'hover:shadow-[0_10px_30px_-18px_rgb(131_56_236/0.6)] hover:ring-ora-purple/40 dark:hover:bg-white/[0.055] dark:hover:ring-ora-purple/40')}>
+    <article className={cx(cardClass, 'store-tile')}>
       <div className="flex items-center gap-3">
-        <AppLogo src={catalogIcon(app.id)} name={app.name} />
+        <span className="store-plate">
+          <AppLogo src={catalogIcon(app.id)} name={app.name} size="sm" />
+        </span>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-semibold">{app.name}</h3>
-          <p className="truncate text-xs text-stone-500 dark:text-stone-400">{catLine(app, t)}</p>
+          <h3 className="truncate font-semibold" translate="no" title={app.name}>{app.name}</h3>
+          <p className="truncate text-xs text-stone-600 dark:text-stone-400">{catLine(app, t)}</p>
         </div>
       </div>
       <p className="line-clamp-2 flex-1 text-sm text-stone-600 dark:text-stone-400">{describe(app, lang)}</p>
       <div className="flex min-h-9 items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1 text-xs text-stone-500 dark:text-stone-400">
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs whitespace-nowrap text-stone-600 dark:text-stone-400">
           <Icon name="cpu" className="size-3.5" />
           {ram(app.memoryMB, lang)} RAM
         </span>
@@ -444,7 +549,7 @@ function StoreCard({ app, inst, onInstall, t, lang }: { app: CatalogApp; inst?: 
       </div>
     </article>
   )
-}
+})
 
 /* ---------------------------------------------------------------- Update-Prüfung */
 

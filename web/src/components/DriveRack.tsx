@@ -195,7 +195,7 @@ function Bay({ disk, className, onOpen }: { disk: Disk; className?: string; onOp
       <button
         type="button"
         aria-haspopup="dialog"
-        aria-label={`${name}, ${size}, ${longUsage(disk, use, t)}, ${typeOf(disk, t)}`}
+        aria-description={`${longUsage(disk, use, t)}, ${typeOf(disk, t)}`}
         title={longUsage(disk, use, t)}
         onClick={onOpen}
         className="ora-press group flex w-17 flex-col items-center rounded-lg bg-white px-1 py-1.5 text-[0.6875rem]/4 text-stone-600 ring-1 ring-stone-300 hover:bg-stone-50 hover:ring-ora-purple/50 dark:bg-white/[0.03] dark:text-stone-400 dark:ring-ora-purple/25 dark:hover:bg-ora-purple/12 dark:hover:ring-ora-purple/70"

@@ -7,6 +7,7 @@ import type { S } from '../api/client'
 import { appForPath, type SystemApp } from '../lib/apps'
 import { dockMenu, sysKey, useDock, type Dock as DockModel, type DockEntry } from '../lib/dock'
 import { useEvents } from '../lib/events'
+import { useMarkerMotion, useWindowMotion } from '../lib/motion'
 import { usePrefs, type Theme, type Wallpaper as WallpaperName } from '../lib/prefs'
 import { Link, navigate, useHref } from '../lib/router'
 import { useSession } from '../lib/session'
@@ -244,7 +245,7 @@ function Desktop({ active, children }: { active: boolean; children: ReactNode })
     if (active) ref.current?.focus({ preventScroll: true })
   }, [active])
   return (
-    <div ref={ref} id={active ? 'content' : undefined} tabIndex={-1} hidden={!active} className="scroll-thin absolute inset-0 animate-fade-in overflow-y-auto outline-none">
+    <div ref={ref} id={active ? 'content' : undefined} tabIndex={-1} hidden={!active} className="scroll-thin absolute inset-0 animate-fade-in overflow-y-auto outline-none focus-visible:shadow-none">
       <div className="px-3 py-3 sm:px-4 sm:py-6 md:py-8 lg:px-6 2xl:px-8">{children}</div>
     </div>
   )
@@ -271,6 +272,11 @@ function Window({
 }) {
   const { t } = usePrefs()
   const ref = useRef<HTMLElement>(null)
+  const captureSize = useWindowMotion(ref, active, maxed)
+  const resize = () => {
+    captureSize()
+    onMax()
+  }
   const titleId = useId()
   useEffect(() => {
     if (active) ref.current?.focus({ preventScroll: true })
@@ -285,12 +291,12 @@ function Window({
       data-app={app.path}
       hidden={!active}
       className={cx(
-        'glass-strong absolute inset-0 flex animate-window-in flex-col overflow-hidden outline-none',
-        maxed ? 'md:rounded-none' : 'md:inset-x-4 md:top-3 md:bottom-1 md:mx-auto md:max-w-6xl md:rounded-xl',
+        'glass-strong absolute inset-0 flex flex-col overflow-hidden outline-none',
+        maxed ? 'md:rounded-none' : 'md:inset-x-4 md:top-3 md:bottom-1 md:mx-auto md:max-w-6xl md:rounded-2xl',
       )}
     >
-      <div className="ora-fill-3 h-0.5 shrink-0 opacity-80 shadow-[0_0_12px_rgb(255_0_110/0.6)]" aria-hidden="true" />
-      <header onDoubleClick={onMax} className="flex h-13 shrink-0 items-center gap-2 border-b border-stone-900/5 px-2 select-none md:px-3 dark:border-ora-purple/15 dark:bg-black/20">
+      <div className="ora-fill-3 h-0.5 shrink-0 opacity-65" aria-hidden="true" />
+      <header onDoubleClick={resize} className="flex h-13 shrink-0 items-center gap-2 border-b border-stone-900/5 px-2 select-none md:px-3 dark:border-white/10 dark:bg-white/[0.025]">
         <button
           type="button"
           onClick={onMin}
@@ -299,15 +305,17 @@ function Window({
           <Icon name="back" />
           {t('Start', 'Home')}
         </button>
-        <span className="hidden md:block">
-          <AppTile app={app} size="sm" />
-        </span>
-        <p id={titleId} className="min-w-0 flex-1 truncate text-center text-sm font-semibold md:text-left">
-          {title}
-        </p>
-        <div className="flex items-center gap-0.5">
+        <div data-window-label className="flex min-w-0 flex-1 origin-left items-center gap-2">
+          <span className="hidden md:block">
+            <AppTile app={app} size="sm" />
+          </span>
+          <p id={titleId} className="min-w-0 flex-1 truncate text-center text-sm font-semibold md:text-left">
+            {title}
+          </p>
+        </div>
+        <div data-window-label className="flex origin-right items-center gap-0.5">
           <WinButton icon="minus" label={t('Minimieren', 'Minimise')} onClick={onMin} desktopOnly />
-          <WinButton icon={maxed ? 'restore' : 'maximize'} label={maxed ? t('Verkleinern', 'Restore') : t('Maximieren', 'Maximise')} onClick={onMax} desktopOnly />
+          <WinButton icon={maxed ? 'restore' : 'maximize'} label={maxed ? t('Verkleinern', 'Restore') : t('Maximieren', 'Maximise')} onClick={resize} desktopOnly />
           <WinButton icon="x" label={t('Schließen', 'Close')} onClick={onClose} danger />
         </div>
       </header>
@@ -317,7 +325,7 @@ function Window({
         </div>
       ) : (
         <div id={active ? 'content' : undefined} tabIndex={-1} className="scroll-thin min-h-0 flex-1 overflow-y-auto bg-stone-100/70 outline-none dark:bg-ink/55">
-          <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
+          <div data-window-page className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
         </div>
       )}
     </section>
@@ -357,7 +365,7 @@ function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool']
   const health = useLiveHealth(pools)
 
   return (
-    <header className="relative z-30 flex h-12 shrink-0 items-center gap-1 border-b border-white/50 bg-white/45 px-2 backdrop-blur-2xl backdrop-saturate-150 sm:px-3 dark:border-ora-purple/20 dark:bg-ink/70 dark:shadow-[0_1px_24px_-12px_rgb(131_56_236/0.6)]">
+    <header className="relative z-30 flex h-12 shrink-0 items-center gap-1 border-b border-white/50 bg-white/45 px-2 backdrop-blur-2xl backdrop-saturate-150 sm:px-3 dark:border-white/10 dark:bg-ink/70">
       <button
         type="button"
         onClick={onLauncher}
@@ -505,8 +513,10 @@ const wallpaperNames: Record<WallpaperName, [string, string]> = {
 }
 
 function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
+  const bar = useRef<HTMLDivElement>(null)
+  useMarkerMotion(bar, value, '[aria-pressed="true"]')
   return (
-    <div role="group" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-md bg-stone-900/5 p-1 ring-1 ring-stone-900/5 dark:bg-white/[0.03] dark:ring-ora-purple/20">
+    <div ref={bar} role="group" aria-label={label} className="isolate grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-stone-900/5 p-1 ring-1 ring-stone-900/5 dark:bg-black/20 dark:ring-white/10">
       {options.map((o) => (
         <button
           key={o.id}
@@ -514,13 +524,16 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            'ora-press flex min-h-10 items-center justify-center gap-1.5 rounded-sm px-2 text-sm font-semibold',
+            'relative flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold max-[360px]:gap-1 max-[360px]:text-xs',
             value === o.id
-              ? 'bg-white text-stone-900 shadow-[inset_0_-2px_0_#ff006e] dark:bg-brand-500/12 dark:text-white dark:shadow-[inset_0_-2px_0_#ff006e,0_0_14px_-6px_rgb(255_0_110/0.7)]'
-              : 'text-stone-600 hover:bg-white/60 dark:text-stone-300 dark:hover:bg-white/[0.06]',
+              ? 'text-stone-950 dark:text-white'
+              : 'text-stone-600 hover:bg-white/50 dark:text-stone-300 dark:hover:bg-white/5',
           )}
         >
-          {o.icon && <Icon name={o.icon} className="size-4" />}
+          {value === o.id && (
+            <span aria-hidden="true" data-ora-marker className="absolute inset-0 -z-10 rounded-[inherit] bg-white shadow-sm ring-1 ring-stone-900/5 dark:bg-white/12 dark:ring-white/15" />
+          )}
+          {o.icon && <Icon name={o.icon} className={cx('size-4 shrink-0', value === o.id && 'text-brand-700 dark:text-brand-300')} />}
           {o.label}
         </button>
       ))}
@@ -680,9 +693,10 @@ function DockItem({
       {img ? <img src={img} alt="" draggable={false} className={cx('app-tile size-12 shrink-0', lift)} /> : <AppTile app={tile ?? { icon: 'apps', tile: 'violet' }} className={lift} />}
       <span
         aria-hidden="true"
+        data-ora-marker
         className={cx(
-          'absolute -bottom-1.5 h-1 rounded-full transition-[width,background-color] duration-300',
-          active ? 'w-5 bg-stone-700 dark:bg-stone-200' : running ? 'w-1 bg-stone-500 dark:bg-stone-400' : 'w-0 bg-transparent',
+          'absolute -bottom-1.5 h-1 w-5 rounded-full',
+          active ? 'bg-brand-600 dark:bg-brand-400' : running ? 'scale-x-25 bg-stone-500 dark:bg-stone-400' : 'scale-x-0 bg-transparent',
         )}
       />
       <span
@@ -702,7 +716,7 @@ function DockItem({
     )
   if (to)
     return (
-      <Link to={to} aria-label={name} aria-current={active ? 'page' : undefined} draggable={false} className={cls} {...bind}>
+      <Link to={to} aria-label={name} data-running={running || undefined} aria-current={active ? 'page' : undefined} draggable={false} className={cls} {...bind}>
         {inner}
       </Link>
     )
@@ -721,6 +735,8 @@ function dockEntries(dock: DockModel, open: Map<string, string>) {
 
 function Dock({ dock, current, open, onLauncher, onMenu }: { dock: DockModel; current?: string; open: Map<string, string>; onLauncher: () => void; onMenu: (m: DockMenuState) => void }) {
   const { t } = usePrefs()
+  const list = useRef<HTMLUListElement>(null)
+  useMarkerMotion(list, current)
   const press = useLongPress({
     onLong: (key, x, y, el) => onMenu({ key, x, y, el }),
   })
@@ -751,7 +767,7 @@ function Dock({ dock, current, open, onLauncher, onMenu }: { dock: DockModel; cu
       onFocus={(e) => e.target.matches(':focus-visible') && e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
       className="pointer-events-none relative z-20 -mt-12 hidden shrink-0 scroll-px-3 overflow-x-auto px-3 pt-14 pb-3 [scrollbar-width:none] md:flex"
     >
-      <ul className="glass pointer-events-auto mx-auto flex w-max shrink-0 items-end gap-1.5 rounded-xl p-2">
+      <ul ref={list} className="ora-dock glass pointer-events-auto mx-auto flex w-max shrink-0 items-end gap-1.5 rounded-3xl p-2.5">
         <li>
           <DockItem tile={{ icon: 'grid', tile: 'graphite' }} label={t('Alle Programme', 'All programs')} onClick={onLauncher} />
         </li>
@@ -773,6 +789,8 @@ function Dock({ dock, current, open, onLauncher, onMenu }: { dock: DockModel; cu
 function MobileDock({ dock, current, open, onLauncher, onMenu }: { dock: DockModel; current?: string; open: Map<string, string>; onLauncher: () => void; onMenu: (m: DockMenuState) => void }) {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
+  const list = useRef<HTMLUListElement>(null)
+  useMarkerMotion(list, current)
   const press = useLongPress({
     onLong: (key, x, y, el) => onMenu({ key, x, y, el }),
   })
@@ -781,13 +799,13 @@ function MobileDock({ dock, current, open, onLauncher, onMenu }: { dock: DockMod
   const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium select-none [-webkit-touch-callout:none]'
   const on = 'text-brand-600 dark:text-brand-300'
   const off = 'text-stone-600 dark:text-stone-400'
-  const mark = <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-current" />
+  const mark = <span aria-hidden="true" data-ora-marker className="absolute top-0 h-[3px] w-8 rounded-full bg-current" />
   return (
     <nav
       aria-label={t('Hauptnavigation', 'Main navigation')}
-      className="relative z-20 shrink-0 border-t border-white/50 bg-white/70 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 md:hidden dark:border-ora-purple/20 dark:bg-ink/85"
+      className="ora-tabs relative z-20 shrink-0 border-t border-white/50 bg-white/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 md:hidden dark:border-white/10 dark:bg-card/95"
     >
-      <ul className="flex">
+      <ul ref={list} className="flex">
         <li className="flex min-w-0 flex-1">
           <Link to="/" aria-current={!current ? 'page' : undefined} className={cx(item, !current ? on : off)}>
             {!current && mark}
@@ -998,13 +1016,13 @@ function LauncherBody({
   return (
     <div
       data-close
-      className="flex h-full flex-col items-center pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] in-data-keys:pb-2 md:h-auto md:min-h-full md:pt-14 md:pb-12 md:[@media(max-height:500px)]:pt-4"
+      className="flex h-full flex-col items-center pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] in-data-keys:pb-2 md:h-auto md:min-h-full md:py-6 md:[@media(min-height:900px)]:py-12 md:[@media(max-height:500px)]:pt-4"
     >
       <div data-close className={cx('flex w-full shrink-0 items-baseline justify-between gap-3 px-3 pb-2 md:flex-col md:items-center md:gap-2 md:pb-6 [@media(max-height:500px)]:hidden', needle && 'max-md:hidden')}>
         <p data-close className="ora-kicker">
           {longDate(now, lang)}
         </p>
-        <p data-close className="ora-gradient-text font-display text-2xl font-semibold tracking-wider tabular-nums md:text-5xl">
+        <p data-close className="font-display text-2xl font-semibold tracking-tight text-stone-900 tabular-nums md:text-5xl dark:text-stone-100">
           {clock(now, lang)}
         </p>
       </div>
@@ -1023,8 +1041,8 @@ function LauncherBody({
       </p>
 
       {/* Auf dem Handy rollt nur dieser Teil; kurze Trefferlisten liegen unten beim Daumen. */}
-      <div ref={area} data-close className="scroll-thin flex min-h-0 w-full max-w-3xl flex-1 animate-fade-in flex-col overflow-y-auto overscroll-contain pb-3 md:mt-8 md:flex-none md:overflow-visible md:pb-0">
-        <div data-close className="mt-auto space-y-5 pt-1 md:mt-0 md:space-y-8 md:pt-0">
+      <div ref={area} data-close data-browse={!needle || undefined} className="scroll-thin flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-y-auto overscroll-contain pb-3 md:mt-6 md:flex-none md:overflow-visible md:pb-0 min-[74rem]:max-w-6xl">
+        <div data-close className="mt-auto space-y-5 pt-1 md:mt-0 md:pt-0 md:[@media(min-height:900px)]:space-y-8">
           {sections.map(({ id }) =>
             id === 'quick' ? (
               <QuickList key={id} hits={quick} best={top === id ? quick[0] : undefined} onPick={done} />
@@ -1104,11 +1122,11 @@ function LauncherBody({
 function HitGrid({ title, hits, best, onPick, dock, bind }: { title: string; hits: DockEntry[]; best?: string; onPick: () => void; dock: DockModel; bind: (key: string) => LongPressBind }) {
   const { t } = usePrefs()
   const tileCls =
-    'ora-press group relative flex flex-col items-center gap-2 rounded-lg px-1.5 py-2.5 text-center ring-1 select-none md:p-3 [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
+    'ora-press group relative flex flex-col items-center gap-2 rounded-lg px-1.5 py-2.5 text-center ring-1 select-none md:py-3 [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:bg-white/50 dark:hover:bg-ora-purple/10 dark:hover:ring-ora-purple/30 dark:focus-visible:bg-ora-purple/10'
   return (
     <section>
       <h2 className="ora-kicker mb-2 px-3">{title}</h2>
-      <ul className="grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5">
+      <ul className="ora-hits grid grid-cols-3 gap-1 sm:grid-cols-4 md:grid-cols-5 min-[74rem]:grid-cols-7">
         {hits.map((h) => {
           const icon = h.img ? (
             <img src={h.img} alt="" draggable={false} className="app-tile size-16 shrink-0 transition-transform motion-safe:group-hover:scale-105" />
@@ -1121,7 +1139,7 @@ function HitGrid({ title, hits, best, onPick, dock, bind }: { title: string; hit
             <>
               {icon}
               {pinned && <span aria-hidden="true" className="absolute top-2 right-2 size-1.5 rounded-full bg-stone-500 dark:bg-stone-400" />}
-              <span className="line-clamp-3 w-full text-sm leading-tight font-semibold wrap-break-word hyphens-auto md:line-clamp-2">{h.label}</span>
+              <span className="line-clamp-3 w-full text-sm leading-tight font-semibold wrap-break-word text-balance hyphens-auto md:line-clamp-2">{h.label}</span>
               {pinned && <span className="sr-only"> ({t('im Dock', 'in the Dock')})</span>}
             </>
           )

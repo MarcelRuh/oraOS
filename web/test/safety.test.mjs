@@ -31,6 +31,7 @@ const sockets = []
 const document = Object.assign(new EventTarget(), { visibilityState: 'visible', activeElement: null, nodeType: 9, getElementById: () => null })
 const events = new EventTarget()
 let element // das eine <dialog> eines Tests
+let powerStep
 let shown // seine zuletzt gezeichneten Angaben
 Object.assign(globalThis, {
   window: globalThis,
@@ -54,6 +55,7 @@ Object.assign(globalThis, {
     })
   }),
   draw: (type, props) => {
+    if (type?.name === 'PowerDialog') powerStep = props.step
     if (type === 'dialog') {
       shown = props
       props.ref.current = element
@@ -67,6 +69,7 @@ const { createRoot } = await import('react-dom/client')
 const { api, checkSession, sessionEnd, setSession, setSessionHandler } = await import('../src/api/client.ts')
 const { onEvent, startEvents, stopEvents } = await import('../src/lib/events.ts')
 const { useDock } = await import('../src/lib/dock.ts')
+const { setHomeIcon, useHomeIcons } = await import('../src/lib/homeIcons.ts')
 const { WindowActive } = await import('../src/lib/windowActive.ts')
 const { Modal } = await import('../src/components/ui.tsx')
 const { useJob } = await import('../src/components/JobProgress.tsx')
@@ -195,6 +198,74 @@ test('Eine zweite Vorschau ersetzt die erste nicht', async () => {
   await plan.unmount()
 })
 
+test('Keine wartenden Schreibzugriffe nach dem Kontowechsel, auch bei ausstehendem CSRF-Token', async () => {
+  setSession(null)
+  const write = api.post('/plans', { x: 1 }).catch((e) => e)
+  const pending = await next('GET /auth/csrf')
+  setSession(who(2, 'b'))
+  pending.answer({ csrfToken: 'a' })
+  await settle()
+  const sent = requests.splice(0)
+  for (const r of sent) r.answer({})
+  const outcome = await write
+  assert.deepEqual(sent.map((r) => r.call), [])
+  assert.equal(outcome.code, 'aborted')
+})
+
+test('Kachelbilder sind schon beim ersten Rendern des anderen Kontos leer', async () => {
+  setSession(who(1, 'a'))
+  const first = await hook(useHomeIcons)
+  await answer('GET /home/icons', { icons: { x: 'privat' } })
+  assert.deepEqual(first.now, { x: 'privat' })
+  await first.unmount()
+  setSession(who(2, 'b'))
+  const second = await hook(useHomeIcons)
+  const before = second.now
+  await answer('GET /home/icons', { icons: {} })
+  await second.unmount()
+  assert.deepEqual(before, {})
+})
+
+test('Späte Kachelbilder der letzten Sitzung überschreiben die eigenen nicht', async () => {
+  setSession(who(1, 'a'))
+  const first = await hook(useHomeIcons)
+  const old = await next('GET /home/icons')
+  await first.unmount()
+  setSession(who(2, 'b'))
+  const second = await hook(useHomeIcons)
+  await answer('GET /home/icons', { icons: { x: 'neu' } })
+  await act(async () => { old.answer({ icons: { x: 'alt' } }); await settle() })
+  await second.unmount()
+  assert.deepEqual(second.now, { x: 'neu' })
+})
+
+test('Eine verspätete Abfrage setzt das neu gespeicherte Bild nicht zurück', async () => {
+  setSession(who(1, 'a'))
+  const tiles = await hook(useHomeIcons)
+  const old = await next('GET /home/icons')
+  const save = setHomeIcon('x', 'neu')
+  await answer('PUT /home/icons', { icons: { x: 'neu' } })
+  await save
+  await act(async () => { old.answer({ icons: { x: 'alt' } }); await settle() })
+  await tiles.unmount()
+  assert.deepEqual(tiles.now, { x: 'neu' })
+})
+
+test('Eine wartende Dock-Änderung wird nicht für das nächste Konto abgeschickt', async () => {
+  setSession(who(1, 'a'))
+  const dock = await hook(() => useDock([]))
+  await act(settle)
+  requests.sort((a, b) => a.call.localeCompare(b.call))
+  await answer('GET /home/dock', { custom: true, keys: ['sys:/files', 'sys:/apps'] })
+  await answer('GET /home/icons', { icons: {} })
+  await act(async () => dock.now.unpin('sys:/files'))
+  await act(async () => dock.now.unpin('sys:/apps'))
+  await dock.unmount()
+  setSession(who(2, 'b'))
+  await answer('PUT /home/dock', {})
+  assert.deepEqual(requests.splice(0).map((r) => r.call), [])
+})
+
 test('Dock-Änderungen gehen nacheinander raus, die letzte gewinnt', async () => {
   setSession(who(1, 'a'))
   const dock = await hook(() => useDock([]))
@@ -212,6 +283,19 @@ test('Dock-Änderungen gehen nacheinander raus, die letzte gewinnt', async () =>
   await answer('GET /home/dock', { custom: true, keys: ['sys:/storage'] })
   assert.deepEqual(dock.now.pinned.map((e) => e.key), ['sys:/storage'])
   await dock.unmount()
+})
+
+test('Die offene Ausschaltbestätigung wird nicht vom nächsten Konto übernommen', async () => {
+  const { openPower, PowerHost } = await import('../src/components/Power.tsx')
+  setSession(who(1, 'a'))
+  const first = await mount(createElement(PowerHost))
+  await act(async () => openPower('poweroff'))
+  assert.equal(powerStep, 'poweroff')
+  await first.unmount()
+  setSession(who(2, 'b'))
+  const second = await mount(createElement(PowerHost))
+  await second.unmount()
+  assert.equal(powerStep, null)
 })
 
 // Ein <dialog> wie im Browser: „close“ kommt erst nach dem Schließen.

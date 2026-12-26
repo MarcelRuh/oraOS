@@ -8,7 +8,7 @@
 //  • Eine Kachel mittig auf eine andere ziehen legt einen Ordner an bzw. legt sie hinein.
 //  • „Anordnen“ (Menü oder Tastatur) erlaubt Pfeiltasten, A–Z und Zurücksetzen.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
-import { api, errorText, type S } from '../api/client'
+import { api, errorText, sessionEnd, type S } from '../api/client'
 import { useApi, type Loaded } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
@@ -17,6 +17,7 @@ import { TileMenu, type TileMenuItem } from './TileMenu'
 import { AppRemoveModal } from './AppRemove'
 import { JobProgress } from './JobProgress'
 import { appState } from '../lib/labels'
+import { playMotion } from '../lib/motion'
 import { appIconUrl } from '../lib/appIcon'
 import { setHomeIcon, useHomeIcons } from '../lib/homeIcons'
 import { TileImageModal, type TileImageTarget } from './TileImage'
@@ -107,8 +108,7 @@ const stateDot: Record<S['App']['state'], string> = {
   removing: 'bg-ora-yellow animate-pulse',
 }
 
-const EASE = 'cubic-bezier(0.23, 1, 0.32, 1)'
-const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const still = () => typeof Element.prototype.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i])
 
 const tileCls =
@@ -125,6 +125,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const links = useApi<S['HomeLinks']>('/home/links')
   const folders = useApi<S['HomeFolders']>('/home/folders')
 
+  const [session] = useState(sessionEnd)
   const [local, setLocal] = useState<string[] | null>(null)
   // Optimistische Kopie der Ordner: Änderungen sind sofort sichtbar, der Server folgt.
   const [localFolders, setLocalFolders] = useState<S['HomeFolder'][] | null>(null)
@@ -137,6 +138,17 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const hintId = useId()
   // Dialog „Hinzufügen“: Auswahl (App-Store oder Link) bzw. Link-Formular.
   const [adder, setAdder] = useState<null | { step: 'choose' } | { step: 'link'; id?: string; name: string; url: string }>(null)
+  const addChoice = 'ora-press ora-add-choice relative flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50/60 p-4 text-left hover:border-brand-400 hover:bg-brand-50/60 focus-visible:ring-2 focus-visible:ring-brand-500 sm:flex-col sm:items-start dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.07]'
+  const linkChoice = useRef<HTMLButtonElement>(null)
+  const linkForm = useRef<HTMLFormElement>(null)
+  const step = adder?.step
+  const previousStep = useRef(step)
+  useLayoutEffect(() => {
+    // Der Dialog bleibt beim Schrittwechsel offen, der bisherige Fokus fällt weg.
+    if (step === 'link') linkForm.current?.querySelector<HTMLInputElement>('[data-autofocus]')?.focus()
+    if (step === 'choose' && previousStep.current === 'link') linkChoice.current?.focus()
+    previousStep.current = step
+  }, [step])
   const [linkErr, setLinkErr] = useState('')
   const [linkBusy, setLinkBusy] = useState(false)
   // Kontextmenü (Rechtsklick / langes Drücken / „⋯“) und was daraus folgt.
@@ -193,7 +205,9 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     setLinkErr('')
     try {
       const next = change((links.data ?? (await api.get<S['HomeLinks']>('/home/links'))).links)
+      if (session.aborted) return false
       await api.put<S['HomeLinks']>('/home/links', { links: next })
+      if (session.aborted) return false
       await links.reload()
       setAdder(null)
       return true
@@ -205,7 +219,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     }
   }
   const submitLink = () => {
-    if (!adder || adder.step !== 'link') return
+    if (linkBusy || !adder || adder.step !== 'link') return
     const name = adder.name.trim()
     const url = normalizeUrl(adder.url)
     if (!name) return setLinkErr(t('Bitte einen Namen eingeben.', 'Please enter a name.'))
@@ -217,7 +231,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const confirmRemoveLink = async () => {
     if (!confirmLink) return
     const name = confirmLink.name
-    if (await removeLink(confirmLink.id)) {
+    if (await removeLink(confirmLink.id) && !session.aborted) {
       if (customIcons['link:' + confirmLink.id]) setHomeIcon('link:' + confirmLink.id, null).catch(() => undefined)
       setConfirmLink(null)
       setLive(t(`„${name}“ entfernt.`, `“${name}” removed.`))
@@ -262,12 +276,15 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   // Nacheinander senden – sonst kann eine ältere Reihenfolge die neuere überholen.
   const sendOrder = (order: string[]) => {
     const s = saver.current
-    s.chain = s.chain.then(() =>
-      api.put<S['HomeOrder']>('/home/order', { order }).then(
-        () => setErr(''),
-        (e: unknown) => setErr(errorText(e)),
-      ),
-    )
+    s.chain = s.chain.then(async () => {
+      if (session.aborted) return
+      try {
+        await api.put<S['HomeOrder']>('/home/order', { order })
+        setErr('')
+      } catch (e) {
+        setErr(errorText(e))
+      }
+    })
   }
   const flush = () => {
     const s = saver.current
@@ -296,12 +313,12 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     const fs = folderSave.current
     const n = ++fs.seq
     fs.chain = fs.chain.then(async () => {
-      if (n !== fs.seq) return
+      if (session.aborted || n !== fs.seq) return
       try {
         await api.put<S['HomeFolders']>('/home/folders', { folders: clean })
         setErr('')
       } catch (e) {
-        if (n !== fs.seq) return
+        if (session.aborted || n !== fs.seq) return
         setErr(errorText(e))
         setLocalFolders(null)
         await folders.reload()
@@ -503,7 +520,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     if (li) {
       const from = li.style.transform
       li.style.transform = ''
-      if (from && !into && !still()) li.animate([{ transform: from }, { transform: 'none' }], { duration: 260, easing: EASE })
+      if (from && !into) playMotion(li, 'lp-drop', [{ transform: from }, { transform: 'none' }], 260)
     }
     setDragKey(null)
     if (into) {
@@ -530,7 +547,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     } catch {
       // Zeiger schon weg – die window-Listener reichen.
     }
-    for (const an of li.getAnimations()) an.cancel()
+    for (const an of li.getAnimations?.() ?? []) an.cancel()
     setMenu(null)
     setDragKey(key)
     startAuto()
@@ -588,9 +605,11 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
       cancelAnimationFrame(a.raf)
       window.clearTimeout(s.timer)
       const order = s.keys
-      if (order) void s.chain.then(() => api.put('/home/order', { order })).catch(() => {})
+      if (order) void s.chain.then(() => {
+        if (!session.aborted) return api.put('/home/order', { order })
+      }).catch(() => {})
     }
-  }, [])
+  }, [session])
 
   useLayoutEffect(() => {
     keysRef.current = visible.map((i) => i.key)
@@ -609,13 +628,10 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
         // Auftritt neuer Kacheln, leicht versetzt
         known.current.add(li)
         if (!calm)
-          li.animate(
-            [
-              { opacity: 0, transform: 'translateY(10px) scale(.96)' },
-              { opacity: 1, transform: 'none' },
-            ],
-            { duration: 420, delay: Math.min(fresh, 24) * 22, easing: EASE, fill: 'backwards' },
-          )
+          playMotion(li, 'lp-enter', [
+            { opacity: 0.4, transform: 'translateY(10px) scale(.96)' },
+            { opacity: 1, transform: 'none' },
+          ], 340, Math.min(fresh, 7) * 24)
         fresh++
         continue
       }
@@ -624,9 +640,8 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
       const dx = f.x - (u.left + li.offsetLeft)
       const dy = f.y - (u.top + li.offsetTop)
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
-      for (const an of li.getAnimations()) if (an.id === 'lp-flip') an.cancel()
-      const an = li.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 240, easing: EASE })
-      an.id = 'lp-flip'
+      for (const an of li.getAnimations?.() ?? []) if (an.id === 'lp-flip') an.cancel()
+      playMotion(li, 'lp-flip', [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], 240)
     }
     if (d.on) place()
     if (focusKey.current) {
@@ -927,7 +942,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
       )}
     />
   )
-  const lift = cx('relative', !arranging && 'transition-transform duration-300 ease-ora group-hover:-translate-y-1 group-hover:scale-[1.06]')
+  const lift = cx('relative', !arranging && 'transition-transform duration-300 ease-ora motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:scale-[1.06]')
 
   const folderFace = (it: Item) => {
     const kids = it.kids ?? []
@@ -1114,7 +1129,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     if (!d.on) {
       if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return
       d.on = true
-      for (const an of liOf(d.key)?.getAnimations() ?? []) an.cancel()
+      for (const an of liOf(d.key)?.getAnimations?.() ?? []) an.cancel()
       setDragKey(d.key)
       startAuto()
     }
@@ -1294,7 +1309,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
                     iconBox,
                   )}
                 >
-                  <Icon name="plus" className="size-7 transition-transform duration-300 ease-ora group-hover:rotate-90" />
+                  <Icon name="plus" className="size-7 transition-transform duration-300 ease-ora motion-safe:group-hover:rotate-90" />
                 </span>
                 <span className={labelCls}>{isAdmin ? t('App hinzufügen', 'Add app') : t('Link hinzufügen', 'Add link')}</span>
               </button>
@@ -1305,6 +1320,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
 
       <Modal
         open={adder !== null}
+        closeDisabled={linkBusy}
         onClose={() => !linkBusy && setAdder(null)}
         title={adder?.step === 'link' ? (adder.id ? t('Link bearbeiten', 'Edit link') : t('Link hinzufügen', 'Add link')) : t('Hinzufügen', 'Add')}
         footer={
@@ -1330,24 +1346,31 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
             <Link
               to="/apps"
               onClick={() => setAdder(null)}
-              className="ora-press flex items-start gap-3 rounded-xl border border-stone-200 p-4 outline-none hover:border-brand-400 hover:bg-brand-50/60 focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-white/10 dark:hover:bg-white/5"
+              className={addChoice}
             >
-              <Icon name="apps" className="mt-0.5 size-6 shrink-0 text-brand-600 dark:text-brand-400" />
+              <span className="ora-fill grid size-11 shrink-0 place-items-center rounded-xl text-white shadow-sm">
+                <Icon name="apps" className="size-6" />
+              </span>
               <span className="min-w-0">
+                <Icon name="arrow" className="absolute top-5 right-4 hidden size-5 sm:block" />
                 <span className="block font-semibold">{t('Aus dem App-Store', 'From the App Store')}</span>
-                <span className="mt-0.5 block text-sm text-stone-500 dark:text-stone-400">{t('Eine App auf diesem Gerät installieren.', 'Install an app on this device.')}</span>
+                <span className="mt-0.5 block text-sm text-stone-600 dark:text-stone-300">{t('Eine App auf diesem Gerät installieren.', 'Install an app on this device.')}</span>
               </span>
             </Link>
             <button
               type="button"
+              ref={linkChoice}
               onClick={() => setAdder({ step: 'link', name: '', url: '' })}
-              className="ora-press flex items-start gap-3 rounded-xl border border-stone-200 p-4 text-left outline-none hover:border-brand-400 hover:bg-brand-50/60 focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-white/10 dark:hover:bg-white/5"
+              className={addChoice}
             >
-              <Icon name="link" className="mt-0.5 size-6 shrink-0 text-brand-600 dark:text-brand-400" />
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-linear-to-br from-sky-600 to-indigo-700 text-white shadow-sm">
+                <Icon name="link" className="size-6" />
+              </span>
               <span className="min-w-0">
+                <Icon name="arrow" className="absolute top-5 right-4 hidden size-5 sm:block" />
                 <span className="block font-semibold">{t('Link hinzufügen', 'Add link')}</span>
-                <span className="mt-0.5 block text-sm text-stone-500 dark:text-stone-400">
-                  {t('Eine Webseite oder ein Gerät im Netz als Kachel, z. B. Router oder Drucker.', 'A website or network device as a tile, e.g. router or printer.')}
+                <span className="mt-0.5 block text-sm text-stone-600 dark:text-stone-300">
+                  {t('Eine Webseite oder ein Gerät im Netz verknüpfen.', 'Link to a website or a device on your network.')}
                 </span>
               </span>
             </button>
@@ -1355,6 +1378,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
         )}
         {adder?.step === 'link' && (
           <form
+            ref={linkForm}
             id="home-link-form"
             className="space-y-4"
             noValidate

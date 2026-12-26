@@ -13,6 +13,7 @@ import {
 } from 'react'
 import { Icon, type IconName } from './icons'
 import { useT } from '../lib/prefs'
+import { useMarkerMotion } from '../lib/motion'
 import { WindowActive } from '../lib/windowActive'
 
 export function cx(...c: (string | false | null | undefined)[]): string {
@@ -22,11 +23,10 @@ export function cx(...c: (string | false | null | undefined)[]): string {
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 const variants: Record<Variant, string> = {
-  // Primär: Neon-Verlauf Pink → Violett mit Leuchten (wie Proxora)
   primary:
-    'bg-linear-to-r from-brand-600 to-ora-purple text-white shadow-[0_0_18px_-6px_rgb(255_0_110/0.7)] hover:brightness-110 hover:shadow-[0_0_24px_-4px_rgb(255_0_110/0.75)]',
+    'bg-linear-to-r from-brand-600 to-ora-purple text-white shadow-md shadow-brand-700/15 hover:shadow-lg hover:shadow-violet-600/25 motion-safe:hover:enabled:-translate-y-0.5',
   secondary:
-    'bg-white text-stone-800 ring-1 ring-stone-300 hover:bg-stone-50 hover:ring-ora-purple/50 dark:bg-white/[0.03] dark:text-stone-100 dark:ring-ora-purple/35 dark:hover:bg-ora-purple/12 dark:hover:ring-ora-purple/70',
+    'bg-white text-stone-800 ring-1 ring-stone-300 hover:bg-stone-50 hover:ring-ora-purple/50 dark:bg-white/[0.05] dark:text-stone-100 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:ring-white/25',
   danger: 'bg-red-500 text-stone-950 shadow-[0_0_16px_-6px_rgb(255_84_0/0.8)] hover:bg-red-400',
   ghost: 'text-stone-700 hover:bg-stone-200/70 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-white',
 }
@@ -111,7 +111,7 @@ export function Card({
   return (
     <section
       className={cx(
-        'rounded-lg p-5 sm:p-6',
+        'min-w-0 rounded-xl p-4 sm:p-6',
         glass ? 'glass' : 'ora-panel',
         className,
       )}
@@ -209,7 +209,7 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
 }
 
 const inputCls =
-  'block w-full min-h-11 rounded-md border-0 bg-white px-3 py-2 text-base ring-1 ring-stone-300 transition-shadow placeholder:text-stone-400 focus:shadow-[0_0_0_4px_rgb(255_0_110/0.15)] focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:opacity-60 sm:text-sm dark:bg-ink/70 dark:ring-ora-purple/45 dark:placeholder:text-stone-500'
+  'block w-full min-h-11 rounded-md border-0 bg-white px-3 py-2 text-base ring-1 ring-stone-300 transition-shadow placeholder:text-stone-500 focus:shadow-[0_0_0_4px_rgb(255_0_110/0.15)] focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:opacity-60 sm:text-sm dark:bg-ink/70 dark:ring-ora-purple/45 dark:placeholder:text-stone-500'
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cx(inputCls, className)} {...rest} />
@@ -242,7 +242,7 @@ export function TextField({ label, hint, error, id: suppliedId, 'aria-describedb
 export function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: ReactNode; disabled?: boolean }) {
   const id = useId()
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-3 pointer-coarse:py-2.5">
       <button
         id={id}
         type="button"
@@ -251,7 +251,7 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          'ora-press relative mt-0.5 inline-flex h-6 w-11 shrink-0 rounded-full disabled:opacity-50',
+          'ora-press relative mt-0.5 inline-flex h-6 w-11 shrink-0 rounded-full after:absolute after:inset-x-0 after:-inset-y-2.5 disabled:opacity-50',
           checked ? 'bg-linear-to-r from-brand-600 to-ora-purple shadow-[0_0_12px_-2px_rgb(255_0_110/0.7)]' : 'bg-stone-300 dark:bg-white/10 dark:ring-1 dark:ring-ora-purple/30',
         )}
       >
@@ -326,19 +326,19 @@ export function Modal({
         else onClose()
       }}
       className={cx(
-        'm-auto max-h-[92dvh] w-[calc(100%-1.5rem)] animate-window-in overflow-hidden rounded-lg bg-white p-0 text-stone-900 shadow-2xl ring-1 ring-stone-200 dark:bg-card dark:text-stone-100 dark:shadow-[0_0_40px_rgb(131_56_236/0.2)] dark:ring-ora-purple/30',
+        'ora-dialog m-auto max-h-[92dvh] w-[calc(100%-1.5rem)] animate-window-in overflow-hidden rounded-2xl bg-white p-0 text-stone-900 shadow-2xl ring-1 ring-stone-200 dark:bg-card dark:text-stone-100 dark:shadow-black/40 dark:ring-white/15',
         wide ? 'max-w-3xl' : 'max-w-lg',
       )}
     >
       {open && (
-        <div className="flex max-h-[92dvh] flex-col">
+        <div className="ora-dialog-frame flex max-h-[inherit] flex-col overflow-y-auto overscroll-contain">
           <div className="ora-fill-3 h-0.5 shrink-0" aria-hidden="true" />
-          <div className="flex items-center justify-between gap-4 border-b border-stone-200 px-5 py-4 dark:border-ora-purple/15">
+          <div className="ora-dialog-head flex shrink-0 items-center justify-between gap-4 border-b border-stone-200 px-5 py-3 dark:border-white/10">
             <h2 id={titleId} className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{title}</h2>
             <IconButton icon="x" label={t('Schließen', 'Close')} disabled={closeDisabled} onClick={onClose} />
           </div>
-          <div className="space-y-4 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-stone-200 px-5 py-4 dark:border-ora-purple/15 dark:bg-black/20">{footer}</div>}
+          <div className="ora-dialog-body scroll-thin min-h-0 space-y-4 overflow-y-auto overscroll-contain p-5">{children}</div>
+          {footer && <div className="ora-dialog-actions flex shrink-0 flex-wrap justify-end gap-2 border-t border-stone-200 bg-stone-50/75 px-5 py-3 dark:border-white/10 dark:bg-black/20">{footer}</div>}
         </div>
       )}
     </dialog>
@@ -375,7 +375,7 @@ export function CopyText({ text, mono = true }: { text: string; mono?: boolean }
   const label = state === 'done' ? t('Kopiert', 'Copied') : state === 'failed' ? t('Bitte von Hand kopieren', 'Please copy manually') : t('Kopieren', 'Copy')
   return (
     <span className="inline-flex max-w-full items-center gap-1">
-      <span ref={ref} className={cx('truncate select-all', mono && 'font-mono text-sm')}>
+      <span ref={ref} className={cx('min-w-0 wrap-anywhere select-all', mono && 'font-mono text-sm')}>
         {text}
       </span>
       <button
@@ -407,6 +407,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
     const r = on.getBoundingClientRect()
     if (r.left < b.left || r.right > b.right) bar.scrollLeft += r.left + r.width / 2 - b.left - b.width / 2
   }, [value])
+  useMarkerMotion(list, value)
   return (
     <div
       ref={list}
@@ -432,17 +433,18 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
               default: return
             }
             e.preventDefault()
-            e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+            e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus({ preventScroll: true })
             onChange(tabs[next].id)
           }}
           onClick={() => onChange(tab.id)}
           className={cx(
-            'ora-press min-h-10 pointer-coarse:min-h-11 shrink-0 rounded-sm px-4 text-sm font-medium whitespace-nowrap',
+            'ora-press relative min-h-10 pointer-coarse:min-h-11 shrink-0 rounded-sm px-4 text-sm font-medium whitespace-nowrap',
             value === tab.id
-              ? 'bg-white text-stone-900 shadow-[inset_0_-2px_0_#ff006e] dark:bg-brand-500/10 dark:text-white dark:shadow-[inset_0_-2px_0_#ff006e,0_0_14px_-6px_rgb(255_0_110/0.7)]'
+              ? 'bg-white text-stone-900 dark:bg-brand-500/10 dark:text-white'
               : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-white/[0.04] dark:hover:text-white',
           )}
         >
+          {value === tab.id && <span aria-hidden="true" data-ora-marker className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-500" />}
           {tab.label}
           {tab.count !== undefined && <span className="ml-1.5 text-xs opacity-70">{tab.count}</span>}
         </button>
