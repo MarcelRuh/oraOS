@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/sys/unix"
+	"oraos/internal/safeopen"
 )
 
 func TestAnonymousDiskNumbers(t *testing.T) {
@@ -57,15 +57,20 @@ func TestTargets(t *testing.T) {
 
 func TestOpenChecksMountBeforeCreating(t *testing.T) {
 	dir := t.TempDir()
-	var st unix.Statx_t
-	if err := unix.Statx(unix.AT_FDCWD, dir, 0, unix.STATX_MNT_ID, &st); err != nil {
+	f, err := os.Open(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	trg := Target{Name: dir, mountID: st.Mnt_id + 1}
+	defer f.Close()
+	id, err := safeopen.MountID(int(f.Fd()))
+	if err != nil || id == 0 {
+		t.Fatalf("mount ID: %d, %v", id, err)
+	}
+	trg := Target{Name: dir, mountID: id + 1}
 	if _, err := trg.open(true); err == nil {
 		t.Fatal("ausgehängtes Ziel akzeptiert")
 	}
-	trg.mountID = st.Mnt_id
+	trg.mountID = id
 	if _, err := trg.open(false); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Ordner beim Lesen angelegt: %v", err)
 	}

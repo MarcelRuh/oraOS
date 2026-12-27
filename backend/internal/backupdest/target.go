@@ -182,8 +182,8 @@ func (t Target) openMount() (*os.File, error) {
 		return nil, unavailable()
 	}
 
-	var st unix.Statx_t
-	if unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &st) != nil || st.Mnt_id != t.mountID {
+	id, err := safeopen.MountID(fd)
+	if err != nil || id != t.mountID {
 		unix.Close(fd)
 		return nil, unavailable()
 	}

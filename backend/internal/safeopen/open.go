@@ -54,7 +54,7 @@ func walk(dir int, name string, h *unix.OpenHow) (int, error) {
 	}
 	var mount uint64
 	if h.Resolve&unix.RESOLVE_NO_XDEV != 0 {
-		id, e := mountID(dir)
+		id, e := MountID(dir)
 		if e != nil {
 			return -1, e
 		}
@@ -105,15 +105,31 @@ func atPath(root, fd int, name string) bool {
 	return err == nil && current == path.Join(base, name)
 }
 
-func mountID(fd int) (uint64, error) {
+// MountID returns the mount of the pinned descriptor. A device number
+// alone cannot distinguish bind mounts on the same filesystem.
+func MountID(fd int) (uint64, error) {
 	var s unix.Statx_t
 	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &s); err != nil {
 		return 0, err
 	}
-	if s.Mask&unix.STATX_MNT_ID == 0 || s.Mnt_id == 0 {
-		return 0, unix.EOPNOTSUPP
+	if s.Mask&unix.STATX_MNT_ID != 0 && s.Mnt_id != 0 {
+		return s.Mnt_id, nil
 	}
-	return s.Mnt_id, nil
+	// Some kernels and syscall emulators omit the ID even with statx.
+	// Use the same ID from procfs or refuse the lookup.
+	raw, err := os.ReadFile("/proc/self/fdinfo/" + strconv.Itoa(fd))
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if v, ok := strings.CutPrefix(line, "mnt_id:"); ok {
+			if id, e := strconv.ParseUint(strings.TrimSpace(v), 10, 64); e == nil && id > 0 {
+				return id, nil
+			}
+			break
+		}
+	}
+	return 0, unix.EOPNOTSUPP
 }
 
 func check(fd, mode int, mount uint64) error {
@@ -128,7 +144,7 @@ func check(fd, mode int, mount uint64) error {
 		}
 	}
 	if mount != 0 {
-		id, err := mountID(fd)
+		id, err := MountID(fd)
 		if err != nil {
 			return err
 		}
