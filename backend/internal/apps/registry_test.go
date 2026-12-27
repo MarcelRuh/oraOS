@@ -302,8 +302,8 @@ func TestCheckUpdatesAndAutoUpdate(t *testing.T) {
 	if a.ImageUpdate || a.UpdateAvailable || a.ImageVersion != "10.12.0" || a.State != StateRunning {
 		t.Fatalf("nach Auto-Update: %+v", a)
 	}
-	if dr.prunes == 0 {
-		t.Fatal("alte Images nicht aufgeräumt")
+	if dr.prunes != 0 {
+		t.Fatal("ohne aktivierte Bereinigung wurden Images entfernt")
 	}
 	jobs, _ := e.st.ListJobs(ctx, 50)
 	if len(jobs) == 0 || jobs[0].State != store.JobDone {

@@ -48,3 +48,28 @@
     transition: color 500ms ease-out, stop-color 500ms ease-out;
   }
 }
+
+/* App-Installation ohne bekannten Stand: Ein Stück läuft durch die Leiste, ohne Bewegung steht es in der Mitte. */
+progress.ora-install:indeterminate {
+  background-image: linear-gradient(90deg, transparent, #ff006e, #8338ec, transparent);
+  background-position: 50% 0;
+  background-repeat: no-repeat;
+  background-size: 50% 100%;
+}
+progress.ora-install:indeterminate::-webkit-progress-value {
+  background: none;
+  box-shadow: none;
+}
+progress.ora-install:indeterminate::-moz-progress-bar {
+  background: none;
+  box-shadow: none;
+}
+@keyframes ora-install {
+  from { background-position: -100% 0; }
+  to { background-position: 200% 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  progress.ora-install:indeterminate {
+    animation: ora-install 1.8s ease-in-out infinite;
+  }
+}

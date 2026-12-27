@@ -26,14 +26,14 @@ Bei `armhf` brauchst du ein 64-Bit-System. Der Installer ergänzt unter
 anderem Docker, Samba und ZFS. Prüfe bei einem bereits genutzten Pi, ob
 vorhandene Dienste die Ports 80 und 443 benötigen.
 
-Dieser Block lädt den Installer für **v0.73.2**, prüft vor der Ausführung
+Dieser Block lädt den Installer für **v0.74.0**, prüft vor der Ausführung
 seine SHA-256-Summe und wählt für die Paketinstallation dieselbe Version.
 Der Installer prüft die signierte Paketliste und die Paketprüfsumme.
 
 ```sh
 (
   set -eu
-  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.73.2
+  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.74.0
   work=$(mktemp -d)
   cd "$work"
   curl -fSL --proto '=https' --proto-redir '=https' "$base/install.sh" -o install.sh
@@ -177,6 +177,18 @@ Bei höchstens zwei Kernen oder unter 4,5 GiB RAM aktiviert der Schreibtisch
 den Sparmodus automatisch. Dann fragt er den Verbrauch von Apps, Containern
 und VMs alle 20 Sekunden ab. Deine Auswahl unter **Mein Konto** hat Vorrang.
 
+### Arbeitsspeicher der Apps
+
+Unter **App-Verbrauch** kannst du mit einem Klick auf **RAM** oder **CPU**
+nach der Auslastung sortieren. Ein weiterer Klick kehrt die Reihenfolge um.
+
+Auf manchen Systemen liefert Docker keine RAM-Werte für laufende Apps.
+Dann ermittelt oraOS den Speicherbedarf anhand der Prozesse der App.
+Gemeinsam genutzte Speicherseiten zählen anteilig (PSS). Ein **≈** vor
+dem Wert kennzeichnet diese Schätzung. Fehlen auch die Prozessdaten,
+bleibt der Wert offen. Die Starteinstellungen des Raspberry Pi bleiben
+unverändert.
+
 ## Lokaler Build
 
 Zusätzlich zu den üblichen Build-Werkzeugen brauchst du für das Pi-Abbild
@@ -186,8 +198,8 @@ einem amd64-Rechner wird qemu-user verwendet.
 ```sh
 make test-platforms
 make test-arm64
-make deb-all VERSION=0.73.2
-make pi-image VERSION=0.73.2
+make deb-all VERSION=0.74.0
+make pi-image VERSION=0.74.0
 ```
 
 Der Abbildbau läuft ohne Root-Rechte. Mit `PI_BASE_XZ` kannst du eine lokale

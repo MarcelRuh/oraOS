@@ -30,6 +30,18 @@ type issueText struct {
 }
 
 var issueTexts = map[string]issueText{
+	"update_reverted": {
+		"Vorherige Version wiederhergestellt", "Previous version restored",
+		"Die neue Version ließ sich nicht starten. oraOS hat die Schutzsicherung eingespielt und automatische Updates für diese App ausgeschaltet.", "The new version failed to start. oraOS restored the pre-update backup and disabled automatic updates for this app.",
+		"Prüfe die App und ihre Daten vor dem nächsten Update.", "Check the app and its data before updating again."},
+	"rollback_failed": {
+		"Rückkehr zur vorherigen Version fehlgeschlagen", "Rollback failed",
+		"Die neue Version ließ sich nicht starten und die automatische Wiederherstellung ist fehlgeschlagen.", "The new version failed to start and the automated restore failed.",
+		"Bewahre die Schutzsicherung auf und prüfe die Wiederherstellung unter Sicherungen.", "Keep the pre-update backup and review restore options under Backups."},
+	"backup_required": {
+		"Update-Schutz erforderlich", "Update protection required",
+		"Für die automatische Wiederherstellung benötigt oraOS ein Sicherungsziel.", "An automatic rollback needs a backup destination.",
+		"Richte unter Sicherungen den Update-Schutz ein.", "Set up update protection under Backups."},
 	"port_busy": {
 		"Port bereits belegt", "Port already in use",
 		"Ein anderer Dienst verwendet den benötigten Port.", "Another service is using the requested port.",
@@ -275,6 +287,8 @@ func failureCode(err error) string {
 		return "start"
 	case errors.As(userErr(err), &se):
 		switch se.Code {
+		case "backup_required", "rollback_failed", "update_reverted":
+			return se.Code
 		case "restore_pending":
 			return "restore_pending"
 		case "app_files_missing":

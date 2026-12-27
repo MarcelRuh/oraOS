@@ -20,8 +20,9 @@ export function bytes(n: number | undefined, lang: Lang = 'de'): string {
 }
 
 // Gleiche Einheiten wie bei der RAM-Zuteilung einer VM.
-export function ramUsage(n: number | undefined, lang: Lang): string {
-  return formatBytes(n, lang, 1024, RAM_UNITS)
+export function ramUsage(n: number | undefined, lang: Lang, estimated = false): string {
+  const value = formatBytes(n, lang, 1024, RAM_UNITS)
+  return estimated && Number.isFinite(n) ? '≈ ' + value : value
 }
 
 // 100 % pro Kern. Auch eine sehr kleine Last von echtem Leerlauf unterscheiden.

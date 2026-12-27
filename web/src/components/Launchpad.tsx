@@ -3,19 +3,27 @@
 // und Ordner (/home/folders, Schlüssel "folder:<id>"). Die Reihenfolge speichert der
 // Server pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
 //
-//  • Rechtsklick bzw. langes Drücken (Touch) öffnet das Kachelmenü.
+//  • Rechtsklick bzw. langes Drücken (Touch) öffnet das Kachelmenü; Apps lassen sich dort
+//    starten, stoppen und neu starten. Im Ordner liegt es hinter „⋯“.
+//  • Eine Kachel, die gerade installiert wird, öffnet den laufenden Schritt.
 //  • Gedrückt halten und ziehen verschiebt eine Kachel (Maus: einfach ziehen).
 //  • Eine Kachel mittig auf eine andere ziehen legt einen Ordner an bzw. legt sie hinein.
 //  • „Anordnen“ (Menü oder Tastatur) erlaubt Pfeiltasten, A–Z und Zurücksetzen.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
-import { api, errorText, sessionEnd, type S } from '../api/client'
+import { api, enc, errorText, sessionEnd, type S } from '../api/client'
 import { useApi, type Loaded } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
 import { Link, navigate } from '../lib/router'
 import { TileMenu, type TileMenuItem } from './TileMenu'
 import { AppRemoveModal } from './AppRemove'
+import { AppUsageModal } from './AppUsage'
 import { JobProgress } from './JobProgress'
+import { installStep, useAppInstalls, type InstallStep } from '../lib/appInstalls'
+import { useAppStats } from '../lib/homePrefs'
+import { useAppUsage } from '../lib/useAppUsage'
+import { useEnergy } from '../lib/liveStats'
+import { cpuUsage, percent, ramUsage } from '../lib/format'
 import { appState } from '../lib/labels'
 import { playMotion } from '../lib/motion'
 import { appIconUrl } from '../lib/appIcon'
@@ -118,9 +126,14 @@ const iconBox = 'size-16 @3xl:size-18'
 // Zeitstempel für das Verweilen am Kachelrand (nur in Ereignissen genutzt, nie beim Rendern).
 const nowMs = () => performance.now()
 
-export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
+export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App'][] }>; active?: boolean }) {
   const { t, lang } = usePrefs()
-  const { isAdmin } = useSession()
+  const { isAdmin, user } = useSession()
+  const installs = useAppInstalls(isAdmin, apps)
+  // Auf Wunsch CPU und RAM unter den Symbolen; ohne Wunsch wird nichts gemessen.
+  const [wantStats, setWantStats] = useAppStats(user.id)
+  const showStats = isAdmin && wantStats
+  const usage = useAppUsage(showStats && active, useEnergy() === 'eco' ? 20000 : 8000)
   const saved = useApi<S['HomeOrder']>('/home/order')
   const links = useApi<S['HomeLinks']>('/home/links')
   const folders = useApi<S['HomeFolders']>('/home/folders')
@@ -152,13 +165,14 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const [linkErr, setLinkErr] = useState('')
   const [linkBusy, setLinkBusy] = useState(false)
   // Kontextmenü (Rechtsklick / langes Drücken / „⋯“) und was daraus folgt.
-  const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ key: string; x: number; y: number; box?: Element | null } | null>(null)
   const menuFrom = useRef<HTMLElement | null>(null)
   const [confirmLink, setConfirmLink] = useState<S['HomeLink'] | null>(null)
   const [removeApp, setRemoveApp] = useState<S['App'] | null>(null)
   const [imageFor, setImageFor] = useState<TileImageTarget | null>(null)
   const customIcons = useHomeIcons()
-  const [job, setJob] = useState<{ id: string; title: string } | null>(null)
+  const [job, setJob] = useState<{ id: string; title: string; error?: string } | null>(null)
+  const [usageFor, setUsageFor] = useState('')
   // Geöffneter Ordner; fresh = gerade angelegt bzw. „Umbenennen“ → Name markiert.
   const [folderOpen, setFolderOpen] = useState<{ id: string; name: string; fresh: boolean } | null>(null)
 
@@ -188,6 +202,11 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const visible = ordered
   const showAdd = !arranging
   const findItem = (key: string) => visible.find((i) => i.key === key) ?? byKey.get(key)
+  // Installationsstand einer Kachel; bei Ordnern gemeinsam für die Apps darin.
+  const stepOf = (it: Item) =>
+    installStep((it.kids ?? [it]).flatMap((k) => (k.app?.state === 'installing' ? [k.app.id] : [])), installs)
+  const stepText = (s: InstallStep) =>
+    s.waiting ? t('Wartet auf Installation', 'Waiting to install') : appState('installing', t).text + (s.percent === undefined ? '' : ' · ' + percent(s.percent, lang))
   const countText = (n: number) => (n === 1 ? t('1 Element', '1 item') : t(`${n} Elemente`, `${n} items`))
 
   /* ------------------------------------------------------------ Links */
@@ -798,6 +817,54 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     if (refocus) menuFrom.current?.focus()
   }
 
+  // Start, Stopp und Neustart laufen als Auftrag; der Dialog zeigt ihn live.
+  const act = async (a: S['App'], action: 'start' | 'stop' | 'restart') => {
+    const title =
+      action === 'start'
+        ? t(`${a.name} wird gestartet`, `Starting ${a.name}`)
+        : action === 'stop'
+          ? t(`${a.name} wird gestoppt`, `Stopping ${a.name}`)
+          : t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`)
+    try {
+      const r = await api.post<S['JobStarted']>(`/apps/${enc(a.id)}/actions`, { action })
+      if (!session.aborted) setJob({ id: r.jobId, title })
+    } catch (e) {
+      if (!session.aborted) setJob({ id: '', title, error: errorText(e) })
+    }
+  }
+  const settingsOf = (a: S['App']) => '/apps?view=installed&app=' + enc(a.id)
+  /** Laufenden Installationsschritt zeigen; ohne bekannten Auftrag die App in der Verwaltung. */
+  const showInstall = (a: S['App']) => {
+    const id = installs.findLast((x) => x.app === a.id)?.id
+    if (id) return setJob({ id, title: t(`${a.name} wird installiert`, `Installing ${a.name}`) })
+    if (folderOpen) closeFolder()
+    navigate(settingsOf(a))
+  }
+  const toggleStats = () => {
+    setWantStats(!wantStats)
+    setLive(wantStats ? t('CPU und RAM sind ausgeblendet.', 'CPU and RAM are hidden.') : t('CPU und RAM stehen unter den Symbolen.', 'CPU and RAM are shown below the icons.'))
+  }
+
+  const appItems = (a: S['App']): TileMenuItem[] => {
+    if (a.state === 'installing')
+      return [
+        { id: 'step', label: t('Installationsschritt anzeigen', 'Show installation step'), icon: 'download' },
+        { id: 'settings', label: t('Einstellungen', 'Settings'), icon: 'edit' },
+      ]
+    const on = a.state === 'running' || a.state === 'partial'
+    const off = a.busy || a.state === 'updating' || a.state === 'removing'
+    const out: TileMenuItem[] = []
+    if (a.state !== 'running') out.push({ id: 'start', label: t('Starten', 'Start'), icon: 'play', disabled: off })
+    if (on) out.push({ id: 'stop', label: t('Stoppen', 'Stop'), icon: 'stop', disabled: off })
+    if (a.state !== 'stopped') out.push({ id: 'restart', label: t('Neu starten', 'Restart'), icon: 'refresh', disabled: off })
+    out.push(
+      { id: 'usage', label: t('Verbrauch und Verlauf', 'Usage and history'), icon: 'cpu', sep: true },
+      { id: 'settings', label: t('Einstellungen', 'Settings'), icon: 'edit' },
+      { id: 'stats', label: wantStats ? t('CPU/RAM ausblenden', 'Hide CPU/RAM') : t('CPU/RAM unter Symbolen', 'CPU/RAM below icons'), icon: wantStats ? 'minus' : 'plus' },
+    )
+    return out
+  }
+
   const menuItems = (it: Item): TileMenuItem[] => {
     const out: TileMenuItem[] = []
     const i = visible.findIndex((x) => x.key === it.key)
@@ -819,8 +886,13 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     const url = l?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
     if (url) out.push({ id: 'open', label: t('Öffnen', 'Open'), icon: 'external' })
     if (l) out.push({ id: 'edit', label: t('Bearbeiten', 'Edit'), icon: 'edit' })
-    if (a) out.push({ id: 'manage', label: t('Im App-Store verwalten', 'Manage in App Store'), icon: 'apps' })
+    if (a && isAdmin) out.push(...appItems(a))
     out.push({ id: 'image', label: t('Bild ändern …', 'Change image …'), icon: 'image' })
+    if (menu?.box) {
+      // Im geöffneten Ordner: Anordnen geschieht dort über Herausnehmen und Ziehen.
+      if (a) out.push({ id: 'uninstall', label: t('Deinstallieren …', 'Uninstall …'), icon: 'trash', danger: true, sep: true, disabled: a.busy })
+      return out
+    }
     folderList
       .slice(0, 5)
       .forEach((f, n) => out.push({ id: 'into:' + f.id, label: t(`In „${f.name}“ legen`, `Move to “${f.name}”`), icon: 'folder', sep: n === 0, disabled: locked || f.items.length >= 200 }))
@@ -860,8 +932,23 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
       case 'edit':
         if (l) editLink(l)
         break
-      case 'manage':
-        navigate('/apps?view=installed')
+      case 'step':
+        if (a) showInstall(a)
+        break
+      case 'start':
+      case 'stop':
+      case 'restart':
+        if (a) void act(a, id)
+        break
+      case 'usage':
+        if (a) setUsageFor(a.id)
+        break
+      case 'settings':
+        if (folderOpen) closeFolder()
+        if (a) navigate(settingsOf(a) + '&open=settings')
+        break
+      case 'stats':
+        toggleStats()
         break
       case 'image':
         setImageFor({ key, name: it.name, fallback: a ? appIconUrl(a) : undefined })
@@ -944,8 +1031,25 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   )
   const lift = cx('relative', !arranging && 'transition-transform duration-300 ease-ora motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:scale-[1.06]')
 
+  // Der Balken wiederholt nur den Text daneben und bleibt deshalb für Vorleseprogramme stumm.
+  const installBar = (s: InstallStep) => <progress aria-hidden="true" className="bar ora-install" value={s.waiting ? 0 : s.percent} max={100} />
+  const installFace = (s: InstallStep) => (
+    <span className="-mt-1 flex w-full max-w-20 flex-col gap-1 text-[11px] text-stone-600 tabular-nums dark:text-stone-300">
+      {installBar(s)}
+      {s.waiting || s.percent === undefined ? (
+        stepText(s)
+      ) : (
+        <span>
+          <span className="sr-only">{appState('installing', t).text} </span>
+          {percent(s.percent, lang)}
+        </span>
+      )}
+    </span>
+  )
+
   const folderFace = (it: Item) => {
     const kids = it.kids ?? []
+    const step = stepOf(it)
     return (
       <>
         {glowSpan(it)}
@@ -964,7 +1068,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
           </span>
         </span>
         <span className={labelCls}>{it.name}</span>
-        <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{countText(kids.length)}</span>
+        {step ? installFace(step) : <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{countText(kids.length)}</span>}
       </>
     )
   }
@@ -999,6 +1103,23 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     </>
   )
 
+  const statsOf = (a: S['App']) => {
+    if (!showStats || (a.state !== 'running' && a.state !== 'partial')) return undefined
+    const now = usage.items?.find((x) => x.id === a.id)
+    return { cpu: 'CPU ' + cpuUsage(now?.cpuPercent, lang), ram: 'RAM ' + ramUsage(now?.memoryBytes, lang, now?.memoryEstimated) }
+  }
+  const statsFace = (a: S['App']) => {
+    const s = statsOf(a)
+    return (
+      s && (
+        <span data-stats className="-mt-1.5 flex w-full flex-col text-[11px] leading-snug whitespace-nowrap text-stone-600 tabular-nums dark:text-stone-300">
+          <span>{s.cpu} </span>
+          <span>{s.ram}</span>
+        </span>
+      )
+    )
+  }
+
   const face = (it: Item) => {
     if (it.folder) return folderFace(it)
     if (it.link) return linkFace(it, it.link)
@@ -1006,6 +1127,7 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     if (!a) return null
     const img = iconOf(it)
     const st = appState(a.state, t)
+    const step = stepOf(it)
     const open = a.state === 'running' && !!a.webUrl
     return (
       <>
@@ -1032,7 +1154,8 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
           )}
         </span>
         <span className={labelCls}>{it.name}</span>
-        {a.state !== 'running' && <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{st.text}</span>}
+        {step ? installFace(step) : a.state !== 'running' && <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{st.text}</span>}
+        {statsFace(a)}
       </>
     )
   }
@@ -1064,13 +1187,15 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
     const cls = cx(tileCls, 'ora-press', dragKey === it.key && 'scale-[1.08] cursor-grabbing bg-white/85 shadow-2xl shadow-ora-purple/30 dark:bg-white/10')
     const bind = lp.bind(it.key)
     const f = it.folder
+    const step = stepOf(it)
     if (f) {
+      const about = countText(it.kids?.length ?? 0) + (step ? ' – ' + stepText(step) : '')
       return (
         <button
           type="button"
           draggable={false}
           aria-haspopup="dialog"
-          title={t(`Ordner „${it.name}“ – ${countText(it.kids?.length ?? 0)}`, `Folder “${it.name}” – ${countText(it.kids?.length ?? 0)}`)}
+          title={t(`Ordner „${it.name}“ – ${about}`, `Folder “${it.name}” – ${about}`)}
           className={cx(cls, 'cursor-pointer')}
           onClick={() => setFolderOpen({ id: f.id, name: f.name, fresh: false })}
           {...bind}
@@ -1105,8 +1230,23 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
         </a>
       )
     }
+    if (step) {
+      return (
+        <button
+          type="button"
+          draggable={false}
+          aria-haspopup="dialog"
+          title={t(`${a.name} – ${stepText(step)}. Installationsschritt anzeigen`, `${a.name} – ${stepText(step)}. Show installation step`)}
+          className={cx(cls, 'cursor-pointer')}
+          onClick={() => showInstall(a)}
+          {...bind}
+        >
+          {face(it)}
+        </button>
+      )
+    }
     return (
-      <Link to="/apps?view=installed" draggable={false} title={`${a.name} – ${st.text}${upd}`} className={cls} {...bind}>
+      <Link to={settingsOf(a)} draggable={false} title={`${a.name} – ${st.text}${upd}`} className={cls} {...bind}>
         {face(it)}
       </Link>
     )
@@ -1148,7 +1288,9 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
   const row = (k: Item) => {
     const a = k.app
     const url = k.link?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
-    const sub = k.link ? hostOf(k.link.url) : a ? appState(a.state, t).text : ''
+    const step = stepOf(k)
+    const stats = a && statsOf(a)
+    const sub = k.link ? hostOf(k.link.url) : step ? stepText(step) : a ? appState(a.state, t).text + (stats ? ` · ${stats.cpu} · ${stats.ram}` : '') : ''
     const inner = (
       <>
         <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-[24%] bg-white p-1 ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30">
@@ -1156,7 +1298,8 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{k.name}</span>
-          <span className="block truncate text-xs text-stone-500 dark:text-stone-400">{sub}</span>
+          <span className="block truncate text-xs text-stone-500 tabular-nums dark:text-stone-400">{sub}</span>
+          {step && <span className="mt-1 flex">{installBar(step)}</span>}
         </span>
         {a && <span aria-hidden="true" className={cx('size-2.5 shrink-0 rounded-full', stateDot[a.state])} />}
         {url && <Icon name="external" className="size-4 shrink-0 text-stone-400" />}
@@ -1173,15 +1316,21 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
       <button
         type="button"
         className={rowCls}
+        aria-haspopup={step ? 'dialog' : undefined}
+        title={step ? t(`${k.name}: Installationsschritt anzeigen`, `${k.name}: show installation step`) : undefined}
         onClick={() => {
-          setFolderOpen(null)
-          navigate('/apps?view=installed')
+          if (step && a) return showInstall(a)
+          closeFolder()
+          navigate(a ? settingsOf(a) : '/apps?view=installed')
         }}
       >
         {inner}
       </button>
     )
   }
+
+  const menuStep = menu && menuItem ? stepOf(menuItem) : undefined
+  const usageApp = usageFor ? apps.data?.apps.find((x) => x.id === usageFor) : undefined
 
   return (
     <section
@@ -1206,6 +1355,11 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
             <span>{t('Ziehen oder mit den Pfeiltasten verschieben – wird automatisch gespeichert.', 'Drag or move with the arrow keys – saved automatically.')}</span>
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
+            {isAdmin && (
+              <Button variant="ghost" size="sm" icon={wantStats ? 'check' : 'cpu'} aria-pressed={wantStats} title={t('CPU und RAM unter den Symbolen anzeigen', 'Show CPU and RAM below the icons')} onClick={toggleStats}>
+                CPU/RAM
+              </Button>
+            )}
             <Button variant="ghost" size="sm" icon="list" onClick={sortAZ}>
               A–Z
             </Button>
@@ -1428,10 +1582,11 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
           x={menu.x}
           y={menu.y}
           title={menuItem.name}
-          subtitle={menuItem.folder ? countText(menuItem.kids?.length ?? 0) : menuItem.link ? hostOf(menuItem.link.url) : menuItem.app ? appState(menuItem.app.state, t).text : undefined}
+          subtitle={menuStep ? stepText(menuStep) : menuItem.folder ? countText(menuItem.kids?.length ?? 0) : menuItem.link ? hostOf(menuItem.link.url) : menuItem.app ? appState(menuItem.app.state, t).text : undefined}
           items={menuItems(menuItem)}
           onSelect={onMenuSelect}
           onClose={closeMenu}
+          container={menu.box}
         />
       )}
 
@@ -1473,6 +1628,18 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
               {openKids.map((k) => (
                 <li key={k.key} className="flex items-center gap-1">
                   {row(k)}
+                  {isAdmin && k.app && (
+                    <IconButton
+                      icon="more"
+                      label={t(`Aktionen für „${k.name}“`, `Actions for “${k.name}”`)}
+                      title={t('Starten, stoppen, Einstellungen …', 'Start, stop, settings…')}
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect()
+                        menuFrom.current = e.currentTarget
+                        setMenu({ key: k.key, x: r.right, y: r.bottom + 4, box: e.currentTarget.closest('dialog') })
+                      }}
+                    />
+                  )}
                   <IconButton icon="minus" label={t(`„${k.name}“ herausnehmen`, `Take “${k.name}” out`)} title={t('Herausnehmen', 'Take out')} onClick={() => takeOut(openF.id, k.key)} />
                 </li>
               ))}
@@ -1521,8 +1688,9 @@ export function Launchpad({ apps }: { apps: Loaded<{ apps: S['App'][] }> }) {
         />
       )}
       <Modal open={!!job} onClose={() => setJob(null)} title={job?.title ?? ''} footer={<Button onClick={() => setJob(null)}>{t('Schließen', 'Close')}</Button>}>
-        {job && <JobProgress jobId={job.id} onDone={() => void apps.reload()} />}
+        {job?.error ? <Alert tone="crit">{job.error}</Alert> : job && <JobProgress jobId={job.id} onDone={() => void apps.reload()} />}
       </Modal>
+      {usageApp && <AppUsageModal app={usageApp} onClose={() => setUsageFor('')} onChanged={() => void apps.reload()} />}
     </section>
   )
 }

@@ -7,6 +7,8 @@ import { api, errorText, type S } from '../../api/client'
 import { usePrefs } from '../../lib/prefs'
 import { Alert, Button, Details, ErrorText, Field, Input, Modal, Select, Tabs, TextArea, TextField } from '../../components/ui'
 import { JobProgress } from '../../components/JobProgress'
+import { preflightBlocks } from '../../lib/preflight'
+import { installLabel, PreflightNote, usePreflight } from './Preflight'
 import { type T, EditSection, extrasKey, extrasErrors, RowsHint, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, VarRow } from './form'
 import {
   type CustomSpec,
@@ -145,12 +147,14 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
     return text
   }
 
+  const buildBody = (): S['CustomAppInstall'] => ({ name, compose: mode === 'form' ? (unchanged && orig ? orig.yaml : toCompose(spec, name)) : compose, env })
+  const { check, recheck } = usePreflight('/apps/custom/preflight', ok && !jobId ? JSON.stringify(buildBody()) : null)
+
   const run = async () => {
     setBusy(true)
     setErr('')
     try {
-      const file = mode === 'form' ? (unchanged && orig ? orig.yaml : toCompose(spec, name)) : compose
-      const r = await api.post<S['JobStarted']>('/apps/custom', { name, compose: file, env })
+      const r = await api.post<S['JobStarted']>('/apps/custom', buildBody())
       setJobId(r.jobId)
     } catch (e) {
       setErr(errorText(e))
@@ -195,10 +199,11 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
           </Button>
         ) : (
           <>
+            <PreflightNote check={check} recheck={recheck} />
             <RowsHint show={mode === 'form' && Object.keys(rowErr).length > 0} t={t} />
             <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-            <Button variant="primary" icon="download" busy={busy} disabled={!ok} onClick={() => void run()}>
-              {t('Installieren', 'Install')}
+            <Button variant="primary" icon="download" busy={busy} disabled={!ok || preflightBlocks(check)} onClick={() => void run()}>
+              {installLabel(check, t)}
             </Button>
           </>
         )

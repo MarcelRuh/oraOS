@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, enc, type S } from '../api/client'
 import { onEvent, useEvents } from '../lib/events'
 import { useInterval } from '../lib/useApi'
-import { useT } from '../lib/prefs'
+import { usePrefs, useT } from '../lib/prefs'
+import { downloadText, jobDownload } from '../lib/download'
 import { jobIssue } from '../lib/activity'
 import { Alert, cx, Spinner } from './ui'
 import { Icon } from './icons'
@@ -92,6 +93,25 @@ export function JobFailure({ job }: { job: JobLite }) {
   )
 }
 
+/** Was gerade wirklich aus dem Netz kommt – getrennt vom Fortschritt des ganzen Auftrags. */
+function DownloadLine({ job }: { job: JobLite }) {
+  const { lang } = usePrefs()
+  const d = jobDownload(job.result)
+  if (!d) return null
+  const { amount, percent, pace } = downloadText(d, lang)
+  return (
+    // Die Zahlen ändern sich ständig: nicht jedes Mal vorlesen lassen.
+    <div aria-live="off" data-download="" className="rounded-lg bg-stone-100/80 px-3 py-2 text-sm dark:bg-white/[0.05]">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 tabular-nums">
+        <span className="font-medium">Download: {amount}</span>
+        {percent !== undefined && <span className="text-stone-600 dark:text-stone-400">{percent} %</span>}
+      </div>
+      {percent !== undefined && <progress className="bar mt-1.5" value={percent} max={100} aria-label="Download" />}
+      {pace && <p className="mt-1 text-xs tabular-nums text-stone-600 dark:text-stone-400">{pace}</p>}
+    </div>
+  )
+}
+
 export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: string[][]; onDone?: (ok: boolean) => void }) {
   const t = useT()
   const job = useJob(jobId)
@@ -141,6 +161,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
             {p} %
           </span>
         </div>
+        {job && <DownloadLine job={job} />}
         {list}
         <p className="text-xs text-stone-500">{t('Du kannst dieses Fenster schließen – die Aktion läuft weiter.', 'You can close this window – the task keeps running.')}</p>
       </div>

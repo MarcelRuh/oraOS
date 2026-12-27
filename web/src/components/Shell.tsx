@@ -110,7 +110,8 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
   const pools = useHomePools(isAdmin)
   // Dock und Schreibtisch teilen sich eine App-Liste, auch nach Änderungen.
   const installed = useApi<{ apps: S['App'][] }>(isAdmin ? '/apps' : null)
-  useEvents(['apps.changed'], () => void installed.reload())
+  // Während eines Verbindungsausfalls kann eine Installation begonnen haben oder fertig geworden sein.
+  useEvents(['apps.changed', 'ws.reconnected'], () => void installed.reload())
 
   // Konfigurierbares Dock mit Kontextmenü (Rechtsklick bzw. lange drücken).
   const dock = useDock(installed.data?.apps)

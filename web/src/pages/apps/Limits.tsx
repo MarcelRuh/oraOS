@@ -14,19 +14,22 @@ const MAX_MEMORY = 4 << 20
 export function AppLimitsModal({
   app,
   limits,
+  suggest,
   running,
   onClose,
   onJob,
 }: {
   app: { id: string; name: string }
   limits: AppLimits | undefined
+  /** Empfohlene RAM-Grenze als Vorschlag im Feld */
+  suggest?: number
   running: boolean
   onClose: () => void
   onJob: (jobId: string) => void
 }) {
   const { t } = usePrefs()
   const [cpu, setCpu] = useState(limitText(limits?.cpuLimit))
-  const [memory, setMemory] = useState(limitText(limits?.memoryMiB))
+  const [memory, setMemory] = useState(limitText(suggest ?? limits?.memoryMiB))
   const [priority, setPriority] = useState<CpuPriority>(limits?.cpuPriority ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')

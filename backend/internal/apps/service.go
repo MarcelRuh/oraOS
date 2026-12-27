@@ -131,6 +131,7 @@ type Service struct {
 	reserved []PortUse
 	resSet   bool
 	health   healthState
+	care     careMonitor
 	issues   issueState
 	docker   dockerState
 
@@ -264,6 +265,7 @@ type App struct {
 	Limits Limits `json:"limits"`
 	// HealthCheck ist die automatische Gesundheitsprüfung.
 	HealthCheck AutoHealth `json:"healthCheck"`
+	Care        CareState  `json:"care"`
 }
 
 // InstallInput ist die Eingabe für eine App aus dem Katalog.
@@ -426,7 +428,11 @@ type progressFn func(p float64, msg string)
 // muss vorher mit acquire belegt sein; startJob gibt sie am Ende frei.
 func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 	fn func(ctx context.Context, progress progressFn) (any, error), failMsg string) (store.Job, error) {
-	job, err := s.Store.CreateJob(ctx, kind, "", a.UserID)
+	var initial json.RawMessage
+	if kind == JobInstall {
+		initial, _ = json.Marshal(map[string]string{"appId": id})
+	}
+	job, err := s.Store.CreateJobWithResult(ctx, kind, "", a.UserID, initial)
 	if err != nil {
 		s.release(id)
 		return store.Job{}, err
@@ -443,8 +449,15 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 		defer cancel()
 		_ = s.Store.StartJob(jctx, jobID)
 		s.notifyJob(jobID)
+		if kind == JobInstall {
+			jctx = s.downloadContext(jctx, id, jobID)
+		}
 		progress := func(p float64, msg string) {
-			_ = s.Store.JobProgress(jctx, jobID, p, msg)
+			if kind == JobInstall && p >= 0.85 {
+				_ = s.Store.InstallProgress(jctx, jobID, p, msg, initial)
+			} else {
+				_ = s.Store.JobProgress(jctx, jobID, p, msg)
+			}
 			s.notifyJob(jobID)
 		}
 		res, err := fn(jctx, progress)
@@ -462,11 +475,17 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 			_ = s.Store.FinishJob(fctx, jobID, false, raw, msg)
 			s.audit(fctx, a, kind, "failed", map[string]any{"id": id, "error": msg})
 		} else {
-			var raw json.RawMessage
+			raw := initial
 			if res != nil {
 				raw, _ = json.Marshal(res)
 			}
-			_ = s.Store.FinishJob(fctx, jobID, true, raw, "")
+			if finishErr := s.Store.FinishJob(fctx, jobID, true, raw, ""); finishErr == nil && kind == JobInstall {
+				name := id
+				if app, e := s.Store.AppByID(fctx, id); e == nil {
+					name = app.Name
+				}
+				s.notify(fctx, "info", "App installiert", name+" wurde erfolgreich installiert.")
+			}
 			s.audit(fctx, a, kind, "done", map[string]any{"id": id})
 		}
 		s.notifyJob(jobID)
@@ -810,6 +829,7 @@ func (s *Service) view(ctx context.Context, a store.App, h string, cs []Containe
 	u, auto := s.appUpdate(ctx, a.ID)
 	v.ImageVersion, v.NewVersion, v.ImageUpdate, v.AutoUpdate = u.Current, u.New, u.Available, auto
 	v.UpdateBlocked = u.Blocked
+	v.Care = s.careState(ctx, a.ID)
 	v.Limits, v.HealthCheck = s.limitsOf(a.ID), s.autoHealth(ctx, a.ID)
 	v.UpdateAvailable = u.Available
 	var m *Manifest
@@ -1241,41 +1261,17 @@ func (s *Service) checkSettings(ctx context.Context, m *Manifest, pool string, i
 
 // Install installiert eine App aus dem Katalog (Auftrag im Hintergrund).
 func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (store.Job, error) {
-	if !a.Admin {
-		return store.Job{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
-	}
-	if err := s.ready(); err != nil {
-		return store.Job{}, err
-	}
-	cat, err := s.catalog()
+	m, ov, candidate, err := s.catalogPlan(ctx, a, in)
 	if err != nil {
-		return store.Job{}, err
-	}
-	m, ok := cat.Get(in.CatalogID)
-	if !ok {
-		return store.Job{}, svc.NotFound("app_not_found", "Diese App gibt es nicht im Katalog.")
-	}
-	if arch := s.arch(); !m.supports(arch) && !(in.Emulate && m.canEmulate(arch) && runsOn(arch, "amd64")) {
-		return store.Job{}, svc.Bad("unsupported", "Diese App läuft auf diesem Gerät leider nicht. "+m.unsupported(arch).De)
-	}
-	if in.Pool == "" {
-		in.Pool = s.defaultPool(ctx)
-	}
-	if err := s.checkPool(ctx, in.Pool); err != nil {
-		return store.Job{}, err
+		return store.Job{}, userErr(err)
 	}
 	if err := s.acquire(m.ID, "install"); err != nil {
 		return store.Job{}, err
 	}
-	ov := &override{}
-	if in.Extra != nil {
-		if ov, err = s.buildOverride(ctx, m, in.Pool, in.Extra); err != nil {
-			s.release(m.ID)
-			return store.Job{}, userErr(err)
-		}
+	app, err := s.Store.CreateApp(ctx, candidate)
+	if errors.Is(err, store.ErrExists) {
+		err = svc.Conflict("app_installed", "Diese App ist schon installiert.")
 	}
-	ov.Emulate = in.Emulate && m.canEmulate(s.arch())
-	app, err := s.prepareInstall(ctx, m, in, ov.extraPortMap())
 	if err != nil {
 		s.release(m.ID)
 		return store.Job{}, userErr(err)
@@ -1294,8 +1290,43 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	}, "Die Installation hat nicht geklappt.")
 }
 
+func (s *Service) catalogPlan(ctx context.Context, a plans.Actor, in InstallInput) (*Manifest, *override, store.App, error) {
+	if !a.Admin {
+		return nil, nil, store.App{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	if err := s.ready(); err != nil {
+		return nil, nil, store.App{}, err
+	}
+	cat, err := s.catalog()
+	if err != nil {
+		return nil, nil, store.App{}, err
+	}
+	m, ok := cat.Get(in.CatalogID)
+	if !ok {
+		return nil, nil, store.App{}, svc.NotFound("app_not_found", "Diese App gibt es nicht im Katalog.")
+	}
+	if arch := s.arch(); !m.supports(arch) && !(in.Emulate && m.canEmulate(arch) && runsOn(arch, "amd64")) {
+		return nil, nil, store.App{}, svc.Bad("unsupported", "Diese App läuft auf diesem Gerät leider nicht. "+m.unsupported(arch).De)
+	}
+	if in.Pool == "" {
+		in.Pool = s.defaultPool(ctx)
+	}
+	if err := s.checkPool(ctx, in.Pool); err != nil {
+		return nil, nil, store.App{}, err
+	}
+	ov := &override{}
+	if in.Extra != nil {
+		if ov, err = s.buildOverride(ctx, m, in.Pool, in.Extra); err != nil {
+			return nil, nil, store.App{}, userErr(err)
+		}
+	}
+	ov.Emulate = in.Emulate && m.canEmulate(s.arch())
+	app, err := s.planInstall(ctx, m, in, ov.extraPortMap())
+	return m, ov, app, err
+}
+
 // extra sind die zusätzlichen Ports aus dem Formular (siehe extraKey).
-func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInput, extra map[string]int) (store.App, error) {
+func (s *Service) planInstall(ctx context.Context, m *Manifest, in InstallInput, extra map[string]int) (store.App, error) {
 	if _, err := s.Store.AppByID(ctx, m.ID); err == nil {
 		return store.App{}, svc.Conflict("app_installed", "Diese App ist schon installiert.")
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -1316,14 +1347,11 @@ func (s *Service) prepareInstall(ctx context.Context, m *Manifest, in InstallInp
 	if err != nil {
 		return store.App{}, err
 	}
-	app, err := s.Store.CreateApp(ctx, store.App{
+	return store.App{
 		ID: m.ID, CatalogID: m.ID, Name: m.Name, Pool: in.Pool, Dataset: appDataset(in.Pool, m.ID),
 		Ports: ports, Settings: settings, State: StateInstalling,
-	})
-	if errors.Is(err, store.ErrExists) {
-		return store.App{}, svc.Conflict("app_installed", "Diese App ist schon installiert.")
-	}
-	return app, err
+	}, nil
+
 }
 
 // abortInstall entfernt eine nicht gestartete Installation wieder. Die
@@ -1422,7 +1450,7 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 				return err
 			}
 		}
-		if _, err := svc.Do(ctx, s.Run, op, pull); err != nil {
+		if err := s.pull(ctx, op, p, pull); err != nil {
 			if errors.Is(err, sysexec.ErrProgramMissing) {
 				return err
 			}
@@ -1760,42 +1788,14 @@ func shortLine(s string) string {
 
 // InstallCustom installiert eine eigene Compose-Datei.
 func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInput) (store.Job, error) {
-	if !a.Admin {
-		return store.Job{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
-	}
-	if err := s.ready(); err != nil {
-		return store.Job{}, err
-	}
-	if !customNameRe.MatchString(in.Name) {
-		return store.Job{}, svc.Bad("invalid_name", "Der Name ist ungültig: 2 bis 31 Zeichen, nur Kleinbuchstaben, Ziffern und -, am Anfang ein Buchstabe.")
-	}
-	cat, err := s.catalog()
+	app, userEnv, err := s.customPlan(ctx, a, in)
 	if err != nil {
-		return store.Job{}, err
-	}
-	if _, ok := cat.Get(in.Name); ok {
-		return store.Job{}, svc.Conflict("name_taken", "Diesen Namen hat schon eine App aus dem Katalog. Bitte einen anderen wählen.")
-	}
-	if err := Precheck([]byte(in.Compose)); err != nil {
-		return store.Job{}, userErr(err)
-	}
-	userEnv, err := ParseEnv(in.Env)
-	if err != nil {
-		return store.Job{}, userErr(err)
-	}
-	if in.Pool == "" {
-		in.Pool = s.defaultPool(ctx)
-	}
-	if err := s.checkPool(ctx, in.Pool); err != nil {
 		return store.Job{}, err
 	}
 	if err := s.acquire(in.Name, "install"); err != nil {
 		return store.Job{}, err
 	}
-	app, err := s.Store.CreateApp(ctx, store.App{
-		ID: in.Name, Name: in.Name, Custom: true, Pool: in.Pool, Dataset: appDataset(in.Pool, in.Name),
-		Ports: map[string]int{}, Settings: map[string]string{}, Version: "custom", State: StateInstalling,
-	})
+	app, err = s.Store.CreateApp(ctx, app)
 	if err != nil {
 		s.release(in.Name)
 		if errors.Is(err, store.ErrExists) {
@@ -2036,9 +2036,16 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 	if err := s.checkUpdatePlatforms(ctx, app.ID, app.Custom); err != nil {
 		return err
 	}
+	care, err := s.careConfig(ctx, app.ID)
+	if err != nil {
+		return err
+	}
 	var guard updateGuard
 	if err := s.protectUpdate(ctx, a, app, progress, &guard); err != nil {
 		return err
+	}
+	if care.Rollback && guard.backup.File == "" {
+		return protectionRequired()
 	}
 	prev := app.State
 	if err := s.Store.SetAppState(ctx, app.ID, StateUpdating, ""); err != nil {
@@ -2075,8 +2082,12 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 	}
 	if err := s.deploy(ctx, app.ID, "app.update", progress); err != nil {
 		var pe *pullError
+		var start *upError
 		if errors.As(err, &pe) {
 			revertProject()
+		} else if care.Rollback && errors.As(err, &start) {
+			_ = restore(err)
+			return s.recoverUpdate(ctx, a, app, guard, progress)
 		}
 		return restore(err)
 	}
@@ -2086,7 +2097,7 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
 		return err
 	}
-	progress(0.95, "Alte Images werden aufgeräumt …")
+	progress(0.99, "Installierte Version wird geprüft …")
 	guard.completed(ctx, s)
 	_ = os.Remove(s.recoveryFile(app.ID))
 	s.afterUpdate(ctx, app.ID)
@@ -2259,6 +2270,7 @@ func (s *Service) forget(ctx context.Context, id string) error {
 	}
 	s.forgetUpdates(ctx, id)
 	s.forgetHealth(ctx, id)
+	s.forgetCare(ctx, id)
 	s.rememberIssue(ctx, id, jobFailure{})
 	if err := os.RemoveAll(filepath.Join(s.Dir, id)); err != nil {
 		s.log().Error("App-Ordner konnte nicht entfernt werden", "app", id, "err", err)
@@ -2360,4 +2372,40 @@ func (s *Service) InUse(ctx context.Context, target string) []string {
 		}
 	}
 	return out
+}
+
+func (s *Service) customPlan(ctx context.Context, a plans.Actor, in CustomInput) (store.App, map[string]string, error) {
+	if !a.Admin {
+		return store.App{}, nil, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
+	}
+	if err := s.ready(); err != nil {
+		return store.App{}, nil, err
+	}
+	if !customNameRe.MatchString(in.Name) {
+		return store.App{}, nil, svc.Bad("invalid_name", "Der Name ist ungültig: 2 bis 31 Zeichen, nur Kleinbuchstaben, Ziffern und -, am Anfang ein Buchstabe.")
+	}
+	cat, err := s.catalog()
+	if err != nil {
+		return store.App{}, nil, err
+	}
+	if _, ok := cat.Get(in.Name); ok {
+		return store.App{}, nil, svc.Conflict("name_taken", "Diesen Namen hat schon eine App aus dem Katalog. Bitte einen anderen wählen.")
+	}
+	if err := Precheck([]byte(in.Compose)); err != nil {
+		return store.App{}, nil, userErr(err)
+	}
+	userEnv, err := ParseEnv(in.Env)
+	if err != nil {
+		return store.App{}, nil, userErr(err)
+	}
+	if in.Pool == "" {
+		in.Pool = s.defaultPool(ctx)
+	}
+	if err := s.checkPool(ctx, in.Pool); err != nil {
+		return store.App{}, nil, err
+	}
+	return store.App{
+		ID: in.Name, Name: in.Name, Custom: true, Pool: in.Pool, Dataset: appDataset(in.Pool, in.Name),
+		Ports: map[string]int{}, Settings: map[string]string{}, Version: "custom", State: StateInstalling,
+	}, userEnv, nil
 }

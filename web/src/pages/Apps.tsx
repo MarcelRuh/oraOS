@@ -18,10 +18,14 @@ import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { JobProgress } from '../components/JobProgress'
 import { AppRemoveModal } from '../components/AppRemove'
+import { careStatus, scheduleText, thresholdText } from '../lib/appCare'
+import { preflightBlocks } from '../lib/preflight'
 import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
 import { appCause, byUrgency, issueHref, needsAttention } from './apps/attention'
 import { DockerView } from './apps/Docker'
+import { CareModal } from './apps/Care'
+import { installLabel, PreflightNote, usePreflight } from './apps/Preflight'
 import { IssueModal } from './apps/Issue'
 import { type AppLimits, AppLimitsModal } from './apps/Limits'
 import { limitsLine } from './apps/limitFields'
@@ -82,6 +86,8 @@ export function AppsPage() {
   }, [viewQ])
   const catQ = useQuery('cat')
   const issueQ = useQuery('issue')
+  const appQ = useQuery('app')
+  const settingsQ = useQuery('open') === 'settings'
   const [drawer, setDrawer] = useState(false)
   const [search, setSearch] = useState('')
   const searchBox = useRef<HTMLDivElement>(null)
@@ -116,7 +122,7 @@ export function AppsPage() {
   const hit = (...v: (string | undefined)[]) => !q || v.some((s) => s?.toLocaleLowerCase().includes(q))
   const found = store.filter((a) => hit(a.name, a.description, a.descriptionEn))
   const storeShown = cat ? found.filter((a) => a.category.includes(cat)) : found
-  const appsShown = byUrgency((view === 'updates' ? updates : installed).filter((a) => hit(a.name, a.catalogId)))
+  const appsShown = byUrgency((view === 'updates' ? updates : installed).filter((a) => a.id === appQ || hit(a.name, a.catalogId)))
 
   // Der Fehlerdialog steht in der Adresse, damit auch die Startseite ihn öffnen kann.
   const listView = view === 'installed' || view === 'updates' ? view : undefined
@@ -140,6 +146,15 @@ export function AppsPage() {
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0
   }, [view, cat, q])
+
+  // Von der Startseite kommend gleich zur Karte der App springen.
+  const target = listView && !settingsQ && appsShown.some((a) => a.id === appQ) ? appQ : ''
+  useEffect(() => {
+    if (!target) return
+    const card = scroller.current?.querySelector<HTMLElement>(`[data-app="${CSS.escape(target)}"]`)
+    card?.scrollIntoView({ block: 'center' })
+    card?.focus({ preventScroll: true })
+  }, [target])
 
   const reload = () => {
     void apps.reload()
@@ -238,6 +253,8 @@ export function AppsPage() {
                   <Installed
                     apps={appsShown}
                     onIssue={(a) => navigate(issueHref(a.id, listView), true)}
+                    openId={settingsQ ? appQ : ''}
+                    onOpened={() => navigate(`${INSTALLED_HREF}&app=${enc(appQ)}`, true)}
                     empty={
                       q ? (
                         nothing
@@ -677,14 +694,19 @@ function UpdateCheck({ st, reload }: { st: S['AppUpdates']; reload: () => void }
 
 /* ---------------------------------------------------------------- Installiert */
 
-function Installed({ apps, empty, reload, onIssue }: { apps: App[]; empty: React.ReactNode; reload: () => void; onIssue: (a: App) => void }) {
-  const { t } = usePrefs()
+function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: App[]; empty: React.ReactNode; reload: () => void; onIssue: (a: App) => void; openId: string; onOpened: () => void }) {
+  const { t, lang } = usePrefs()
   const { isAdmin } = useSession()
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
   const [logs, setLogs] = useState<App | null>(null)
   const [remove, setRemove] = useState<App | null>(null)
   const [edit, setEdit] = useState<App | null>(null)
-  const [limits, setLimits] = useState<App | null>(null)
+  const [limits, setLimits] = useState<{ app: App; suggest?: number } | null>(null)
+  const [careId, setCareId] = useState('')
+  const care = isAdmin ? apps.find((a) => a.id === careId) : undefined
+  // Die Einstellungen lassen sich auch über die Adresse öffnen, etwa von der Startseite.
+  const linked = isAdmin ? apps.find((a) => a.id === openId) : undefined
+  const editing = edit ?? linked
   const [err, setErr] = useState('')
   // Laufende Anfrage je App – das Ende der einen gibt eine andere nicht frei.
   const [busy, setBusy] = useState<Record<string, string>>({})
@@ -732,19 +754,27 @@ function Installed({ apps, empty, reload, onIssue }: { apps: App[]; empty: React
             // Eine gestoppte App lässt sich nicht öffnen – dort ist „Starten“ der nächste Schritt.
             const stopped = a.state === 'stopped'
             const named = (de: string, en: string) => t(`${de}: ${a.name}`, `${en}: ${a.name}`)
+            const health = running ? careStatus(a.care?.status, t) : undefined
+            const thresholds = thresholdText(a.care, t)
             const auto = [a.autoUpdate && t('Updates', 'updates'), a.healthCheck?.enabled && t('Neustart', 'restart')].filter(Boolean).join(', ')
             return (
               <li key={a.id} className="flex">
-                <article className={cardClass} aria-label={a.name} data-app={a.id}>
+                <article className={cx(cardClass, 'outline-offset-2 focus:outline-2 focus:outline-brand-500')} aria-label={a.name} data-app={a.id} tabIndex={-1}>
                   <div className="flex items-start gap-3">
                     <AppLogo src={appIconUrl(a)} name={a.name} />
                     <div className="min-w-0 flex-1 space-y-1">
                       <h2 className="truncate font-semibold">{a.name}</h2>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone={st.tone}>{st.text}</Badge>
+                        {health && <Badge tone={health.tone}>{health.text}</Badge>}
                         {a.custom && <Badge>{t('Eigene App', 'Custom app')}</Badge>}
                         {a.updateAvailable && <Badge tone="info">{t('Update verfügbar', 'Update available')}</Badge>}
                       </div>
+                      {health && !!a.care?.checkedAt && (
+                        <p className="text-xs text-stone-600 dark:text-stone-400">
+                          {t('Zuletzt geprüft', 'Last checked')}: {dateTime(new Date(a.care.checkedAt * 1000).toISOString(), lang)}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <dl className="grid grid-cols-2 gap-2 text-xs">
@@ -818,7 +848,8 @@ function Installed({ apps, empty, reload, onIssue }: { apps: App[]; empty: React
                       )}
                       {!stopped && <IconButton icon="refresh" label={named('Neu starten', 'Restart')} disabled={off} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))} />}
                       <IconButton icon="edit" label={named('Bearbeiten', 'Edit')} disabled={off} onClick={() => setEdit(a)} />
-                      {isAdmin && <IconButton icon="cpu" label={named('Grenzen', 'Limits')} disabled={off} onClick={() => setLimits(a)} />}
+                      {isAdmin && <IconButton icon="cpu" label={named('Grenzen', 'Limits')} disabled={off} onClick={() => setLimits({ app: a })} />}
+                      {isAdmin && <IconButton icon="shield" label={named('Updates und Schutz', 'Updates and protection')} onClick={() => setCareId(a.id)} />}
                       <IconButton icon="log" label={named('Protokoll', 'Log')} onClick={() => setLogs(a)} />
                       <IconButton icon="trash" label={named('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
                     </div>
@@ -831,7 +862,7 @@ function Installed({ apps, empty, reload, onIssue }: { apps: App[]; empty: React
                           disabled={off}
                           onChange={(v) => void setSwitch(a, 'autoupdate', v)}
                           label={t('Automatisch aktualisieren', 'Update automatically')}
-                          hint={t('Neue Versionen spielt oraOS bei der täglichen Prüfung selbst ein.', 'oraOS installs new versions itself during the daily check.')}
+                          hint={a.care && (a.care.time || a.care.days.length) ? t(`Neue Versionen spielt oraOS selbst ein: ${scheduleText(a.care, t)}.`, `oraOS installs new versions itself: ${scheduleText(a.care, t)}.`) : t('Neue Versionen spielt oraOS bei der täglichen Prüfung selbst ein.', 'oraOS installs new versions itself during the daily check.')}
                         />
                         <Toggle
                           checked={!!a.healthCheck?.enabled}
@@ -840,6 +871,14 @@ function Installed({ apps, empty, reload, onIssue }: { apps: App[]; empty: React
                           label={t('Bei Störung neu starten', 'Restart on failure')}
                           hint={t('oraOS prüft die App jede Minute und startet sie höchstens dreimal neu. Gestoppte Apps bleiben aus.', 'oraOS checks the app every minute and restarts it three times at most. Stopped apps stay off.')}
                         />
+                        {(thresholds || a.care?.rollback) && (
+                          <p className="text-xs text-stone-600 dark:text-stone-400">
+                            {[thresholds && `${t('Warnung', 'Warning')}: ${thresholds}`, a.care?.rollback && t('Rückkehr bei missglücktem Update', 'Goes back after a failed update')].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
+                        <Button size="sm" icon="shield" aria-label={named('Zeitplan, Warnungen und Rückkehr', 'Schedule, warnings and going back')} onClick={() => setCareId(a.id)}>
+                          {t('Zeitplan, Warnungen, Rückkehr', 'Schedule, warnings, going back')}
+                        </Button>
                       </div>
                     </Details>
                   )}
@@ -869,16 +908,41 @@ function Installed({ apps, empty, reload, onIssue }: { apps: App[]; empty: React
         {job && <JobProgress jobId={job.id} onDone={() => reload()} />}
       </Modal>
       {logs && <LogsModal app={logs} onClose={() => setLogs(null)} />}
-      {edit && <EditModal app={edit} onClose={() => setEdit(null)} onDone={reload} />}
+      {editing && (
+        <EditModal
+          key={editing.id}
+          app={editing}
+          onClose={() => {
+            setEdit(null)
+            if (linked) onOpened()
+          }}
+          onDone={reload}
+        />
+      )}
+      {care && (
+        <CareModal
+          key={care.id}
+          app={care}
+          autoBusy={busy[care.id] === 'autoupdate'}
+          onAutoUpdate={() => void setSwitch(care, 'autoupdate', true)}
+          onLimits={(suggest) => {
+            setCareId('')
+            setLimits({ app: care, suggest })
+          }}
+          onClose={() => setCareId('')}
+          onChanged={reload}
+        />
+      )}
       {limits && (
         <AppLimitsModal
-          app={limits}
-          limits={limits.limits}
-          running={limits.state === 'running' || limits.state === 'partial'}
+          app={limits.app}
+          limits={limits.app.limits}
+          suggest={limits.suggest}
+          running={limits.app.state === 'running' || limits.app.state === 'partial'}
           onClose={() => setLimits(null)}
           onJob={(id) => {
             setLimits(null)
-            setJob({ id, title: t(`Grenzen für ${limits.name} werden gesetzt`, `Setting limits for ${limits.name}`) })
+            setJob({ id, title: t(`Grenzen für ${limits.app.name} werden gesetzt`, `Setting limits for ${limits.app.name}`) })
           }}
         />
       )}
@@ -1311,35 +1375,40 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
     values.filter((s) => s.required).every((s) => (settings[s.key] ?? '').trim() !== '') &&
     Object.keys(xErr).length === 0
 
+  const buildBody = () => {
+    const base = new Map((app.variables ?? []).map((v) => [v.key, v.value]))
+    const env = xs.vars
+      .filter((v) => !v.locked && !blankVar(v) && (!v.catalog || base.get(v.key) !== v.value))
+      .map((v) => ({ key: v.key.trim(), value: v.value }))
+    const body: S['AppInstall'] = {
+      catalogId: app.id,
+      ...(!app.supported && emulate ? { emulate: true } : {}),
+      ports: Object.fromEntries(Object.entries(ports).map(([k, v]) => [k, Number(v)])),
+      // Ordner nur mitschicken, wenn sie vom Vorschlag abweichen – den legt oraOS selbst an.
+      settings: Object.fromEntries(
+        Object.entries(settings).flatMap(([k, v]) => {
+          const f = folders.find((s) => s.key === k)
+          const val = f ? cleanPath(v) : v
+          return val === '' || val === f?.default ? [] : [[k, val]]
+        }),
+      ),
+    }
+    if (xs.ports.length + xs.folders.length + env.length > 0) {
+      body.extra = {
+        ports: xs.ports.map((p) => ({ container: Number(p.container.trim()), host: Number(p.host.trim()), protocol: p.protocol })),
+        folders: xs.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
+        env,
+      }
+    }
+    return body
+  }
+  const { check, recheck } = usePreflight('/apps/preflight', allOk && !jobId ? JSON.stringify(buildBody()) : null)
+
   const run = async () => {
     setBusy(true)
     setErr('')
     try {
-      const base = new Map((app.variables ?? []).map((v) => [v.key, v.value]))
-      const env = xs.vars
-        .filter((v) => !v.locked && !blankVar(v) && (!v.catalog || base.get(v.key) !== v.value))
-        .map((v) => ({ key: v.key.trim(), value: v.value }))
-      const body: S['AppInstall'] = {
-        catalogId: app.id,
-        ...(!app.supported && emulate ? { emulate: true } : {}),
-        ports: Object.fromEntries(Object.entries(ports).map(([k, v]) => [k, Number(v)])),
-        // Ordner nur mitschicken, wenn sie vom Vorschlag abweichen – den legt oraOS selbst an.
-        settings: Object.fromEntries(
-          Object.entries(settings).flatMap(([k, v]) => {
-            const f = folders.find((s) => s.key === k)
-            const val = f ? cleanPath(v) : v
-            return val === '' || val === f?.default ? [] : [[k, val]]
-          }),
-        ),
-      }
-      if (xs.ports.length + xs.folders.length + env.length > 0) {
-        body.extra = {
-          ports: xs.ports.map((p) => ({ container: Number(p.container.trim()), host: Number(p.host.trim()), protocol: p.protocol })),
-          folders: xs.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
-          env,
-        }
-      }
-      const r = await api.post<S['JobStarted']>('/apps', body)
+      const r = await api.post<S['JobStarted']>('/apps', buildBody())
       setJobId(r.jobId)
     } catch (e) {
       setErr(errorText(e))
@@ -1368,10 +1437,11 @@ function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose:
           </Button>
         ) : (
           <>
+            <PreflightNote check={check} recheck={recheck} />
             <RowsHint show={Object.keys(xErr).length > 0} t={t} />
             <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-            <Button variant="primary" icon="download" busy={busy} disabled={!allOk} onClick={() => void run()}>
-              {t('Installieren', 'Install')}
+            <Button variant="primary" icon="download" busy={busy} disabled={!allOk || preflightBlocks(check)} onClick={() => void run()}>
+              {installLabel(check, t)}
             </Button>
           </>
         )

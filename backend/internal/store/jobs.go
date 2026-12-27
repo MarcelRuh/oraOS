@@ -59,12 +59,21 @@ func nullable[T comparable](v T) any {
 
 // CreateJob legt einen Auftrag im Zustand "queued" an.
 func (s *Store) CreateJob(ctx context.Context, kind, planID string, userID int64) (Job, error) {
+	return s.CreateJobWithResult(ctx, kind, planID, userID, nil)
+}
+
+// CreateJobWithResult speichert die Zuordnung zum Ziel bereits beim Anlegen.
+// Auch eine Abfrage vor StartJob erhält so die vollständigen Auftragsdaten.
+func (s *Store) CreateJobWithResult(ctx context.Context, kind, planID string, userID int64, initial json.RawMessage) (Job, error) {
+	if len(initial) > 0 && !json.Valid(initial) {
+		return Job{}, errors.New("store: Auftragsergebnis ist kein gültiges JSON")
+	}
 	if kind == "" {
 		return Job{}, errors.New("store: Auftrag ohne Art")
 	}
-	return scanJob(s.db.QueryRowContext(ctx, `INSERT INTO jobs(id, kind, state, plan_id, user_id, created_at)
-		VALUES (?, ?, 'queued', ?, ?, unixepoch()) RETURNING `+jobCols,
-		NewID(), kind, nullable(planID), nullable(userID)))
+	return scanJob(s.db.QueryRowContext(ctx, `INSERT INTO jobs(id, kind, state, plan_id, user_id, result, created_at)
+		VALUES (?, ?, 'queued', ?, ?, ?, unixepoch()) RETURNING `+jobCols,
+		NewID(), kind, nullable(planID), nullable(userID), string(initial)))
 }
 
 // JobByID liest einen Auftrag.
@@ -158,4 +167,13 @@ func (s *Store) ActiveJobs(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE state IN ('queued', 'running')`).Scan(&n)
 	return n, err
+}
+
+// InstallProgress schreibt Messwerte und Fortschritt gemeinsam. Späte
+// Download-Meldungen dürfen abgeschlossene Aufträge nicht mehr ändern.
+func (s *Store) InstallProgress(ctx context.Context, id string, p float64, msg string, data json.RawMessage) error {
+	if !json.Valid(data) || p < 0 || p > 1 {
+		return errors.New("ungültiger Installationsfortschritt")
+	}
+	return s.jobUpdate(ctx, `UPDATE jobs SET progress = ?, message = ?, result = ? WHERE id = ? AND state = 'running' AND kind = 'app.install'`, p, msg, string(data), id)
 }

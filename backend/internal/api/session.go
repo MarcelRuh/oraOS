@@ -105,7 +105,7 @@ func (s *Server) checkOrigin(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/restore" {
 			limit = maxRestoreBody
 		}
-		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/apps/custom" ||
+		if r.Method == http.MethodPost && (r.URL.Path == "/api/v1/apps/custom" || r.URL.Path == "/api/v1/apps/custom/preflight") ||
 			r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/apps/") && strings.HasSuffix(r.URL.Path, "/compose") {
 			limit = maxCustomBody
 		}

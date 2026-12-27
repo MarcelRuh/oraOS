@@ -11,6 +11,7 @@ const media = Object.assign(new EventTarget(), { matches: false })
 globalThis.matchMedia = () => media
 const { Pulse, glide, play, stopAt } = await import('../src/components/Pulse.tsx')
 const { DriveRack } = await import('../src/components/DriveRack.tsx')
+const { ramUsage } = await import('../src/lib/format.ts')
 const { HISTORY } = await import('../src/lib/liveStats.ts')
 
 const wave = (...values) => renderToStaticMarkup(createElement(Pulse, { hist: values.map((cpu) => ({ cpu })), level: 'ok' }))
@@ -74,4 +75,12 @@ test('Laufwerksschalter behalten die sichtbare Beschriftung mit Zuordnung und Ty
   assert.doesNotMatch(bay, /aria-label=/)
   assert.match(bay, />sdb<.*>Daten</s)
   assert.match(bay, /aria-description="[^"]*Daten[^"]*HDD/)
+})
+
+test('Nur geschätzte RAM-Werte erhalten ein Näherungszeichen', () => {
+  const n = 1.5 * 1024 ** 2
+  assert.equal(ramUsage(n, 'de'), '1,5 MiB')
+  assert.match(ramUsage(n, 'en', true), /^≈\s1\.5 MiB$/u)
+  assert.equal(ramUsage(undefined, 'de', true), '–')
+  assert.equal(ramUsage(0, 'en', false), '0 B')
 })

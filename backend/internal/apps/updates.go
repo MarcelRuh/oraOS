@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -558,12 +559,8 @@ func errText(err error) string {
 	return "Die Registry ist nicht erreichbar."
 }
 
-// afterUpdate wird nach einem erfolgreichen Update aufgerufen: alte Images
-// aufräumen und die App neu prüfen (ohne Meldung).
+// Die optionale Bereinigung läuft getrennt vom Update.
 func (s *Service) afterUpdate(ctx context.Context, id string) {
-	if _, err := svc.Do(ctx, s.Run, "app.prune", sysexec.ImagePrune()); err != nil {
-		s.log().Warn("Alte Images konnten nicht entfernt werden", "err", err)
-	}
 	s.refreshVersion(ctx, id)
 }
 
@@ -665,7 +662,7 @@ func (s *Service) autoUpdateIDs(ctx context.Context) []string {
 		cat = c
 	}
 	s.upd.mu.Lock()
-	auto := s.autoLocked(ctx)
+	auto := maps.Clone(s.autoLocked(ctx))
 	st := s.loadStateLocked(ctx)
 	s.upd.mu.Unlock()
 	var ids []string
@@ -785,6 +782,8 @@ func (u *UpdateChecker) Tick(ctx context.Context) {
 	if u.S.ready() != nil {
 		return
 	}
+	defer u.cleanup(ctx)
+	defer u.scheduled(ctx)
 	s := u.S
 	s.upd.mu.Lock()
 	st := s.loadStateLocked(ctx)
@@ -831,6 +830,9 @@ func (u *UpdateChecker) notifyFound(ctx context.Context, found, auto []string) {
 // runAuto startet die Updates der Apps mit automatischer Aktualisierung
 // nacheinander (jeweils erst, wenn das vorige fertig ist).
 func (u *UpdateChecker) runAuto(ctx context.Context, ids []string) {
+	u.runDue(ctx, ids, false)
+}
+func (u *UpdateChecker) runDue(ctx context.Context, ids []string, custom bool) {
 	s := u.S
 	for _, id := range ids {
 		if u.Busy != nil {
@@ -845,6 +847,9 @@ func (u *UpdateChecker) runAuto(ctx context.Context, ids []string) {
 		// Während frühere Updates liefen, kann diese App aus einer
 		// Schutzsicherung wiederhergestellt und die Automatik beendet worden sein.
 		if _, enabled := s.appUpdate(ctx, id); !enabled {
+			continue
+		}
+		if !u.claim(ctx, id, custom) {
 			continue
 		}
 		job, err := s.Action(ctx, SystemActor, id, "update")

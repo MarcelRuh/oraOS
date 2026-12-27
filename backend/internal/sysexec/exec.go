@@ -161,6 +161,11 @@ func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	stdout := &capBuffer{limit: maxStdout}
 	stderr := &capBuffer{limit: maxStderr}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	var out, diag *pullWriter
+	if fn, ok := ctx.Value(pullKey{}).(LayerProgress); ok && fn != nil && c.prog == Docker && len(c.args) >= 4 && c.args[len(c.args)-3] == "--progress" && c.args[len(c.args)-1] == "pull" {
+		out, diag = &pullWriter{dst: stdout, fn: fn}, &pullWriter{dst: stderr, fn: fn}
+		cmd.Stdout, cmd.Stderr = out, diag
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
@@ -172,6 +177,10 @@ func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 
 	start := time.Now()
 	err := cmd.Run()
+	if out != nil {
+		out.flush()
+		diag.flush()
+	}
 	res := Result{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes(), Duration: time.Since(start)}
 	if cmd.ProcessState != nil {
 		res.ExitCode = cmd.ProcessState.ExitCode()

@@ -257,12 +257,13 @@ func (s *Service) faulty(ctx context.Context, cs []listedContainer) ([]listedCon
 }
 
 type containerDetail struct {
-	ID        string `json:"id"`
-	Image     string `json:"image"`
-	Restart   string `json:"restart"`
-	ExitCode  int    `json:"exitCode"`
-	OOMKilled bool   `json:"oomKilled"`
-	StartedAt string `json:"startedAt"`
+	ID           string `json:"id"`
+	Image        string `json:"image"`
+	Restart      string `json:"restart"`
+	RestartCount int    `json:"restartCount"`
+	ExitCode     int    `json:"exitCode"`
+	OOMKilled    bool   `json:"oomKilled"`
+	StartedAt    string `json:"startedAt"`
 }
 
 // containerDetails liest Image-ID, Neustart-Regel und Rückgabewert.

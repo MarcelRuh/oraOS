@@ -518,7 +518,7 @@ function BackupList({
   )
 }
 
-function RestoreModal({ b, folder, autoUpdate, onClose, onDone, t, lang }: Picked & { autoUpdate: boolean; onClose: () => void; onDone: () => void; t: T; lang: Lang }) {
+export function RestoreModal({ b, folder, autoUpdate, onClose, onDone, t, lang }: Picked & { autoUpdate: boolean; onClose: () => void; onDone: () => void; t: T; lang: Lang }) {
   const [job, setJob] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')

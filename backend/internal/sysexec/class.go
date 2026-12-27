@@ -234,6 +234,8 @@ func classifyDocker(args []string) Class {
 		switch {
 		case len(args) == 5 && args[1] == "inspect" && args[2] == "--format" && args[3] == ImageInspectFormat && imageRefRe.MatchString(args[4]):
 			return ReadOnly
+		case len(args) == 5 && args[1] == "prune" && args[2] == "--force" && args[3] == "--filter" && args[4] == "until=168h":
+			return Change
 		case len(args) == 3 && args[1] == "prune" && args[2] == "--force":
 			// Nur verwaiste Images (ohne -a): benannte bleiben erhalten.
 			return Change
@@ -249,6 +251,9 @@ func classifyDocker(args []string) Class {
 	}
 	if i >= len(args) {
 		return Destroy
+	}
+	if len(args) == i+3 && args[i] == "--progress" && (args[i+1] == "json" || args[i+1] == "plain") && args[i+2] == "pull" {
+		return Change
 	}
 	sub, rest := args[i], args[i+1:]
 	switch sub {

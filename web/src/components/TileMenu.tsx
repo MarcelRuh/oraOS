@@ -48,7 +48,9 @@ export function TileMenu({
     const el = ref.current
     if (!el) return
     const m = 8
-    const r = el.getBoundingClientRect()
+    // offsetWidth/-Height statt getBoundingClientRect: Das Menü erscheint mit scale(), das
+    // Rechteck wäre im ersten Bild zu klein und das Ende läge unter dem Bildschirmrand.
+    const r = { width: el.offsetWidth, height: el.offsetHeight }
     const vw = document.documentElement.clientWidth
     const vh = window.innerHeight
     let left = x
@@ -71,11 +73,20 @@ export function TileMenu({
     const scrolled = (e: Event) => {
       if (!ref.current?.contains(e.target as Node)) close.current(false)
     }
+    // Nach langem Drücken kann der Fokus außerhalb liegen – Escape schließt trotzdem.
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || ref.current?.contains(e.target as Node)) return
+      e.preventDefault()
+      e.stopPropagation()
+      close.current(true)
+    }
+    document.addEventListener('keydown', escape, true)
     document.addEventListener('pointerdown', down, true)
     window.addEventListener('resize', away)
     window.addEventListener('blur', away)
     window.addEventListener('scroll', scrolled, true)
     return () => {
+      document.removeEventListener('keydown', escape, true)
       document.removeEventListener('pointerdown', down, true)
       window.removeEventListener('resize', away)
       window.removeEventListener('blur', away)

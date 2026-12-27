@@ -429,6 +429,9 @@ func run(args []string) int {
 	go autoUpdate.Run(ctx, 5*time.Minute)
 	go appUpdates.Run(ctx, 10*time.Minute)
 	go appsSvc.RunHealth(ctx)
+	if !cfg.Dev {
+		go appsSvc.RunCare(ctx)
+	}
 	// Eine unbestätigte Netzwerk-Umstellung (z. B. vor einem Neustart) weiter
 	// überwachen und nach Ablauf der Frist zurücksetzen.
 	network.Resume(ctx)

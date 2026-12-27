@@ -8,7 +8,10 @@ import { LxcIcon } from './lxc/LxcIcon'
 import { stateView as lxcState } from './lxc/types'
 import { stateView, type Vm } from './vms/types'
 import { byUrgency, isProblem, issueHref, needsAttention } from './apps/attention'
+import { nextSort, sortApps, type AppSort } from '../lib/appSort'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
+import { useAppSort } from '../lib/homePrefs'
+import { useTrends } from '../lib/usageTrend'
 import { useAutoEco } from '../lib/eco'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
@@ -20,6 +23,8 @@ import { clock, longDate, useNow } from '../lib/useNow'
 import { Alert, Badge, Bar, Button, Loading, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
 import { AppLogo } from '../components/AppLogo'
+import { AppUsageModal, CPU_FLOOR, RAM_FLOOR } from '../components/AppUsage'
+import { Sparkline } from '../components/Sparkline'
 import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
@@ -353,24 +358,54 @@ function appTotal(items: S['AppUsage'][], key: keyof S['ResourceUsage']) {
   return total
 }
 
-const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S['App'][] | undefined; active: boolean }) {
+const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { apps: S['App'][] | undefined; active: boolean; reload: () => void }) {
   const customIcons = useHomeIcons()
   const icons = useMemo(() => new Map(apps?.map((app) => [app.id, appIconUrl(app)] as const)), [apps])
   const { t, lang } = usePrefs()
   // Der Schreibtisch bleibt hinter geöffneten Fenstern gemountet.
   const usage = useAppUsage(active, useEnergy() === 'eco' ? 20000 : 8000)
   const [expanded, setExpanded] = useState(false)
+  // Die Sortierung bleibt je Benutzer in diesem Browser gespeichert.
+  const [sort, setSort] = useAppSort(useSession().user.id)
+  const trends = useTrends()
+  const [open, setOpen] = useState('')
   if (!active) return null
+  const opened = open ? apps?.find((app) => app.id === open) : undefined
 
   // Namen und Symbole stehen vor der ersten Docker-Messung zur Verfügung.
   const items: S['AppUsage'][] = usage.items ?? apps ?? []
   if (!usage.error && !items.length && (usage.items || apps)) return null
-  const collator = new Intl.Collator(lang, { numeric: true, sensitivity: 'base' })
-  const ordered = [...items].sort((a, b) => Number(a.state === 'stopped') - Number(b.state === 'stopped') || collator.compare(a.name, b.name))
+  const ordered = sortApps(items, sort, lang)
+  const sortHead = (key: AppSort['key'], label: string, hint: string, className: string) => {
+    const on = sort.key === key
+    return (
+      <th scope="col" aria-sort={on ? (sort.desc ? 'descending' : 'ascending') : undefined} className={cx('pb-1 font-medium', className)}>
+        <button
+          type="button"
+          title={hint}
+          className={cx(
+            'group inline-flex min-h-7 items-center gap-0.5 rounded hover:text-ink pointer-coarse:min-h-11 dark:hover:text-white',
+            key !== 'name' && 'flex-row-reverse',
+            on && 'font-semibold text-ink dark:text-white',
+          )}
+          onClick={() => setSort(nextSort(sort, key))}
+        >
+          {label}
+          <Icon
+            name={on ? 'chevron' : 'sort'}
+            className={cx('size-3 shrink-0', on ? (sort.desc ? 'rotate-90' : '-rotate-90') : 'opacity-50 group-hover:opacity-100 group-focus-visible:opacity-100')}
+          />
+        </button>
+      </th>
+    )
+  }
   const cpu = usage.items && appTotal(usage.items, 'cpuPercent')
   const ram = usage.items && appTotal(usage.items, 'memoryBytes')
+  const estimated = usage.items?.some((app) => app.memoryEstimated)
   const title = t('App-Verbrauch', 'App usage')
   const updates = apps?.filter((app) => app.updateAvailable).length ?? 0
+  const known = new Set(apps?.map((app) => app.id))
+  const curve = 'ml-auto h-3.5 w-14 text-brand-600/80 @md:w-20 dark:text-brand-400/80'
   return (
     <Widget
       title={title}
@@ -389,16 +424,16 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S[
           <table aria-label={title} className="w-full text-right text-xs tabular-nums @md:text-sm">
             <thead className="text-stone-600 dark:text-stone-400">
               <tr>
-                <th scope="col" className="pb-2 pl-2 text-left font-medium">App</th>
-                <th scope="col" className="pb-2 pl-2 font-medium">CPU</th>
-                <th scope="col" className="pb-2 pr-2 pl-2 font-medium">RAM</th>
+                {sortHead('name', 'App', t('Nach Name sortieren', 'Sort by name'), 'pl-2 text-left')}
+                {sortHead('cpuPercent', 'CPU', t('Nach CPU sortieren', 'Sort by CPU'), 'pl-2')}
+                {sortHead('memoryBytes', 'RAM', t('Nach RAM sortieren', 'Sort by RAM'), 'pr-2 pl-2')}
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-900/10 dark:divide-white/10">
               <tr className="bg-ora-purple/[0.08] font-semibold dark:bg-ora-purple/15">
                 <th scope="row" className="rounded-l-md py-2 pl-2 text-left">{t('Gesamt', 'Total')}</th>
                 <td className="pl-2 whitespace-nowrap">{cpuUsage(cpu, lang)}</td>
-                <td className="rounded-r-md pr-2 pl-2 whitespace-nowrap">{ramUsage(ram, lang)}</td>
+                <td className="rounded-r-md pr-2 pl-2 whitespace-nowrap">{ramUsage(ram, lang, estimated)}</td>
               </tr>
               {(expanded ? ordered : ordered.slice(0, APP_PREVIEW_COUNT)).map((app) => (
                 <tr key={app.id}>
@@ -406,7 +441,19 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S[
                     <div className="flex items-center gap-2 @md:gap-3">
                       <AppLogo src={customIcons['app:' + app.id] ?? icons.get(app.id)} name={app.name} size="xs" />
                       <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {app.name}
+                        {known.has(app.id) ? (
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            title={t(`Verlauf und Grenzen von ${app.name}`, `History and limits of ${app.name}`)}
+                            className="rounded text-left hover:text-brand-700 hover:underline pointer-coarse:min-h-9 dark:hover:text-brand-400"
+                            onClick={() => setOpen(app.id)}
+                          >
+                            {app.name}
+                          </button>
+                        ) : (
+                          app.name
+                        )}
                         {app.state !== 'running' && app.state !== 'stopped' && (
                           <span className="block text-xs text-stone-600 dark:text-stone-400">{appState(app.state, t).text}</span>
                         )}
@@ -417,8 +464,14 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S[
                     <td colSpan={2} className="pr-2 text-stone-600 dark:text-stone-400">{appState(app.state, t).text}</td>
                   ) : (
                     <>
-                      <td className="pl-2 whitespace-nowrap">{cpuUsage(app.cpuPercent, lang)}</td>
-                      <td className="pr-2 pl-2 whitespace-nowrap">{ramUsage(app.memoryBytes, lang)}</td>
+                      <td className="pl-2 whitespace-nowrap">
+                        {cpuUsage(app.cpuPercent, lang)}
+                        <Sparkline values={trends.get(app.id)?.cpu} floor={CPU_FLOOR} className={curve} />
+                      </td>
+                      <td className="pr-2 pl-2 whitespace-nowrap">
+                        {ramUsage(app.memoryBytes, lang, app.memoryEstimated)}
+                        <Sparkline values={trends.get(app.id)?.ram} floor={RAM_FLOOR} className={curve} />
+                      </td>
                     </>
                   )}
                 </tr>
@@ -451,12 +504,14 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active }: { apps: S[
             {!usage.items ? t('CPU und RAM werden gemessen …', 'Measuring CPU and RAM…') : (
               <>
                 {t('100 % CPU = 1 ausgelasteter Kern.', '100% CPU = one fully used core.')}
+                {estimated && ' ' + t('≈ kennzeichnet geschätzte RAM-Werte.', '≈ marks estimated RAM usage.')}
                 {(cpu === undefined || ram === undefined) && ' ' + t('Ein Strich bedeutet, dass Messwerte fehlen.', 'A dash means some readings are missing.')}
               </>
             )}
           </p>
         </>
       )}
+      {opened && <AppUsageModal app={opened} onClose={() => setOpen('')} onChanged={reload} />}
     </Widget>
   )
 })
@@ -619,9 +674,9 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
         )}
         cards={{
           system: <Hero pools={pools.data?.pools} info={info} active={active} />,
-          launchpad: <Launchpad apps={apps} />,
+          launchpad: <Launchpad apps={apps} active={active} />,
           shares: !isAdmin && <MyShares />,
-          apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} />,
+          apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} reload={apps.reload} />,
           vms: isAdmin && <VmUsageWidget active={active} />,
           lxc: isAdmin && <LxcUsageWidget active={active} />,
           storage: isAdmin && <StorageWidget pools={pools} />,

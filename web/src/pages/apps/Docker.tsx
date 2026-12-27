@@ -9,6 +9,7 @@ import { usePrefs } from '../../lib/prefs'
 import { dateTime } from '../../lib/format'
 import type { IconName } from '../../components/icons'
 import { Alert, Badge, Button, ErrorText, IconButton, Loading, Modal, Tabs, TextField } from '../../components/ui'
+import { CleanupCard } from './Cleanup'
 import type { T } from './form'
 
 type Kind = 'container' | 'image' | 'volume' | 'network'
@@ -167,6 +168,7 @@ export function DockerView({ search }: { search: string }) {
             ]}
           />
           <ErrorText error={err} />
+          {kind === 'image' && <CleanupCard />}
           {rows.length === 0 ? (
             <p className="py-12 text-center text-sm text-stone-500">{q ? t('Nichts gefunden.', 'Nothing found.') : t('Hier gibt es noch nichts.', 'Nothing here yet.')}</p>
           ) : (

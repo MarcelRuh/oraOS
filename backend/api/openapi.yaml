@@ -1431,6 +1431,52 @@ paths:
       responses:
         "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /apps/preflight:
+    post:
+      tags: [apps]
+      operationId: preflightApp
+      summary: Installation vorab prüfen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppInstall" } } } }
+      responses:
+        "200": { description: Ergebnis, content: { application/json: { schema: { $ref: "#/components/schemas/AppPreflight" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/custom/preflight:
+    post:
+      tags: [apps]
+      operationId: preflightCustomApp
+      summary: Installation vorab prüfen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CustomAppInstall" } } } }
+      responses:
+        "200": { description: Ergebnis, content: { application/json: { schema: { $ref: "#/components/schemas/AppPreflight" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/maintenance/cleanup:
+    get:
+      tags: [apps]
+      operationId: getAppCleanup
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AppCleanup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [apps]
+      operationId: setAppCleanup
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppCleanup" } } } }
+      responses:
+        "204": { description: Gespeichert }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/care:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [apps]
+      operationId: setAppCare
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppCare" } } } }
+      responses:
+        "204": { description: Gespeichert }
+        default: { $ref: "#/components/responses/Error" }
   /apps/metrics/usage:
     get:
       tags: [apps]
@@ -3418,6 +3464,7 @@ components:
           properties:
             id: { type: string }
             name: { type: string }
+            memoryEstimated: { type: boolean, description: Bei fehlender Docker-Messung enthält memoryBytes anteiligen Prozessspeicher (PSS). }
             rxBytes: { type: integer, format: int64, minimum: 0, description: Empfangene Bytes (Zählerstand) }
             txBytes: { type: integer, format: int64, minimum: 0, description: Gesendete Bytes (Zählerstand) }
             state: { $ref: "#/components/schemas/App/properties/state" }
@@ -4161,10 +4208,19 @@ components:
         planId: { type: string }
         result:
           type: object
-          description: Auftragsspezifische Daten. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten.
+          description: Auftragsspezifische Daten. Bei app.install ist appId bereits ab dem Zustand queued verfügbar. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten.
           additionalProperties: true
           properties:
             appId: { type: string }
+            download:
+              type: object
+              description: Download der bisher gemeldeten Image-Schichten. Die Gesamtgröße kann noch wachsen.
+              required: [received, total]
+              properties:
+                received: { type: integer, format: int64 }
+                total: { type: integer, format: int64 }
+                bytesPerSecond: { type: number }
+                etaSeconds: { type: integer }
             issue: { $ref: "#/components/schemas/AppIssue" }
         error: { type: string }
         createdAt: { type: string, format: date-time }
@@ -4779,11 +4835,43 @@ components:
         hintEn: { type: string }
         container: { type: string }
         exitCode: { type: integer }
+    AppPreflight:
+      type: object
+      required: [warnings]
+      properties:
+        freeBytes: { type: integer, format: int64 }
+        warnings:
+          type: array
+          items: { type: object, required: [de, en], properties: { de: { type: string }, en: { type: string } } }
+    AppCleanup:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    AppCare:
+      type: object
+      required: [time, days, cpu, ramMiB, rollback]
+      properties:
+        time: { type: string, description: "HH:MM in Serverzeit oder leer für die tägliche Prüfung" }
+        days: { type: array, uniqueItems: true, items: { type: integer, minimum: 1, maximum: 7 } }
+        cpu: { type: integer, minimum: 0, maximum: 100000 }
+        ramMiB: { type: integer, minimum: 0, maximum: 1073741824 }
+        rollback: { type: boolean }
+    AppCareState:
+      allOf:
+        - { $ref: "#/components/schemas/AppCare" }
+        - type: object
+          properties:
+            status: { type: string, enum: [healthy, starting, unreachable, unhealthy, restarting, unknown] }
+            checkedAt: { type: integer, format: int64 }
+            pi: { type: boolean }
+            ramTotalMiB: { type: integer, format: int64 }
     App:
       type: object
       required: [id, name, custom, state, pool, dataset, version, updateAvailable, ports, links, containers, busy, createdAt, hasIcon]
       properties:
         limits: { $ref: "#/components/schemas/AppLimits" }
+        care: { $ref: "#/components/schemas/AppCareState" }
         healthCheck: { $ref: "#/components/schemas/AppHealth" }
         issue: { $ref: "#/components/schemas/AppIssue" }
         id: { type: string }

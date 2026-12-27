@@ -2,7 +2,9 @@ package apps
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -478,7 +480,13 @@ func (s *Service) extractBackup(ctx context.Context, dir, file, dataDir string, 
 		return nil, err
 	}
 	defer f.Close()
-	a, err := openArchive(ctx, s.Crypt, f)
+	var input io.Reader = f
+	expectedHash, _ := ctx.Value(rollbackDigest{}).([]byte)
+	sum := sha256.New()
+	if len(expectedHash) > 0 {
+		input = io.TeeReader(f, sum)
+	}
+	a, err := openArchive(ctx, s.Crypt, input)
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +498,16 @@ func (s *Service) extractBackup(ctx context.Context, dir, file, dataDir string, 
 	if err := os.RemoveAll(newDir); err != nil {
 		return nil, err
 	}
-	return a.unpack(ctx, newDir)
+	out, err := a.unpack(ctx, newDir)
+	if err == nil && len(expectedHash) > 0 {
+		if _, err = io.Copy(io.Discard, ctxReader{ctx, input}); err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(sum.Sum(nil), expectedHash) {
+			return nil, badBackup("Die Schutzsicherung hat sich geändert.")
+		}
+	}
+	return out, err
 }
 
 func extractEntry(root *os.Root, tr *tar.Reader, h *tar.Header, rel string, asRoot bool, dirs, links *[]dirMeta) error {

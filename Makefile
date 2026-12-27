@@ -77,7 +77,7 @@ test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)
 test-arm64: check-go ## ARM64-Plattformtests in QEMU (qemu-user)
 	cd $(BACKEND) && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
 		$(GO) test -timeout 8m -exec qemu-aarch64 -count=1 ./internal/{system,apps,disks,vms} \
-		-run 'Update|PiModel|PiThermal|Digest|Signing|Hardware|Stats|Overview|TestInfo|Platform|CatalogCountPerArch|StoreOnARM|ArchBeforePull|ArchAfterPull|BootPartition'
+		-run 'Update|PiModel|PiThermal|Digest|Signing|Hardware|Stats|Overview|TestInfo|Platform|CatalogCountPerArch|StoreOnARM|ArchBeforePull|ArchAfterPull|BootPartition|UsageMemoryFallback|InstallProgressAppID|TestCare'
 
 .PHONY: test-pi4
 test-pi4: ## Pi-Kernel und Dienst in QEMU prüfen (BUSYBOX_ARM64, nach pi-image)

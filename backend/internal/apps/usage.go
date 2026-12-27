@@ -35,8 +35,9 @@ type AppUsage struct {
 	State string `json:"state"`
 	// CPUPercent: 100 = ein logischer Kern voll ausgelastet (wie docker stats).
 	CPUPercent *float64 `json:"cpuPercent,omitempty"`
-	// MemoryBytes ist der belegte Arbeitsspeicher ohne Dateicache.
-	MemoryBytes *int64 `json:"memoryBytes,omitempty"`
+	// MemoryBytes stammt aus Docker oder ersatzweise aus der Prozessmessung.
+	MemoryBytes     *int64 `json:"memoryBytes,omitempty"`
+	MemoryEstimated bool   `json:"memoryEstimated,omitempty"`
 	// Zähler seit dem Start der Container, von Docker auf drei Stellen
 	// gerundet. Sie fallen nach einem Neustart zurück. Das Netz fehlt bei Apps
 	// im Netz des Rechners: Docker misst es dort nicht.
@@ -67,7 +68,7 @@ func (s *Service) Usage(ctx context.Context) ([]AppUsage, error) {
 	for _, a := range all {
 		m, known := snap[a.ID]
 		out = append(out, AppUsage{ID: a.ID, Name: a.Name, State: deriveState(a.State, m.containers, known),
-			CPUPercent: m.cpu, MemoryBytes: m.mem,
+			CPUPercent: m.cpu, MemoryBytes: m.mem, MemoryEstimated: m.estimated,
 			RxBytes: m.rx, TxBytes: m.tx, ReadBytes: m.read, WriteBytes: m.write})
 	}
 	return out, nil
@@ -318,6 +319,15 @@ func (s *Service) containerStats(ctx context.Context, list map[string][]listedCo
 		for _, e := range stats {
 			out[e.ID] = e.usage()
 		}
+		// Nur angeforderte, validierte IDs verwenden, nie einen Pfad aus
+		// der Ausgabe bilden. Eine echte Docker-Null bleibt eine Null.
+		for _, id := range part {
+			if u, ok := out[id]; ok && u.mem == nil {
+				u.mem = s.containerMemory(ctx, id)
+				u.estimated = u.mem != nil
+				out[id] = u
+			}
+		}
 	}
 	return out, nil
 }
@@ -355,6 +365,7 @@ type statsEntry struct {
 type containerUsage struct {
 	cpu         *float64
 	mem         *int64
+	estimated   bool
 	rx, tx      *int64
 	read, write *int64
 }
@@ -365,7 +376,7 @@ func (e statsEntry) usage() containerUsage {
 	mem, memOK := parseSize(used)
 	limitB, limitOK := parseSize(limit)
 	// Beendete Container meldet Docker mit lauter Nullen: "0B / 0B", 0 Prozesse.
-	// Ein laufender hat immer eine Speichergrenze (notfalls den ganzen Rechner).
+	// Ohne Speichercontroller können auch laufende Container 0B / 0B melden.
 	if limitOK && limitB == 0 && e.PIDs == "0" {
 		return u
 	}
@@ -394,6 +405,7 @@ func sumUsage(cs []listedContainer, stats map[string]containerUsage) appMeasure 
 		u := stats[c.ID]
 		cpu.add(u.cpu)
 		mem.add(u.mem)
+		m.estimated = m.estimated || u.estimated
 		read.add(u.read)
 		write.add(u.write)
 		switch c.Networks {
@@ -413,6 +425,7 @@ func sumUsage(cs []listedContainer, stats map[string]containerUsage) appMeasure 
 		*m.cpu = math.Round(*m.cpu*100) / 100 // Docker liefert zwei Nachkommastellen
 	}
 	m.mem, m.rx, m.tx = mem.value(), rx.value(), tx.value()
+	m.estimated = m.mem != nil && m.estimated
 	// Kann der Kernel die Datenträgerzugriffe nicht zuordnen (z. B. bei ZFS),
 	// meldet Docker ebenfalls 0. Ganz ohne Zugriffe gilt daher: nicht gemessen.
 	if read.sum != 0 || write.sum != 0 {

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,6 +95,7 @@ type BackupResult struct {
 	// Bleibt im Prozess. Beim Aufräumen muss unter dem Namen noch
 	// das gerade geschriebene Archiv liegen.
 	verified fs.FileInfo
+	digest   []byte
 	App      string   `json:"app"`
 	Name     string   `json:"name"`
 	File     string   `json:"file"`
@@ -432,7 +434,12 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 	if err != nil {
 		return BackupResult{}, err
 	}
-	bw := bufio.NewWriterSize(sink, 1<<20)
+	sum := sha256.New()
+	var output io.Writer = sink
+	if len(images) > 0 {
+		output = io.MultiWriter(sink, sum)
+	}
+	bw := bufio.NewWriterSize(output, 1<<20)
 	enc, err := plan.Writer(bw)
 	if err != nil {
 		return BackupResult{}, noSpace(err)
@@ -541,7 +548,7 @@ func (s *Service) writeBackup(ctx context.Context, app store.App, dataDir string
 		return BackupResult{}, ErrBackupChanged
 	}
 	return BackupResult{App: app.ID, Name: app.Name, File: app.ID + "/" + final,
-		Size: fi.Size(), verified: fi, Warnings: warn.result()}, nil
+		Size: fi.Size(), verified: fi, digest: sum.Sum(nil), Warnings: warn.result()}, nil
 }
 
 // Nur tatsächlich fehlende, optionale Projektdateien dürfen fehlen.

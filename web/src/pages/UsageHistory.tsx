@@ -9,10 +9,11 @@ type Series = S['UsageSeries']
 type Metric = 'cpu' | 'ram' | 'rx' | 'tx'
 const kind = (id: string) => (id.startsWith('app:') ? 'App' : id.startsWith('lxc:') ? 'LXC' : 'VM')
 
-export default function UsageHistory({ active }: { active: boolean }) {
+/** Mit source beginnt der Verlauf bei dieser App; name steht dort, bis die Quellen geladen sind. */
+export default function UsageHistory({ active, source = 'host', name }: { active: boolean; source?: string; name?: string }) {
   const { t, lang } = usePrefs()
   const [days, setDays] = useState(1)
-  const [src, setSrc] = useState('host')
+  const [src, setSrc] = useState(source)
   const [cursor, setCursor] = useState<number>()
   const {
     data: v,
@@ -69,7 +70,7 @@ export default function UsageHistory({ active }: { active: boolean }) {
             }}
           >
             <option value="host">{t('Gesamtes Gerät', 'Entire device')}</option>
-            {src !== 'host' && !v?.sources.some((s) => s.id === src) && <option value={src}>{src}</option>}
+            {src !== 'host' && !v?.sources.some((s) => s.id === src) && <option value={src}>{src === source && name ? kind(src) + ' · ' + name : src}</option>}
             {v?.sources
               .filter((s) => s.id !== 'host')
               .map((s) => (

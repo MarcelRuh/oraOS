@@ -1366,6 +1366,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apps/preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Installation vorab prüfen */
+        post: operations["preflightApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/custom/preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Installation vorab prüfen */
+        post: operations["preflightCustomApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/maintenance/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAppCleanup"];
+        put: operations["setAppCleanup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/care": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setAppCare"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/metrics/usage": {
         parameters: {
             query?: never;
@@ -3258,6 +3326,8 @@ export interface components {
         AppUsage: components["schemas"]["ResourceUsage"] & {
             id: string;
             name: string;
+            /** @description Bei fehlender Docker-Messung enthält memoryBytes anteiligen Prozessspeicher (PSS). */
+            memoryEstimated?: boolean;
             /**
              * Format: int64
              * @description Empfangene Bytes (Zählerstand)
@@ -3914,9 +3984,18 @@ export interface components {
             progress: number;
             message: string;
             planId?: string;
-            /** @description Auftragsspezifische Daten. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten. */
+            /** @description Auftragsspezifische Daten. Bei app.install ist appId bereits ab dem Zustand queued verfügbar. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten. */
             result?: {
                 appId?: string;
+                /** @description Download der bisher gemeldeten Image-Schichten. Die Gesamtgröße kann noch wachsen. */
+                download?: {
+                    /** Format: int64 */
+                    received: number;
+                    /** Format: int64 */
+                    total: number;
+                    bytesPerSecond?: number;
+                    etaSeconds?: number;
+                };
                 issue?: components["schemas"]["AppIssue"];
             } & {
                 [key: string]: unknown;
@@ -4527,8 +4606,37 @@ export interface components {
             container?: string;
             exitCode?: number;
         };
+        AppPreflight: {
+            /** Format: int64 */
+            freeBytes?: number;
+            warnings: {
+                de: string;
+                en: string;
+            }[];
+        };
+        AppCleanup: {
+            enabled: boolean;
+        };
+        AppCare: {
+            /** @description HH:MM in Serverzeit oder leer für die tägliche Prüfung */
+            time: string;
+            days: number[];
+            cpu: number;
+            ramMiB: number;
+            rollback: boolean;
+        };
+        AppCareState: components["schemas"]["AppCare"] & {
+            /** @enum {string} */
+            status?: "healthy" | "starting" | "unreachable" | "unhealthy" | "restarting" | "unknown";
+            /** Format: int64 */
+            checkedAt?: number;
+            pi?: boolean;
+            /** Format: int64 */
+            ramTotalMiB?: number;
+        };
         App: {
             limits?: components["schemas"]["AppLimits"];
+            care?: components["schemas"]["AppCareState"];
             healthCheck?: components["schemas"]["AppHealth"];
             issue?: components["schemas"]["AppIssue"];
             id: string;
@@ -7351,6 +7459,125 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    preflightApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppInstall"];
+            };
+        };
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppPreflight"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    preflightCustomApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomAppInstall"];
+            };
+        };
+        responses: {
+            /** @description Ergebnis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppPreflight"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAppCleanup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppCleanup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAppCleanup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppCleanup"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAppCare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppCare"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

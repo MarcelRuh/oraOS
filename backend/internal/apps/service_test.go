@@ -1022,3 +1022,37 @@ func TestListLinkHost(t *testing.T) {
 		})
 	}
 }
+
+// Home muss parallele Installationen auch nach einem Neuladen und ohne
+// Auswertung der (für alle Apps gleichen) Fortschrittstexte zuordnen können.
+func TestInstallProgressAppID(t *testing.T) {
+	for _, id := range []string{"radarr", "demo"} {
+		t.Run(id, func(t *testing.T) {
+			e := newEnv(t)
+			e.s.SystemDir = t.TempDir()
+			var events []store.Job
+			e.s.OnJob = func(j store.Job) { events = append(events, j) }
+			var first store.Job
+			var err error
+			if id == "demo" {
+				first, err = e.s.InstallCustom(t.Context(), admin, CustomInput{Name: id, Pool: SystemDisk, Compose: "services:\n  web:\n    image: nginx:latest\n"})
+			} else {
+				first, err = e.s.Install(t.Context(), admin, InstallInput{CatalogID: id, Pool: SystemDisk})
+			}
+			e.mustDoneJob(t, first, err)
+			var progress bool
+			for _, j := range append(events, first) {
+				var result map[string]string
+				if j.Kind != JobInstall || j.ID != first.ID || json.Unmarshal(j.Result, &result) != nil || len(result) != 1 || result["appId"] != id {
+					t.Fatalf("%s bei %.2f: Ergebnis %s, erwartet nur appId %q", j.State, j.Progress, j.Result, id)
+				}
+				if j.State == store.JobRunning && j.Progress > 0 && j.Progress < 1 {
+					progress = true
+				}
+			}
+			if !progress || events[len(events)-1].State != store.JobDone {
+				t.Fatal("Fortschritt oder Abschluss fehlt")
+			}
+		})
+	}
+}

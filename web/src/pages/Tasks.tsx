@@ -22,6 +22,7 @@ type Tab = 'history' | 'apps' | 'vms' | 'lxc' | 'processes'
 type Row = S['ResourceUsage'] & {
   id: string
   name: string
+  memoryEstimated?: boolean
   pid?: number
   status: string
   icon?: ReactNode
@@ -220,6 +221,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
           'Je Eintrag gelten 100 % CPU pro Kern. Datenmengen sind Zählerstände. Ein Strich steht für fehlende Werte.',
           'Each row shows 100% CPU per core. Data volumes are cumulative. A dash means no reading is available.',
         )}
+        {rows.some((row) => row.memoryEstimated) && ' ' + t('≈ kennzeichnet geschätzte RAM-Werte.', '≈ marks estimated RAM usage.')}
       </p>
       {reading.error ? (
         <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
@@ -271,7 +273,7 @@ export function TasksPage({ apps }: { apps?: S['App'][] }) {
                     <div key={key}>
                       <dt className="text-xs text-stone-600 dark:text-stone-400">{labels[key]}</dt>
                       <dd className={cx('text-sm tabular-nums', key === sort && 'font-semibold text-brand-700 dark:text-brand-400')}>
-                        {key === 'cpuPercent' ? cpuUsage(row[key], lang) : key === 'memoryBytes' ? ramUsage(row[key], lang) : bytes(row[key], lang)}
+                        {key === 'cpuPercent' ? cpuUsage(row[key], lang) : key === 'memoryBytes' ? ramUsage(row[key], lang, row.memoryEstimated) : bytes(row[key], lang)}
                       </dd>
                     </div>
                   ))}
