@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"oraos/internal/safeopen"
 	"oraos/internal/svc"
 )
 
@@ -195,7 +196,7 @@ func (x *syncRun) remove(op syncOp, d *os.File) error {
 	if realDir(root.dir, "") != root.host {
 		return offlineErr()
 	}
-	fd, err := unix.Openat2(int(root.dir.Fd()), op.name, &unix.OpenHow{Flags: unix.O_PATH | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS})
+	fd, err := safeopen.Open(int(root.dir.Fd()), op.name, &unix.OpenHow{Flags: unix.O_PATH | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS})
 	if err == nil {
 		unix.Close(fd)
 		return syncChanged()

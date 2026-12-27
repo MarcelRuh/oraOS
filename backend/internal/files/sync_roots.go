@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"oraos/internal/backupdest"
+	"oraos/internal/safeopen"
 	"oraos/internal/svc"
 )
 
@@ -48,7 +49,7 @@ func syncDir(parent *os.File, name string, nested bool) (*os.File, error) {
 	if !nested {
 		how.Resolve |= unix.RESOLVE_NO_XDEV
 	}
-	fd, e := unix.Openat2(int(parent.Fd()), name, how)
+	fd, e := safeopen.Open(int(parent.Fd()), name, how)
 	if e != nil {
 		return nil, e
 	}

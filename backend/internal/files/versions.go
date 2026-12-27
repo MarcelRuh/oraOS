@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"oraos/internal/plans"
+	"oraos/internal/safeopen"
 	"oraos/internal/storage"
 	"oraos/internal/svc"
 )
@@ -106,7 +107,7 @@ func (o origin) open(label string) (*os.File, error) {
 	}
 	defer unix.Close(d)
 	rel := path.Join(".zfs/snapshot", label, filepath.ToSlash(o.rel))
-	fd, err := unix.Openat2(d, rel, &unix.OpenHow{
+	fd, err := safeopen.Open(d, rel, &unix.OpenHow{
 		Flags:   unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
 	})

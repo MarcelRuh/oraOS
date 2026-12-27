@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"oraos/internal/safeopen"
 )
 
 type Metrics struct {
@@ -111,7 +112,7 @@ func allocatedBytes(ctx context.Context, dir string) (int64, error) {
 		if depth > 0 {
 			how.Resolve |= unix.RESOLVE_NO_XDEV | unix.RESOLVE_BENEATH
 		}
-		fd, err := unix.Openat2(parent, name, &how)
+		fd, err := safeopen.Open(parent, name, &how)
 		if err == unix.EXDEV && depth > 0 {
 			return nil
 		}

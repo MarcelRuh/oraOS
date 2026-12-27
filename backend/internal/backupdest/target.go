@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+	"oraos/internal/safeopen"
 	"oraos/internal/svc"
 )
 
@@ -176,7 +177,7 @@ func (t Target) OpenSyncDisk() (*os.File, error) {
 func (t Target) openMount() (*os.File, error) {
 	// Den Einhängepunkt am offenen Deskriptor prüfen und auch beim Anlegen
 	// nie erneut über einen absoluten Pfad darauf zugreifen.
-	fd, err := unix.Openat2(unix.AT_FDCWD, t.Name, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_PATH, Resolve: unix.RESOLVE_NO_SYMLINKS})
+	fd, err := safeopen.Open(unix.AT_FDCWD, t.Name, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_PATH, Resolve: unix.RESOLVE_NO_SYMLINKS})
 	if err != nil {
 		return nil, unavailable()
 	}
@@ -203,7 +204,7 @@ func (t Target) open(create bool) (*os.Root, error) {
 			return nil, svc.Conflict("target_read_only", "Der Sicherungsordner lässt sich auf dem externen Ziel nicht anlegen. Bitte Schreibrechte und Speicherplatz prüfen.")
 		}
 	}
-	sub, err := unix.Openat2(fd, folder, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_PATH, Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV})
+	sub, err := safeopen.Open(fd, folder, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_PATH, Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV})
 	if errors.Is(err, unix.ENOENT) && !create {
 		return nil, os.ErrNotExist
 	}

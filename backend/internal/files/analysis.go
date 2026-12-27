@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
+	"oraos/internal/safeopen"
 	"oraos/internal/svc"
 )
 
@@ -122,7 +123,7 @@ func ref(rel string, st unix.Stat_t) fileRef { return fileRef{rel, st.Dev, st.In
 // Beim erneuten Öffnen auch die Eltern ohne Links durchlaufen und vor
 // sowie nach dem Lesen prüfen, ob sich die Datei verändert hat.
 func (f fileRef) copyTo(ctx context.Context, d *os.File, w io.Writer) error {
-	fd, err := unix.Openat2(int(d.Fd()), f.rel, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS})
+	fd, err := safeopen.Open(int(d.Fd()), f.rel, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS})
 	if err != nil {
 		return err
 	}
