@@ -5,7 +5,32 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
+
+func TestAdoptSharedSubdirectory(t *testing.T) {
+	base := t.TempDir()
+	d, err := os.Open(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	p := filepath.Join(base, "movies")
+	if err := os.Mkdir(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Ein vorhandener Freigabeordner kann SGID haben, selbst wenn orad
+	// das Bit unter RestrictSUIDSGID nicht selbst setzen darf.
+	parent := unix.Stat_t{Mode: unix.S_IFDIR | unix.S_ISGID | 0o750}
+	if err := (&Service{}).adoptDir(int(d.Fd()), "movies", &parent); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(p)
+	if err != nil || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("Unterordner: %v, %v", fi, err)
+	}
+}
 
 func TestHostDir(t *testing.T) {
 	e := newEnv(t)

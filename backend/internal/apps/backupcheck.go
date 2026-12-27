@@ -200,7 +200,9 @@ func (a *archive) unpack(ctx context.Context, dir string) (*extractedBackup, err
 	}
 	// Rechte der Ordner von innen nach außen setzen, danach die Links.
 	for i := len(dirs) - 1; i >= 0; i-- {
-		applyMeta(filepath.Join(dir, dirs[i].rel), dirs[i].h, asRoot)
+		if err := applyMeta(filepath.Join(dir, dirs[i].rel), dirs[i].h, asRoot); err != nil {
+			return nil, err
+		}
 	}
 	for _, l := range links {
 		if err := makeLink(root, l.rel, l.h, asRoot); err != nil {

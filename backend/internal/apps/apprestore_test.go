@@ -17,6 +17,41 @@ import (
 	"oraos/internal/sysexec"
 )
 
+func TestRestoreSharedRootRollback(t *testing.T) {
+	s := &Service{Dir: t.TempDir()}
+	dir := t.TempDir()
+	prev := previousProject{ID: "radarr", At: time.Now().UTC(), RootMode: os.ModeDir | os.ModeSetgid | 0o750, UID: os.Getuid(), GID: os.Getgid()}
+	b, err := json.Marshal(prev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectDir := filepath.Join(s.Dir, prev.ID)
+	if err := os.Mkdir(projectDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projectDir, restoreProjectFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.rollbackProject(t.Context(), prev.ID, dir, prev.At); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("Rechte nach Rollback: %v, %v", fi, err)
+	}
+}
+
+func TestRestoreSharedDirectoryMode(t *testing.T) {
+	dir := t.TempDir()
+	if err := applyMeta(dir, &tar.Header{Typeflag: tar.TypeDir, Mode: 0o2770, ModTime: time.Now()}, false); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil || fi.Mode().Perm() != 0o770 {
+		t.Fatalf("Wiederhergestellter App-Ordner: %v, %v", fi, err)
+	}
+}
+
 // hookRunner ruft vor jedem docker-compose-Befehl hook auf; true lässt ihn
 // scheitern.
 type hookRunner struct {

@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"oraos/internal/dirperm"
 	"oraos/internal/plans"
 	"oraos/internal/storage"
 	"oraos/internal/store"
@@ -383,18 +384,21 @@ func (s *Service) prepare(dir string) error {
 	return PrepareDir(dir)
 }
 
-// PrepareDir gibt einen Ordner dem Samba-Konto (Gruppe erbt, 2770).
+// PrepareDir gibt dem Samba-Konto und seiner Gruppe exklusiv Zugriff (0770, wenn möglich 2770).
 func PrepareDir(dir string) error {
 	u, err := user.Lookup(ShareUser)
 	if err != nil {
 		return err
 	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
-	if err := os.Chown(dir, uid, gid); err != nil {
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
 		return err
 	}
-	return os.Chmod(dir, 0o770|os.ModeSetgid)
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return err
+	}
+	return dirperm.Set(dir, uid, gid, 0o770|os.ModeSetgid)
 }
 
 // Apply schreibt die Samba-Konfiguration neu, lässt Samba sie laden und

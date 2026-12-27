@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"oraos/internal/backupdest"
+	"oraos/internal/dirperm"
 	"oraos/internal/plans"
 	"oraos/internal/store"
 	"oraos/internal/svc"
@@ -97,12 +98,10 @@ func (s *Service) rollbackProject(ctx context.Context, id, dataDir string, at ti
 	if json.Unmarshal(raw, &prev) != nil || prev.ID != id || !prev.At.Equal(at) || !prev.RootMode.IsDir() {
 		return errors.New("Projektstand passt nicht zur Wiederherstellung")
 	}
-	if os.Geteuid() == 0 {
-		if err := os.Lchown(dataDir, prev.UID, prev.GID); err != nil {
-			return err
-		}
+	if os.Geteuid() != 0 {
+		prev.UID, prev.GID = -1, -1
 	}
-	if err := os.Chmod(dataDir, prev.RootMode); err != nil {
+	if err := dirperm.Set(dataDir, prev.UID, prev.GID, prev.RootMode); err != nil {
 		return err
 	}
 	if prev.Files == nil {
@@ -361,7 +360,9 @@ func (s *Service) runRestore(ctx context.Context, a plans.Actor, app store.App, 
 		}
 		// Eigentümer und Modus des Hauptordners erst nach dem Sichern
 		// des bisherigen Zustands ändern.
-		applyMeta(dataDir, archive.top, os.Geteuid() == 0)
+		if err := applyMeta(dataDir, archive.top, os.Geteuid() == 0); err != nil {
+			return fail(err)
+		}
 	} else if err := os.RemoveAll(filepath.Join(dataDir, restoreNew)); err != nil {
 		// Sicherung ohne Datenteil: vorhandene Daten bleiben, wie sie sind.
 		return fail(err)
@@ -553,12 +554,16 @@ func entryMode(h *tar.Header) fs.FileMode {
 	return h.FileInfo().Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
 }
 
-func applyMeta(p string, h *tar.Header, asRoot bool) {
+func applyMeta(p string, h *tar.Header, asRoot bool) error {
+	uid, gid := -1, -1
 	if asRoot {
-		_ = os.Lchown(p, h.Uid, h.Gid)
+		uid, gid = h.Uid, h.Gid
 	}
-	_ = os.Chmod(p, entryMode(h))
+	if err := dirperm.Set(p, uid, gid, entryMode(h)); err != nil {
+		return err
+	}
 	_ = os.Chtimes(p, h.ModTime, h.ModTime)
+	return nil
 }
 
 // mkdirAll legt Ordner innerhalb von root an.

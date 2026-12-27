@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/dirperm"
 	"oraos/internal/plans"
 	"oraos/internal/svc"
 )
@@ -176,17 +177,15 @@ func (s *Service) Mkdir(ctx context.Context, a plans.Actor, p, name string) (str
 // adoptDir übernimmt Eigentümer und Rechte des Elternordners für einen
 // neuen Ordner (ohne Links zu folgen).
 func (s *Service) adoptDir(dfd int, name string, pst *unix.Stat_t) error {
-	fd, err := unix.Openat(dfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
+	uid, gid := -1, -1
 	if s.Chown {
-		if err := unix.Fchown(fd, int(pst.Uid), int(pst.Gid)); err != nil {
-			return err
-		}
+		uid, gid = int(pst.Uid), int(pst.Gid)
 	}
-	return unix.Fchmod(fd, pst.Mode&(0o777|unix.S_ISGID)|0o700)
+	mode := os.FileMode(pst.Mode&0o777) | 0o700
+	if pst.Mode&unix.S_ISGID != 0 {
+		mode |= os.ModeSetgid
+	}
+	return dirperm.SetAt(dfd, name, uid, gid, mode)
 }
 
 type srcReader struct {
