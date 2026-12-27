@@ -20,7 +20,7 @@ import { AppRemoveModal } from './AppRemove'
 import { AppUsageModal } from './AppUsage'
 import { JobProgress } from './JobProgress'
 import { installStep, useAppInstalls, type InstallStep } from '../lib/appInstalls'
-import { useAppStats } from '../lib/homePrefs'
+import { toggleFavorite, useHomePrefs } from '../lib/homePrefs'
 import { useAppUsage } from '../lib/useAppUsage'
 import { useEnergy } from '../lib/liveStats'
 import { cpuUsage, percent, ramUsage } from '../lib/format'
@@ -131,7 +131,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   const { isAdmin, user } = useSession()
   const installs = useAppInstalls(isAdmin, apps)
   // Auf Wunsch CPU und RAM unter den Symbolen; ohne Wunsch wird nichts gemessen.
-  const [wantStats, setWantStats] = useAppStats(user.id)
+  const [prefs, setPrefs] = useHomePrefs(user.id)
+  const wantStats = prefs.stats
   const showStats = isAdmin && wantStats
   const usage = useAppUsage(showStats && active, useEnergy() === 'eco' ? 20000 : 8000)
   const saved = useApi<S['HomeOrder']>('/home/order')
@@ -841,8 +842,13 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     navigate(settingsOf(a))
   }
   const toggleStats = () => {
-    setWantStats(!wantStats)
+    setPrefs({ stats: !wantStats })
     setLive(wantStats ? t('CPU und RAM sind ausgeblendet.', 'CPU and RAM are hidden.') : t('CPU und RAM stehen unter den Symbolen.', 'CPU and RAM are shown below the icons.'))
+  }
+  const togglePin = (a: S['App']) => {
+    const pinned = prefs.favorites.includes(a.id)
+    setPrefs({ favorites: toggleFavorite(prefs.favorites, a.id) })
+    setLive(pinned ? t(`${a.name} ist im App-Verbrauch nicht mehr angeheftet.`, `${a.name} is no longer pinned in app usage.`) : t(`${a.name} steht im App-Verbrauch oben.`, `${a.name} is pinned to the top of app usage.`))
   }
 
   const appItems = (a: S['App']): TileMenuItem[] => {
@@ -859,6 +865,9 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     if (a.state !== 'stopped') out.push({ id: 'restart', label: t('Neu starten', 'Restart'), icon: 'refresh', disabled: off })
     out.push(
       { id: 'usage', label: t('Verbrauch und Verlauf', 'Usage and history'), icon: 'cpu', sep: true },
+      prefs.favorites.includes(a.id)
+        ? { id: 'pin', label: t('Im Verbrauch lösen', 'Unpin from usage'), icon: 'star', iconClass: 'fill-current' }
+        : { id: 'pin', label: t('Im Verbrauch anheften', 'Pin in usage'), icon: 'star' },
       { id: 'settings', label: t('Einstellungen', 'Settings'), icon: 'edit' },
       { id: 'stats', label: wantStats ? t('CPU/RAM ausblenden', 'Hide CPU/RAM') : t('CPU/RAM unter Symbolen', 'CPU/RAM below icons'), icon: wantStats ? 'minus' : 'plus' },
     )
@@ -949,6 +958,9 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
         break
       case 'stats':
         toggleStats()
+        break
+      case 'pin':
+        if (a) togglePin(a)
         break
       case 'image':
         setImageFor({ key, name: it.name, fallback: a ? appIconUrl(a) : undefined })

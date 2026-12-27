@@ -21,11 +21,12 @@ import (
 
 // Care speichert nur Einstellungen. Messungen bleiben im Arbeitsspeicher.
 type Care struct {
-	Time     string `json:"time"`
-	Days     []int  `json:"days"`
-	CPU      int    `json:"cpu"`
-	RAM      int    `json:"ramMiB"`
-	Rollback bool   `json:"rollback"`
+	AutoRestart bool   `json:"autoRestart"`
+	Time        string `json:"time"`
+	Days        []int  `json:"days"`
+	CPU         int    `json:"cpu"`
+	RAM         int    `json:"ramMiB"`
+	Rollback    bool   `json:"rollback"`
 }
 type CareState struct {
 	Care
@@ -35,14 +36,16 @@ type CareState struct {
 	RAMTotalMiB int64  `json:"ramTotalMiB,omitempty"`
 }
 type careMonitor struct {
+	updates  map[string]time.Time
 	mu       sync.Mutex
 	apps     map[string]careSample
 	restarts map[string]restartWindow
 }
 type careSample struct {
-	status   string
-	at       time.Time
-	cpu, ram warningWindow
+	status         string
+	at             time.Time
+	cpu, ram, down warningWindow
+	identity       string
 }
 type warningWindow struct {
 	since time.Time
@@ -164,6 +167,10 @@ func (s *Service) resetCare(id string) {
 }
 func (s *Service) forgetCare(ctx context.Context, id string) {
 	s.resetCare(id)
+	s.care.mu.Lock()
+	delete(s.care.updates, id)
+	s.care.mu.Unlock()
+	_ = s.Store.SetSetting(ctx, "apps.availability."+id, "")
 	_ = s.Store.SetSetting(ctx, "apps.care."+id, "")
 	_ = s.Store.SetSetting(ctx, "apps.slot."+id, "")
 }
@@ -232,6 +239,7 @@ func (s *Service) RunCare(ctx context.Context) {
 }
 
 func (s *Service) sampleCare(ctx context.Context) {
+	sampled := s.now()
 	if s.ready() != nil {
 		return
 	}
@@ -242,6 +250,13 @@ func (s *Service) sampleCare(ctx context.Context) {
 	configs := map[string]Care{}
 	measure := false
 	for _, app := range all {
+		if app.State == StateStopped {
+			s.care.mu.Lock()
+			if !sampled.Before(s.care.updates[app.ID]) {
+				delete(s.care.updates, app.ID)
+			}
+			s.care.mu.Unlock()
+		}
 		if app.State != StateRunning || s.isBusy(app.ID) {
 			s.resetCare(app.ID)
 			continue
@@ -286,7 +301,8 @@ func (s *Service) sampleCare(ctx context.Context) {
 				}
 			}
 			if ctx.Err() == nil && !s.isBusy(app.ID) {
-				s.observe(ctx, app, c, usage[app.ID], status)
+				s.checkUpdated(ctx, app, sampled, status)
+				s.observeContainers(ctx, app, c, usage[app.ID], status, runningSet(cs[app.ID]))
 			}
 		})
 	}
@@ -294,6 +310,9 @@ func (s *Service) sampleCare(ctx context.Context) {
 }
 
 func (s *Service) observe(ctx context.Context, a store.App, c Care, u AppUsage, status string) {
+	s.observeContainers(ctx, a, c, u, status, "")
+}
+func (s *Service) observeContainers(ctx context.Context, a store.App, c Care, u AppUsage, status, identity string) {
 	now := s.now()
 	s.care.mu.Lock()
 	if s.care.apps == nil {
@@ -307,10 +326,24 @@ func (s *Service) observe(ctx context.Context, a store.App, c Care, u AppUsage, 
 	x.at, x.status = now, status
 	cpu := x.cpu.trigger(now, c.CPU > 0 && u.CPUPercent != nil && *u.CPUPercent > float64(c.CPU))
 	ram := x.ram.trigger(now, c.RAM > 0 && u.MemoryBytes != nil && *u.MemoryBytes > int64(c.RAM)<<20)
+	if x.identity != identity {
+		x.down = warningWindow{}
+		x.identity = identity
+	}
+	first := x.down.trigger(now, c.AutoRestart && identity != "" && unavailable(status))
+	retry := x.down.sent
 	s.care.apps[a.ID] = x
 	s.care.mu.Unlock()
 	if changed {
 		s.publish(a.ID)
+	}
+	if retry {
+		if first {
+			if _, allowed := s.restartBudget(ctx, a.ID); !allowed {
+				s.notify(ctx, "critical", "App dauerhaft nicht erreichbar", a.Name+" reagiert nicht. Automatische Neustarts sind derzeit begrenzt. Bitte die App prüfen.")
+			}
+		}
+		s.restartUnavailable(ctx, a, identity)
 	}
 	if cpu {
 		s.notify(ctx, "warning", "Hohe CPU-Auslastung", fmt.Sprintf("%s nutzt seit mindestens drei Minuten mehr als %d %% CPU.", a.Name, c.CPU))

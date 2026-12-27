@@ -12,6 +12,7 @@ import { bytes, dateTime, duration } from '../lib/format'
 import { Diagnostics } from './Diagnostics'
 import { Energy } from './Energy'
 import { NetworkTab } from './Network'
+import { PiCard } from '../components/PiHealth'
 import { openPower } from '../components/Power'
 import { Alert, Badge, Button, Card, CopyText, Details, ErrorText, Field, KV, Loading, PageHeader, Select, Spinner, Tabs, TextField } from '../components/ui'
 
@@ -21,10 +22,12 @@ export function SystemPage() {
   const { t } = usePrefs()
   const requested = useQuery('tab')
   const [chosen, choose] = useState<Tab>('device')
-  const tab = requested === 'update' ? requested : chosen
+  // Von der Startseite führen Hinweise direkt zu diesen Bereichen.
+  const linked = requested === 'update' || requested === 'device' ? requested : undefined
+  const tab = linked ?? chosen
   const setTab = (next: Tab) => {
     choose(next)
-    if (requested === 'update') navigate('/system', true)
+    if (linked) navigate('/system', true)
   }
   return (
     <>
@@ -114,6 +117,7 @@ function Device() {
           </ul>
         </Card>
       )}
+      <PiCard />
       <SettingsCard info={i} onSaved={() => void info.reload()} />
       <PowerCard />
     </div>

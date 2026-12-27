@@ -8,9 +8,11 @@ import { downloadText, jobDownload } from '../lib/download'
 import { jobIssue } from '../lib/activity'
 import { Alert, cx, Spinner } from './ui'
 import { Icon } from './icons'
+import { failedInstall, wasCancelled } from '../lib/jobActions'
+import { InstallActions } from './InstallActions'
 import { IssueDetails } from './IssueDetails'
 
-type JobLite = Pick<S['Job'], 'id' | 'state' | 'progress' | 'message' | 'error' | 'result'>
+type JobLite = Pick<S['Job'], 'id' | 'state' | 'progress' | 'message' | 'error' | 'result'> & { kind?: string }
 
 export function useJob(jobId: string | undefined, initial?: JobLite) {
   const [job, setJob] = useState<JobLite | undefined>(initial)
@@ -49,6 +51,18 @@ export function useJob(jobId: string | undefined, initial?: JobLite) {
       request?.abort()
     }
   }, [jobId, finished])
+  // Ob sich eine gescheiterte Installation wiederholen lässt, steht nur in der Antwort
+  // für die auftraggebende Person, nie im Ereignis an alle.
+  const ask = !!current && failedInstall(current)
+  useEffect(() => {
+    if (!jobId || !ask) return
+    const controller = new AbortController()
+    api
+      .get<S['Job']>('/jobs/' + enc(jobId), controller.signal)
+      .then((update) => !controller.signal.aborted && setJob(update))
+      .catch(() => {}) // ohne Antwort eben kein Knopf
+    return () => controller.abort()
+  }, [jobId, ask])
   return current
 }
 
@@ -80,6 +94,12 @@ export function stepLabel(cmd: string[], t: (de: string, en: string) => string):
 export function JobFailure({ job }: { job: JobLite }) {
   const t = useT()
   const issue = jobIssue(job)
+  if (wasCancelled(job))
+    return (
+      <Alert tone="info" title={t('Installation abgebrochen', 'Installation cancelled')}>
+        {t('Die App wurde nicht gestartet. Du kannst sie jederzeit neu installieren.', 'The app was not started. You can install it again at any time.')}
+      </Alert>
+    )
   if (issue)
     return (
       <Alert tone="crit" title={t(issue.title, issue.titleEn)}>
@@ -114,7 +134,10 @@ function DownloadLine({ job }: { job: JobLite }) {
 
 export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: string[][]; onDone?: (ok: boolean) => void }) {
   const t = useT()
-  const job = useJob(jobId)
+  // „Erneut versuchen“ legt einen neuen Auftrag an, der hier gleich weiterläuft.
+  const [retry, setRetry] = useState<{ of: string; next: S['JobStarted'] }>()
+  const next = retry?.of === jobId ? retry.next : undefined
+  const job = useJob(next?.jobId ?? jobId, next?.job)
   const state = job?.state
   useEffect(() => {
     if (state === 'done') onDone?.(true)
@@ -146,6 +169,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
         })}
       </ol>
     ) : null
+  const actions = job && <InstallActions job={job} className="space-y-2" onRetry={(started) => setRetry({ of: jobId, next: started })} />
   if (!job || job.state === 'running' || job.state === 'queued') {
     const p = job ? Math.round(job.progress * 100) : 0
     return (
@@ -163,6 +187,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
         </div>
         {job && <DownloadLine job={job} />}
         {list}
+        {actions}
         <p className="text-xs text-stone-500">{t('Du kannst dieses Fenster schließen – die Aktion läuft weiter.', 'You can close this window – the task keeps running.')}</p>
       </div>
     )
@@ -179,6 +204,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
   return (
     <div className="space-y-3">
       <JobFailure job={job} />
+      {actions}
       {list}
     </div>
   )

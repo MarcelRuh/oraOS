@@ -7,8 +7,10 @@ import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
 import { useSession } from '../lib/session'
 import { useApi, useInterval } from '../lib/useApi'
+import { wasCancelled } from '../lib/jobActions'
 import { Transfers } from '../lib/windowActive'
 import { Icon } from './icons'
+import { InstallActions } from './InstallActions'
 import { IssueDetails } from './IssueDetails'
 import { cx } from './ui'
 import './activity.css'
@@ -17,7 +19,7 @@ function readSeen(key: string) {
   try { return Number(localStorage.getItem(key)) || 0 } catch { return 0 }
 }
 
-type Activity = { id: string; to: string; label: string; detail: string; percent?: number; phase?: number; live: boolean; paused?: boolean; failed?: boolean; issue?: S['AppIssue'] }
+type Activity = { id: string; to: string; label: string; detail: string; percent?: number; phase?: number; live: boolean; paused?: boolean; failed?: boolean; issue?: S['AppIssue']; job?: S['Job'] }
 
 export function ActivityCenter({ className }: { className: string }) {
   const { t, lang } = usePrefs()
@@ -93,10 +95,11 @@ export function ActivityCenter({ className }: { className: string }) {
     const live = j.state === 'running' || j.state === 'queued'
     const issue = jobIssue(j)
     const app = issue && jobAppId(j)
+    const cancelled = wasCancelled(j)
     const step = j.message || j.kind
     const name = app && !step.toLowerCase().includes(app.toLowerCase()) ? `${app} · ${step}` : step
-    rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: name, live, failed: j.state === 'failed', issue,
-      detail: j.state === 'queued' ? t('Wartet', 'Queued') : live ? j.kind : (j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
+    rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: name, live, failed: j.state === 'failed' && !cancelled, issue, job: j,
+      detail: j.state === 'queued' ? t('Wartet', 'Queued') : live ? j.kind : (cancelled ? t('Abgebrochen', 'Cancelled') : j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
       percent: j.state === 'running' ? Math.floor(j.progress * 100) : undefined })
   }
   const active = rows.filter(r => r.live)
@@ -106,6 +109,9 @@ export function ActivityCenter({ className }: { className: string }) {
   const hide = () => panel.current?.hidePopover()
   const title = t('Aktivitätszentrum', 'Activity centre')
   const label = [title, active.length && t(`${active.length} aktiv`, `${active.length} active`), unseen && t(`${unseen} neu`, `${unseen} new`)].filter(Boolean).join(' · ')
+  const actions = (r: Activity, className: string) => r.job && (
+    <InstallActions job={r.job} name={r.label} className={cx('space-y-2', className)} onRetry={() => void jobs.reload()} onCancel={() => void jobs.reload()} />
+  )
   const render = (r: Activity) => r.issue ? (
     <li key={r.id}>
       <details className="activity-group">
@@ -118,6 +124,7 @@ export function ActivityCenter({ className }: { className: string }) {
         </summary>
         <div className="px-3 py-2">
           <IssueDetails issue={r.issue} />
+          {actions(r, 'py-2')}
           <Link to={r.to} className="activity-action" onClick={hide}>{t('Bereich öffnen', 'Open section')}</Link>
         </div>
       </details>
@@ -125,7 +132,7 @@ export function ActivityCenter({ className }: { className: string }) {
   ) : (
     <li key={r.id}>
       <Link to={r.to} onClick={hide} className="activity-row">
-        <Icon name={r.failed ? 'alert' : r.live || r.paused ? 'clock' : 'check'} className={cx('mt-0.5 size-5', r.failed ? 'text-red-700 dark:text-red-300' : 'text-brand-700 dark:text-brand-300')} />
+        <Icon name={r.failed ? 'alert' : r.live || r.paused ? 'clock' : r.job && wasCancelled(r.job) ? 'x' : 'check'} className={cx('mt-0.5 size-5', r.failed ? 'text-red-700 dark:text-red-300' : 'text-brand-700 dark:text-brand-300')} />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2 font-semibold"><span>{r.label}</span>{r.live && r.percent != null && <span className="tabular-nums">{r.percent}%</span>}</div>
           {r.live && r.percent != null && <progress className="bar my-1 block w-full" value={r.percent} max={100} aria-label={r.label} />}
@@ -135,6 +142,7 @@ export function ActivityCenter({ className }: { className: string }) {
           <div className="activity-note">{r.detail}</div>
         </div>
       </Link>
+      {actions(r, 'pr-3 pb-2 pl-11')}
     </li>
   )
   return <>

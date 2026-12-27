@@ -60,6 +60,7 @@ type Service struct {
 	nowFn func() time.Time
 
 	processes processSampler
+	pi        piMonitor
 
 	tzMu sync.Mutex
 	tz   []string

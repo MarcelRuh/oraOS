@@ -6,7 +6,7 @@ export type AppCare = S['AppCare']
 export type AppCareState = S['AppCareState']
 type T = (de: string, en: string) => string
 
-export const CARE_DEFAULT: AppCare = { time: '', days: [], cpu: 0, ramMiB: 0, rollback: false }
+export const CARE_DEFAULT: AppCare = { time: '', days: [], cpu: 0, ramMiB: 0, rollback: false, autoRestart: false }
 export const DAYS: readonly [string, string][] = [
   ['Mo', 'Mon'],
   ['Di', 'Tue'],
@@ -19,10 +19,10 @@ export const DAYS: readonly [string, string][] = [
 
 export const validTime = (v: string) => v === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
 
-/** Nur die fünf Felder des Speicherns; alle sieben Tage heißen „täglich“. */
+/** Nur die Felder des Speicherns; alle sieben Tage heißen „täglich“. */
 export function careBody(c: AppCare): AppCare {
   const days = [...new Set(c.days)].filter((d) => Number.isInteger(d) && d >= 1 && d <= 7).sort((a, b) => a - b)
-  return { time: c.time, days: days.length === 7 ? [] : days, cpu: c.cpu, ramMiB: c.ramMiB, rollback: c.rollback }
+  return { time: c.time, days: days.length === 7 ? [] : days, cpu: c.cpu, ramMiB: c.ramMiB, rollback: c.rollback, autoRestart: c.autoRestart ?? false }
 }
 
 export function sameCare(a: AppCare, b: AppCare): boolean {

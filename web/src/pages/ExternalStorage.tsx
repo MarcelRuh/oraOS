@@ -48,7 +48,7 @@ export function ExternalStorage() {
   };
 
   async function change(
-    action: "connect" | "remove" | "retry",
+    action: "connect" | "remove" | "retry" | "eject",
     entry?: Entry,
     form?: FormData,
   ) {
@@ -88,8 +88,8 @@ export function ExternalStorage() {
       <div className="space-y-4">
         <p className="text-sm text-stone-600 dark:text-stone-300">
           {t(
-            "Verbinde einen Speicher für App- und VM-Sicherungen. oraOS verbindet ihn bei jedem Start erneut.",
-            "Connect a destination for app and VM backups. oraOS reconnects it on startup.",
+            "Verbinde einen Speicher für Sicherungen. Für die Dateisynchronisation kannst du USB-Platten nutzen. Wähle vor dem Abziehen „Auswerfen“ und warte, bis die Platte offline ist. Die Verbindung bleibt gespeichert.",
+            "Connect storage for backups. You can also use USB drives for file sync. Before unplugging a drive, choose Eject and wait until it is offline. The connection is saved.",
           )}
         </p>
         {loading && <Loading />}
@@ -134,6 +134,15 @@ export function ExternalStorage() {
                   <code className="text-xs">{entry.path}</code>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {entry.kind === "usb" && entry.online && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void change("eject", entry)}
+                    >
+                      {t("Auswerfen", "Eject")}
+                    </Button>
+                  )}
                   {!entry.online && (
                     <Button
                       size="sm"

@@ -135,12 +135,15 @@ type Service struct {
 	issues   issueState
 	docker   dockerState
 
-	once    sync.Once
-	catErr  error
-	mu      sync.Mutex
-	busy    map[string]string
-	wg      sync.WaitGroup
-	closing bool
+	once     sync.Once
+	catErr   error
+	mu       sync.Mutex
+	busy     map[string]string
+	installs map[string]*installControl
+	retries  map[string]*retryInput
+	disk     diskCache
+	wg       sync.WaitGroup
+	closing  bool
 
 	// testMu: nur eine Testwiederherstellung gleichzeitig.
 	testMu sync.Mutex
@@ -427,7 +430,7 @@ type progressFn func(p float64, msg string)
 // startJob legt einen Auftrag an und führt fn im Hintergrund aus. Die App
 // muss vorher mit acquire belegt sein; startJob gibt sie am Ende frei.
 func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
-	fn func(ctx context.Context, progress progressFn) (any, error), failMsg string) (store.Job, error) {
+	fn func(ctx context.Context, progress progressFn) (any, error), failMsg string, installInput ...any) (store.Job, error) {
 	var initial json.RawMessage
 	if kind == JobInstall {
 		initial, _ = json.Marshal(map[string]string{"appId": id})
@@ -438,14 +441,22 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 		return store.Job{}, err
 	}
 	jobID := job.ID // die Goroutine darf job nicht teilen
+	jctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+	var control *installControl
 	s.mu.Lock()
+	for key, retry := range s.retries {
+		if retry.id == id {
+			s.forgetRetryLocked(key)
+		}
+	}
+	if kind == JobInstall {
+		control = s.registerInstall(jobID, id, a.UserID, cancel)
+	}
 	op := s.busy[id]
 	s.wg.Add(1)
 	s.mu.Unlock()
 	go func() {
 		defer s.wg.Done()
-		defer s.release(id)
-		jctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
 		defer cancel()
 		_ = s.Store.StartJob(jctx, jobID)
 		s.notifyJob(jobID)
@@ -454,6 +465,7 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 		}
 		progress := func(p float64, msg string) {
 			if kind == JobInstall && p >= 0.85 {
+				s.sealInstall(jobID)
 				_ = s.Store.InstallProgress(jctx, jobID, p, msg, initial)
 			} else {
 				_ = s.Store.JobProgress(jctx, jobID, p, msg)
@@ -463,7 +475,26 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 		res, err := fn(jctx, progress)
 		fctx, fcancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer fcancel()
+		if control != nil {
+			s.sealInstall(jobID)
+		}
+		if control != nil && control.cancelled {
+			if _, e := s.Store.AppByID(fctx, id); e == nil {
+				s.abortInstall(id)
+			}
+			raw, _ := json.Marshal(map[string]any{"appId": id, "cancelled": true})
+			_ = s.Store.FinishJob(fctx, jobID, false, raw, "Installation abgebrochen.")
+			s.audit(fctx, a, kind, "cancelled", map[string]string{"id": id})
+			s.release(id)
+			s.notifyJob(jobID)
+			s.publish(id)
+			return
+		}
 		failure := s.recordJobIssue(fctx, id, op, err)
+		if control != nil && err != nil && len(installInput) == 1 {
+			s.rememberRetry(fctx, jobID, control, installInput[0])
+		}
+		s.release(id)
 		if err != nil {
 			d := failure.jobDiagnosis(err)
 			raw, _ := json.Marshal(map[string]any{"appId": id, "issue": d})
@@ -1287,7 +1318,7 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	s.publish(app.ID)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
 		return nil, s.runInstall(ctx, a, m, app, ov, progress)
-	}, "Die Installation hat nicht geklappt.")
+	}, "Die Installation hat nicht geklappt.", in)
 }
 
 func (s *Service) catalogPlan(ctx context.Context, a plans.Actor, in InstallInput) (*Manifest, *override, store.App, error) {
@@ -1461,6 +1492,9 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 		return err
 	}
 	progress(0.85, "App wird gestartet …")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	up, err := upCmd(p)
 	if err != nil {
 		return err
@@ -1808,7 +1842,7 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	compose := []byte(in.Compose)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
 		return nil, s.runCustom(ctx, a, app, compose, in.Env, userEnv, progress)
-	}, "Die Installation hat nicht geklappt.")
+	}, "Die Installation hat nicht geklappt.", in)
 }
 
 func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, progress progressFn) error {
@@ -2101,6 +2135,7 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 	guard.completed(ctx, s)
 	_ = os.Remove(s.recoveryFile(app.ID))
 	s.afterUpdate(ctx, app.ID)
+	s.watchUpdate(app.ID)
 	return nil
 }
 

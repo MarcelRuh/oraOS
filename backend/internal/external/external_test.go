@@ -216,3 +216,85 @@ func TestInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestReconnectSyncVolume(t *testing.T) {
+	s, f := setup(t)
+	ctx := t.Context()
+	i := Input{Name: "archive", Kind: "usb", Source: f.volume.ID}
+	if err := s.Change(ctx, "connect", "", i); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.entries()
+	if err != nil || len(e) != 1 {
+		t.Fatal(e, err)
+	}
+	f.mount = ""
+	mounts := f.calls
+	s.ReconnectSyncUSB(ctx, []string{"/mnt/other"})
+	if f.calls != mounts {
+		t.Fatal("unselected disk mounted")
+	}
+	f.volume.ID = strings.Repeat("b", 64)
+	s.ReconnectSyncUSB(ctx, []string{e[0].Path})
+	if f.calls != mounts {
+		t.Fatal("wrong volume mounted")
+	}
+	f.volume.ID = i.Source
+	s.ReconnectSyncUSB(ctx, []string{e[0].Path})
+	s.ReconnectSyncUSB(ctx, []string{e[0].Path})
+	if f.calls != mounts+1 {
+		t.Fatal(f.calls, mounts)
+	}
+}
+
+func TestSyncUSBEject(t *testing.T) {
+	s, f := setup(t)
+	ctx := t.Context()
+	i := Input{Name: "archive", Kind: "usb", Source: f.volume.ID}
+	if err := s.Change(ctx, "connect", "", i); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.entries()
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	e := entries[0]
+	// Model the device node that is replaced when the same disk returns.
+	node := filepath.Join(t.TempDir(), "node")
+	if err := os.WriteFile(node, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.stat = func(name string) (os.FileInfo, error) { return os.Stat(node) }
+	f.busy = true
+	if err := s.Change(ctx, "eject", e.ID, Input{}); err == nil || f.mount == "" {
+		t.Fatal("busy disk ejected")
+	}
+	f.busy = false
+	if err := s.Change(ctx, "eject", e.ID, Input{}); err != nil {
+		t.Fatal(err)
+	}
+	if f.mount != "" {
+		t.Fatal("still mounted")
+	}
+	s.ReconnectSyncUSB(ctx, []string{e.Path})
+	s.Reconnect(ctx, func(_ string, e error) { t.Fatal(e) })
+	if f.mount != "" {
+		t.Fatal("remounted while still plugged in")
+	}
+	if err := os.Rename(node, node+".previous"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(node, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.ReconnectSyncUSB(ctx, []string{e.Path})
+	if f.mount == "" {
+		t.Fatal("did not reconnect")
+	}
+	if err := s.Change(ctx, "eject", e.ID, Input{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Change(ctx, "retry", e.ID, Input{}); err != nil || f.mount == "" {
+		t.Fatal("manual reconnect", err)
+	}
+}

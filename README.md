@@ -93,6 +93,15 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   viele mehr. Unter **Start → App-Verbrauch** siehst du als Verwalter die
   CPU-Last und den RAM-Verbrauch insgesamt und je App mit Symbol und Namen.
   Mehrere Container derselben App werden zusammengezählt.
+  Du kannst 3, 5, 10 oder alle Apps anzeigen, gestoppte Apps ausblenden
+  und Favoriten anheften. oraOS speichert diese Auswahl und die Sortierung
+  für dein Konto. Ein Klick auf eine App in der Tabelle öffnet die Details.
+  Dort siehst du die Netzwerkgeschwindigkeit nach zwei Messungen sowie
+  Mittel- und Spitzenwerte der CPU- und RAM-Messungen der letzten 24 Stunden.
+  Der Speicherplatz umfasst die belegten Blöcke im eigenen Datenordner der
+  App. Images und extern eingebundene Medien zählen dabei nicht mit.
+  Die Messung wird für fünf Minuten zwischengespeichert. Bei sehr großen
+  oder unlesbaren Ordnern kann der Wert fehlen.
   Der Store nennt die nativen Architekturen jeder App. Auf ARM64 kannst du
   für einzelne AMD64-Dienste [experimentelle QEMU-Emulation](docs/arm64.md#amd64-dienste-mit-qemu-testen) aktivieren.
 - **Virtuelle Maschinen** – x86-64-Gäste von einer ISO installieren und
@@ -102,6 +111,7 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 ### Sicherung und Wiederherstellung
 
+- **[Dateien synchronisieren](docs/dateisynchronisation.md)** – Einen Pool oder Ordner auf weitere Platten kopieren, spiegeln oder in beide Richtungen abgleichen.
 - **[Ordnersicherung und Serverumzug](docs/ordner-umzug.md)** – Eigene Ordner täglich sichern, Archive getrennt wiederherstellen und den Umzug Schritt für Schritt prüfen.
 - **[Externe Speicher](#externe-sicherungsziele-und-update-schutz)** – USB, SMB, NFS und WebDAV als
   Sicherungsziele für Ordner, Apps und VMs einrichten.
@@ -290,6 +300,30 @@ gemeinsame Ordner bleiben unverändert. Das Archiv enthält die Kennungen
 der Images. Fehlen die Images lokal, müssen sie noch in der Registry
 verfügbar sein. Automatische Updates der wiederhergestellten
 App bleiben aus, bis du sie wieder einschaltest.
+
+### Installationen und App-Pflege
+
+Bis zum Start der Container kannst du eine Installation abbrechen.
+Nach einem Fehler kann das Konto, das die Installation begonnen hat,
+sie bis zu 30 Minuten lang erneut versuchen. Die dafür benötigten
+Eingaben hält oraOS nur im Arbeitsspeicher. Ein Dienstneustart oder
+ein neuer Vorgang für dieselbe App beendet diese Möglichkeit vorzeitig.
+Falls das App-Projekt bereits erhalten blieb, nutzt oraOS seine gespeicherte
+Konfiguration. Unter **Apps → Installiert** kannst du mehrere Apps auswählen
+und gemeinsam starten, stoppen oder aktualisieren.
+
+Nach einem Update prüft oraOS den Containerzustand und, soweit möglich,
+die Erreichbarkeit am lokalen Port. Bleibt die Prüfung fünf Minuten lang
+erfolglos, meldet oraOS das Problem. Du kannst automatische Neustarts je App
+einschalten. Die App muss mindestens drei Minuten durchgehend unerreichbar
+oder als fehlerhaft gemeldet sein. Alle Container müssen noch laufen.
+oraOS lässt dafür höchstens zwei Versuche pro Stunde mit mindestens zehn
+Minuten Abstand zu.
+
+Richte für externe Warnungen unter **Benachrichtigungen** E-Mail oder
+Telegram ein. Unter **Sicherung → Schutz** kannst du die regelmäßige
+[Prüfung mit Testwiederherstellung](docs/backup-protection.md#prüfung-und-testwiederherstellung)
+aktivieren. Sie arbeitet in einem getrennten Ordner.
 
 ### Belegte Ports nach einer Deinstallation
 

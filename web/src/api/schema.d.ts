@@ -851,6 +851,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/home/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Startseite des angemeldeten Benutzers */
+        get: operations["homePreferences"];
+        put: operations["setHomePreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/pi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Raspberry Pi und Hinweise (Verwalter) */
+        get: operations["piStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** App-Daten, Netzwerk und Messungen der letzten 24 Stunden (Verwalter) */
+        get: operations["appMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Eigene Installation vor dem Containerstart abbrechen */
+        post: operations["cancelInstall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Eigene fehlgeschlagene Installation erneut starten */
+        post: operations["retryInstall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home/layout": {
         parameters: {
             query?: never;
@@ -2718,6 +2809,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/file-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFileSync"];
+        put: operations["setFileSync"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["runFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pauseFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resumeFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/folder-backups/settings": {
         parameters: {
             query?: never;
@@ -3120,6 +3307,55 @@ export interface components {
                 /** Format: int64 */
                 bytes: number;
             }[];
+        };
+        FileSyncPlan: {
+            revision: string;
+            source: string;
+            targets: string[];
+            /** @enum {string} */
+            mode: "copy" | "mirror" | "both";
+            spread: boolean;
+            daily: boolean;
+            time: string;
+            onConnect: boolean;
+        };
+        FileSyncAction: {
+            revision: string;
+            /** @description Für run ist das Einmaltoken der letzten Vorschau erforderlich. */
+            token?: string;
+        };
+        FileSyncItem: {
+            /** @enum {string} */
+            action: "copy" | "delete" | "conflict" | "mkdir";
+            path: string;
+            from?: string;
+            to: string;
+        };
+        FileSyncStatus: {
+            /** @enum {string} */
+            phase: "idle" | "scanning" | "ready" | "copying" | "paused" | "done" | "error" | "cancelled";
+            token?: string;
+            message?: string;
+            current?: string;
+            started?: string;
+            finished?: string;
+            done: number;
+            total: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            transferred: number;
+            /** @description Geschätzte verbleibende Sekunden */
+            eta?: number;
+            copies: number;
+            deletes: number;
+            conflicts: number;
+            items: components["schemas"]["FileSyncItem"][];
+            truncated: boolean;
+        };
+        FileSyncView: {
+            plan: components["schemas"]["FileSyncPlan"];
+            status: components["schemas"]["FileSyncStatus"];
         };
         FolderPlan: {
             /** @description Stand beim Lesen. Beim Speichern mitsenden. Ein veralteter Stand ergibt HTTP 409 (backup_plan_changed). */
@@ -3987,6 +4223,12 @@ export interface components {
             /** @description Auftragsspezifische Daten. Bei app.install ist appId bereits ab dem Zustand queued verfügbar. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten. */
             result?: {
                 appId?: string;
+                cancelled?: boolean;
+                /**
+                 * Format: int64
+                 * @description Unix-Sekunden. Nur für den Auftraggeber bis zum Dienstneustart.
+                 */
+                retryUntil?: number;
                 /** @description Download der bisher gemeldeten Image-Schichten. Die Gesamtgröße kann noch wachsen. */
                 download?: {
                     /** Format: int64 */
@@ -4291,7 +4533,7 @@ export interface components {
         };
         ExternalStorageChange: {
             /** @enum {string} */
-            action: "connect" | "retry" | "remove";
+            action: "connect" | "retry" | "eject" | "remove";
             /** @description ID der Verbindung für retry und remove */
             id?: string;
             input?: {
@@ -4617,6 +4859,46 @@ export interface components {
         AppCleanup: {
             enabled: boolean;
         };
+        HomePreferences: {
+            readonly configured?: boolean;
+            /** @enum {integer} */
+            count: 0 | 3 | 5 | 10;
+            hideStopped: boolean;
+            favorites: string[];
+            stats: boolean;
+            /** @enum {string} */
+            sort: "name:asc" | "name:desc" | "cpuPercent:asc" | "cpuPercent:desc" | "memoryBytes:asc" | "memoryBytes:desc";
+        };
+        AppMetrics: {
+            samples: number;
+            /**
+             * Format: int64
+             * @description Belegte Blöcke der eigenen App-Daten ohne externe Ordner oder Images
+             */
+            diskBytes?: number;
+            rxBps?: number;
+            txBps?: number;
+            cpuAvg?: number;
+            cpuPeak?: number;
+            ramAvg?: number;
+            ramPeak?: number;
+        };
+        PiStatus: {
+            advice?: ("power" | "heat" | "memory" | "swap" | "sd" | "sdBusy")[];
+            pi: boolean;
+            undervoltage?: boolean;
+            throttled?: boolean;
+            hot?: boolean;
+            lowMemory?: boolean;
+            highSwap?: boolean;
+            sdCard?: boolean;
+            temperatureC?: number;
+            availableMiB?: number;
+            totalMiB?: number;
+            swapUsedMiB?: number;
+            swapTotalMiB?: number;
+            sdWriteBps?: number;
+        };
         AppCare: {
             /** @description HH:MM in Serverzeit oder leer für die tägliche Prüfung */
             time: string;
@@ -4624,6 +4906,8 @@ export interface components {
             cpu: number;
             ramMiB: number;
             rollback: boolean;
+            /** @default false */
+            autoRestart: boolean;
         };
         AppCareState: components["schemas"]["AppCare"] & {
             /** @enum {string} */
@@ -6334,6 +6618,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeLinks"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    homePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePreferences"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setHomePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomePreferences"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    piStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    appMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppMetrics"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    cancelInstall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Abbruch angefordert */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    retryInstall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
                 };
             };
             default: components["responses"]["Error"];
@@ -9759,6 +10175,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FolderAnalysis"];
+                };
+            };
+        };
+    };
+    getFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    setFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncPlan"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    previewFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    runFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    pauseFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    resumeFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    cancelFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
                 };
             };
         };

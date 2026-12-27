@@ -219,13 +219,26 @@ func (s *Service) checkHealth(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		bad, err := s.faulty(ctx, list[a.ID])
+		bad, err := s.healthFaults(ctx, a.ID, list[a.ID])
 		if err != nil {
 			s.log().Warn("Gesundheitsprüfung nicht möglich", "app", a.ID, "err", err)
 			continue
 		}
 		s.judge(ctx, a, enabled[a.ID], list[a.ID], bad)
 	}
+}
+
+// Kein zweiter Neustartpfad für laufende, ungesunde Container, wenn
+// die Erreichbarkeitsprüfung den Neustart bereits verwaltet.
+func (s *Service) healthFaults(ctx context.Context, id string, cs []listedContainer) ([]listedContainer, error) {
+	c, err := s.careConfig(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.AutoRestart && runningSet(cs) != "" {
+		return nil, nil
+	}
+	return s.faulty(ctx, cs)
 }
 
 // faulty liefert die Container, die ein Neustart retten könnte.
@@ -369,7 +382,7 @@ func (s *Service) healthRestart(ctx context.Context, a store.App, bad []listedCo
 		if err != nil {
 			return nil, err
 		}
-		bad, err := s.faulty(ctx, list[a.ID])
+		bad, err := s.healthFaults(ctx, a.ID, list[a.ID])
 		if err != nil || len(bad) == 0 {
 			return nil, err
 		}

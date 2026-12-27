@@ -49,6 +49,7 @@ export function CareModal({
   const [cpu, setCpu] = useState(limitText(saved.cpu))
   const [ram, setRam] = useState(limitText(saved.ramMiB))
   const [rollback, setRollback] = useState(saved.rollback)
+  const [autoRestart, setAutoRestart] = useState(saved.autoRestart)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const plan = useApi<S['BackupSettings']>('/app-backups/settings')
@@ -58,7 +59,7 @@ export function CareModal({
   const ramMiB = parseLimit(ram, 1, MAX_RAM)
   const timeOk = !fixed || (time !== '' && validTime(time))
   const valid = timeOk && days.length > 0 && cpuLimit !== null && ramMiB !== null
-  const next = valid ? careBody({ time: fixed ? time : '', days, cpu: cpuLimit, ramMiB, rollback }) : undefined
+  const next = valid ? careBody({ time: fixed ? time : '', days, cpu: cpuLimit, ramMiB, rollback, autoRestart }) : undefined
   const guarded = !!plan.data?.protectUpdates && !!plan.data.folder
 
   const save = async () => {
@@ -211,7 +212,23 @@ export function CareModal({
           </Group>
         )}
 
-        <Group title={t('Rückkehr nach einem Update', 'Going back after an update')}>
+        <Group title={t('Wenn die App nicht mehr antwortet', 'When the app stops responding')}>
+          <Toggle
+            checked={autoRestart}
+            disabled={busy}
+            onChange={setAutoRestart}
+            label={t('Nicht erreichbare App automatisch neu starten', 'Restart an unreachable app automatically')}
+            hint={t(
+              'Ist die App mindestens 3 Minuten durchgehend nicht erreichbar oder meldet sie sich als gestört, startet oraOS sie neu. Das geschieht höchstens zweimal pro Stunde mit mindestens 10 Minuten Abstand. Gestoppte Apps bleiben aus.',
+              'If the app is unreachable or reports itself unhealthy for at least 3 minutes without a break, oraOS restarts it at most twice an hour, at least 10 minutes apart. Stopped apps stay off.',
+            )}
+          />
+          <p className="text-xs text-stone-600 dark:text-stone-400">
+            {t('Sind beide Neustartoptionen aktiv, gilt für laufende Container diese Regel. „Bei Störung neu starten“ kümmert sich weiterhin um abgestürzte Container.', 'When both options are on, this rule applies to running containers. “Restart on failure” still handles crashed containers.')}
+          </p>
+        </Group>
+
+        <Group title={t('Rückkehr nach einem Update', 'Going back after an update')} hint={t('Nach einem Update prüft oraOS die Container und, wenn möglich, den lokalen Anschluss. Bleibt die Prüfung fünf Minuten lang erfolglos, meldet oraOS das Problem.', 'After an update, oraOS checks the containers and the local port when available. It reports a problem if the check has not passed after five minutes.')}>
           {plan.loading && !plan.data ? (
             <Loading />
           ) : (

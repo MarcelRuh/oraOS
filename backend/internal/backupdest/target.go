@@ -26,6 +26,21 @@ type Target struct {
 	mountID uint64
 }
 
+// MountID prefers the unique ID because Linux can recycle ordinary mount
+// IDs immediately. Callers also record observed disconnects on older kernels.
+func (t Target) MountID() (uint64, error) {
+	d, err := t.OpenSyncDisk()
+	if err != nil {
+		return 0, err
+	}
+	defer d.Close()
+	var st unix.Statx_t
+	if err := unix.Statx(int(d.Fd()), "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID_UNIQUE, &st); err == nil && st.Mask&unix.STATX_MNT_ID_UNIQUE != 0 {
+		return st.Mnt_id, nil
+	}
+	return t.mountID, nil
+}
+
 func External(sel string) bool { return strings.HasPrefix(sel, prefix) }
 
 // Keine flüchtigen Gerätenamen wie /dev/sdb1 als Kennung verwenden.
@@ -149,18 +164,40 @@ func Check(sel string, create bool) (string, error) {
 	return sel, nil
 }
 
-func (t Target) open(create bool) (*os.Root, error) {
+// OpenSyncDisk returns a pinned mount directory. Sync never opens the
+// backup archive directory or falls back to the underlying host directory.
+func (t Target) OpenSyncDisk() (*os.File, error) {
+	if t.Kind != "disk" || t.mountID == 0 {
+		return nil, unavailable()
+	}
+	return t.openMount()
+}
+
+func (t Target) openMount() (*os.File, error) {
 	// Den Einhängepunkt am offenen Deskriptor prüfen und auch beim Anlegen
 	// nie erneut über einen absoluten Pfad darauf zugreifen.
 	fd, err := unix.Openat2(unix.AT_FDCWD, t.Name, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_PATH, Resolve: unix.RESOLVE_NO_SYMLINKS})
 	if err != nil {
 		return nil, unavailable()
 	}
-	defer unix.Close(fd)
+
 	var st unix.Statx_t
 	if unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &st) != nil || st.Mnt_id != t.mountID {
+		unix.Close(fd)
 		return nil, unavailable()
 	}
+
+	return os.NewFile(uintptr(fd), t.Name), nil
+}
+
+func (t Target) open(create bool) (*os.Root, error) {
+
+	mount, err := t.openMount()
+	if err != nil {
+		return nil, err
+	}
+	defer mount.Close()
+	fd := int(mount.Fd())
 	if create {
 		if err := unix.Mkdirat(fd, folder, 0700); err != nil && !errors.Is(err, unix.EEXIST) {
 			return nil, svc.Conflict("target_read_only", "Der Sicherungsordner lässt sich auf dem externen Ziel nicht anlegen. Bitte Schreibrechte und Speicherplatz prüfen.")

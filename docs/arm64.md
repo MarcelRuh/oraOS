@@ -26,14 +26,14 @@ Bei `armhf` brauchst du ein 64-Bit-System. Der Installer ergänzt unter
 anderem Docker, Samba und ZFS. Prüfe bei einem bereits genutzten Pi, ob
 vorhandene Dienste die Ports 80 und 443 benötigen.
 
-Dieser Block lädt den Installer für **v0.74.0**, prüft vor der Ausführung
+Dieser Block lädt den Installer für **v0.75.0**, prüft vor der Ausführung
 seine SHA-256-Summe und wählt für die Paketinstallation dieselbe Version.
 Der Installer prüft die signierte Paketliste und die Paketprüfsumme.
 
 ```sh
 (
   set -eu
-  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.74.0
+  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.75.0
   work=$(mktemp -d)
   cd "$work"
   curl -fSL --proto '=https' --proto-redir '=https' "$base/install.sh" -o install.sh
@@ -71,6 +71,26 @@ openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in SHA256SUMS -sigfile
 
 Lokale Testbuilds tragen keine Release-Signatur. Verwende nur ein Abbild,
 dessen Herkunft du kennst.
+
+## Hinweise auf dem Raspberry Pi
+
+oraOS wertet die aktuellen [Firmware-Meldungen](https://www.raspberrypi.com/documentation/computers/os.html#get_throttled)
+und die verfügbaren Linux-Sensoren aus. Bei Unterspannung zuerst Netzteil
+und Kabel prüfen. Bei thermischer Drosselung oder ab 80 °C die Kühlung
+kontrollieren. Ohne passenden Sensor bleibt der jeweilige Wert unbekannt.
+
+- Sind weniger als 10 % RAM verfügbar oder ist der Swap zu mindestens
+  75 % belegt, hilft die Sortierung nach RAM unter **Start → App-Verbrauch**.
+  Das Zeichen **≈** kennzeichnet eine Schätzung aus dem anteiligen Speicher
+  der App-Prozesse, wenn die direkte Messung fehlt.
+- Bei einer SD-Karte zeigt oraOS die gemessene Schreibgeschwindigkeit an.
+  Ab 1 MiB/s erscheint ein Hinweis auf hohe Schreiblast. Das ist kein
+  Messwert für die Restlebensdauer. Bei dauerhaft hoher Last kannst du
+  die Daten schreibintensiver Apps auf eine SSD verschieben.
+- Für externe Meldungen müssen die Benachrichtigungen eingerichtet sein.
+  Eine Speicherwarnung muss mindestens drei Minuten anhalten, eine hohe
+  Schreiblast fünf Minuten. Dieselbe Warnung wird frühestens nach einer
+  Stunde erneut versandt.
 
 ## Einen Raspberry Pi einrichten
 
@@ -198,8 +218,8 @@ einem amd64-Rechner wird qemu-user verwendet.
 ```sh
 make test-platforms
 make test-arm64
-make deb-all VERSION=0.74.0
-make pi-image VERSION=0.74.0
+make deb-all VERSION=0.75.0
+make pi-image VERSION=0.75.0
 ```
 
 Der Abbildbau läuft ohne Root-Rechte. Mit `PI_BASE_XZ` kannst du eine lokale

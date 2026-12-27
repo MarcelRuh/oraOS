@@ -144,7 +144,7 @@ func (s *Server) handleExecutePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
-	writeJSON(w, http.StatusAccepted, executeResponse{JobID: job.ID, Job: toJob(job)})
+	writeJSON(w, http.StatusAccepted, executeResponse{JobID: job.ID, Job: s.jobFor(r, job)})
 }
 
 // queryInt liest einen ganzzahligen Query-Parameter (leer = def).
@@ -171,7 +171,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]jobDTO, 0, len(jobs))
 	for _, j := range jobs {
-		out = append(out, toJob(j))
+		out = append(out, s.jobFor(r, j))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": out})
 }
@@ -187,7 +187,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toJob(j))
+	writeJSON(w, http.StatusOK, s.jobFor(r, j))
 }
 
 // GET /audit?beforeId=&limit= – neueste zuerst; nextBeforeId blättert weiter.

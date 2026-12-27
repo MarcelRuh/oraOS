@@ -41,7 +41,7 @@ function Heading({ children }: { children: ReactNode }) {
   return <h3 className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{children}</h3>
 }
 
-export function FolderPicker({ value, title, onPick, onClose }: { value?: string; title?: string; onPick: (path: string) => void; onClose: () => void }) {
+export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpose?: 'sync'; value?: string; title?: string; onPick: (path: string) => void; onClose: () => void }) {
   const { t, lang } = usePrefs()
   const roots = useApi<RootsResponse>('/files/roots')
   const [cur, setCur] = useState(value?.startsWith('/') ? value : '')
@@ -104,7 +104,9 @@ export function FolderPicker({ value, title, onPick, onClose }: { value?: string
                 </span>
               </>
             ) : (
-              t('Öffne den Ordner, den die App nutzen soll.', 'Open the folder the app should use.')
+              purpose === 'sync'
+                ? t('Öffne den Ordner für den Abgleich.', 'Open the folder to sync.')
+                : t('Öffne den Ordner, den die App nutzen soll.', 'Open the folder the app should use.')
             )}
           </p>
           <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>

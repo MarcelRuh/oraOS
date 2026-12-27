@@ -3,15 +3,18 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, typ
 import type { S } from '../api/client'
 import { useApi, type Loaded } from '../lib/useApi'
 import { WidgetLayout } from './WidgetLayout'
+import { FileSyncNotice } from './FileSyncProgress'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { LxcIcon } from './lxc/LxcIcon'
 import { stateView as lxcState } from './lxc/types'
 import { stateView, type Vm } from './vms/types'
 import { byUrgency, isProblem, issueHref, needsAttention } from './apps/attention'
-import { nextSort, sortApps, type AppSort } from '../lib/appSort'
+import { nextSort, type AppSort } from '../lib/appSort'
+import { overLimit, usageOrder } from '../lib/appUsageView'
+import { thresholdText } from '../lib/appCare'
 import { useAppUsage, useUsage } from '../lib/useAppUsage'
-import { useAppSort } from '../lib/homePrefs'
-import { useTrends } from '../lib/usageTrend'
+import { PREVIEW_COUNTS, parseSort, sortValue, toggleFavorite, useHomePrefs, type HomePrefs } from '../lib/homePrefs'
+import { useSteadyOrder } from '../lib/useSteadyOrder'
 import { useAutoEco } from '../lib/eco'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
@@ -20,11 +23,11 @@ import { Link } from '../lib/router'
 import { bytes, cpuUsage, duration, percent, ramUsage, rate } from '../lib/format'
 import { appState, poolHealth, poolSpace } from '../lib/labels'
 import { clock, longDate, useNow } from '../lib/useNow'
-import { Alert, Badge, Bar, Button, Loading, cx } from '../components/ui'
+import { Alert, Badge, Bar, Button, Field, IconButton, Loading, Select, Toggle, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
+import { PiNotice } from '../components/PiHealth'
 import { AppLogo } from '../components/AppLogo'
-import { AppUsageModal, CPU_FLOOR, RAM_FLOOR } from '../components/AppUsage'
-import { Sparkline } from '../components/Sparkline'
+import { AppUsageModal } from '../components/AppUsage'
 import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
@@ -343,7 +346,6 @@ function NetworkWidget({ active }: { active: boolean }) {
 
 /* ---------------------------------------------------------------- App-Verbrauch */
 
-const APP_PREVIEW_COUNT = 3
 const footLink = 'inline-flex min-h-9 items-center gap-1 rounded px-2 text-xs font-semibold text-brand-700 hover:underline pointer-coarse:min-h-11 dark:text-brand-400'
 
 // Auch eingeklappte und in Ordnern abgelegte Apps zählen. Fehlende Werte
@@ -358,6 +360,36 @@ function appTotal(items: S['AppUsage'][], key: keyof S['ResourceUsage']) {
   return total
 }
 
+// Erreichter Warnwert: Farbe, Symbol und Text, damit er nicht nur an der Farbe hängt.
+function UsageValue({ text, over, hint }: { text: string; over: boolean; hint: string }) {
+  if (!over) return text
+  return (
+    <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300" title={hint}>
+      <Icon name="alert" className="size-3 shrink-0" />
+      {text}
+      <span className="sr-only">, {hint}</span>
+    </span>
+  )
+}
+
+function UsageOptions({ id, prefs, onChange }: { id: string; prefs: HomePrefs; onChange: (change: Partial<HomePrefs>) => void }) {
+  const { t } = usePrefs()
+  return (
+    <div id={id} role="group" aria-label={t('Anzeige anpassen', 'Adjust view')} className="mb-3 grid items-end gap-3 rounded-lg bg-stone-100/80 p-3 text-left @md:grid-cols-2 dark:bg-white/[0.04]">
+      <Field label={t('Apps in der Vorschau', 'Apps in the preview')} htmlFor={id + '-count'}>
+        <Select id={id + '-count'} value={prefs.count} onChange={(e) => onChange({ count: PREVIEW_COUNTS.find((n) => String(n) === e.target.value) ?? 3 })}>
+          {PREVIEW_COUNTS.map((n) => (
+            <option key={n} value={n}>
+              {n || t('Alle', 'All')}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Toggle checked={prefs.hideStopped} onChange={(hideStopped) => onChange({ hideStopped })} label={t('Gestoppte Apps ausblenden', 'Hide stopped apps')} />
+    </div>
+  )
+}
+
 const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { apps: S['App'][] | undefined; active: boolean; reload: () => void }) {
   const customIcons = useHomeIcons()
   const icons = useMemo(() => new Map(apps?.map((app) => [app.id, appIconUrl(app)] as const)), [apps])
@@ -365,17 +397,32 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
   // Der Schreibtisch bleibt hinter geöffneten Fenstern gemountet.
   const usage = useAppUsage(active, useEnergy() === 'eco' ? 20000 : 8000)
   const [expanded, setExpanded] = useState(false)
-  // Die Sortierung bleibt je Benutzer in diesem Browser gespeichert.
-  const [sort, setSort] = useAppSort(useSession().user.id)
-  const trends = useTrends()
+  const [options, setOptions] = useState(false)
+  const optionsId = useId()
+  // Auswahl, Sortierung und Favoriten gelten je Benutzer in allen Browsern.
+  const [prefs, setPrefs] = useHomePrefs(useSession().user.id)
+  const sort = parseSort(prefs.sort)
   const [open, setOpen] = useState('')
-  if (!active) return null
-  const opened = open ? apps?.find((app) => app.id === open) : undefined
-
+  const [said, setSaid] = useState('')
+  const table = useRef<HTMLTableElement>(null)
   // Namen und Symbole stehen vor der ersten Docker-Messung zur Verfügung.
   const items: S['AppUsage'][] = usage.items ?? apps ?? []
+  const { ids, handlers } = useSteadyOrder(usageOrder(items, { ...prefs, sort }, lang), items, [prefs.sort, prefs.hideStopped, ...prefs.favorites].join('|'))
+  if (!active) return null
+  const opened = open ? apps?.find((app) => app.id === open) : undefined
   if (!usage.error && !items.length && (usage.items || apps)) return null
-  const ordered = sortApps(items, sort, lang)
+  const preview = prefs.count || ids.length
+  const rows = (expanded ? ids : ids.slice(0, preview)).flatMap((id) => items.find((app) => app.id === id) ?? [])
+  const hidden = items.length - ids.length
+  const togglePin = (app: S['AppUsage']) => {
+    const pinned = prefs.favorites.includes(app.id)
+    setPrefs({ favorites: toggleFavorite(prefs.favorites, app.id) })
+    setSaid(pinned ? t(`${app.name} ist nicht mehr angeheftet.`, `${app.name} is no longer pinned.`) : t(`${app.name} ist oben angeheftet.`, `${app.name} is pinned to the top.`))
+    // Eine gelöste App kann aus der Vorschau fallen; der Fokus bleibt dann in der Liste.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) table.current?.querySelector<HTMLElement>('tbody button')?.focus()
+    })
+  }
   const sortHead = (key: AppSort['key'], label: string, hint: string, className: string) => {
     const on = sort.key === key
     return (
@@ -388,7 +435,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
             key !== 'name' && 'flex-row-reverse',
             on && 'font-semibold text-ink dark:text-white',
           )}
-          onClick={() => setSort(nextSort(sort, key))}
+          onClick={() => setPrefs({ sort: sortValue(nextSort(sort, key)) })}
         >
           {label}
           <Icon
@@ -404,14 +451,29 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
   const estimated = usage.items?.some((app) => app.memoryEstimated)
   const title = t('App-Verbrauch', 'App usage')
   const updates = apps?.filter((app) => app.updateAvailable).length ?? 0
-  const known = new Set(apps?.map((app) => app.id))
-  const curve = 'ml-auto h-3.5 w-14 text-brand-600/80 @md:w-20 dark:text-brand-400/80'
+  const known = new Map(apps?.map((app) => [app.id, app]))
   return (
     <Widget
       title={title}
       icon="cpu"
-      action={<WidgetLink to="/apps?view=installed">{t('Verwalten', 'Manage')}</WidgetLink>}
+      action={
+        <div className="flex items-center gap-1">
+          <IconButton
+            icon="settings"
+            label={t('Anzeige anpassen', 'Adjust view')}
+            aria-expanded={options}
+            aria-controls={options ? optionsId : undefined}
+            className="-my-2.5 size-9 pointer-coarse:-my-3.5"
+            onClick={() => setOptions(!options)}
+          />
+          <WidgetLink to="/apps?view=installed">{t('Verwalten', 'Manage')}</WidgetLink>
+        </div>
+      }
     >
+      {options && <UsageOptions id={optionsId} prefs={prefs} onChange={setPrefs} />}
+      <p className="sr-only" role="status">
+        {said}
+      </p>
       {usage.error ? (
         <Alert tone="warn" title={t('Verbrauch nicht abrufbar', 'Usage unavailable')}>
           <p>{usage.error}</p>
@@ -421,7 +483,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
         </Alert>
       ) : !items.length ? <Loading /> : (
         <>
-          <table aria-label={title} className="w-full text-right text-xs tabular-nums @md:text-sm">
+          <table ref={table} aria-label={title} className="w-full text-right text-xs tabular-nums @md:text-sm">
             <thead className="text-stone-600 dark:text-stone-400">
               <tr>
                 {sortHead('name', 'App', t('Nach Name sortieren', 'Sort by name'), 'pl-2 text-left')}
@@ -429,13 +491,18 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
                 {sortHead('memoryBytes', 'RAM', t('Nach RAM sortieren', 'Sort by RAM'), 'pr-2 pl-2')}
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-900/10 dark:divide-white/10">
+            <tbody className="divide-y divide-stone-900/10 dark:divide-white/10" {...handlers}>
               <tr className="bg-ora-purple/[0.08] font-semibold dark:bg-ora-purple/15">
                 <th scope="row" className="rounded-l-md py-2 pl-2 text-left">{t('Gesamt', 'Total')}</th>
                 <td className="pl-2 whitespace-nowrap">{cpuUsage(cpu, lang)}</td>
                 <td className="rounded-r-md pr-2 pl-2 whitespace-nowrap">{ramUsage(ram, lang, estimated)}</td>
               </tr>
-              {(expanded ? ordered : ordered.slice(0, APP_PREVIEW_COUNT)).map((app) => (
+              {rows.map((app) => {
+                const care = known.get(app.id)?.care
+                const over = overLimit(app, care)
+                const warn = t('Warnwert erreicht', 'Warning level reached') + ` (${thresholdText(care, t)})`
+                const pinned = prefs.favorites.includes(app.id)
+                return (
                 <tr key={app.id}>
                   <th scope="row" className="py-1.5 pl-2 text-left font-medium">
                     <div className="flex items-center gap-2 @md:gap-3">
@@ -458,6 +525,19 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
                           <span className="block text-xs text-stone-600 dark:text-stone-400">{appState(app.state, t).text}</span>
                         )}
                       </span>
+                      <button
+                        type="button"
+                        aria-pressed={pinned}
+                        aria-label={t(`${app.name} oben anheften`, `Pin ${app.name} to the top`)}
+                        title={pinned ? t('Nicht mehr anheften', 'Unpin') : t('Oben anheften', 'Pin to the top')}
+                        className={cx(
+                          'relative -ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded after:absolute after:-inset-1 pointer-coarse:after:-inset-2.5 @md:-ml-2',
+                          pinned ? 'text-brand-700 dark:text-brand-400' : 'text-stone-500 hover:text-brand-700 dark:text-stone-400 dark:hover:text-brand-400',
+                        )}
+                        onClick={() => togglePin(app)}
+                      >
+                        <Icon name="star" className={cx('size-3.5', pinned && 'fill-current')} />
+                      </button>
                     </div>
                   </th>
                   {app.state === 'stopped' && app.cpuPercent === undefined && app.memoryBytes === undefined ? (
@@ -465,30 +545,30 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
                   ) : (
                     <>
                       <td className="pl-2 whitespace-nowrap">
-                        {cpuUsage(app.cpuPercent, lang)}
-                        <Sparkline values={trends.get(app.id)?.cpu} floor={CPU_FLOOR} className={curve} />
+                        <UsageValue text={cpuUsage(app.cpuPercent, lang)} over={over.cpu} hint={warn} />
                       </td>
                       <td className="pr-2 pl-2 whitespace-nowrap">
-                        {ramUsage(app.memoryBytes, lang, app.memoryEstimated)}
-                        <Sparkline values={trends.get(app.id)?.ram} floor={RAM_FLOOR} className={curve} />
+                        <UsageValue text={ramUsage(app.memoryBytes, lang, app.memoryEstimated)} over={over.ram} hint={warn} />
                       </td>
                     </>
                   )}
                 </tr>
-              ))}
+                              )
+              })}
             </tbody>
           </table>
-          {(items.length > APP_PREVIEW_COUNT || updates > 0) && (
+          {!rows.length && <p className="py-2 text-sm text-stone-600 dark:text-stone-400">{t('Alle Apps sind gestoppt und ausgeblendet.', 'All apps are stopped and hidden.')}</p>}
+          {(ids.length > preview || updates > 0) && (
             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
-              {items.length > APP_PREVIEW_COUNT && (
+              {ids.length > preview && (
                 <button
                   type="button"
                   className={footLink}
                   aria-expanded={expanded}
-                  aria-label={expanded ? t('Weniger Apps anzeigen', 'Show fewer apps') : t(`Alle ${items.length} Apps anzeigen`, `Show all ${items.length} apps`)}
+                  aria-label={expanded ? t('Weniger Apps anzeigen', 'Show fewer apps') : t(`Alle ${ids.length} Apps anzeigen`, `Show all ${ids.length} apps`)}
                   onClick={() => setExpanded(!expanded)}
                 >
-                  {expanded ? t('Weniger', 'Show fewer') : t(`Alle ${items.length}`, `Show all ${items.length}`)}
+                  {expanded ? t('Weniger', 'Show fewer') : t(`Alle ${ids.length}`, `Show all ${ids.length}`)}
                   <Icon name="chevron" className={cx('size-3.5', expanded ? '-rotate-90' : 'rotate-90')} />
                 </button>
               )}
@@ -505,6 +585,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
               <>
                 {t('100 % CPU = 1 ausgelasteter Kern.', '100% CPU = one fully used core.')}
                 {estimated && ' ' + t('≈ kennzeichnet geschätzte RAM-Werte.', '≈ marks estimated RAM usage.')}
+                {hidden > 0 && ' ' + (hidden === 1 ? t('1 gestoppte App ist ausgeblendet.', '1 stopped app is hidden.') : t(`${hidden} gestoppte Apps sind ausgeblendet.`, `${hidden} stopped apps are hidden.`))}
                 {(cpu === undefined || ram === undefined) && ' ' + t('Ein Strich bedeutet, dass Messwerte fehlen.', 'A dash means some readings are missing.')}
               </>
             )}
@@ -669,6 +750,8 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
         banner={isAdmin && (
           <div className="space-y-3">
             <AppNotice apps={apps.data?.apps} />
+            <PiNotice active={active} />
+            <FileSyncNotice active={active} />
             <UpdateBanner />
           </div>
         )}

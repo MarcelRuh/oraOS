@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"oraos/internal/disks"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
@@ -352,7 +354,13 @@ func (s *Service) connect(ctx context.Context, e Entry) error {
 		if runErr != nil {
 			return svc.Conflict("external_unknown", "Der Zustand der Verbindung ist unklar. Prüfe den Einhängepunkt.")
 		}
-		return os.WriteFile(filepath.Join(s.config, e.ID, "mount"), []byte(id), 0600)
+		if err := os.WriteFile(filepath.Join(s.config, e.ID, "mount"), []byte(id), 0600); err != nil {
+			return err
+		}
+		if e.Kind == "usb" {
+			_ = os.Remove(filepath.Join(s.config, e.ID, "ejected"))
+		}
+		return nil
 	}
 	if e.Kind == "usb" {
 		return s.MountUSB(usb.Disk, mount)
@@ -446,9 +454,12 @@ func (s *Service) Change(ctx context.Context, action, id string, i Input) error 
 			}
 		}
 		return err
-	case "retry", "remove":
+	case "retry", "remove", "eject":
 		for _, e := range entries {
 			if e.ID == id {
+				if action == "eject" {
+					return s.ejectUSB(ctx, e)
+				}
 				if action == "retry" {
 					return s.connect(ctx, e)
 				}
@@ -465,6 +476,8 @@ func (s *Service) Reconnect(ctx context.Context, report func(string, error)) {
 	if s.Disabled {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	entries, err := s.entries()
 	if err != nil {
 		report("", err)
@@ -474,8 +487,103 @@ func (s *Service) Reconnect(ctx context.Context, report func(string, error)) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.Change(ctx, "retry", e.ID, Input{}); err != nil {
+		if e.Kind == "usb" && s.stillEjected(ctx, e) {
+			continue
+		}
+		if err := s.connect(ctx, e); err != nil {
 			report(e.ID, err)
 		}
 	}
+}
+
+// ReconnectSyncUSB only retries previously configured USB entries at the
+// exact saved paths. connect revalidates the volume ID under the disk lock.
+// No unconfigured device or network connection is activated.
+func (s *Service) ReconnectSyncUSB(ctx context.Context, paths []string) {
+	if s.Disabled || len(paths) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := s.entries()
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.Kind != "usb" {
+			continue
+		}
+		for _, p := range paths {
+			if p == e.Path {
+				if online, err := s.state(e); err == nil && !online && !s.stillEjected(ctx, e) {
+					if _, err = s.volume(ctx, e.Source); err == nil {
+						_ = s.connect(ctx, e)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A devtmpfs node survives unmount but is recreated on USB reattachment.
+// Remember it across service restarts to avoid remounting an ejected drive
+// while the user is about to unplug it. An explicit retry always takes priority.
+func (s *Service) deviceStamp(node string) (string, error) {
+	fi, err := s.stat(node)
+	if err != nil {
+		return "", err
+	}
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return "", err
+	}
+	st := fi.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%s/%d/%d", strings.TrimSpace(string(boot)), st.Dev, st.Ino), nil
+}
+
+func (s *Service) ejectUSB(ctx context.Context, e Entry) error {
+	if e.Kind != "usb" {
+		return svc.Bad("external_action", "Nur USB-Laufwerke lassen sich auswerfen.")
+	}
+	online, err := s.state(e)
+	if err != nil {
+		return err
+	}
+	if !online {
+		return svc.Conflict("external_offline", "Das Laufwerk ist bereits getrennt.")
+	}
+	fi, err := s.stat(e.Path)
+	if err != nil {
+		return err
+	}
+	dev := fi.Sys().(*syscall.Stat_t).Dev
+	stamp, err := s.deviceStamp(fmt.Sprintf("/dev/block/%d:%d", unix.Major(dev), unix.Minor(dev)))
+	if err != nil {
+		return svc.Conflict("external_disk", "Das USB-Gerät ist nicht eindeutig erkennbar.")
+	}
+	marker := filepath.Join(s.config, e.ID, "ejected")
+	if err := os.WriteFile(marker, []byte(stamp), 0600); err != nil {
+		return err
+	}
+	if err := s.disconnect(ctx, e); err != nil {
+		_ = os.Remove(marker)
+		return err
+	}
+	return nil
+}
+
+func (s *Service) stillEjected(ctx context.Context, e Entry) bool {
+	saved, err := os.ReadFile(filepath.Join(s.config, e.ID, "ejected"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	v, err := s.volume(ctx, e.Source)
+	if err != nil {
+		return true
+	}
+	stamp, err := s.deviceStamp(v.Device)
+	return err != nil || stamp == string(saved)
 }

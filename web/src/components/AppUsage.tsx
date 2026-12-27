@@ -9,6 +9,7 @@ import { useAppUsage } from '../lib/useAppUsage'
 import { useTrends } from '../lib/usageTrend'
 import { limitsLine } from '../pages/apps/limitFields'
 import { AppLimitsModal } from '../pages/apps/Limits'
+import { AppMetrics } from './AppMetrics'
 import { JobProgress } from './JobProgress'
 import { Sparkline } from './Sparkline'
 import { Alert, Button, Loading, Modal } from './ui'
@@ -96,6 +97,7 @@ export function AppUsageModal({ app, onClose, onChanged }: { app: S['App']; onCl
               )}
             </Alert>
           ))}
+          <AppMetrics id={app.id} estimated={now?.memoryEstimated} />
           <section className="space-y-3">
             <h3 className="font-semibold">{t('Verlauf', 'History')}</h3>
             <Suspense fallback={<Loading />}>

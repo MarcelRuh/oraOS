@@ -43,6 +43,7 @@ const targets: Target[] = [
   { app: '/backup', icon: 'apps', label: ['Apps sichern', 'Back up apps'], words: 'sicherung backup app daten data', tab: ['App-Daten', 'App data'] },
   { app: '/backup', icon: 'vm', label: ['VMs sichern', 'Back up VMs'], words: 'sicherung backup virtuelle maschinen virtual machines', tab: ['VMs', 'VMs'] },
   { app: '/backup', icon: 'folder', label: ['Ordner sichern', 'Back up folders'], words: 'sicherung backup dateien files usb wiederherstellen restore', tab: ['Ordner', 'Folders'] },
+  { app: '/backup', icon: 'refresh', label: ['Dateien synchronisieren', 'Sync files'], words: 'synchronisation abgleichen spiegeln kopieren ziel festplatte raid usb mirror copy disks', tab: ['Synchronisation', 'Sync'] },
   { app: '/backup', icon: 'refresh', label: ['Serverumzug', 'Migration'], words: 'umziehen move neuer server new neues gerät device', tab: ['Serverumzug', 'Migration'] },
   { app: '/backup', icon: 'lock', label: ['Sicherungen schützen', 'Protect backups'], words: 'schutz verschlüsselung encryption schlüssel key prüfung check', tab: ['Schutz', 'Protection'] },
   { app: '/backup', icon: 'download', label: ['Einstellungen sichern', 'Back up settings'], words: 'sicherung backup export konfiguration configuration', tab: ['Einstellungen', 'Settings'], card: ['Einstellungen sichern', 'Back up settings'] },

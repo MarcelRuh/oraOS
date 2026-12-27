@@ -32,11 +32,12 @@ func (s *Server) handleCustomPreflight(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) handleAppCare(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Time     *string `json:"time"`
-		Days     *[]int  `json:"days"`
-		CPU      *int    `json:"cpu"`
-		RAM      *int    `json:"ramMiB"`
-		Rollback *bool   `json:"rollback"`
+		Time        *string `json:"time"`
+		Days        *[]int  `json:"days"`
+		CPU         *int    `json:"cpu"`
+		RAM         *int    `json:"ramMiB"`
+		AutoRestart bool    `json:"autoRestart"`
+		Rollback    *bool   `json:"rollback"`
 	}
 	if !s.appsReady(w) || !decodeJSON(w, r, &in) {
 		return
@@ -45,7 +46,7 @@ func (s *Server) handleAppCare(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, svc.Bad("missing_field", "Bitte alle Einstellungen angeben."))
 		return
 	}
-	err := s.Apps.SetCare(r.Context(), actorOf(r), r.PathValue("id"), apps.Care{Time: *in.Time, Days: *in.Days, CPU: *in.CPU, RAM: *in.RAM, Rollback: *in.Rollback})
+	err := s.Apps.SetCare(r.Context(), actorOf(r), r.PathValue("id"), apps.Care{Time: *in.Time, Days: *in.Days, CPU: *in.CPU, RAM: *in.RAM, Rollback: *in.Rollback, AutoRestart: in.AutoRestart})
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

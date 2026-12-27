@@ -76,7 +76,9 @@ func (s *Service) Usage(ctx context.Context) ([]AppUsage, error) {
 
 // appMeasure sind Container und Messwerte einer App (nil = nicht gemessen).
 type appMeasure struct {
-	containers []Container
+	runningIDs     []string
+	rxRate, txRate *float64
+	containers     []Container
 	containerUsage
 }
 
@@ -89,6 +91,7 @@ type usageSnapshot map[string]appMeasure
 type usageCache struct {
 	mu     sync.Mutex
 	gen    uint64 // steigt, wenn sich Apps ändern
+	at     time.Time
 	snap   usageSnapshot
 	until  time.Time // snap gilt bis dahin (Nullwert = keine Messung)
 	flight *usageFlight
@@ -147,7 +150,9 @@ func (c *usageCache) fly(ctx context.Context, f *usageFlight, now func() time.Ti
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.gen == f.gen {
-			c.snap, c.until = f.snap, now().Add(usageTTL)
+			at := now()
+			f.snap.rates(c.snap, at.Sub(c.at))
+			c.snap, c.at, c.until = f.snap, at, at.Add(usageTTL)
 		}
 		c.flight = nil
 		close(f.done)
@@ -402,6 +407,7 @@ func sumUsage(cs []listedContainer, stats map[string]containerUsage) appMeasure 
 		if !c.running() {
 			continue
 		}
+		m.runningIDs = append(m.runningIDs, c.ID)
 		u := stats[c.ID]
 		cpu.add(u.cpu)
 		mem.add(u.mem)
@@ -421,6 +427,7 @@ func sumUsage(cs []listedContainer, stats map[string]containerUsage) appMeasure 
 			tx.add(u.tx)
 		}
 	}
+	slices.Sort(m.runningIDs)
 	if m.cpu = cpu.value(); m.cpu != nil {
 		*m.cpu = math.Round(*m.cpu*100) / 100 // Docker liefert zwei Nachkommastellen
 	}

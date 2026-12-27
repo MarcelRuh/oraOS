@@ -130,7 +130,7 @@ func (s *Server) DrainFiles(ctx context.Context) error {
 		delete(c.items, k)
 	}
 	c.mu.Unlock()
-	for (s.Files != nil && s.Files.Uploading()) || (s.Folders != nil && s.Folders.Running()) {
+	for (s.Files != nil && s.Files.Uploading()) || (s.Folders != nil && s.Folders.Running()) || (s.FileSync != nil && s.FileSync.Running()) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

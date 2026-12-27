@@ -71,6 +71,7 @@ type Deps struct {
 	// Files: Dateien-Modul (Ordner durchsuchen, hoch- und herunterladen).
 	Files          *files.Service
 	Folders        *files.FolderJobs
+	FileSync       *files.SyncJobs
 	VMs            *vms.Service
 	LXC            *lxc.Service
 	TerminalSocket string // leer im Entwicklungsmodus
@@ -189,6 +190,7 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/system/repair", s.admin(s.limited(s.writeLimit, s.handleRepair)))
 	s.handle("GET /api/v1/system/processes", s.admin(s.handleProcesses))
 	s.handle("GET /api/v1/system/timezones", s.authed(s.handleTimezones))
+	s.handle("GET /api/v1/system/pi", s.admin(s.handlePi))
 	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
 	s.handle("GET /api/v1/system/update/schedule", s.admin(s.handleUpdateSchedule))
 	s.handle("PUT /api/v1/system/update/schedule", s.admin(s.limited(s.writeLimit, s.handleSaveUpdateSchedule)))
@@ -200,6 +202,8 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/home/order", s.authed(s.handleSetHomeOrder))
 	s.handle("GET /api/v1/home/links", s.authed(s.handleHomeLinks))
 	s.handle("PUT /api/v1/home/links", s.authed(s.handleSetHomeLinks))
+	s.handle("GET /api/v1/home/preferences", s.authed(s.handleHomePreferences))
+	s.handle("PUT /api/v1/home/preferences", s.authed(s.handleHomePreferences))
 	s.handle("GET /api/v1/home/layout", s.authed(s.handleHomeLayout))
 	s.handle("PUT /api/v1/home/layout", s.authed(s.handleSetHomeLayout))
 	s.handle("GET /api/v1/home/dock", s.authed(s.handleHomeDock))
@@ -220,6 +224,9 @@ func (s *Server) register() {
 	s.handle("DELETE /api/v1/plans/{id}", s.admin(s.handleCancelPlan))
 	s.handle("POST /api/v1/plans/{id}/execute", s.admin(s.limited(s.execLimit, s.handleExecutePlan)))
 	s.handle("GET /api/v1/jobs", s.admin(s.handleJobs))
+	s.handle("POST /api/v1/jobs/{id}/cancel", s.admin(s.limited(s.execLimit, s.handleCancelInstall)))
+	s.handle("POST /api/v1/jobs/{id}/retry", s.admin(s.limited(s.execLimit, s.handleRetryInstall)))
+	s.handle("GET /api/v1/apps/{id}/metrics", s.admin(s.handleAppMetrics))
 	s.handle("GET /api/v1/jobs/{id}", s.admin(s.handleJob))
 	s.handle("GET /api/v1/audit", s.admin(s.handleAudit))
 	s.handle("GET /api/v1/audit/verify", s.admin(s.handleAuditVerify))
@@ -322,6 +329,13 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/vm-backups/run", s.admin(s.limited(s.execLimit, s.handleRunVMBackups)))
 	s.handle("GET /api/v1/vms/{id}/console", s.admin(s.limited(s.planLimit, s.handleVMConsole)))
 	s.handle("POST /api/v1/files/analysis", s.admin(s.limited(s.execLimit, s.handleAnalysis)))
+	s.handle("GET /api/v1/file-sync", s.admin(s.handleFileSync))
+	s.handle("PUT /api/v1/file-sync", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/preview", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/run", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/pause", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/resume", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/cancel", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
 	s.handle("GET /api/v1/folder-backups", s.admin(s.handleFolderList))
 	s.handle("GET /api/v1/folder-backups/settings", s.admin(s.handleFolderSettings))
 	s.handle("PUT /api/v1/folder-backups/settings", s.admin(s.limited(s.writeLimit, s.handleFolderSettings)))

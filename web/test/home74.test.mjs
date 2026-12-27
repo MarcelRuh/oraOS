@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { registerComponents } from './components.mjs'
 
-registerComponents({ '/api/client.ts': 'export const api = {}; export const errorText = String' })
+registerComponents({ '/api/client.ts': 'export const api = {}; export const errorText = String; export const sessionEnd = () => new AbortController().signal' })
 const { downloadText, jobDownload, remaining } = await import('../src/lib/download.ts')
 const { pushTrend, TREND_LENGTH, trendPoints } = await import('../src/lib/usageTrend.ts')
 const { parseSort, sortValue } = await import('../src/lib/homePrefs.ts')
@@ -55,11 +55,13 @@ test('Sortierung: gespeicherter Wert hin und zurück, Unbekanntes nach Name', ()
   for (const v of [null, '', 'cpuPercent', 'x:desc', 'name:up']) assert.deepEqual(parseSort(v), { key: 'name', desc: false }, String(v))
 })
 
-test('Zeitplan: Uhrzeit, Tage und nur die fünf Felder des Speicherns', () => {
+test('Zeitplan: Uhrzeit, Tage und nur die Felder des Speicherns', () => {
   for (const v of ['', '00:00', '09:05', '23:59']) assert.ok(validTime(v), v)
   for (const v of ['24:00', '9:05', '12:60', '12:30:00', 'x']) assert.ok(!validTime(v), v)
   const state = { time: '03:30', days: [7, 1, 1, 9, 0], cpu: 80, ramMiB: 512, rollback: true, status: 'healthy', checkedAt: 5, pi: true, ramTotalMiB: 4096 }
-  assert.deepEqual(careBody(state), { time: '03:30', days: [1, 7], cpu: 80, ramMiB: 512, rollback: true })
+  assert.deepEqual(careBody(state), { time: '03:30', days: [1, 7], cpu: 80, ramMiB: 512, rollback: true, autoRestart: false }, 'ohne Angabe bleibt der Neustart aus')
+  assert.equal(careBody({ ...state, autoRestart: true }).autoRestart, true)
+  assert.ok(!sameCare({ ...CARE_DEFAULT, autoRestart: true }, CARE_DEFAULT))
   assert.deepEqual(careBody({ ...CARE_DEFAULT, days: [7, 6, 5, 4, 3, 2, 1] }).days, [], 'alle Tage heißen täglich')
   assert.ok(sameCare({ ...CARE_DEFAULT, days: [1, 2, 3, 4, 5, 6, 7] }, CARE_DEFAULT))
   assert.ok(!sameCare({ ...CARE_DEFAULT, cpu: 1 }, CARE_DEFAULT))

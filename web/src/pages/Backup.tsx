@@ -13,19 +13,22 @@ import { Backups } from './apps/Backups'
 import { VmBackups } from './vms/Backups'
 import { BackupProtection } from './BackupProtection'
 
+import { FileSync } from './FileSync'
 import { FolderBackups } from './FolderBackups'
 import { Migration } from './Migration'
 
-type Tab = 'apps' | 'vms' | 'folders' | 'move' | 'protection' | 'settings'
+type Tab = 'apps' | 'vms' | 'folders' | 'sync' | 'move' | 'protection' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
   const requested = useQuery('tab')
   const [chosen, choose] = useState<Tab>('apps')
-  const tab = requested === 'protection' ? requested : chosen
+  // Hinweise verlinken diese Reiter direkt.
+  const linked = requested === 'protection' || requested === 'sync'
+  const tab = linked ? requested : chosen
   const setTab = (next: Tab) => {
     choose(next)
-    if (requested === 'protection') navigate('/backup', true)
+    if (linked) navigate('/backup', true)
   }
   return (
     <>
@@ -37,12 +40,13 @@ export function BackupPage() {
           { id: 'apps', label: t('App-Daten', 'App data') },
           { id: 'vms', label: 'VMs' },
           { id: 'folders', label: t('Ordner', 'Folders') },
+          { id: 'sync', label: t('Synchronisation', 'Sync') },
           { id: 'move', label: t('Serverumzug', 'Migration') },
           { id: 'protection', label: t('Schutz', 'Protection') },
           { id: 'settings', label: t('Einstellungen', 'Settings') },
         ]}
       />
-      <div className="@container">{tab === 'move' ? <Migration settings={<SettingsBackup />} apps={<AppData />} /> : tab === 'folders' ? <FolderBackups /> : tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
+      <div className="@container">{tab === 'move' ? <Migration settings={<SettingsBackup />} apps={<AppData />} /> : tab === 'folders' ? <FolderBackups /> : tab === 'sync' ? <FileSync /> : tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
     </>
   )
 }

@@ -318,6 +318,9 @@ func run(args []string) int {
 	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
 	vmSvc.Crypt = backupCrypt
 	folders := &files.FolderJobs{Files: filesSvc, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
+	ext := external.New(runner, scanner, planSvc.MountUSB, cfg.Dev)
+	syncJobs := &files.SyncJobs{Folders: folders, Reconnect: ext.ReconnectSyncUSB}
+
 	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}
 	backupChecks := &backup.Checker{Store: st, Protection: backupCrypt, Location: appsSvc.Location,
 		Sources: []backup.Source{backup.AppSource(appsSvc, backupSched), vmbackup.Source(vmSvc, vmBackupSched)},
@@ -348,6 +351,9 @@ func run(args []string) int {
 			}
 			if appsSvc.Busy() {
 				return "Eine App wird gerade geändert, gesichert oder wiederhergestellt."
+			}
+			if syncJobs.Running() {
+				return "Dateien werden synchronisiert."
 			}
 			if folders.Running() {
 				return "Ein Ordner wird gesichert oder wiederhergestellt."
@@ -419,6 +425,7 @@ func run(args []string) int {
 	go lxcSvc.Run(ctx, appsSvc.Location)
 	vmSvc.Autostart(ctx)
 	go folders.Run(ctx)
+	go syncJobs.Run(ctx)
 	go vmBackupSched.Run(ctx)
 	go backupChecks.Run(ctx)
 	go shareSvc.RunRetry(ctx, time.Minute)
@@ -468,7 +475,6 @@ func run(args []string) int {
 		gatewayHost = "127.0.0.1"
 	}
 	gatewaySvc := gateway.New(filepath.Join(cfg.DataDir, "gateway"), gatewayHost, appsSvc, st)
-	ext := external.New(runner, scanner, planSvc.MountUSB, cfg.Dev)
 	apiSrv := api.New(api.Deps{
 		External: ext, Gateway: gatewaySvc,
 		TerminalSocket: terminalSocket,
@@ -486,6 +492,7 @@ func run(args []string) int {
 		Apps:           appsSvc,
 		Files:          filesSvc,
 		Folders:        folders,
+		FileSync:       syncJobs,
 		VMs:            vmSvc,
 		LXC:            lxcSvc,
 		System:         sysSvc,
@@ -504,6 +511,7 @@ func run(args []string) int {
 	})
 	go sysSvc.Energy.Run(ctx)
 	go apiSrv.RunHistory(ctx)
+	go sysSvc.WatchPi(ctx, notifySvc)
 	go sysSvc.WatchServices(ctx, notifySvc)
 	srv := &http.Server{
 		Addr:              cfg.Listen,

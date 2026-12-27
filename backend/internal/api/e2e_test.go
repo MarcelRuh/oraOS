@@ -596,6 +596,16 @@ func TestSecurityChecks(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("eigene Startseite: %d", res.StatusCode)
 		}
+		res = do("PUT", "/api/v1/home/preferences", `{"count":5,"hideStopped":true,"favorites":["radarr"],"stats":true,"sort":"name:asc"}`)
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("persönliche Auswahl: %d", res.StatusCode)
+		}
+		var prefs homePreferences
+		e.call("GET", "/api/v1/home/preferences", nil, http.StatusOK, &prefs)
+		if *prefs.Count != 3 || len(prefs.Favorites) != 0 {
+			t.Fatal("Einstellungen eines anderen Kontos übernommen")
+		}
 		var layout homeLayout
 		e.call("GET", "/api/v1/home/layout", nil, http.StatusOK, &layout)
 		if len(layout.Widgets) != 0 {
@@ -607,6 +617,10 @@ func TestSecurityChecks(t *testing.T) {
 			{"GET", "/api/v1/terminal", ""},
 			{"GET", "/api/v1/terminal/status", ""},
 			{"GET", "/api/v1/apps/metrics/usage", ""},
+			{"GET", "/api/v1/apps/example/metrics", ""},
+			{"GET", "/api/v1/system/pi", ""},
+			{"POST", "/api/v1/jobs/demo/cancel", "{}"},
+			{"POST", "/api/v1/jobs/demo/retry", "{}"},
 			{"GET", "/api/v1/apps/example/diagnosis", ""},
 			{"GET", "/api/v1/lxc/usage", ""},
 			{"GET", "/api/v1/system/processes", ""},

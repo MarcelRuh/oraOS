@@ -28,6 +28,7 @@ func TestRouteAccess(t *testing.T) {
 		"GET /auth/session", "POST /auth/logout", "PUT /auth/password", "GET /shares", "GET /ws",
 		"GET /system/info", "GET /system/stats", "GET /system/timezones", "GET /system/update",
 		"GET /home/order", "PUT /home/order", "GET /home/links", "PUT /home/links",
+		"GET /home/preferences", "PUT /home/preferences",
 		"GET /home/layout", "PUT /home/layout", "GET /home/dock", "PUT /home/dock", "DELETE /home/dock",
 		"GET /home/icons", "PUT /home/icons", "GET /home/folders", "PUT /home/folders",
 	}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"oraos/internal/apps"
 	"oraos/internal/svc"
 	"oraos/internal/system"
 )
@@ -102,4 +103,36 @@ func (s *Server) RunHistory(ctx context.Context) {
 			t.Reset(time.Until(time.Now().Truncate(5 * time.Minute).Add(5 * time.Minute)))
 		}
 	}
+}
+
+func (s *Server) handleAppMetrics(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	id := r.PathValue("id")
+	v, err := s.Apps.Metrics(r.Context(), id)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	var summary system.UsageSummary
+	if s.System != nil && s.System.History != nil {
+		summary, err = s.System.History.Summary(r.Context(), s.Now(), "app:"+id)
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		apps.Metrics
+		system.UsageSummary
+	}{v, summary})
+}
+
+func (s *Server) handlePi(w http.ResponseWriter, r *http.Request) {
+	if s.System == nil {
+		unavailable(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.System.PiStatus())
 }

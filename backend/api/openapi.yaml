@@ -948,6 +948,62 @@ paths:
       responses:
         "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /home/preferences:
+    get:
+      tags: [home]
+      operationId: homePreferences
+      summary: Startseite des angemeldeten Benutzers
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HomePreferences" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [home]
+      operationId: setHomePreferences
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/HomePreferences" } } } }
+      responses:
+        "204": { description: Gespeichert }
+        default: { $ref: "#/components/responses/Error" }
+  /system/pi:
+    get:
+      tags: [system]
+      operationId: piStatus
+      summary: Raspberry Pi und Hinweise (Verwalter)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PiStatus" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/metrics:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: appMetrics
+      summary: App-Daten, Netzwerk und Messungen der letzten 24 Stunden (Verwalter)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AppMetrics" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/cancel:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [jobs]
+      operationId: cancelInstall
+      summary: Eigene Installation vor dem Containerstart abbrechen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "204": { description: Abbruch angefordert }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/retry:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [jobs]
+      operationId: retryInstall
+      summary: Eigene fehlgeschlagene Installation erneut starten
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /home/layout:
     get:
       tags: [system]
@@ -2825,6 +2881,98 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FolderAnalysis" }
+  /file-sync:
+    get:
+      operationId: getFileSync
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+    put:
+      operationId: setFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncPlan" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/preview:
+    post:
+      operationId: previewFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/run:
+    post:
+      operationId: runFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/pause:
+    post:
+      operationId: pauseFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/resume:
+    post:
+      operationId: resumeFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/cancel:
+    post:
+      operationId: cancelFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
   /folder-backups/settings:
     get:
       operationId: getFolderPlan
@@ -3243,6 +3391,58 @@ components:
             properties:
               paths: { type: array, items: { type: string } }
               bytes: { type: integer, format: int64 }
+    FileSyncPlan:
+      type: object
+      required: [revision, source, targets, mode, spread, daily, time, onConnect]
+      properties:
+        revision: { type: string }
+        source: { type: string }
+        targets: { type: array, maxItems: 8, items: { type: string } }
+        mode: { type: string, enum: [copy, mirror, both] }
+        spread: { type: boolean }
+        daily: { type: boolean }
+        time: { type: string }
+        onConnect: { type: boolean }
+    FileSyncAction:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: string }
+        token: { type: string, description: "Für run ist das Einmaltoken der letzten Vorschau erforderlich." }
+    FileSyncItem:
+      type: object
+      required: [action, path, to]
+      properties:
+        action: { type: string, enum: [copy, delete, conflict, mkdir] }
+        path: { type: string }
+        from: { type: string }
+        to: { type: string }
+    FileSyncStatus:
+      type: object
+      required: [phase, done, total, bytes, transferred, copies, deletes, conflicts, items, truncated]
+      properties:
+        phase: { type: string, enum: [idle, scanning, ready, copying, paused, done, error, cancelled] }
+        token: { type: string }
+        message: { type: string }
+        current: { type: string }
+        started: { type: string }
+        finished: { type: string }
+        done: { type: integer }
+        total: { type: integer }
+        bytes: { type: integer, format: int64 }
+        transferred: { type: integer, format: int64 }
+        eta: { type: integer, description: Geschätzte verbleibende Sekunden }
+        copies: { type: integer }
+        deletes: { type: integer }
+        conflicts: { type: integer }
+        items: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/FileSyncItem" } }
+        truncated: { type: boolean }
+    FileSyncView:
+      type: object
+      required: [plan, status]
+      properties:
+        plan: { $ref: "#/components/schemas/FileSyncPlan" }
+        status: { $ref: "#/components/schemas/FileSyncStatus" }
     FolderPlan:
       type: object
       required: [paths, folder, time, enabled]
@@ -4212,6 +4412,8 @@ components:
           additionalProperties: true
           properties:
             appId: { type: string }
+            cancelled: { type: boolean }
+            retryUntil: { type: integer, format: int64, description: Unix-Sekunden. Nur für den Auftraggeber bis zum Dienstneustart. }
             download:
               type: object
               description: Download der bisher gemeldeten Image-Schichten. Die Gesamtgröße kann noch wachsen.
@@ -4526,7 +4728,7 @@ components:
       type: object
       required: [action]
       properties:
-        action: { type: string, enum: [connect, retry, remove] }
+        action: { type: string, enum: [connect, retry, eject, remove] }
         id: { type: string, description: "ID der Verbindung für retry und remove" }
         input:
           type: object
@@ -4848,6 +5050,46 @@ components:
       required: [enabled]
       properties:
         enabled: { type: boolean }
+    HomePreferences:
+      type: object
+      required: [count, hideStopped, favorites, stats, sort]
+      properties:
+        configured: { type: boolean, readOnly: true }
+        count: { type: integer, enum: [0, 3, 5, 10] }
+        hideStopped: { type: boolean }
+        favorites: { type: array, uniqueItems: true, maxItems: 512, items: { type: string, maxLength: 128 } }
+        stats: { type: boolean }
+        sort: { type: string, enum: ["name:asc", "name:desc", "cpuPercent:asc", "cpuPercent:desc", "memoryBytes:asc", "memoryBytes:desc"] }
+    AppMetrics:
+      type: object
+      required: [samples]
+      properties:
+        samples: { type: integer }
+        diskBytes: { type: integer, format: int64, description: Belegte Blöcke der eigenen App-Daten ohne externe Ordner oder Images }
+        rxBps: { type: number }
+        txBps: { type: number }
+        cpuAvg: { type: number }
+        cpuPeak: { type: number }
+        ramAvg: { type: number }
+        ramPeak: { type: number }
+    PiStatus:
+      type: object
+      required: [pi]
+      properties:
+        advice: { type: array, items: { type: string, enum: [power, heat, memory, swap, sd, sdBusy] } }
+        pi: { type: boolean }
+        undervoltage: { type: boolean }
+        throttled: { type: boolean }
+        hot: { type: boolean }
+        lowMemory: { type: boolean }
+        highSwap: { type: boolean }
+        sdCard: { type: boolean }
+        temperatureC: { type: number }
+        availableMiB: { type: number }
+        totalMiB: { type: number }
+        swapUsedMiB: { type: number }
+        swapTotalMiB: { type: number }
+        sdWriteBps: { type: number }
     AppCare:
       type: object
       required: [time, days, cpu, ramMiB, rollback]
@@ -4857,6 +5099,7 @@ components:
         cpu: { type: integer, minimum: 0, maximum: 100000 }
         ramMiB: { type: integer, minimum: 0, maximum: 1073741824 }
         rollback: { type: boolean }
+        autoRestart: { type: boolean, default: false }
     AppCareState:
       allOf:
         - { $ref: "#/components/schemas/AppCare" }

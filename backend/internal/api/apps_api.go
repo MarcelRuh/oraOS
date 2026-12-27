@@ -31,7 +31,7 @@ func (s *Server) jobAccepted(w http.ResponseWriter, r *http.Request) func(store.
 			return
 		}
 		w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
-		writeJSON(w, http.StatusAccepted, executeResponse{JobID: job.ID, Job: toJob(job)})
+		writeJSON(w, http.StatusAccepted, executeResponse{JobID: job.ID, Job: s.jobFor(r, job)})
 	}
 }
 

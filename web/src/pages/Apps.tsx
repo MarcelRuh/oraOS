@@ -24,6 +24,7 @@ import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extr
 import { CustomModal } from './apps/CustomForm'
 import { appCause, byUrgency, issueHref, needsAttention } from './apps/attention'
 import { DockerView } from './apps/Docker'
+import { BulkBar, BulkProgress } from './apps/Bulk'
 import { CareModal } from './apps/Care'
 import { installLabel, PreflightNote, usePreflight } from './apps/Preflight'
 import { IssueModal } from './apps/Issue'
@@ -710,6 +711,10 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
   const [err, setErr] = useState('')
   // Laufende Anfrage je App – das Ende der einen gibt eine andere nicht frei.
   const [busy, setBusy] = useState<Record<string, string>>({})
+  // Mehrfachauswahl: null = aus. Es zählt nur, was gerade zu sehen ist.
+  const [picked, setPicked] = useState<string[] | null>(null)
+  const picking = isAdmin && !!picked && apps.length > 0
+  const toggle = (id: string) => setPicked((p) => (p?.includes(id) ? p.filter((x) => x !== id) : [...(p ?? []), id]))
 
   const act = async (a: App, action: 'start' | 'stop' | 'restart' | 'update', title: string) => {
     setBusy((b) => ({ ...b, [a.id]: action }))
@@ -740,6 +745,19 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
   return (
     <div className="space-y-4">
       <ErrorText error={err} />
+      {isAdmin && <BulkProgress />}
+      {picking ? (
+        <BulkBar apps={apps} selected={apps.filter((a) => picked.includes(a.id))} onSelect={setPicked} onClose={() => setPicked(null)} />
+      ) : (
+        isAdmin &&
+        apps.length > 1 && (
+          <div className="flex justify-end">
+            <Button size="sm" icon="check" onClick={() => setPicked([])}>
+              {t('Mehrere auswählen', 'Select several')}
+            </Button>
+          </div>
+        )
+      )}
       {apps.length === 0 ? (
         empty
       ) : (
@@ -756,11 +774,16 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
             const named = (de: string, en: string) => t(`${de}: ${a.name}`, `${en}: ${a.name}`)
             const health = running ? careStatus(a.care?.status, t) : undefined
             const thresholds = thresholdText(a.care, t)
-            const auto = [a.autoUpdate && t('Updates', 'updates'), a.healthCheck?.enabled && t('Neustart', 'restart')].filter(Boolean).join(', ')
+            const auto = [a.autoUpdate && t('Updates', 'updates'), (a.healthCheck?.enabled || a.care?.autoRestart) && t('Neustart', 'restart')].filter(Boolean).join(', ')
             return (
               <li key={a.id} className="flex">
                 <article className={cx(cardClass, 'outline-offset-2 focus:outline-2 focus:outline-brand-500')} aria-label={a.name} data-app={a.id} tabIndex={-1}>
                   <div className="flex items-start gap-3">
+                    {picking && (
+                      <label className="-m-2 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center pointer-coarse:size-11">
+                        <input type="checkbox" className="size-5 accent-brand-600" aria-label={t(`${a.name} auswählen`, `Select ${a.name}`)} checked={picked.includes(a.id)} onChange={() => toggle(a.id)} />
+                      </label>
+                    )}
                     <AppLogo src={appIconUrl(a)} name={a.name} />
                     <div className="min-w-0 flex-1 space-y-1">
                       <h2 className="truncate font-semibold">{a.name}</h2>
@@ -871,9 +894,9 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
                           label={t('Bei Störung neu starten', 'Restart on failure')}
                           hint={t('oraOS prüft die App jede Minute und startet sie höchstens dreimal neu. Gestoppte Apps bleiben aus.', 'oraOS checks the app every minute and restarts it three times at most. Stopped apps stay off.')}
                         />
-                        {(thresholds || a.care?.rollback) && (
+                        {(thresholds || a.care?.rollback || a.care?.autoRestart) && (
                           <p className="text-xs text-stone-600 dark:text-stone-400">
-                            {[thresholds && `${t('Warnung', 'Warning')}: ${thresholds}`, a.care?.rollback && t('Rückkehr bei missglücktem Update', 'Goes back after a failed update')].filter(Boolean).join(' · ')}
+                            {[thresholds && `${t('Warnung', 'Warning')}: ${thresholds}`, a.care?.rollback && t('Rückkehr bei missglücktem Update', 'Goes back after a failed update'), a.care?.autoRestart && t('Neustart, wenn nicht erreichbar', 'Restart when unreachable')].filter(Boolean).join(' · ')}
                           </p>
                         )}
                         <Button size="sm" icon="shield" aria-label={named('Zeitplan, Warnungen und Rückkehr', 'Schedule, warnings and going back')} onClick={() => setCareId(a.id)}>

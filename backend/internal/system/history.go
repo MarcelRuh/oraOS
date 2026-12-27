@@ -148,3 +148,20 @@ func (h *History) Series(ctx context.Context, at time.Time, days int, id string)
 	}
 	return out, points.Err()
 }
+
+// UsageSummary beruht auf den einzelnen Messungen, nicht auf den
+// gemittelten Punkten der Verlaufskurve. NULL zählt nicht als Null.
+type UsageSummary struct {
+	Samples int      `json:"samples"`
+	CPUAvg  *float64 `json:"cpuAvg,omitempty"`
+	CPUPeak *float64 `json:"cpuPeak,omitempty"`
+	RAMAvg  *float64 `json:"ramAvg,omitempty"`
+	RAMPeak *float64 `json:"ramPeak,omitempty"`
+}
+
+func (h *History) Summary(ctx context.Context, at time.Time, source string) (UsageSummary, error) {
+	var v UsageSummary
+	err := h.db.QueryRowContext(ctx, `SELECT COUNT(*), AVG(cpu), MAX(cpu), AVG(ram), MAX(ram)
+ FROM samples WHERE source=? AND at>? AND at<=? AND (cpu IS NOT NULL OR ram IS NOT NULL)`, source, at.Unix()-86400, at.Unix()).Scan(&v.Samples, &v.CPUAvg, &v.CPUPeak, &v.RAMAvg, &v.RAMPeak)
+	return v, err
+}
