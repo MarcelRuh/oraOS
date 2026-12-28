@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -23,23 +25,28 @@ import (
 )
 
 type RescuePreview struct {
-	Already      int      `json:"already,omitempty"`
-	Damaged      int      `json:"damaged,omitempty"`
-	Token        string   `json:"token"`
-	Files        int      `json:"files"`
-	Bytes        int64    `json:"bytes"`
-	Free         int64    `json:"free"`
-	Seconds      int64    `json:"seconds"`
-	Missing      int      `json:"missing"`
-	Conflicts    int      `json:"conflicts"`
-	Offline      []string `json:"offline"`
-	Stamp        int64    `json:"stamp"`
-	Verified     bool     `json:"verified"`
-	SpaceOK      bool     `json:"spaceOK"`
-	PortableHash string   `json:"portableHash,omitempty"`
-	rows         []RescueRow
-	binding      string
-	request      string
+	PermissionDifferences int      `json:"permissionDifferences,omitempty"`
+	IdentityIssue         string   `json:"identityIssue,omitempty"`
+	PartialBytes          int64    `json:"partialBytes,omitempty"`
+	PermissionDirs        int      `json:"permissionDirs,omitempty"`
+	PermissionFiles       int      `json:"permissionFiles,omitempty"`
+	Already               int      `json:"already,omitempty"`
+	Damaged               int      `json:"damaged,omitempty"`
+	Token                 string   `json:"token"`
+	Files                 int      `json:"files"`
+	Bytes                 int64    `json:"bytes"`
+	Free                  int64    `json:"free"`
+	Seconds               int64    `json:"seconds"`
+	Missing               int      `json:"missing"`
+	Conflicts             int      `json:"conflicts"`
+	Offline               []string `json:"offline"`
+	Stamp                 int64    `json:"stamp"`
+	Verified              bool     `json:"verified"`
+	SpaceOK               bool     `json:"spaceOK"`
+	PortableHash          string   `json:"portableHash,omitempty"`
+	rows                  []RescueRow
+	binding               string
+	request               string
 }
 type RescueVariant struct {
 	Source string `json:"source"`
@@ -48,9 +55,10 @@ type RescueVariant struct {
 	Mtime  int64  `json:"mtime"`
 }
 type RescueRow struct {
-	Path     string          `json:"path"`
-	Kind     string          `json:"kind"`
-	Variants []RescueVariant `json:"variants,omitempty"`
+	DamagedCopy bool            `json:"damagedCopy,omitempty"`
+	Path        string          `json:"path"`
+	Kind        string          `json:"kind"`
+	Variants    []RescueVariant `json:"variants,omitempty"`
 }
 type RescuePage struct {
 	Rows []RescueRow `json:"rows"`
@@ -77,6 +85,9 @@ func (q Recovery) requestKey() string {
 // Called under the same lock as normal syncs. Never change which plan is
 // active or store a preview as evidence of a successful backup.
 func (j *SyncJobs) guided(a plans.Actor, q Recovery) error {
+	if q.Reuse && (len(q.Disks) == 0 || q.PortableHash == "" || backupdest.External(q.Folder) || !validRescueBase(path.Base(q.Folder))) || q.RestorePermissions && len(q.Disks) > 0 && q.PortableHash == "" {
+		return syncStale()
+	}
 	if len(q.Priority) > 16 || len(q.Resume) > 64 {
 		return syncStale()
 	}
@@ -92,7 +103,7 @@ func (j *SyncJobs) guided(a plans.Actor, q Recovery) error {
 	var prev *RescuePreview
 	if write {
 		prev = j.status.Rescue
-		if j.status.Phase != "done" || prev == nil || prev.Token == "" || prev.Token != q.Token || prev.request != q.requestKey() || prev.Files == 0 && prev.Already == 0 || !prev.SpaceOK {
+		if j.status.Phase != "done" || prev == nil || prev.Token == "" || prev.IdentityIssue != "" || prev.Token != q.Token || prev.request != q.requestKey() || prev.Files == 0 && prev.Already == 0 && prev.PermissionDirs == 0 || !prev.SpaceOK {
 			return syncStale()
 		}
 	} else if q.Token != "" {
@@ -134,7 +145,7 @@ func (j *SyncJobs) guided(a plans.Actor, q Recovery) error {
 	j.status = SyncStatus{Phase: j.phase, Started: time.Now().Format(time.RFC3339), Items: []SyncItem{}}
 	go func() {
 		defer cancel()
-		x := syncRun{ctx: job, jobs: j, runID: newJournalID(), plan: SyncPlan{Mode: "copy", Targets: c.Plan.Targets}}
+		x := syncRun{ctx: job, jobs: j, runID: newJournalID(), plan: SyncPlan{Mode: "copy", Resume: true, Targets: c.Plan.Targets}}
 		if len(q.Disks) > 0 {
 			x.plan.Targets = q.Disks
 		}
@@ -145,9 +156,12 @@ func (j *SyncJobs) guided(a plans.Actor, q Recovery) error {
 }
 
 type selection struct {
-	missing map[string]inventoryFile
-	damaged map[string]bool
-	already map[string]inventoryFile
+	run       *syncRun
+	allocated int64
+	rights    map[string]*filePermissions
+	missing   map[string]inventoryFile
+	damaged   map[string]bool
+	already   map[string]inventoryFile
 	*RescuePreview
 	files   syncTree
 	origins map[string]int
@@ -172,7 +186,11 @@ func (s *selection) add(name string, idx int, e syncEntry) error {
 }
 
 func (x *syncRun) assist(q Recovery, c syncSettings, prev *RescuePreview) error {
-	dest, err := x.replacement(c, q.Folder)
+	folder := q.Folder
+	if q.Reuse {
+		folder = path.Dir(folder)
+	}
+	dest, err := x.replacement(c, folder)
 	if err != nil {
 		return err
 	}
@@ -234,6 +252,77 @@ func (x *syncRun) assist(q Recovery, c syncSettings, prev *RescuePreview) error 
 	if err = x.check(); err != nil {
 		return err
 	}
+	accounts := accountCache{}
+	if q.RestorePermissions {
+		for _, name := range slices.Sorted(maps.Keys(s.rights)) {
+			if err = x.check(); err != nil {
+				return err
+			}
+			rights := s.rights[name]
+			if !rights.Directory {
+				continue
+			}
+			if len(name) > 4060 || s.files[name].kind == "file" {
+				return syncStale()
+			}
+			if x.checkpoint.Inode != 0 {
+				f, e := syncDir(dest.dir, path.Join(x.checkpoint.Base, name), false)
+				if e == nil {
+					var st unix.Stat_t
+					err := unix.Fstat(int(f.Fd()), &st)
+					full := path.Join(x.checkpoint.Base, name)
+					pending := x.checkpoint.marked(f, full)
+					if !pending && !rights.matchesFD(int(f.Fd())) {
+						s.permissionDifference(name)
+					}
+					f.Close()
+					if err != nil {
+						return err
+					}
+					s.files[name] = syncEntry{kind: "dir", fileRef: ref(name, st)}
+					fmt.Fprintf(s.sum, "existing dir %q %d %d %t\n", name, st.Dev, st.Ino, pending)
+					if pending {
+						x.checkpoint.track(full)
+						p.PermissionDirs++
+						if p.IdentityIssue == "" {
+							p.IdentityIssue = accounts.check(rights, len(q.Disks) > 0)
+						}
+					}
+					continue
+				}
+				if !errors.Is(e, os.ErrNotExist) {
+					return e
+				}
+			}
+			s.files[name] = syncEntry{kind: "dir"}
+			p.PermissionDirs++
+			if p.IdentityIssue == "" {
+				p.IdentityIssue = accounts.check(rights, len(q.Disks) > 0)
+			}
+		}
+	}
+	for name, entry := range s.files {
+		if entry.kind != "file" {
+			continue
+		}
+		if (q.Resume != "" || q.Reuse) && entry.size >= partialMin {
+			op := syncOp{"copy", path.Join(x.checkpoint.Base, name), s.origins[name], 1}
+			allocated, err := x.allocatedPartial(op, entry)
+			if err != nil {
+				return err
+			}
+			s.allocated += allocated
+			p.PartialBytes = s.allocated
+		}
+		if s.rights[name] != nil {
+			p.PermissionFiles++
+			if q.RestorePermissions && p.IdentityIssue == "" {
+				p.IdentityIssue = accounts.check(s.rights[name], len(q.Disks) > 0)
+			}
+		} else if q.RestorePermissions {
+			return permissionsMissing()
+		}
+	}
 	var st unix.Statfs_t
 	if err = unix.Fstatfs(int(dest.dir.Fd()), &st); err != nil {
 		return err
@@ -242,7 +331,8 @@ func (x *syncRun) assist(q Recovery, c syncSettings, prev *RescuePreview) error 
 		return offlineErr()
 	}
 	p.Free = int64(st.Bavail) * int64(st.Bsize)
-	p.SpaceOK = p.Free > p.Bytes && (p.Free-p.Bytes)/int64(st.Bsize) >= int64(len(s.files)+1)
+	need := p.Bytes - s.allocated
+	p.SpaceOK = p.Free > need && (p.Free-need)/int64(st.Bsize) >= int64(len(s.files)+1)
 	// Estimate from actual scan work until the live transfer rate is available.
 	if p.Files > 0 {
 		seconds := time.Since(started).Seconds()
@@ -259,7 +349,7 @@ func (x *syncRun) assist(q Recovery, c syncSettings, prev *RescuePreview) error 
 	fmt.Fprintf(s.sum, "%d %t %s\n", p.Stamp, p.Verified, p.PortableHash)
 	p.binding = fmt.Sprintf("%x", s.sum.Sum(nil))
 	if prev != nil {
-		if prev.binding != p.binding || !p.SpaceOK || p.Files == 0 && p.Already == 0 {
+		if p.IdentityIssue != "" || prev.binding != p.binding || !p.SpaceOK || p.Files == 0 && p.Already == 0 && p.PermissionDirs == 0 {
 			return syncStale()
 		}
 		p.Token = prev.Token
@@ -276,7 +366,7 @@ func (x *syncRun) assist(q Recovery, c syncSettings, prev *RescuePreview) error 
 	if prev == nil {
 		return nil
 	}
-	x.plan.Targets = []string{q.Folder}
+	x.plan.Targets = []string{folder}
 	_, err = x.restoreTree(q, s.files, p.Bytes, s.origins)
 	if err == nil && p.Missing == 0 && (p.Verified || len(p.Offline) == 0) {
 		_, err = x.checkpoint.db.ExecContext(x.ctx, "UPDATE rescue_sessions SET complete=1 WHERE id=?", x.checkpoint.ID)

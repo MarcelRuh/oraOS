@@ -94,6 +94,10 @@ func TestNASLossAndContents(t *testing.T) {
 		return page
 	}
 	media("C")
+	both := cover("source+/DATA/second", "")
+	if both.Loss == nil || both.Loss.Risk != 4 {
+		t.Fatal(both)
+	}
 	p := cover("source", "")
 	if p.Loss == nil || p.Loss.Total != 4 || p.Loss.Risk != 1 || p.Loss.Below != 4 || p.Rows[0].Independent != 1 || p.Rows[0].Required != 3 {
 		t.Fatal(p)

@@ -3,11 +3,11 @@
 // Zeitplan und Anschluss starten ohne – deshalb die Rückfrage beim Spiegeln und bei Massenänderungen.
 import { SyncCalendar, SyncOptions, SyncPlans } from './SyncPlans'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, cx, ErrorText, IconButton, Loading, Modal, Spinner, TextField, Toggle } from '../components/ui'
+import { Alert, Badge, Button, Card, cx, Details, ErrorText, IconButton, Loading, Modal, Spinner, TextField, Toggle } from '../components/ui'
 import { FOLDER_TONE, FolderPicker } from '../components/FolderPicker'
 import { Icon } from '../components/icons'
 import {
-  byRisk, countEntries, countFiles, countSteps, DEFAULT_TIME, driveFolder, isActive, isDrive, MAX_TARGETS, mirrorsUnattended, normalize, phaseText, placeName, planProblem, samePlan,
+  byRisk, countEntries, countFiles, countSteps, DEFAULT_TIME, driveFolder, groupTitle, isActive, isDrive, MAX_TARGETS, mirrorsUnattended, normalize, phaseText, placeName, planProblem, samePlan,
   type Drive, type Item, type Mode, type Plan, type Status,
 } from '../lib/fileSync'
 import { bytes, dateTime } from '../lib/format'
@@ -410,27 +410,37 @@ function PlanForm({ plan, change, locked, drives, places, targets, timeError }: 
               onChange={(onConnect) => change({ onConnect })}
             />
           </div>
-          {rotation && plan.mode === 'copy' && !plan.spread && (
-            <Toggle checked={!!plan.rotate} disabled={locked}
-              label={t('USB-Platten im Wechsel nutzen', 'Rotate USB drives')}
-              hint={t('Speichern erstellt je Platte einen eigenen Plan. Danach genügt eine angeschlossene Platte. Jede erhält eine vollständige Kopie.', 'Saving creates a plan per drive. Connect one at a time afterwards. Each drive gets a full copy.')}
-              onChange={rotate => change({ rotate, onConnect: rotate || plan.onConnect })} />
+          {(external || plan.eject) && (
+            <Details summary={groupTitle(t('Laufwerke und Warnungen', 'Drives and alerts'), [
+              plan.rotate && t('Wechsel', 'rotation'), plan.independent && t('einzeln nachsichern', 'independent sync'), plan.eject && t('Auswerfen', 'eject'),
+              plan.eject && plan.powerSave && t('Energiesparen', 'power saving'), external && !!plan.warnDays && t(`Warnung nach ${plan.warnDays} Tagen`, `alert after ${plan.warnDays} days`),
+              external && !!plan.warnDays && plan.remind && t('Erinnerung', 'reminder'),
+            ])}>
+              <div className="space-y-4">
+                {rotation && plan.mode === 'copy' && !plan.spread && (
+                  <Toggle checked={!!plan.rotate} disabled={locked}
+                    label={t('USB-Platten im Wechsel nutzen', 'Rotate USB drives')}
+                    hint={t('Speichern erstellt je Platte einen eigenen Plan. Danach genügt eine angeschlossene Platte. Jede erhält eine vollständige Kopie.', 'Saving creates a plan per drive. Connect one at a time afterwards. Each drive gets a full copy.')}
+                    onChange={rotate => change({ rotate, onConnect: rotate || plan.onConnect })} />
+                )}
+                {rotation && plan.mode === 'copy' && !plan.spread && !plan.rotate && plan.onConnect &&
+                  <Toggle checked={!!plan.independent} disabled={locked} onChange={independent=>change({independent})}
+                    label={t('Angeschlossene Platten einzeln nachsichern','Sync available drives independently')}
+                    hint={t('Beim Speichern alle Platten anschließen. Danach startet die Automatik auch mit einzelnen Zielen und behält die Ordnerregeln bei.','Connect all drives when saving. Automatic runs can then sync just the connected drives using the same folder rules.')} />}
+                {external && !nas && (plan.targets.length === 1 || plan.rotate) && <Toggle checked={!!plan.eject} disabled={locked} onChange={eject => change({eject})}
+                  label={t('USB-Platte nach Prüfung auswerfen', 'Eject USB drive after verification')} hint={t('Für von oraOS verbundene USB-Platten. Liest das Ziel erneut. Erst nach Bestätigung abziehen.', 'For USB drives mounted by oraOS. Reads the target again. Wait for confirmation before unplugging.')} />}
+                {plan.eject && <Toggle checked={!!plan.powerSave} disabled={locked} onChange={powerSave=>change({powerSave})}
+                  label={t('USB-Energiesparen nach dem Auswerfen','USB power saving after eject')}
+                  hint={t('Erlaubt dem Gerät nach erfolgreicher Prüfung und Trennung den Ruhezustand, sofern unterstützt.','Allows the device to suspend after successful verification and ejection, if supported.')} />}
+                {external && <TextField type="number" min={0} max={365} value={plan.warnDays || ''} disabled={locked}
+                  label={t('Warnung bei fehlendem Ziel oder ausbleibendem Abgleich nach Tagen', 'Days before alerting on a missing target or overdue sync')}
+                  hint={t('1 bis 365 Tage. Leer lassen, um die Warnung auszuschalten.', '1 to 365 days. Leave empty to turn off alerts.')}
+                  onChange={e => change({ warnDays: Number(e.target.value) })} />}
+                {external && !nas && !!plan.warnDays && <Toggle checked={!!plan.remind} disabled={locked} label={t('An fehlende Platte erinnern', 'Remind me about missing drives')} onChange={remind => change({ remind })}
+                  hint={t('Wiederholt die Benachrichtigung nach jeweils derselben Frist, bis die Platte wieder angeschlossen ist.', 'Repeats the notification after each such period until the drive is connected again.')} />}
+              </div>
+            </Details>
           )}
-          {rotation && plan.mode === 'copy' && !plan.spread && !plan.rotate && plan.onConnect &&
-            <Toggle checked={!!plan.independent} disabled={locked} onChange={independent=>change({independent})}
-              label={t('Angeschlossene Platten einzeln nachsichern','Sync available drives independently')}
-              hint={t('Beim Speichern alle Platten anschließen. Danach startet die Automatik auch mit einzelnen Zielen und behält die Ordnerregeln bei.','Connect all drives when saving. Automatic runs can then sync just the connected drives using the same folder rules.')} />}
-          {external && !nas && (plan.targets.length === 1 || plan.rotate) && <Toggle checked={!!plan.eject} disabled={locked} onChange={eject => change({eject})}
-            label={t('USB-Platte nach Prüfung auswerfen', 'Eject USB drive after verification')} hint={t('Für von oraOS verbundene USB-Platten. Liest das Ziel erneut. Erst nach Bestätigung abziehen.', 'For USB drives mounted by oraOS. Reads the target again. Wait for confirmation before unplugging.')} />}
-          {plan.eject && <Toggle checked={!!plan.powerSave} disabled={locked} onChange={powerSave=>change({powerSave})}
-            label={t('USB-Energiesparen nach dem Auswerfen','USB power saving after eject')}
-            hint={t('Erlaubt dem Gerät nach erfolgreicher Prüfung und Trennung den Ruhezustand, sofern unterstützt.','Allows the device to suspend after successful verification and ejection, if supported.')} />}
-          {external && <TextField type="number" min={0} max={365} value={plan.warnDays || ''} disabled={locked}
-            label={t('Warnung bei fehlendem Ziel oder ausbleibendem Abgleich nach Tagen', 'Days before alerting on a missing target or overdue sync')}
-            hint={t('1 bis 365 Tage. Leer lassen, um die Warnung auszuschalten.', '1 to 365 days. Leave empty to turn off alerts.')}
-            onChange={e => change({ warnDays: Number(e.target.value) })} />}
-            {external && !nas && !!plan.warnDays && <Toggle checked={!!plan.remind} disabled={locked} label={t('An fehlende Platte erinnern', 'Remind me about missing drives')} onChange={remind => change({ remind })}
-              hint={t('Wiederholt die Benachrichtigung nach jeweils derselben Frist, bis die Platte wieder angeschlossen ist.', 'Repeats the notification after each such period until the drive is connected again.')} />}
           {(plan.daily || plan.onConnect) && <p>{t('Automatische Starts laufen ohne Vorschau.', 'Automatic runs start without a preview.')}</p>}
         </div>
       </Card>

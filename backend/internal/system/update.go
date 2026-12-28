@@ -52,6 +52,7 @@ const (
 
 // UpdateStatus ist die Antwort von GET/POST /system/update.
 type UpdateStatus struct {
+	PostCheck *PostCheck `json:"postCheck,omitempty"`
 	Current   string     `json:"current"`
 	Latest    string     `json:"latest,omitempty"`
 	Available bool       `json:"available"`
@@ -97,9 +98,10 @@ type Updater struct {
 	Client          *http.Client
 	verificationKey ed25519.PublicKey
 
-	mu  sync.Mutex
-	st  UpdateStatus
-	rel *release
+	postPending bool
+	mu          sync.Mutex
+	st          UpdateStatus
+	rel         *release
 }
 
 // NewUpdater legt den Updater an und übernimmt das Ergebnis eines
@@ -109,6 +111,7 @@ func NewUpdater(s *Service, dir string) *Updater {
 		Client: &http.Client{Timeout: 10 * time.Minute}}
 	u.st = UpdateStatus{Current: s.Version, State: UpdateIdle}
 	u.loadResult()
+	u.loadPostCheck()
 	return u
 }
 
@@ -149,8 +152,12 @@ func (u *Updater) loadResult() {
 	}
 	var r scriptResult
 	if err == nil {
-		_ = os.Remove(p)
 		err = json.Unmarshal(b, &r)
+		// The updater writes the success record before restarting orad. The
+		// final poll in the old process must leave it for the new service.
+		if err != nil || r.State != UpdateDone || u.st.State != UpdateInstalling {
+			defer os.Remove(p)
+		}
 	}
 	if err != nil || (r.State != UpdateDone && r.State != UpdateFailed) {
 		u.S.log().Error("Update-Ergebnis unlesbar", "err", err, "state", r.State)
@@ -161,6 +168,10 @@ func (u *Updater) loadResult() {
 	}
 	switch r.State {
 	case UpdateDone:
+		if u.st.State != UpdateInstalling && r.Version != "" && strings.TrimPrefix(u.S.Version, "v") == strings.TrimPrefix(r.Version, "v") {
+			u.postPending = true
+			u.storePostCheck(&PostCheck{Version: u.S.Version})
+		}
 		u.st.State = UpdateDone
 		u.st.Available, u.st.Notes = false, ""
 		u.st.Message = "Das Update auf Version " + r.Version + " wurde installiert."

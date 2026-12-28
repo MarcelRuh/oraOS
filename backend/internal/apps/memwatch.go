@@ -21,9 +21,12 @@ const (
 
 // MemoryGrowth beschreibt einen ungewöhnlichen, anhaltenden RAM-Anstieg.
 type MemoryGrowth struct {
-	FromBytes int64 `json:"fromBytes"`
-	ToBytes   int64 `json:"toBytes"`
-	Since     int64 `json:"since"`
+	Samples      int     `json:"samples"`
+	PeakBytes    int64   `json:"peakBytes"`
+	BytesPerHour float64 `json:"bytesPerHour"`
+	FromBytes    int64   `json:"fromBytes"`
+	ToBytes      int64   `json:"toBytes"`
+	Since        int64   `json:"since"`
 }
 
 type memTrack struct {
@@ -68,6 +71,9 @@ func (w *memWatch) feed(now time.Time, snap usageSnapshot) (notices []memNotice)
 			t = &memTrack{identity: identity, skip: memWarmup}
 			w.apps[id] = t
 		}
+		if len(t.at) > 0 && now.Unix()-t.at[len(t.at)-1] > int64(4*memInterval/time.Second) {
+			t.at, t.bytes, t.growth, t.noticed = nil, nil, nil, 0
+		}
 		if m.mem == nil || identity == "" {
 			continue
 		}
@@ -103,7 +109,13 @@ func growing(at, bytes []int64) *MemoryGrowth {
 	if !rise(a, b) || !rise(b, c) || c-a < memGrowth || c < a+a/2 {
 		return nil
 	}
-	return &MemoryGrowth{FromBytes: a, ToBytes: c, Since: at[0]}
+	// Use the elapsed time between the centers of the two median windows.
+	// Polling can be delayed, especially under load.
+	elapsed := at[2*n+(len(at)-2*n)/2] - at[n/2]
+	if elapsed <= 0 {
+		return nil
+	}
+	return &MemoryGrowth{FromBytes: a, ToBytes: c, Since: at[0], Samples: len(bytes), PeakBytes: slices.Max(bytes), BytesPerHour: float64(c-a) * 3600 / float64(elapsed)}
 }
 
 func median(v []int64) int64 {

@@ -16,6 +16,10 @@ Die Einstellungen und die Messung für einzelne Geräte sind für Verwalter verf
 | **RAM-Anstieg** | Benachrichtigung und App-Ansicht | Meldet sich, wenn eine App über mindestens zwei Stunden stetig wächst, um mindestens die Hälfte und um 256 MiB oder mehr. |
 | **Verschieben** | App → Auf anderen Speicher verschieben | Bringt Daten und Einstellungen auf einen anderen Pool oder die Systemplatte. |
 
+### RAM-Anstieg einordnen
+
+Nach einer Anlaufzeit vergleicht oraOS drei Abschnitte mit insgesamt mindestens 24 Messwerten. Die App-Ansicht zeigt bei auffälligem Wachstum die Anzahl der Messwerte, den höchsten gemessenen Verbrauch und den geschätzten Anstieg pro Stunde. Für die Rate zählt der zeitliche Abstand zwischen dem mittleren Messpunkt des ersten und des letzten Abschnitts. Ein einzelner hoher Messwert reicht für eine Meldung nicht aus. Nach einem Containerwechsel oder einer Messlücke von mehr als 20 Minuten beginnt die Auswertung neu. Auch wachsende Zwischenspeicher können einen Anstieg erklären.
+
 ### Was beim Verschieben passiert
 
 1. oraOS prüft Platz und Ziel, solange die App noch läuft. Am Ziel dürfen keine Daten dieser App liegen.
@@ -40,6 +44,10 @@ Für den Umzug gelten folgende Einschränkungen.
 - **Ungenutztes:** Images teilen sich Schichten, deshalb ist ihre Größe eine Obergrenze. Die Größe von Volumes nennt Docker nicht. Volumes und Ordner ohne App können persönliche Daten enthalten, prüfe sie vor dem Löschen.
 - **Verbrauchsvergleich:** oraOS bewahrt 30 Tage Verlauf auf. Der Trend vergleicht die letzten 24 Stunden mit dem Mittel der 30 Tage und erscheint erst nach zwei Tagen mit Messungen. Die Zahlen sind bis zu fünf Minuten alt und umfassen höchstens 100 Quellen.
 - **Speicher der Apps:** Gemeinsam genutzte Images zählen bei jeder App voll. Dauert das Messen eines Datenordners länger als zwei Sekunden, steht dort „unbekannt“. Selbst gewählte Ordner außerhalb des App-Ordners zählen nicht mit.
+
+## Prüfung nach dem oraOS-Update
+
+Nach dem Erfolgssignal des Update-Dienstes prüft die passende oraOS-Version beim Start die Lesbarkeit der Datenbank, die Laufwerkserkennung und ZFS-Pools, die Antwort des Docker-Dienstes und die eingebetteten Startdateien der Weboberfläche. Auf einem Raspberry Pi kommen die verfügbaren Sensorwerte hinzu. Unter **System → Updates** findest du Zeitpunkt und Ergebnisse. Unbekannte Werte bedeuten, dass die Prüfung keine verlässliche Aussage erlaubt. Öffne bei einer Warnung den entsprechenden Bereich und prüfe dort die Details. Die Prüfung verändert keine Daten auf den Sicherungsplatten und startet keine Reparaturen.
 
 ## Raspberry Pi und kleine Geräte
 

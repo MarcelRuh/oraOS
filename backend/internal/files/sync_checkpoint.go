@@ -38,6 +38,10 @@ type rescueCheckpoint struct {
 	Stamp int64
 	db    *sql.DB
 	work  *selection
+	// DirectoryKey is local to the session record and never exported.
+	DirectoryKey string `json:",omitempty"`
+	pending      map[string]bool
+	createdDirs  []string
 }
 
 func (j *SyncJobs) sessions(ctx context.Context) ([]RescueSession, error) {
@@ -67,6 +71,11 @@ func (j *SyncJobs) sessions(ctx context.Context) ([]RescueSession, error) {
 	return out, rows.Err()
 }
 
+func validRescueBase(base string) bool {
+	suffix, ok := strings.CutPrefix(base, "Recovered-")
+	return ok && len(suffix) == 12 && strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
+}
+
 func (x *syncRun) loadRescue(q Recovery, s *selection) error {
 	db, err := x.jobs.Folders.Files.Store.SyncHistory(x.ctx)
 	if err != nil {
@@ -81,6 +90,22 @@ func (x *syncRun) loadRescue(q Recovery, s *selection) error {
 		c.ID = rand.Text()
 		c.Created = time.Now().Unix()
 		c.Key = d.key
+		if q.Reuse {
+			c.Base = path.Base(q.Folder)
+			c.Recovered = q.Folder
+			f, e := syncDir(d.dir, c.Base, false)
+			if e != nil {
+				return e
+			}
+			defer f.Close()
+			var st unix.Stat_t
+			if unix.Fstat(int(f.Fd()), &st) != nil || st.Ino == 0 || realDir(f, "") != path.Join(d.host, c.Base) {
+				return syncChanged()
+			}
+			c.Inode = st.Ino
+			fmt.Fprintf(s.sum, "reuse %d\n", c.Inode)
+			return nil
+		}
 		c.Base = "Recovered-" + rand.Text()[:12]
 		c.Recovered = path.Join(q.Folder, c.Base)
 		if backupdest.External(q.Folder) {
@@ -122,17 +147,38 @@ func (c *rescueCheckpoint) directory(d *syncRoot) (syncEntry, error) {
 }
 func (c *rescueCheckpoint) each(ctx context.Context) func(func(inventoryFile) error) error {
 	return func(visit func(inventoryFile) error) error {
-		rows, err := c.db.QueryContext(ctx, "SELECT path,digest,bytes FROM rescue_files WHERE session=? ORDER BY path", c.ID)
+		rows, err := c.db.QueryContext(ctx, "SELECT path,coalesce(digest,''),coalesce(bytes,0),record FROM rescue_files FULL OUTER JOIN rescue_permissions USING(session,path) WHERE session=? ORDER BY path", c.ID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var f inventoryFile
-			if err = rows.Scan(&f.name, &f.digest, &f.size); err != nil {
+			var raw []byte
+			if err = rows.Scan(&f.name, &f.digest, &f.size, &raw); err != nil {
 				return err
 			}
-			if !fs.ValidPath(f.name) || f.name == "." || len(f.digest) != 64 || f.size < 0 {
+			if !fs.ValidPath(f.name) || f.name == "." || len(f.name) >= 4096 || strings.ContainsRune(f.name, 0) || f.size < 0 {
+				return syncStale()
+			}
+			if len(raw) > 0 {
+				var p filePermissions
+				if json.Unmarshal(raw, &p) != nil || !p.valid() {
+					return syncStale()
+				}
+				if c.work != nil {
+					if err := c.work.remember(f.name, &p); err != nil {
+						return err
+					}
+				}
+				if p.Directory {
+					if f.digest != "" || f.size != 0 {
+						return syncStale()
+					}
+					continue
+				}
+			}
+			if len(f.digest) != 64 {
 				return syncStale()
 			}
 			if err = visit(f); err != nil {
@@ -161,6 +207,12 @@ func (x *syncRun) existing(s *selection, f inventoryFile) (bool, error) {
 		return false, svc.Conflict("rescue_changed", "Eine Datei im Rettungsordner wurde verändert. Bitte prüfen oder in einen neuen Ordner retten.")
 	}
 	fmt.Fprintf(s.sum, "recovered %q %s %d\n", f.name, e.hash, e.ino)
+	if want := s.rights[f.name]; c.Request.RestorePermissions && want != nil {
+		got, e := e.capturePermissions(x.roots[1])
+		if e != nil || !want.equal(got) {
+			s.permissionDifference(f.name)
+		}
+	}
 	s.already[f.name] = f
 	return true, nil
 }
@@ -197,6 +249,9 @@ func (x *syncRun) reconcileDisks(s *selection) error {
 // sessions, retain the latest 32 completed exports.
 func (c *rescueCheckpoint) begin(ctx context.Context, ino uint64) error {
 	c.Inode = ino
+	if c.Request.RestorePermissions && c.DirectoryKey == "" {
+		c.DirectoryKey = rand.Text()
+	}
 	s := c.work
 	c.Stamp = s.Stamp
 	raw, err := json.Marshal(c)
@@ -216,6 +271,25 @@ func (c *rescueCheckpoint) begin(ctx context.Context, ino uint64) error {
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM rescue_files WHERE session NOT IN (SELECT id FROM rescue_sessions)`); err != nil {
 		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM rescue_permissions WHERE session NOT IN (SELECT id FROM rescue_sessions)"); err != nil {
+		return err
+	}
+	if c.Request.RestorePermissions {
+		insert, e := tx.PrepareContext(ctx, "INSERT OR IGNORE INTO rescue_permissions VALUES(?,?,?)")
+		if e != nil {
+			return e
+		}
+		defer insert.Close()
+		for name, p := range s.rights {
+			data, e := json.Marshal(p)
+			if e != nil {
+				return e
+			}
+			if _, e = insert.ExecContext(ctx, c.ID, name, data); e != nil {
+				return e
+			}
+		}
 	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO rescue_files VALUES (?,?,?,?,?,?) ON CONFLICT(session,path) DO UPDATE SET state=excluded.state,damaged=max(damaged,excluded.damaged) WHERE digest=excluded.digest`)
 	if err != nil {
@@ -313,8 +387,12 @@ func (x *syncRun) resumeDir(c *rescueCheckpoint, op syncOp, d *os.File) error {
 		x.trees[1][op.name] = e
 		return nil
 	}
+	want := c.work.files[strings.TrimPrefix(op.name, c.Base+"/")]
 	f, err := syncDir(d, path.Base(op.name), false)
 	if errors.Is(err, os.ErrNotExist) {
+		if want.ino != 0 {
+			return syncChanged()
+		}
 		return x.mkdir(op, d)
 	}
 	if err != nil {
@@ -324,6 +402,18 @@ func (x *syncRun) resumeDir(c *rescueCheckpoint, op syncOp, d *os.File) error {
 	var st unix.Stat_t
 	if err = unix.Fstat(int(f.Fd()), &st); err != nil {
 		return err
+	}
+	if want.ino != 0 && (st.Dev != want.dev || st.Ino != want.ino) {
+		return syncChanged()
+	}
+	if c.pending[op.name] {
+		if !c.marked(f, op.name) {
+			return syncChanged()
+		}
+		c.createdDirs = append(c.createdDirs, op.name)
+	} else if want.ino == 0 && c.Request.RestorePermissions {
+		// It appeared after the preview. Never adopt it as our own.
+		return syncChanged()
 	}
 	x.trees[1][op.name] = syncEntry{fileRef: ref(op.name, st), kind: "dir"}
 	return nil

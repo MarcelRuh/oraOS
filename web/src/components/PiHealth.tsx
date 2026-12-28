@@ -52,6 +52,7 @@ export function PiCard() {
   const tips = [...piTips(pi.data, t), ...piHints(pi.data, t)]
   return (
     <Card title={t('Zustand des Raspberry Pi', 'Raspberry Pi condition')} icon="temperature">
+      {pi.data.model && <p className="mb-3 text-sm wrap-anywhere" data-pi-model="">{pi.data.model}</p>}
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2" data-pi="">
         {rows.map((r) => (
           <div key={r.id} data-pi-row={r.id} className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-2 dark:bg-white/[0.04]">
@@ -67,6 +68,7 @@ export function PiCard() {
         ))}
       </dl>
       {pi.data.powerHistory && <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">{t('Die Firmware hat seit dem letzten Start Unterspannung registriert.', 'Firmware recorded undervoltage since boot.')}</p>}
+      {pi.data.throttleHistory && <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">{t('Die Firmware hat den Prozessor seit dem letzten Start mindestens einmal gebremst. Häufige Gründe sind Wärme oder ein schwaches Netzteil.', 'Firmware has slowed the processor down at least once since boot. Common causes are heat or a weak power supply.')}</p>}
       {pi.data.observedSince && <div className="mt-3 space-y-1 text-sm">
         <p className="font-medium">{t('Beobachtet seit ', 'Observed since ')}{new Date(pi.data.observedSince * 1000).toLocaleString(lang)}</p>
         {pi.data.peakC !== undefined && <p>{t('Höchste Temperatur', 'Peak temperature')} · {pi.data.peakC.toLocaleString(lang, {maximumFractionDigits: 1})} °C</p>}

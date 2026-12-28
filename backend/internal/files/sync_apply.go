@@ -7,12 +7,24 @@ import (
 	"io"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
 	"oraos/internal/safeopen"
 	"oraos/internal/svc"
 )
+
+// A source can span known datasets. Callers must also verify the
+// opened object against the identity recorded by the scan.
+func (r *syncRoot) allowsNested(rel string) bool {
+	for mp := range r.nested {
+		if within(path.Join(r.host, rel), mp) {
+			return true
+		}
+	}
+	return false
+}
 
 // Keep writes relative to the selected root, reject links and mount
 // crossings, and check the parent against the scanned directory.
@@ -21,14 +33,7 @@ func (x *syncRun) parent(index int, rel string) (*os.File, error) {
 	dir := path.Dir(rel)
 	// Only previously scanned child datasets can be crossed. Check the
 	// open parent against its recorded device and inode before writing.
-	nested := false
-	for mp := range r.nested {
-		if within(path.Join(r.host, dir), mp) {
-			nested = true
-			break
-		}
-	}
-	d, err := syncDir(r.dir, dir, nested)
+	d, err := syncDir(r.dir, dir, r.allowsNested(dir))
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +62,9 @@ func (x *syncRun) mkdir(op syncOp, d *os.File) error {
 	if err := unix.Mkdirat(fd, name, 0700); err != nil {
 		return err
 	}
-	if !x.roots[op.to].external {
+	cp := x.checkpoint
+	restore := cp != nil && cp.Request.RestorePermissions && op.name != cp.Base && cp.work.rights[strings.TrimPrefix(op.name, cp.Base+"/")] != nil
+	if !restore && !x.roots[op.to].external {
 		if err := x.jobs.Folders.Files.adoptDir(fd, name, &pst); err != nil {
 			return err
 		}
@@ -65,10 +72,16 @@ func (x *syncRun) mkdir(op syncOp, d *os.File) error {
 	if err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return err
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR || (restore && (st.Uid != uint32(os.Geteuid()) || st.Mode&0077 != 0)) {
 		return syncChanged()
 	}
 	x.trees[op.to][op.name] = syncEntry{fileRef: ref(op.name, st), kind: "dir"}
+	if restore {
+		if err := cp.markDirectory(d, op.name, st); err != nil {
+			return err
+		}
+		cp.createdDirs = append(cp.createdDirs, op.name)
+	}
 	return d.Sync()
 }
 
@@ -176,7 +189,15 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 		}
 		named = true
 	}
-	if !x.roots[op.to].external {
+	if cp := x.checkpoint; cp != nil && cp.Request.RestorePermissions {
+		rights := cp.work.rights[strings.TrimPrefix(op.name, cp.Base+"/")]
+		if rights == nil || dst.kind != "" {
+			return permissionsMissing()
+		}
+		if err = rights.apply(out); err != nil {
+			return err
+		}
+	} else if !x.roots[op.to].external {
 		owner := pst
 		if dst.kind != "" {
 			if err = unix.Fstatat(fd, path.Base(op.name), &owner, unix.AT_SYMLINK_NOFOLLOW); err != nil {

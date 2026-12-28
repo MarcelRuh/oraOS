@@ -42,7 +42,7 @@ erhalten, und die Schlüsseldatei enthält immer alle.
 
 ## Nach Ausfall der Systemplatte oder SD-Karte
 
-Öffne **Sicherung → Notfallhilfe** auf dem neu installierten System. Formatiere keine vorhandenen Datenplatten. Die Suche zeigt aktive Pools, auffindbare ZFS-Pools und eingehängte Ziele. Prüfe Geräte und Pool-ID. Importiere fehlende Pools separat und verbinde die Sicherungsziele unter den bisherigen Pfaden. Bei fremden RAID-Verbünden muss die ursprüngliche Speicherverwaltung das Array wieder bereitstellen.
+Öffne **Sicherung → Wiederherstellen → Notfallhilfe** auf dem neu installierten System. Formatiere keine vorhandenen Datenplatten. Die Suche zeigt aktive Pools, auffindbare ZFS-Pools und eingehängte Ziele. Prüfe Geräte und Pool-ID. Importiere fehlende Pools separat und verbinde die Sicherungsziele unter den bisherigen Pfaden. Bei fremden RAID-Verbünden muss die ursprüngliche Speicherverwaltung das Array wieder bereitstellen.
 
 Wähle bei deiner verschlüsselten Systemkopie **Nur prüfen**. Neue Kopien enthalten nach erfolgreicher ZFS-Abfrage die numerischen Pool-IDs. Bei einer Abweichung unter gleichem Namen, einem umbenannten Pool oder einem fehlenden Pool prüfe erst die Zuordnung der Platten. Eine übereinstimmende ID allein sagt nichts über den Zustand der Daten aus. Über die Notfallhilfe kannst du die gespeicherten USB- und Netzwerkverbindungen öffnen. Melde dich nach dem Neustart mit dem wiederhergestellten Konto an. Prüfe die Archive und stelle eine Stichprobe separat wieder her. Nach einer Systemwiederherstellung bleiben die automatischen [Synchronisationspläne](dateisynchronisation.md) angehalten. Prüfe Quelle, Ziel und Vorschau vor dem erneuten Speichern jedes Plans.
 
@@ -69,7 +69,7 @@ Wähle bei deiner verschlüsselten Systemkopie **Nur prüfen**. Neue Kopien enth
 
 ### Ordner und externe Sicherungsziele
 
-Unter **Sicherung → Ordner** kannst du zusätzlich die Testwiederherstellung nach jedem neuen Archiv aktivieren. Dazu öffnet oraOS das fertig geschriebene Archiv erneut, entschlüsselt es bei Bedarf und entpackt es vollständig in einen privaten temporären Ordner auf der Systemplatte. Plane freien Platz für die entpackten Daten ein. Bei einem Fehler bleibt das Archiv erhalten und der Ordnerauftrag meldet den fehlgeschlagenen Test. Nach dem Test entfernt oraOS die temporären Daten. Nach einem Stromausfall können unverschlüsselte Reste in einem privaten `.oraos-test-…`-Ordner im Dienstverzeichnis verbleiben.
+Unter **Sicherung → Sichern → Ordner** kannst du zusätzlich die Testwiederherstellung nach jedem neuen Archiv aktivieren. Dazu öffnet oraOS das fertig geschriebene Archiv erneut, entschlüsselt es bei Bedarf und entpackt es vollständig in einen privaten temporären Ordner auf der Systemplatte. Plane freien Platz für die entpackten Daten ein. Bei einem Fehler bleibt das Archiv erhalten und der Ordnerauftrag meldet den fehlgeschlagenen Test. Nach dem Test entfernt oraOS die temporären Daten. Nach einem Stromausfall können unverschlüsselte Reste in einem privaten `.oraos-test-…`-Ordner im Dienstverzeichnis verbleiben.
 
 Die Zielauswahl zeigt für externe Sicherungsziele den aktuellen Verschlüsselungsstatus. Aktiviere den Schutz vor dem ersten Archiv und verwahre den Schlüssel separat. Die Verschlüsselung der Archive erfasst keine gewöhnlichen Synchronisationskopien.
 
@@ -94,7 +94,7 @@ benannte Pipes überspringt oraOS mit einem Hinweis.
 
 1. Sichere aktuelle Einstellungen separat. Für Freigaben, App-Daten,
    virtuelle Festplatten und LXC brauchst du eigene Datensicherungen.
-2. Prüfe den Export unter **Sicherung → Einstellungen** mit **Nur prüfen**.
+2. Prüfe den Export unter **Sicherung → Sichern → Einstellungen** mit **Nur prüfen**.
    Vergewissere dich, dass du das Passwort eines aktiven Administrators
    aus diesem Sicherungsstand kennst. Beende laufende Übertragungen und
    warte auf den Abschluss von Updates und Sicherungen.

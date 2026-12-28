@@ -25,8 +25,13 @@ command -v mmdebstrap >/dev/null || die "mmdebstrap fehlt (apt-get install mmdeb
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-work=${2:-$(mktemp -d /var/tmp/oraos-chroot-XXXXXX)}
-mkdir -p "$work"
+if [[ -n ${2:-} ]]; then
+	work=$2
+	mkdir -p "$work"
+else
+	# shellcheck source=scripts/dev/workdir.sh
+	source "$repo/scripts/dev/workdir.sh" /var/tmp oraos-chroot-
+fi
 root="$work/root"
 src="$work/src"
 rm -rf "$root" "$src"
@@ -42,7 +47,10 @@ printf '%064d  oraos_%s_%s.deb\n' 0 "$(dpkg-deb -f "$deb" Version)" "$foreign" >
 cp "$repo/installer/netinstall/install.sh" "$src/install.sh"
 # Flüchtiger Testschlüssel außerhalb des Chroots. Nur die Testkopie ändern.
 testkey=$(mktemp "$work/test-key.XXXXXXXX")
-trap 'rm -f -- "$testkey"' EXIT
+# Der automatische Ordner besitzt bereits einen EXIT-Trap für den ganzen Test.
+if [[ -n ${2:-} ]]; then
+	trap 'rm -f -- "$testkey"' EXIT
+fi
 openssl genpkey -algorithm ED25519 -out "$testkey"
 openssl pkey -in "$testkey" -pubout -out "$src/test.pub"
 pub=$(openssl pkey -in "$testkey" -pubout | sed -n '2p')

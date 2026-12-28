@@ -19,22 +19,24 @@ import (
 )
 
 type Recovery struct {
-	Resume       string   `json:"resume,omitempty"`
-	Priority     []string `json:"priority,omitempty"`
-	At           int64    `json:"at,omitempty"`
-	Token        string   `json:"token,omitempty"`
-	Strategy     string   `json:"strategy,omitempty"`
-	PortableHash string   `json:"portableHash,omitempty"`
-	Disks        []string `json:"disks,omitempty"`
-	Revision     string   `json:"revision"`
-	Path         string   `json:"path"`
-	Target       string   `json:"target"`
-	Stamp        int64    `json:"stamp"`
-	Digest       string   `json:"digest"`
-	Mode         string   `json:"mode"`
-	Prefix       string   `json:"prefix,omitempty"`
-	Folder       string   `json:"folder,omitempty"`
-	Confirm      bool     `json:"confirm"`
+	Reuse              bool     `json:"reuse,omitempty"`
+	RestorePermissions bool     `json:"restorePermissions,omitempty"`
+	Resume             string   `json:"resume,omitempty"`
+	Priority           []string `json:"priority,omitempty"`
+	At                 int64    `json:"at,omitempty"`
+	Token              string   `json:"token,omitempty"`
+	Strategy           string   `json:"strategy,omitempty"`
+	PortableHash       string   `json:"portableHash,omitempty"`
+	Disks              []string `json:"disks,omitempty"`
+	Revision           string   `json:"revision"`
+	Path               string   `json:"path"`
+	Target             string   `json:"target"`
+	Stamp              int64    `json:"stamp"`
+	Digest             string   `json:"digest"`
+	Mode               string   `json:"mode"`
+	Prefix             string   `json:"prefix,omitempty"`
+	Folder             string   `json:"folder,omitempty"`
+	Confirm            bool     `json:"confirm"`
 }
 
 func (j *SyncJobs) Recover(ctx context.Context, a plans.Actor, q Recovery) error {
@@ -49,7 +51,7 @@ func (j *SyncJobs) Recover(ctx context.Context, a plans.Actor, q Recovery) error
 	if q.Mode == "inspect" || q.Mode == "salvage" {
 		return j.guided(a, q)
 	}
-	if q.Resume != "" || len(q.Priority) > 0 || q.At != 0 || q.Token != "" || q.Strategy != "" || q.PortableHash != "" {
+	if q.Reuse || q.RestorePermissions || q.Resume != "" || len(q.Priority) > 0 || q.At != 0 || q.Token != "" || q.Strategy != "" || q.PortableHash != "" {
 		return svc.Bad("recovery", "Ungültige Parameter für diese Wiederherstellung.")
 	}
 	if q.Mode == "emergency" {

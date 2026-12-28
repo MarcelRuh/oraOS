@@ -594,3 +594,15 @@ test('Verdächtige Inhalte erfordern eine eigene Bestätigung bei nur einer Date
   await press('Zurück')
   assert.equal(sent.length,0)
 })
+
+for (const [name, patch, summary] of [
+  ['ohne externe Platte', {}, undefined],
+  ['ohne Zusätze', { targets: [DISK] }, 'Laufwerke und Warnungen'],
+  ['Auswerfen und Warnung', { targets: [DISK], onConnect: true, eject: true, powerSave: true, warnDays: 14, remind: true }, 'Laufwerke und Warnungen · Auswerfen, Energiesparen, Warnung nach 14 Tagen, Erinnerung'],
+  ['mehrere Platten', { targets: [DISK, DISK2], onConnect: true, independent: true }, 'Laufwerke und Warnungen · einzeln nachsichern'],
+]) {
+  test(`Laufwerke und Warnungen nennen zugeklappt, was eingeschaltet ist: ${name}`, async () => {
+    await open(undefined, { ...base, ...patch })
+    assert.equal(all('Details').find((x) => x.summary.startsWith('Laufwerke und Warnungen'))?.summary, summary)
+  })
+}

@@ -8,7 +8,7 @@ import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
-import { Alert, Button, Card, ErrorText, Field, Input, Loading, Modal, PageHeader, Tabs, TextField } from '../components/ui'
+import { Alert, Button, Card, cx, ErrorText, Field, Input, Loading, Modal, PageHeader, Tabs, TextField } from '../components/ui'
 import { Backups } from './apps/Backups'
 import { VmBackups } from './vms/Backups'
 import { BackupProtection } from './BackupProtection'
@@ -20,38 +20,69 @@ import { FolderBackups } from './FolderBackups'
 import { Recovery } from './Recovery'
 import { Migration } from './Migration'
 
+type Area = 'save' | 'sync' | 'protection' | 'restore'
 type Tab = 'atlas' | 'recovery' | 'apps' | 'vms' | 'folders' | 'sync' | 'devices' | 'move' | 'protection' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
   const requested = useQuery('tab')
   const [chosen, choose] = useState<Tab>('apps')
-  // Hinweise verlinken diese Reiter direkt.
-  const linked = requested === 'atlas' || requested === 'recovery' || requested === 'folders' || requested === 'apps' || requested === 'vms' || requested === 'settings' || requested === 'protection' || requested === 'sync' || requested === 'devices'
-  const tab = linked ? requested : chosen
+  const areas: { id: Area; label: string; pages: { tab: Tab; label: string }[] }[] = [
+    { id: 'save', label: t('Sichern', 'Back up'), pages: [
+      { tab: 'apps', label: t('App-Daten', 'App data') },
+      { tab: 'vms', label: 'VMs' },
+      { tab: 'folders', label: t('Ordner', 'Folders') },
+      { tab: 'settings', label: t('Einstellungen', 'Settings') },
+    ] },
+    { id: 'sync', label: t('Synchronisation', 'Sync'), pages: [
+      { tab: 'sync', label: t('Dateien', 'Files') },
+      { tab: 'devices', label: t('Geräte', 'Devices') },
+    ] },
+    { id: 'protection', label: t('Schutz', 'Protection'), pages: [
+      { tab: 'protection', label: t('Schutz', 'Protection') },
+    ] },
+    { id: 'restore', label: t('Wiederherstellen', 'Restore'), pages: [
+      { tab: 'recovery', label: t('Notfallhilfe', 'Recovery') },
+      { tab: 'atlas', label: t('Datenwege', 'Data routes') },
+      { tab: 'move', label: t('Serverumzug', 'Migration') },
+    ] },
+  ]
+  // Hinweise und Suche verlinken jede Unterseite direkt (?tab=…).
+  const linked = areas.flatMap((a) => a.pages).find((p) => p.tab === requested)?.tab
+  const tab = linked ?? chosen
+  const area = areas.find((a) => a.pages.some((p) => p.tab === tab)) ?? areas[0]
   const setTab = (next: Tab) => {
     choose(next)
     if (linked) navigate('/backup', true)
   }
+  const setArea = (id: Area) => {
+    const next = areas.find((a) => a.id === id)
+    if (next && next !== area) setTab(next.pages[0].tab)
+  }
   return (
     <>
       <PageHeader actions={<Button onClick={() => navigate('/system?tab=reports&section=coverage')}>{t('Sicherungsübersicht', 'Backup coverage')}</Button>} title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen, Ordner und Einstellungen sichern.', 'Back up apps, virtual machines, folders and settings.')} />
-      <Tabs<Tab>
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'apps', label: t('App-Daten', 'App data') },
-          { id: 'vms', label: 'VMs' },
-          { id: 'folders', label: t('Ordner', 'Folders') },
-          { id: 'sync', label: t('Synchronisation', 'Sync') },
-          { id: 'atlas', label: t('Datenwege', 'Data routes') },
-          { id: 'devices', label: t('Geräte', 'Devices') },
-          { id: 'move', label: t('Serverumzug', 'Migration') },
-          { id: 'protection', label: t('Schutz', 'Protection') },
-          { id: 'recovery', label: t('Notfallhilfe', 'Recovery') },
-          { id: 'settings', label: t('Einstellungen', 'Settings') },
-        ]}
-      />
+      <Tabs<Area> value={area.id} onChange={setArea} tabs={areas} />
+      {area.pages.length > 1 && (
+        <div role="group" aria-label={area.label} className="-mt-3 mb-6 flex flex-wrap gap-1.5">
+          {area.pages.map((p) => (
+            <button
+              key={p.tab}
+              type="button"
+              aria-pressed={p.tab === tab}
+              onClick={() => { if (p.tab !== tab) setTab(p.tab) }}
+              className={cx(
+                'ora-press min-h-9 rounded-md px-3 text-sm font-medium ring-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 pointer-coarse:min-h-11',
+                p.tab === tab
+                  ? 'bg-brand-50 text-brand-700 ring-brand-500/50 dark:bg-ora-purple/20 dark:text-white dark:ring-ora-purple/60'
+                  : 'text-stone-600 ring-stone-300/70 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-300 dark:ring-ora-purple/20 dark:hover:bg-white/[0.06] dark:hover:text-white',
+              )}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="@container">{tab === 'atlas' ? <DriveAtlas onSetup={() => setTab('sync')} /> : tab === 'recovery' ? <Recovery /> : tab === 'move' ? <Migration settings={<SettingsBackup />} apps={<AppData />} /> : tab === 'folders' ? <FolderBackups /> : tab === 'devices' ? <DeviceSync /> : tab === 'sync' ? <FileSync /> : tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
     </>
   )

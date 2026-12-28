@@ -15,6 +15,7 @@ import { Diagnostics } from './Diagnostics'
 import { Energy } from './Energy'
 import { NetworkTab } from './Network'
 import { PiCard } from '../components/PiHealth'
+import { PostCheck } from '../components/PostCheck'
 import { SaverCard } from '../components/Saver'
 import { openPower } from '../components/Power'
 import { Alert, Badge, Button, Card, CopyText, Details, ErrorText, Field, KV, Loading, PageHeader, Select, Spinner, Tabs, TextField } from '../components/ui'
@@ -57,7 +58,7 @@ export function SystemPage() {
       {tab === 'network' && <NetworkTab />}
       {tab === 'update' && <Update />}
       {tab === 'energy' && <Energy />}
-      {tab === 'diagnostics' && <Diagnostics />}
+      {tab === 'diagnostics' && <div className="space-y-4"><PiCard /><Diagnostics /></div>}
       {tab === 'audit' && <Audit />}
       {tab === 'about' && <About />}
     </>
@@ -248,6 +249,15 @@ function UpdateStatus() {
   }, [working, reload])
   const stale = useUiStale()
   const done = up.data?.state === 'done'
+  // Der Dienst prüft kurz nach dem Neustart. Höchstens zwei Minuten nachsehen;
+  // ältere Versionen liefern kein Ergebnis.
+  const [waited, setWaited] = useState(0)
+  const awaiting = done && !!up.data && up.data.postCheck?.version !== up.data.current && waited < 12
+  useEffect(() => {
+    if (!awaiting) return
+    const timer = window.setTimeout(() => void reload().finally(() => setWaited(waited + 1)), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [awaiting, waited, reload])
   useEffect(() => {
     if (done) void checkUi(true)
   }, [done])
@@ -313,6 +323,8 @@ function UpdateStatus() {
           </Alert>
         )}
         {u.state === 'done' && <Alert tone="ok">{u.message || stateText.done}</Alert>}
+        {!working && u.postCheck && <PostCheck check={u.postCheck} current={u.current} />}
+        {awaiting && <p role="status" className="text-sm text-stone-600 dark:text-stone-400">{t('Prüfung nach dem Update läuft …', 'Checking after the update …')}</p>}
         {!working && u.available && (
           <Alert tone="info" title={t(`Version ${u.latest} ist verfügbar`, `Version ${u.latest} is available`)}>
             {changes.length > 0 && (

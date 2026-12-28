@@ -539,20 +539,11 @@ func (x *syncRun) execute(cfg syncSettings, preview bool, expected string) (stri
 				if dst.kind != "" && (dst.kind != "file" || dst.hash == src.hash) {
 					continue
 				}
-				part, e := x.openPartial(syncOp{"copy", name, 0, i}, false)
+				allocated, e := x.allocatedPartial(syncOp{"copy", name, 0, i}, src)
 				if e != nil {
 					return "", e
 				}
-				if part != nil {
-					var st unix.Stat_t
-					e = unix.Fstat(int(part.file.Fd()), &st)
-					part.file.Close()
-					part.bin.Close()
-					if e != nil {
-						return "", e
-					}
-					free[i] += min(st.Blocks*512, st.Size, src.size)
-				}
+				free[i] += allocated
 			}
 		}
 	}

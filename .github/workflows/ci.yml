@@ -51,20 +51,7 @@ jobs:
       - name: Weboberfläche prüfen
         run: make web-lint
 
-      - name: Debian-Paket bauen
-        run: |
-          set -euo pipefail
-          make deb-all VERSION=0.0.0~ci
-          for arch in amd64 arm64; do
-            test "$(dpkg-deb -f "dist/oraos_0.0.0~ci_${arch}.deb" Architecture)" = "$arch"
-          done
-          (cd dist && sha256sum -c SHA256SUMS)
-
-      - name: Installationsskript rendern
+      - name: Pakete und Installationsskript bauen, prüfen und löschen
         env:
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          make install-script REPO="$REPO"
-          bash -n dist/install.sh
-          (cd dist && sha256sum -c SHA256SUMS)
+        run: make check-build VERSION=0.0.0~ci

@@ -28,6 +28,23 @@ import (
 // There are no host paths, SQL statements or recovery instructions on disk.
 const catalogName = "oraos-catalog-v1.jsonl.gz"
 const catalogLimit = 128 << 20
+const catalogRawLimit = 1 << 30
+
+// Match the reader's decompression cap, even for highly repetitive ACLs.
+// Reaching the limit exactly leaves no room for the reader to verify EOF.
+type catalogWriter struct {
+	out       io.Writer
+	remaining int64
+}
+
+func (w *catalogWriter) Write(b []byte) (int, error) {
+	if int64(len(b)) >= w.remaining {
+		return 0, svc.Bad("sync_size", "Dateikatalog zu groß. Bitte kleinere Teilordner auswählen.")
+	}
+	n, err := w.out.Write(b)
+	w.remaining -= int64(n)
+	return n, err
+}
 
 type manifest struct {
 	stamp  int64
@@ -39,30 +56,51 @@ type catalogHeader struct {
 	Stamp   int64 `json:"stamp"`
 }
 type catalogRow struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-	Bytes  int64  `json:"bytes"`
+	Permissions *filePermissions `json:"permissions,omitempty"`
+	Path        string           `json:"path"`
+	SHA256      string           `json:"sha256"`
+	Bytes       int64            `json:"bytes"`
 }
 
 func (x *syncRun) snapshot() (*manifest, error) {
 	var buf bytes.Buffer
 	out, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
 	out.Name = "oraos-catalog-v1.jsonl"
-	enc := json.NewEncoder(out)
+	enc := json.NewEncoder(&catalogWriter{out: out, remaining: catalogRawLimit})
 	now := time.Now().Unix()
 	if err := enc.Encode(catalogHeader{1, now}); err != nil {
 		return nil, err
 	}
+	accounts := accountCache{}
 	for _, name := range slices.Sorted(maps.Keys(x.trees[0])) {
 		e := x.trees[0][name]
-		if e.kind != "file" {
+		if e.kind != "file" && !(x.plan.Permissions && e.kind == "dir") {
 			continue
 		}
 		if err := x.check(); err != nil {
 			return nil, err
 		}
-		if err := enc.Encode(catalogRow{name, e.hash, e.size}); err != nil {
+		row := catalogRow{Path: name, SHA256: e.hash, Bytes: e.size}
+		if x.plan.Permissions {
+			rights, err := e.capturePermissions(x.roots[0])
+			if err != nil {
+				return nil, err
+			}
+			if rights.Directory {
+				row.Bytes = 0
+				row.SHA256 = ""
+			}
+			rights.AccountHash, _, err = accounts.fingerprint(rights)
+			if err != nil {
+				return nil, err
+			}
+			row.Permissions = rights
+		}
+		if err := enc.Encode(row); err != nil {
 			return nil, err
+		}
+		if buf.Len() > catalogLimit {
+			return nil, svc.Bad("sync_size", "Dateikatalog zu groß. Bitte kleinere Teilordner auswählen.")
 		}
 	}
 	if err := out.Close(); err != nil {
@@ -106,6 +144,17 @@ func (x *syncRun) historical(c syncSettings, at int64) (*manifest, error) {
 
 // Authenticate bytes first. Never use a digest supplied by the removable disk.
 func (m *manifest) each(ctx context.Context, visit func(inventoryFile) error) error {
+	return m.readRows(ctx, visit, nil)
+}
+func (m *manifest) readRows(ctx context.Context, visit func(inventoryFile) error, s *selection) error {
+	var remember func(string, *filePermissions) error
+	if s != nil {
+		remember = s.remember
+	}
+	return m.scanRows(ctx, visit, remember)
+}
+
+func (m *manifest) scanRows(ctx context.Context, visit func(inventoryFile) error, rights func(string, *filePermissions) error) error {
 	if len(m.data) > catalogLimit || fmt.Sprintf("%x", sha256.Sum256(m.data)) != m.digest {
 		return syncStale()
 	}
@@ -114,22 +163,23 @@ func (m *manifest) each(ctx context.Context, visit func(inventoryFile) error) er
 		return syncStale()
 	}
 	defer in.Close()
-	limit := &io.LimitedReader{R: in, N: 1 << 30}
-	s := bufio.NewScanner(limit)
+	limit := &io.LimitedReader{R: in, N: catalogRawLimit}
+	scanner := bufio.NewScanner(limit)
+	scanner.Buffer(nil, 512<<10)
 	var h catalogHeader
-	if !s.Scan() || json.Unmarshal(s.Bytes(), &h) != nil || h.Version != 1 || h.Stamp <= 0 || m.stamp != 0 && h.Stamp != m.stamp {
+	if !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &h) != nil || h.Version != 1 || h.Stamp <= 0 || m.stamp != 0 && h.Stamp != m.stamp {
 		return syncStale()
 	}
 	m.stamp = h.Stamp
 	last := ""
 	count := 0
-	for s.Scan() {
+	for scanner.Scan() {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
 		count++
 		var row catalogRow
-		if count > 2000000 || json.Unmarshal(s.Bytes(), &row) != nil || row.Path <= last || !fs.ValidPath(row.Path) || row.Path == "." || len(row.Path) >= 4096 || strings.ContainsRune(row.Path, 0) || len(row.SHA256) != 64 || row.Bytes < 0 {
+		if count > 2000000 || json.Unmarshal(scanner.Bytes(), &row) != nil || row.Path <= last || !fs.ValidPath(row.Path) || row.Path == "." || len(row.Path) >= 4096 || strings.ContainsRune(row.Path, 0) || row.Bytes < 0 {
 			return syncStale()
 		}
 		for part := range strings.SplitSeq(row.Path, "/") {
@@ -138,6 +188,25 @@ func (m *manifest) each(ctx context.Context, visit func(inventoryFile) error) er
 			}
 		}
 		last = row.Path
+		if row.Permissions != nil {
+			if !row.Permissions.valid() {
+				return syncStale()
+			}
+			if rights != nil {
+				if err := rights(row.Path, row.Permissions); err != nil {
+					return err
+				}
+			}
+			if row.Permissions.Directory {
+				if row.SHA256 != "" || row.Bytes != 0 {
+					return syncStale()
+				}
+				continue
+			}
+		}
+		if len(row.SHA256) != 64 {
+			return syncStale()
+		}
 		if err = visit(inventoryFile{row.Path, row.SHA256, row.Bytes}); err != nil {
 			return err
 		}
@@ -145,7 +214,7 @@ func (m *manifest) each(ctx context.Context, visit func(inventoryFile) error) er
 	if limit.N == 0 {
 		return syncStale()
 	}
-	return s.Err()
+	return scanner.Err()
 }
 
 func readManifest(ctx context.Context, bin *os.File, name, expected string) (*manifest, error) {

@@ -82,6 +82,13 @@ func overlapMedia(a, b string) bool {
 // media, including aliases and partitions. Unknown IDs can never prove
 // survival. Use a single read snapshot for the totals and the page.
 func simulateLoss(ctx context.Context, tx *sql.Tx, out ProtectionPage, configs []syncSettings, sel syncSettings, key, source, failed, after, q string, riskOnly bool) (ProtectionPage, error) {
+	both := strings.HasPrefix(failed, "source+")
+	if both {
+		failed = strings.TrimPrefix(failed, "source+")
+		if failed == "" || failed == "source" {
+			return out, syncStale()
+		}
+	}
 	lost := source
 	if failed != "source" {
 		if !slices.Contains(sel.Plan.Targets, failed) {
@@ -127,7 +134,7 @@ func simulateLoss(ctx context.Context, tx *sql.Tx, out ProtectionPage, configs [
 				summary.Unknown = true
 				continue
 			}
-			if overlapMedia(ids, lost) {
+			if overlapMedia(ids, lost) || both && (source == "" || overlapMedia(ids, source)) {
 				continue
 			}
 			media = append(media, medium{to, ids})
@@ -153,7 +160,7 @@ func simulateLoss(ctx context.Context, tx *sql.Tx, out ProtectionPage, configs [
 			return out, err
 		}
 		f := FileProtection{Path: name, Bytes: size, Targets: []string{}, Required: sel.Plan.copiesFor(name)}
-		if source != "" && lost != "" && !overlapMedia(source, lost) {
+		if !both && source != "" && lost != "" && !overlapMedia(source, lost) {
 			f.add("source", lost, source)
 		}
 		for i, m := range media {

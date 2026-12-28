@@ -31,6 +31,9 @@ func (s *Store) SyncHistory(ctx context.Context) (*sql.DB, error) {
   CREATE TABLE IF NOT EXISTS rescue_sessions (
     id TEXT PRIMARY KEY, created INTEGER NOT NULL, complete INTEGER NOT NULL, record TEXT NOT NULL
   ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS rescue_permissions (
+    session TEXT NOT NULL, path TEXT NOT NULL, record BLOB NOT NULL, PRIMARY KEY(session,path)
+  ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS rescue_files (
     session TEXT NOT NULL, path TEXT NOT NULL, bytes INTEGER NOT NULL, digest TEXT NOT NULL,
     state TEXT NOT NULL, damaged INTEGER NOT NULL, PRIMARY KEY(session,path)

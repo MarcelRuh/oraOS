@@ -220,7 +220,8 @@ func (x *syncRun) compareInventory(key, to string, t syncTree) error {
 		return err
 	}
 	var count int
-	err = db.QueryRowContext(x.ctx, "SELECT files FROM inventories WHERE plan=? AND target=?", key, to).Scan(&count)
+	var stamp int64
+	err = db.QueryRowContext(x.ctx, "SELECT files,stamp FROM inventories WHERE plan=? AND target=?", key, to).Scan(&count, &stamp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return svc.Conflict("sync_inventory", "Zuerst einen vollständigen Abgleich mit Dateikatalog ausführen.")
 	}
@@ -232,7 +233,7 @@ func (x *syncRun) compareInventory(key, to string, t syncTree) error {
 		return err
 	}
 	defer rows.Close()
-	var sample drillSample
+	sample := drillSample{all: x.plan.FullDrill}
 	for rows.Next() {
 		if err = x.check(); err != nil {
 			return err
@@ -257,6 +258,19 @@ func (x *syncRun) compareInventory(key, to string, t syncTree) error {
 	}
 	if count != 0 {
 		return syncChanged()
+	}
+	if x.plan.FullDrill && x.plan.Permissions {
+		m := &manifest{stamp: stamp}
+		err = db.QueryRowContext(x.ctx, "SELECT digest,manifest FROM sync_snapshots WHERE plan=? AND stamp=?", key, stamp).Scan(&m.digest, &m.data)
+		if errors.Is(err, sql.ErrNoRows) {
+			return permissionsMissing()
+		}
+		if err != nil {
+			return err
+		}
+		if err = x.trialPermissions(m); err != nil {
+			return err
+		}
 	}
 	if x.plan.Drill {
 		proof, err := x.runSample(x.roots[0], t, sample)

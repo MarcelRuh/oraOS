@@ -126,11 +126,15 @@ export function FileProtection({routes,query}:{routes:Route[];query:string}){
           <option value="">{t('Normalbetrieb','Normal operation')}</option>
           <option value="source">{t('Ausfall der Quelle','Source unavailable')}</option>
           {routes.filter(r=>r.revision===revision).map(r=><option key={r.target} value={r.target}>{t('Ausfall von ','Failure of ')}{r.name || r.target}</option>)}
+          <optgroup label={t('Quelle und Ziel gleichzeitig','Source and target together')}>
+            {routes.filter(r=>r.revision===revision).map(r=><option key={r.target} value={'source+'+r.target}>{t('Ausfall von Quelle und ','Failure of source and ')}{r.name || r.target}</option>)}
+          </optgroup>
         </Select>
       </label>
       {failed && <label className="flex items-center gap-2"><input type="checkbox" checked={riskOnly} onChange={e=>{filterRisk(e.target.checked);setPages([])}}/>
         {t('Nur gefährdete Dateien anzeigen','Show only files at risk')}</label>}
-      {failed && <p className={detail}>{t('Simuliert den Ausfall des gesamten Speicherbereichs samt überlappender Laufwerke. Die Suche grenzt die Ergebnisse ein. Es wird nichts verändert.', 'Models loss of the entire volume and overlapping drives. Search narrows the results. No changes are made.')}</p>}
+      {failed && <p className={detail}>{t('Simuliert den Ausfall des gesamten Speicherbereichs samt überlappender Laufwerke. Die Suche grenzt die Ergebnisse ein. Es wird nichts verändert.', 'Models loss of the entire volume and overlapping drives. Search narrows the results. No changes are made.')}
+        {failed.startsWith('source+') && ' ' + t('Hier fallen die Quelle und das gewählte Ziel zusammen aus.', 'Here the source and the chosen target fail together.')}</p>}
       <p>{t('Die letzte Vorschau oder Synchronisation liefert den Quellstand. Gezählt werden Kopien mit gleicher Prüfsumme in den Zielkatalogen aller Pläne dieser Quelle, auch offline.', 'The latest preview or sync provides the source snapshot. Copies with matching checksums are counted across all destination catalogs for this source, including offline drives.')}</p>
       <p className={detail}>{t('Unabhängig bedeutet, dass sich Quelle und Kopien nachweislich keine Laufwerke teilen. Ein RAID zählt als eine Kopie. Unbekannte Datenträger bleiben unbestätigt.', 'Independent copies have no known drive in common with the source or one another. A RAID counts as one copy. Unknown devices remain unconfirmed.')}</p>
       {loading && <Loading/>}

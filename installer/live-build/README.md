@@ -112,8 +112,28 @@ make deb VERSION=0.1.0     # Paket
 make iso VERSION=0.1.0     # ISO (sudo, live-build, ~8 GB frei, Internet)
 ```
 
-Direkt: `sudo installer/live-build/build-iso.sh dist/oraos_0.1.0_amd64.deb [AUSGABE] [ARBEITSORDNER]`.
-Mit `ORAOS_ISO_CONFIG_ONLY=1` entsteht nur die live-build-Konfiguration (schnelle Prüfung).
+Der direkte Aufruf lautet `sudo installer/live-build/build-iso.sh dist/oraos_0.1.0_amd64.deb [AUSGABE] [ARBEITSORDNER]`.
+
+Jeder Lauf nutzt einen eigenen Unterordner in `ARBEITSORDNER` (Standard
+`/var/tmp`). Nach Erfolg, Fehler oder regulärem Abbruch entfernt das Skript
+diesen Unterordner. Bei aktiven Einhängungen oder einem ausgetauschten
+Ordner bleibt er mit einem Hinweis stehen. ISO und Prüfsumme liegen nach
+Erfolg in `AUSGABE` (Standard ist der Ordner des Pakets). Scheitert
+`lb build`, bleibt das Protokoll in `ARBEITSORDNER/build.log` oder ohne
+drittes Argument in `AUSGABE/oraos-<VERSION>-amd64.build.log`. Ist dieser
+Name belegt, erhält das neue Protokoll einen eindeutigen Zusatz.
+
+Nach einem Stromausfall oder `SIGKILL` bleiben `oraos-iso-XXXXXX` in
+`ARBEITSORDNER` und `.oraos-iso-XXXXXX` in `AUSGABE` stehen. Der nächste Lauf mit
+denselben Ordnern meldet sie samt Größe und Befehl, löscht aber nichts (braucht
+Python 3). `sudo python3 -I scripts/dev/cleanup.py select PFAD` zeigt die Vorschau,
+`--yes` löscht. Läuft live-build noch oder ist im Ordner etwas eingehängt, lehnt
+der Befehl ab. Einhängungen zeigt `findmnt`. Reste in einem eigenen
+`ARBEITSORDNER` listet `sudo python3 -I scripts/dev/cleanup.py list --dir ORDNER`.
+
+Mit `ORAOS_ISO_CONFIG_ONLY=1` bleibt die erstellte Konfiguration zur Prüfung
+erhalten. Ist `ARBEITSORDNER` neu oder leer, liegt sie in `ARBEITSORDNER/config`.
+Andernfalls nennt das Skript den eigenen Unterordner.
 
 Im Release baut der Workflow `.github/workflows/iso.yml` die ISO in einem
 Debian-13-Container und prüft Paketliste und Startmenüs. In QEMU startet er
@@ -131,7 +151,7 @@ Eingabe leer, entsteht ein Testartefakt ohne Veröffentlichung.
 
 | Datei | Zweck |
 |---|---|
-| `build-iso.sh` | `lb config` mit festen Werten (ohne Debian-Installer), Version ins Startbild, `lb build` |
+| `build-iso.sh` | `lb config` mit festen Werten (ohne Debian-Installer), Version ins Startbild, `lb build` und Bereinigung |
 | `config/package-lists/oraos.list.chroot` | Pakete des Systems und des Installers (Recommends sind aus) |
 | `config/bootloaders/` | Startmenüs im ora-Stil: GRUB (UEFI), isolinux (BIOS), Startbild `splash.svg` |
 | `config/hooks/normal/7000-oraos.hook.chroot` | prüft das ZFS-Modul, entfernt es und den dkms-Schlüssel, sperrt orad/SSH im Rettungssystem, richtet Installer- und Kiosk-Dienst ein |

@@ -22,13 +22,14 @@ type syncProof struct {
 
 // Reservoir sampling keeps memory independent of the number of files.
 type drillSample struct {
+	all   bool
 	names []string
 	seen  int
 }
 
 func (d *drillSample) consider(name string) {
 	d.seen++
-	if len(d.names) < 3 {
+	if d.all || len(d.names) < 3 {
 		d.names = append(d.names, name)
 	} else if n := rand.IntN(d.seen); n < 3 {
 		d.names[n] = name
@@ -51,8 +52,8 @@ func (x *syncRun) prove(c syncSettings) (*manifest, error) {
 	proofs := map[string]syncProof{}
 	if c.Plan.Drill {
 		for i, target := range c.Plan.Targets {
-			var d drillSample
-			// Only sample copies of the source, not unrelated old target files.
+			d := drillSample{all: c.Plan.FullDrill}
+			// Only test copies of the source, not unrelated old target files.
 			for name, e := range x.trees[i+1] {
 				if e.kind == "file" && x.trees[0][name].hash == e.hash {
 					d.consider(name)
@@ -68,6 +69,11 @@ func (x *syncRun) prove(c syncSettings) (*manifest, error) {
 	m, err := x.snapshot()
 	if err != nil {
 		return nil, err
+	}
+	if c.Plan.FullDrill && c.Plan.Permissions {
+		if err = x.trialPermissions(m); err != nil {
+			return nil, err
+		}
 	}
 	if c.Plan.Portable {
 		for i, t := range c.Plan.Targets {
@@ -159,4 +165,54 @@ func (w *trialWriter) verify() error {
 	_, err := io.CopyN(w.digest, cancelReader{w.ctx, io.NewSectionReader(w.tmp, 0, w.used)}, w.used)
 	w.used = 0
 	return err
+}
+
+// Exercise the same ownership and ACL operations used by recovery. Keep
+// both empty test objects behind a private parent, never use catalog paths.
+// Stream the manifest so large ACL sets need no second in-memory index.
+func (x *syncRun) trialPermissions(m *manifest) error {
+	parent, err := os.MkdirTemp("", "oraos-rights-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(parent)
+	f, err := os.CreateTemp(parent, "file-")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	dir, err := os.MkdirTemp(parent, "dir-")
+	if err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	accounts := accountCache{}
+	last := ""
+	return m.scanRows(x.ctx, func(file inventoryFile) error {
+		if last != file.name {
+			return permissionsMissing()
+		}
+		return nil
+	}, func(name string, p *filePermissions) error {
+		if err := x.check(); err != nil {
+			return err
+		}
+		last = name
+		x.current(name)
+		if accounts.check(p, false) != "" {
+			return svc.Conflict("sync_trial_accounts", "Probewiederherstellung fehlgeschlagen. Gesicherte Benutzer- und Gruppenzuordnungen prüfen.")
+		}
+		fd := int(f.Fd())
+		if p.Directory {
+			fd = int(d.Fd())
+		}
+		if err := p.apply(fd); err != nil || !p.matchesFD(fd) {
+			return svc.Conflict("sync_trial_permissions", "Die Probe konnte die gesicherten Rechte im temporären Ordner nicht wiederherstellen. Besitzer, Gruppen und ACL-Unterstützung prüfen.")
+		}
+		return nil
+	})
 }

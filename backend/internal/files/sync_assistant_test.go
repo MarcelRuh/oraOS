@@ -63,7 +63,7 @@ func TestNASRescuePartialAndBinding(t *testing.T) {
 		t.Fatal(p)
 	}
 	a, err := s.j.RescuePage(p.Token, 0)
-	if err != nil || len(a.Rows) != 100 || !a.More || a.Rows[0].Path != "file0" {
+	if err != nil || len(a.Rows) != 100 || !a.More || a.Rows[0].Path != "file0" || !a.Rows[0].DamagedCopy || a.Rows[0].Kind != "missing" {
 		t.Fatal(a, err)
 	}
 	b, err := s.j.RescuePage(p.Token, 100)

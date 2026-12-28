@@ -3,7 +3,7 @@
 ## Die erste Sicherung
 
 1. Richte unter **Sicherung → Schutz** bei Bedarf die Verschlüsselung ein und verwahre den Schlüssel getrennt vom Server.
-2. Wähle unter **Sicherung → Ordner** bis zu 32 Quellordner. Verwende als Ziel einen vorhandenen Ordner außerhalb der Quellen oder einen [externen Speicher](../README.md#externe-sicherungsziele-und-update-schutz) wie USB, SMB, NFS oder WebDAV.
+2. Wähle unter **Sicherung → Sichern → Ordner** bis zu 32 Quellordner. Verwende als Ziel einen vorhandenen Ordner außerhalb der Quellen oder einen [externen Speicher](../README.md#externe-sicherungsziele-und-update-schutz) wie USB, SMB, NFS oder WebDAV.
 3. Speichere den Plan. Starte die erste Sicherung von Hand und prüfe das Ergebnis. Für tägliche Sicherungen gilt die Uhrzeit des Servers.
 4. Wähle zur Probe das neue Archiv und ein Wiederherstellungsziel. oraOS legt die Daten in einem neuen Unterordner ab. Die nummerierten Verzeichnisse darin entsprechen den Quellen. Öffne einige Dateien und vergleiche sie mit den Originalen.
 
@@ -13,7 +13,7 @@ oraOS sichert die Inhalte normaler Dateien und die Ordnerstruktur. Symlinks, Spe
 
 ## Umzug
 
-**Sicherung → Serverumzug** führt durch Export, Speicher, Einstellungen, Ordner, Apps, VMs und Kontrolle. Am Quellgerät erstellst du aktuelle Sicherungen und bewahrst die Einstellungsdatei sowie den Schlüssel getrennt auf. Auf dem Zielgerät installierst du oraOS, bindest vorhandene Datenträger und Sicherungsziele ein und stellst die einzelnen Bereiche wieder her. Prüfe vor dem Start der Dienste mögliche Adress- und Namenskonflikte mit dem alten Gerät.
+**Sicherung → Wiederherstellen → Serverumzug** führt durch Export, Speicher, Einstellungen, Ordner, Apps, VMs und Kontrolle. Am Quellgerät erstellst du aktuelle Sicherungen und bewahrst die Einstellungsdatei sowie den Schlüssel getrennt auf. Auf dem Zielgerät installierst du oraOS, bindest vorhandene Datenträger und Sicherungsziele ein und stellst die einzelnen Bereiche wieder her. Prüfe vor dem Start der Dienste mögliche Adress- und Namenskonflikte mit dem alten Gerät.
 
 Der Assistent merkt sich im Browser nur den Schritt. Du bestätigst jeden Import selbst. Gleiche Benutzer, Freigaben, laufende Dienste und erreichbare Daten ab, bevor du den alten Server außer Betrieb nimmst.
 

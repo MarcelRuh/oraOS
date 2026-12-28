@@ -14,8 +14,8 @@ version=$(dpkg-deb -f "$deb" Version)
 mkdir -p "$2"
 out=$(realpath "$2")
 name="oraos-$version-raspberrypi-arm64.img.xz"
-work=$(mktemp -d "$out/.pi-XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+# shellcheck source=scripts/dev/workdir.sh
+source "$here/../../scripts/dev/workdir.sh" "$out" .pi-
 base='https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-24/2026-12-24-raspios-trixie-arm64-lite.img.xz'
 hash=32c714792587ada27dc9fb56fce9fe6f5232705d2321635ee6866078427e8e34
 if [[ -n ${PI_BASE_XZ:-} ]]; then

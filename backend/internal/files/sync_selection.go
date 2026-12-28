@@ -19,7 +19,7 @@ func (x *syncRun) fromCatalog(c syncSettings, at int64, s *selection) error {
 	}
 	if m != nil {
 		fmt.Fprintln(s.sum, m.digest)
-		return x.selectCopies(s, m.stamp, true, func(visit func(inventoryFile) error) error { return m.each(x.ctx, visit) })
+		return x.selectCopies(s, m.stamp, true, func(visit func(inventoryFile) error) error { return m.readRows(x.ctx, visit, s) })
 	}
 	// Pre-upgrade installations only have a live source catalogue.
 	db, err := x.jobs.Folders.Files.Store.SyncHistory(x.ctx)
@@ -48,7 +48,7 @@ func (x *syncRun) fromPortable(digest string, s *selection) error {
 			continue
 		}
 		s.PortableHash = digest
-		err = x.selectCopies(s, 0, false, func(visit func(inventoryFile) error) error { return m.each(x.ctx, visit) })
+		err = x.selectCopies(s, 0, false, func(visit func(inventoryFile) error) error { return m.readRows(x.ctx, visit, s) })
 		s.Stamp = m.stamp
 		return err
 	}
@@ -58,6 +58,7 @@ func (x *syncRun) fromPortable(digest string, s *selection) error {
 // A missing, unreadable or damaged copy never substitutes for the expected
 // hash. Try every other pinned root before listing the file as missing.
 func (x *syncRun) selectCopies(s *selection, stamp int64, versions bool, each func(func(inventoryFile) error) error) error {
+	s.run = x
 	s.Verified = true
 	s.Stamp = stamp
 	missing := s.missing
@@ -98,7 +99,12 @@ func (x *syncRun) selectCopies(s *selection, stamp int64, versions bool, each fu
 	}
 	for _, name := range slices.Sorted(maps.Keys(missing)) {
 		fmt.Fprintf(s.sum, "missing %q %s\n", name, missing[name].digest)
-		s.rows = append(s.rows, RescueRow{Path: name, Kind: "missing"})
+		s.rows = append(s.rows, RescueRow{Path: name, Kind: "missing", DamagedCopy: s.damaged[name]})
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.damaged)) {
+		if _, absent := missing[name]; !absent {
+			s.rows = append(s.rows, RescueRow{Path: name, Kind: "damaged"})
+		}
 	}
 	s.Missing = len(missing)
 	return nil
@@ -236,5 +242,28 @@ func (x *syncRun) fromDisks(strategy string, s *selection) error {
 			}
 		}
 	}
+	return nil
+}
+
+// Directory records never enter the file counts, digest checks or reports.
+func (s *selection) remember(name string, p *filePermissions) error {
+	if s.rights == nil {
+		s.rights = map[string]*filePermissions{}
+	}
+	if s.rights[name] != nil {
+		return syncStale()
+	}
+	x := s.run
+	x.weight += int64(len(name)+len(p.ACL)+len(p.DefaultACL)) + 192
+	if p.Directory {
+		if parent := path.Dir(name); parent != "." && (s.rights[parent] == nil || !s.rights[parent].Directory) {
+			return syncStale()
+		}
+		x.weight += 320
+	}
+	if x.weight > x.budget {
+		return svc.Conflict("sync_memory", "Zu wenig Arbeitsspeicher für diese Rettung. Bitte laufende Apps prüfen.")
+	}
+	s.rights[name] = p
 	return nil
 }

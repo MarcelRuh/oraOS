@@ -18,29 +18,32 @@ import (
 // Fehlende Sensoren bleiben unbekannt. Historische Firmware-Flags seit dem
 // letzten Boot sind kein Beleg für eine aktuelle Störung.
 type PiStatus struct {
-	PowerHistory   *bool    `json:"powerHistory,omitempty"`
-	PeakC          *float64 `json:"peakC,omitempty"`
-	USBDisconnects *int     `json:"usbDisconnects,omitempty"`
-	USBLast        int64    `json:"usbLast,omitempty"`
-	ObservedSince  int64    `json:"observedSince,omitempty"`
-	Pi             bool     `json:"pi"`
-	Undervoltage   *bool    `json:"undervoltage,omitempty"`
-	Throttled      *bool    `json:"throttled,omitempty"`
-	Hot            *bool    `json:"hot,omitempty"`
-	LowMemory      *bool    `json:"lowMemory,omitempty"`
-	HighSwap       *bool    `json:"highSwap,omitempty"`
-	SDCard         *bool    `json:"sdCard,omitempty"`
-	Temperature    *float64 `json:"temperatureC,omitempty"`
-	Available      *uint64  `json:"availableMiB,omitempty"`
-	Total          *uint64  `json:"totalMiB,omitempty"`
-	SwapUsed       *uint64  `json:"swapUsedMiB,omitempty"`
-	SwapTotal      *uint64  `json:"swapTotalMiB,omitempty"`
-	SDWrite        *float64 `json:"sdWriteBps,omitempty"`
-	Advice         []string `json:"advice,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	FrequencyMHz    float64  `json:"frequencyMHz,omitempty"`
+	ThrottleHistory *bool    `json:"throttleHistory,omitempty"`
+	PowerHistory    *bool    `json:"powerHistory,omitempty"`
+	PeakC           *float64 `json:"peakC,omitempty"`
+	USBDisconnects  *int     `json:"usbDisconnects,omitempty"`
+	USBLast         int64    `json:"usbLast,omitempty"`
+	ObservedSince   int64    `json:"observedSince,omitempty"`
+	Pi              bool     `json:"pi"`
+	Undervoltage    *bool    `json:"undervoltage,omitempty"`
+	Throttled       *bool    `json:"throttled,omitempty"`
+	Hot             *bool    `json:"hot,omitempty"`
+	LowMemory       *bool    `json:"lowMemory,omitempty"`
+	HighSwap        *bool    `json:"highSwap,omitempty"`
+	SDCard          *bool    `json:"sdCard,omitempty"`
+	Temperature     *float64 `json:"temperatureC,omitempty"`
+	Available       *uint64  `json:"availableMiB,omitempty"`
+	Total           *uint64  `json:"totalMiB,omitempty"`
+	SwapUsed        *uint64  `json:"swapUsedMiB,omitempty"`
+	SwapTotal       *uint64  `json:"swapTotalMiB,omitempty"`
+	SDWrite         *float64 `json:"sdWriteBps,omitempty"`
+	Advice          []string `json:"advice,omitempty"`
 
 	// Nur für Benachrichtigungen, nicht Teil der API.
-	throttleHistory bool // Firmware: seit dem Start gedrosselt
-	usbUnstable     bool // derselbe Anschluss fiel wiederholt aus
+
+	usbUnstable bool // derselbe Anschluss fiel wiederholt aus
 }
 type piMonitor struct {
 	devices        map[string]string
@@ -67,8 +70,16 @@ func (s *Service) PiStatus() PiStatus {
 	if !m.at.IsZero() && dt >= 0 && dt < 30*time.Second {
 		return m.status
 	}
-	p := PiStatus{Pi: strings.HasPrefix(readTrim(s.sys("firmware/devicetree/base/model")), "Raspberry Pi") || strings.HasPrefix(readTrim(s.proc("device-tree/model")), "Raspberry Pi")}
+	model := readTrim(s.sys("firmware/devicetree/base/model"))
+	if !strings.HasPrefix(model, "Raspberry Pi") {
+		model = readTrim(s.proc("device-tree/model"))
+	}
+	p := PiStatus{Pi: strings.HasPrefix(model, "Raspberry Pi")}
 	if p.Pi {
+		p.Model = strings.TrimRight(model, "\x00")
+		if khz, err := strconv.ParseUint(readTrim(s.sys("devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")), 10, 32); err == nil && khz > 0 && khz <= 10000000 {
+			p.FrequencyMHz = float64(khz) / 1000
+		}
 		p.memory(s.meminfo())
 		p.thermal(s)
 		p.connections(s, m, now)
@@ -251,7 +262,7 @@ func (p *PiStatus) flags(bits uint32) {
 	p.PowerHistory = new(bits&(1<<16) != 0)
 	p.Undervoltage = new(bits&1 != 0)
 	p.Throttled = new(bits&4 != 0)
-	p.throttleHistory = bits&(1<<18) != 0
+	p.ThrottleHistory = new(bits&(1<<18) != 0)
 	if bits&8 != 0 {
 		p.Hot = new(true)
 	}
@@ -327,7 +338,7 @@ func (p *PiStatus) notices() []piNotice {
 		{key: "heat", level: "critical", msg: heat + ". Bitte Kühlung und Auslastung prüfen.", on: advice("heat")},
 		// Ohne registrierte Unterspannung bleibt als Ursache nur die Temperatur.
 		{key: "heatHistory", level: "warning", msg: "Der Prozessor wurde wegen Hitze kurzzeitig gedrosselt. Bitte Kühlung und Auslastung prüfen.",
-			on: p.throttleHistory && p.PowerHistory != nil && !*p.PowerHistory, history: true, now: advice("heat")},
+			on: isSet(p.ThrottleHistory) && p.PowerHistory != nil && !*p.PowerHistory, history: true, now: advice("heat")},
 		{key: "usb", level: "warning", msg: usb, on: p.usbUnstable},
 		{key: "memory", level: "critical", msg: "Weniger als 10 % RAM verfügbar. Bitte den App-Verbrauch prüfen.", on: advice("memory"), delay: 3 * time.Minute},
 		{key: "swap", level: "warning", msg: "Der Auslagerungsspeicher ist zu mindestens 75 % belegt. Bitte nicht benötigte Apps anhalten.", on: advice("swap"), delay: 3 * time.Minute},

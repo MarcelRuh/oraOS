@@ -43,21 +43,27 @@ export function pointInTime(input: string, now = Date.now()): number | undefined
 export const insideOf = (folder: string, originals: string[]): boolean =>
   originals.some(o => o.startsWith('/') && (folder + '/').startsWith(o.replace(/\/+$/, '') + '/'))
 
-export type Choice = { revision: string; folder: string; strategy: Strategy; at?: number; disks?: string[]; portableHash?: string; priority?: string[] }
+export type Choice = { revision: string; folder: string; strategy: Strategy; at?: number; disks?: string[]; portableHash?: string; priority?: string[]; reuse?: boolean; restorePermissions?: boolean }
 
 export const inspectBody = (c: Choice): S['SyncRecovery'] => ({
   mode: 'inspect', revision: c.revision, folder: c.folder, path: '.', prefix: '.', stamp: 0, digest: '', target: '', confirm: false,
   strategy: c.disks ? c.strategy : 'both',
   ...(c.disks ? { disks: c.disks, ...(c.portableHash ? { portableHash: c.portableHash } : {}) } : c.at ? { at: c.at } : {}),
   ...(c.priority?.length ? { priority: c.priority } : {}),
+  // Beides nur auf ausdrücklichen Wunsch und nur mit bestätigtem Katalog.
+  ...(c.reuse && c.disks && c.portableHash ? { reuse: true } : {}),
+  ...(c.restorePermissions && (!c.disks || c.portableHash) ? { restorePermissions: true } : {}),
 })
 /** Gerettet wird genau das, was geprüft wurde. */
+/** Von oraOS angelegter Rettungsordner; nur solche nimmt der Server wieder auf. */
+export const reusable = (folder: string): boolean => /(^|\/)Recovered-[A-Z2-7]{12}\/*$/.test(folder)
+
 export const salvageBody = (checked: S['SyncRecovery'], token: string): S['SyncRecovery'] => ({ ...checked, mode: 'salvage', confirm: true, token })
 
 /** Nur ein gegen den Katalog bestätigter Datenstand ohne Lücken gilt als vollständig. */
-export const complete = (r: Rescue): boolean => r.verified && recoverable(r) && !r.missing && !r.conflicts
+export const complete = (r: Rescue): boolean => r.verified && !r.identityIssue && recoverable(r) && !r.missing && !r.conflicts
 /** Auch wenn nichts mehr zu kopieren ist, schließt der letzte Lauf eine begonnene Rettung ab. */
-export const recoverable = (r: Rescue): boolean => r.files > 0 || (r.already ?? 0) > 0
+export const recoverable = (r: Rescue): boolean => r.files > 0 || (r.already ?? 0) > 0 || (r.permissionDirs ?? 0) > 0
 
 export const MAX_PRIORITY = 16
 /** Übliche Ordnernamen in beiden Sprachen. Was es in der Sicherung nicht gibt, ändert nichts. */
@@ -93,6 +99,7 @@ export function sessionState(s: Session, inventory: Inventory): SessionState {
 export function resumeBody(s: Session, extra: string[] = []): S['SyncRecovery'] {
   const body: S['SyncRecovery'] = { ...s.request, mode: 'inspect', confirm: false, resume: s.id }
   delete body.token
+  // Bei erneutem Abbruch bleibt die Wahl des vorhandenen Ordners an die Sitzung gebunden.
   const disks = s.request.disks
   if (disks?.length) body.disks = [...disks, ...extra.filter(id => !disks.includes(id))]
   return body
@@ -127,6 +134,14 @@ const problemText = (p: RouteProblem, t: T): string => ({
   pending: t('Noch kein erfolgreicher Abgleich', 'No successful sync yet'),
   unproven: t('Zielkopie noch nicht geprüft', 'Target copy not verified yet'),
 }[p])
+
+/** Name und Gewicht eines Eintrags im Rettungsbericht. */
+export const finding = (kind: S['RescuePage']['rows'][number]['kind'], t: T): { tone: 'crit' | 'warn'; text: string } => ({
+  missing: { tone: 'crit' as const, text: t('Fehlt', 'Missing') },
+  conflict: { tone: 'warn' as const, text: t('Konflikt', 'Conflict') },
+  damaged: { tone: 'warn' as const, text: t('Beschädigt', 'Damaged') },
+  permissions: { tone: 'warn' as const, text: t('Rechte', 'Permissions') },
+}[kind])
 
 /* --------------------------------------------------------------------- Ampel */
 
@@ -224,7 +239,7 @@ export function reportText(inventory: Inventory, t: T, now = new Date()): string
       `   ${t('Letzter erfolgreicher Abgleich', 'Last successful sync')}: ${when(r.success)}`,
       `   ${t('Zielkopie zuletzt geprüft', 'Target copy last verified')}: ${when(r.verified)}`,
       `   ${t('Katalogstand', 'Catalog state')}: ${r.catalog && r.stamp ? `${when(r.stamp)}, ${number(r.files)} ${t('Dateien', 'files')}, ${number(r.bytes)} Byte` : t('kein Katalog', 'no catalog')}`,
-      `   ${t('Letzte Probewiederherstellung', 'Last test restore')}: ${r.drillAt ? `${when(r.drillAt)}, ${number(r.drillFiles ?? 0)} ${t('Dateien (Stichprobe)', 'files (sample)')}` : t('keine', 'none')}`,
+      `   ${t('Letzte Probewiederherstellung', 'Last test restore')}: ${r.drillAt ? `${when(r.drillAt)}, ${number(r.drillFiles ?? 0)} ${r.files && (r.drillFiles ?? 0) >= r.files ? t('Dateien', 'files') : t('Dateien (Stichprobe)', 'files (sample)')}` : t('keine', 'none')}`,
       `   ${t('SHA-256 des Katalogs auf der Platte', 'SHA-256 of the catalog on the drive')}: ${r.portableHash ? plain(r.portableHash) : t('nicht vorhanden', 'not available')}`,
       `   ${t('Probleme', 'Problems')}: ${problems.join('; ') || t('keine bekannt', 'none known')}`,
       '',
@@ -240,9 +255,10 @@ export function reportText(inventory: Inventory, t: T, now = new Date()): string
     ...[
       t('Ruhe bewahren. Auf die Originale und Sicherungsplatten nichts schreiben und keine Platte formatieren.', 'Stay calm. Do not write to the originals or backup drives and do not format any drive.'),
       t('Vorhandene Sicherungsplatten anschließen und einhängen. Für die Rettung ein getrenntes Ziel mit genügend Platz bereithalten.', 'Connect and mount the backup drives. Have a separate destination with enough space ready.'),
-      t('In oraOS „Sicherung“, dann „Datenwege“ öffnen und den Notfallassistenten starten.', 'In oraOS open “Backups”, then “Data routes”, and start the emergency assistant.'),
+      t('In oraOS „Sicherung“, „Wiederherstellen“, dann „Datenwege“ öffnen und den Notfallassistenten starten.', 'In oraOS open “Backup”, “Restore”, then “Data routes”, and start the emergency assistant.'),
       t('Gibt es den Plan noch, den Plan wählen. Sonst „Platten ohne Plan“ wählen und die neueste Platte nach oben stellen.', 'If the plan still exists, choose it. Otherwise choose “Drives without a plan” and put the most recent drive first.'),
       t('Bei Platten ohne Plan die SHA-256 aus diesem Bericht eingeben. Nur dann ist der Katalog auf der Platte bestätigt.', 'For drives without a plan, enter the SHA-256 from this report. Only then is the catalog on the drive confirmed.'),
+      t('Wurde eine Rettung durch eine Neuinstallation unterbrochen: mit dieser SHA-256 im Schritt „Ziel“ den vorhandenen Ordner „Recovered-…“ wählen.', 'If a reinstallation interrupted a recovery: with this SHA-256, choose the existing “Recovered-…” folder in the “Destination” step.'),
       t('Fehlende Dateien und Konflikte ansehen. Erst danach die Rettung bestätigen.', 'Review missing files and conflicts. Confirm the recovery only after that.'),
       t('Gerettete Dateien stichprobenartig öffnen, bevor Platten weiterverwendet werden.', 'Open some of the recovered files before you reuse any drive.'),
     ].map((step, i) => `${i + 1}. ${step}`),

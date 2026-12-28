@@ -115,7 +115,7 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 - **[Dateiwerkzeuge](docs/dateiwerkzeuge.md)** – Ordnergrößen anzeigen, große Dateien und Duplikate finden, Inhalte vergleichen und mehrere Einträge mit Vorschau umbenennen.
 - **[Apps, Raspberry Pi und Home](docs/ressourcen.md)** – Abhängigkeiten, Startreihenfolge und Speicherort von Apps wählen, den Verbrauch über 24 Stunden, 7 und 30 Tage vergleichen und ungenutzte Daten prüfen.
-- **[Dateien synchronisieren](docs/dateisynchronisation.md)** – Pools und Ordner mit mehreren Zeitplänen kopieren, mit Papierkorb spiegeln oder in beide Richtungen abgleichen. Frühere Versionen lassen sich getrennt wiederherstellen. Bei ungewöhnlich vielen Änderungen stoppt die Automatik. Unter **Sicherung → Geräte** weitere Server, PCs und Smartphone-Fotos anbinden.
+- **[Dateien synchronisieren](docs/dateisynchronisation.md)** – Pools und Ordner mit mehreren Zeitplänen kopieren, mit Papierkorb spiegeln oder in beide Richtungen abgleichen. Frühere Versionen lassen sich getrennt wiederherstellen. Bei ungewöhnlich vielen Änderungen stoppt die Automatik. Unter **Sicherung → Synchronisation → Geräte** weitere Server, PCs und Smartphone-Fotos anbinden.
 - **[Ordnersicherung und Serverumzug](docs/ordner-umzug.md)** – Eigene Ordner täglich sichern, Archive getrennt wiederherstellen und den Umzug Schritt für Schritt prüfen.
 - **[Externe Speicher](#externe-sicherungsziele-und-update-schutz)** – USB, SMB, NFS und WebDAV als
   Sicherungsziele für Ordner, Apps und VMs einrichten.
@@ -225,7 +225,7 @@ zwei Messungen.
 - Wähle **Sichern** an der VM. Das geht auch bei laufenden Gästen. Verwende einen
   geschützten Ordner auf einem anderen Laufwerk. Das Archiv enthält die virtuelle Platte, die Konfiguration, eine noch eingelegte ISO
   und bei Windows auch die UEFI-Variablen und den TPM-Zustand.
-- Unter **Sicherung → VMs** legst du Ziel, Uhrzeit und Aufbewahrung je VM fest.
+- Unter **Sicherung → Sichern → VMs** legst du Ziel, Uhrzeit und Aufbewahrung je VM fest.
   Ohne Auswahl gilt der Plan für alle VMs. Bei laufenden Gästen sichert QEMU den Plattenstand ohne Arbeitsspeicher. Für einen sauber beendeten Anwendungsstand fahre die VM vor der Sicherung herunter. Auch **Jetzt sichern** führt den gespeicherten Plan aus.
   Nach erfolgreicher Sicherung räumt er ältere Archive im Zielordner auf.
   Dazu zählen auch manuelle Sicherungen derselben VM.
@@ -282,13 +282,13 @@ Bei WebDAV puffert rclone die Sicherung gegebenenfalls vollständig unter
 `/var/cache/oraos-cloud-…`. Plane dafür lokal Platz für das komprimierte
 Archiv plus 1 GiB Reserve ein. oraOS prüft den Platz während des Schreibens.
 
-Wähle das Ziel anschließend unter **Sicherung → App-Daten** oder
-**Sicherung → VMs**. Bereits manuell unter `/mnt/` oder `/media/`
+Wähle das Ziel anschließend unter **Sicherung → Sichern → App-Daten** oder
+**Sicherung → Sichern → VMs**. Bereits manuell unter `/mnt/` oder `/media/`
 eingehängte Ziele bleiben verfügbar. oraOS schreibt in `oraos-backups`.
 Fehlt das Ziel, bricht der Auftrag ab. Schütze den Speicher vor fremdem
 Zugriff. Unverschlüsselte Archive können Passwörter enthalten.
 
-Unter **Sicherung → App-Daten → Update-Schutz** kannst du den Schutz
+Unter **Sicherung → Sichern → App-Daten → Update-Schutz** kannst du den Schutz
 einschalten und den Zielordner speichern. Er ist zunächst aus. Er gilt für
 manuelle und automatische App-Updates sowie für Änderungen an den
 App-Einstellungen oder der Compose-Datei, unabhängig vom Zeitplan.
@@ -504,12 +504,14 @@ Speicherpools und `/var/lib/oraos` bleiben erhalten.
 
 ## Schnellstart für Entwickler
 
-Voraussetzungen: Go ≥ 1.26.0, Node.js ≥ 20 mit npm, `make`, optional `shellcheck`.
+Voraussetzungen: Linux mit Go ≥ 1.26.0, Node.js ≥ 20 mit npm, Python 3, `make`, optional `shellcheck`.
 
 ```sh
 make help      # alle Befehle anzeigen
 make web       # Weboberfläche bauen und einbetten
-make build     # baut build/orad (statisch, linux/amd64 oder linux/arm64)
+make build     # orad zur Prüfung bauen und anschließend löschen
+make binary    # Programm behalten (build/orad oder build/arm64/orad)
+make check-build VERSION=0.1.0 REPO=konto/oraos  # beide Pakete und Installer prüfen und löschen
 make test      # Unit-Tests + Prüfungen
 make web-lint  # Oberfläche prüfen (eslint + TypeScript)
 make run       # startet orad lokal auf http://127.0.0.1:8080 (Entwicklungsmodus)
@@ -519,6 +521,58 @@ make pi-image VERSION=0.1.0            # optionales Pi-Abbild aus dem ARM64-Pake
 make test-package VERSION=0.1.0        # Paket in einem Debian-13-chroot installieren und prüfen (sudo)
 make install-script REPO=konto/oraos   # dist/install.sh für ein Release
 make iso VERSION=0.1.0                 # Installations-ISO (sudo, live-build, ~8 GB frei)
+make clean-list                        # Build-Dateien und Reste mit Speicherbedarf anzeigen
+make clean-select ITEMS="build/alt"    # Vorschau einer Auswahl, mit YES=1 löschen
+make clean                             # bekannte Build-Ergebnisse löschen
+```
+
+Prüfbuilds, Pakete, Pi-Abbilder und ISOs verwenden einen eigenen temporären Ordner je Lauf. Bei Erfolg,
+Fehler oder regulärem Abbruch wird er wieder entfernt. Bei einem ausgetauschten
+Ordner oder verbliebenen Einhängungen bricht die Bereinigung mit einem Hinweis
+ab. `make test-package` räumt sein automatisch angelegtes Debian-Testsystem
+ebenfalls auf. Ein beim direkten Aufruf von `tests/package/chroot-test.sh`
+ausdrücklich angegebener Arbeitsordner bleibt nach dem Test erhalten.
+
+Nach einem Stromausfall oder `SIGKILL` kann ein Restordner zurückbleiben.
+Der nächste Build am selben Ort meldet ihn mit Größe und passendem Befehl,
+löscht ihn aber nicht. Ordner laufender Builds sind gesperrt.
+
+`make clean` löscht in `build/` und `dist/` nur, was die Make-Ziele dort ablegen:
+`orad`, Pakete, Prüfsummen, `install.sh`, ISO, Pi-Abbild und Bauprotokolle.
+`build/dev-data`, Testsysteme und alle anderen Dateien bleiben. Ist `BUILD_DIR`
+oder `DIST_DIR` ein Link, eingehängt, versioniert oder außerhalb des Projekts,
+bleibt der Ordner unberührt und der Befehl endet mit einem Fehler.
+
+Ältere Ordner zeigt `make clean-list`, den Inhalt eines Ordners
+`make clean-list ITEMS=build/alt`. `make clean-select ITEMS="build/alt dist/alt"`
+prüft eine Auswahl und nennt den frei werdenden Platz. Erst `YES=1` löscht.
+Sobald ein Eintrag gesperrt ist, wird nichts gelöscht. Gesperrt sind
+Entwicklungsdaten, Testsysteme, Dateien anderer Benutzer, Einhängungen, geöffnete
+oder in den letzten 10 Minuten geänderte Dateien und Ordner, auf die ein nicht
+gewählter Eintrag verlinkt. Eigene Arbeitsordner mit Quelltext erkennt die Prüfung
+nicht als schützenswert, sie weist nur auf `.git` hin.
+
+Pfade mit Leerzeichen nimmt der direkte Aufruf an:
+`python3 scripts/dev/cleanup.py select "build/alter Ordner" [--yes]`.
+Ohne `sudo` sind geöffnete Dateien anderer Benutzer nicht sichtbar. Restordner
+ohne gültige Kennung, etwa aus älteren Versionen, werden nur als unklar gemeldet.
+
+`make deb` und `make deb-all` behalten die Pakete und `SHA256SUMS` für
+Folgeschritte in `dist/`. Die Webdateien dafür entstehen im temporären Ordner.
+`make web` aktualisiert weiterhin ausdrücklich die lokale Entwicklungsoberfläche.
+`make check-build` ohne `REPO` prüft nur die Pakete.
+
+Für mehrstufige lokale Tests kann ein Skript die Ausgaben einschließlich
+Testabbildern im privaten `$TMPDIR` ablegen. Es muss auf alle gestarteten
+Prozesse warten. So lässt sich zum Beispiel ein einzelnes Paket nach der
+Prüfung automatisch löschen.
+
+```sh
+bash scripts/dev/build.sh -- bash -eu -c '
+    make deb VERSION=0.1.0 DIST_DIR="$TMPDIR/dist"
+    cd "$TMPDIR/dist"
+    sha256sum -c SHA256SUMS
+'
 ```
 
 Die [Checkliste für den produktiven Einsatz](docs/produktionspruefung.md)

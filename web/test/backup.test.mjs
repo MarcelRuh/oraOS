@@ -103,6 +103,8 @@ Object.assign(globalThis, {
   removeEventListener: events.removeEventListener.bind(events),
   dispatchEvent: events.dispatchEvent.bind(events),
   location: { protocol: 'https:', host: 'oraos.test', pathname: '/backup', search: '' },
+  history: { replaceState: (_, __, to) => Object.assign(location, { pathname: to.split('?')[0], search: to.replace(/^[^?]*/, '') }) },
+  scrollTo() {},
   HTMLIFrameElement: class {},
   IS_REACT_ACT_ENVIRONMENT: true,
   fetch: (url, { method = 'GET', body, signal } = {}) => new Promise((resolve, reject) => {
@@ -129,9 +131,9 @@ const release = () => use(() => {
 
 let root
 async function open(tab) {
+  location.search = tab ? '?tab=' + tab : ''
   root = createRoot(element())
   await act(async () => root.render(createElement(BackupPage)))
-  await use(() => find('Tabs').onChange(tab))
 }
 
 beforeEach(() => {
@@ -143,6 +145,62 @@ afterEach(async () => {
   await act(async () => root.unmount())
   mock.timers.reset()
   assert.equal(live.size, 0)
+})
+
+// Bereich, gewählte Unterseite und die Auswahl darunter
+const menu = () => {
+  const { tabs, value } = find('Tabs')
+  const buttons = all('button').filter((b) => b['aria-pressed'] !== undefined)
+  return { areas: tabs.map((x) => x.label), area: tabs.find((x) => x.id === value)?.label, pages: buttons.map((b) => text(b.children)), page: buttons.filter((b) => b['aria-pressed']).map((b) => text(b.children)).join() }
+}
+const area = (label) => use(() => { const { tabs, onChange } = find('Tabs'); onChange(tabs.find((x) => x.label === label).id) })
+const page = (label) => use(all('button').find((b) => b['aria-pressed'] !== undefined && text(b.children) === label).onClick)
+const AREAS = {
+  Sichern: { apps: 'App-Daten', vms: 'VMs', folders: 'Ordner', settings: 'Einstellungen' },
+  Synchronisation: { sync: 'Dateien', devices: 'Geräte' },
+  Schutz: { protection: '' },
+  Wiederherstellen: { recovery: 'Notfallhilfe', atlas: 'Datenwege', move: 'Serverumzug' },
+}
+
+test('Vier Bereiche zeigen nur ihre eigenen Unterseiten, die erste ist gleich offen', async () => {
+  await open()
+  assert.deepEqual(menu().areas, Object.keys(AREAS))
+  assert.deepEqual([menu().area, menu().page], ['Sichern', 'App-Daten'])
+  for (const [name, pages] of Object.entries(AREAS)) {
+    await area(name)
+    const names = Object.values(pages).filter(Boolean)
+    assert.deepEqual(menu(), { areas: Object.keys(AREAS), area: name, pages: names, page: names[0] ?? '' })
+    // Die Auswahl heißt wie ihr Bereich. Ein Bereich mit nur einer Seite braucht keine.
+    assert.equal(all('div').filter((d) => d.role === 'group' && d['aria-label'] === name).length, names.length ? 1 : 0)
+    for (const next of names) {
+      await page(next)
+      assert.deepEqual([menu().area, menu().page], [name, next])
+    }
+  }
+})
+
+for (const [name, pages] of Object.entries(AREAS))
+  for (const [id, label] of Object.entries(pages))
+    test(`?tab=${id} öffnet ${name}${label && ' › ' + label}`, async () => {
+      await open(id)
+      assert.deepEqual([menu().area, menu().page], [name, label])
+    })
+
+test('Eine andere Wahl löst den Direktlink ab, der offene Bereich behält seine Seite', async () => {
+  await open('vms')
+  await area('Sichern')
+  assert.deepEqual([location.search, menu().page], ['?tab=vms', 'VMs'])
+  await page('Ordner')
+  assert.deepEqual([location.search, menu().page], ['', 'Ordner'])
+  await area('Sichern')
+  assert.equal(menu().page, 'Ordner')
+  await use(() => { location.search = '?tab=atlas'; dispatchEvent(new Event('oraos:navigate')) })
+  assert.deepEqual([menu().area, menu().page], ['Wiederherstellen', 'Datenwege'])
+})
+
+test('Ein unbekannter Direktlink öffnet die App-Daten', async () => {
+  await open('gibtsnicht')
+  assert.deepEqual([menu().area, menu().page], ['Sichern', 'App-Daten'])
 })
 
 const CRYPT = 'Verschlüsselung'

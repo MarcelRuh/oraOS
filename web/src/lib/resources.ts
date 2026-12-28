@@ -162,7 +162,7 @@ export type Unused = {
 
 /* ----------------------------------------------------------------- App-Speicher */
 
-export type MemoryGrowth = { fromBytes: number; toBytes: number; since: number }
+export type MemoryGrowth = { fromBytes: number; toBytes: number; since: number; samples?: number; bytesPerHour?: number; peakBytes?: number }
 export type AppStorage = {
   id: string
   name: string

@@ -133,14 +133,18 @@ func (x *syncRun) recoverFolder(q Recovery, c syncSettings, disk *syncRoot) (str
 
 // Index 1 is always the new destination. origins maps each chosen file
 // to the pinned source that passed the catalogue check.
-func (x *syncRun) restoreTree(q Recovery, tree syncTree, total int64, origins map[string]int) (string, error) {
+func (x *syncRun) restoreTree(q Recovery, tree syncTree, total int64, origins map[string]int) (result string, resultErr error) {
 	dest := x.roots[1]
 	var err error
 	var st unix.Statfs_t
 	if err = unix.Fstatfs(int(dest.dir.Fd()), &st); err != nil {
 		return "", err
 	}
-	if st.Bsize <= 0 || st.Bavail < uint64(total/int64(st.Bsize))+1 {
+	need := total
+	if x.checkpoint != nil {
+		need -= x.checkpoint.work.allocated
+	}
+	if st.Bsize <= 0 || st.Bavail < uint64(need/int64(st.Bsize))+1 {
 		return "", svc.Conflict("sync_space", "Nicht genug freier Platz für diesen Ordner.")
 	}
 	if err = x.check(); err != nil {
@@ -210,8 +214,22 @@ func (x *syncRun) restoreTree(q Recovery, tree syncTree, total int64, origins ma
 	j.status.Bytes = total
 	j.mu.Unlock()
 	output := path.Join(q.Folder, base)
-	if backupdest.External(q.Folder) {
+	if q.Reuse {
+		output = q.Folder
+	} else if backupdest.External(q.Folder) {
 		output = path.Join(dest.mount, base)
+	}
+	if cp != nil && q.RestorePermissions {
+		defer func() {
+			// Populate private directories first. Finalize only directories made
+			// by this session, leaves before parents, even on a controlled stop.
+			for _, name := range slices.Backward(cp.createdDirs) {
+				err := x.finishDirectory(cp, name)
+				if err != nil && resultErr == nil {
+					result, resultErr = "", err
+				}
+			}
+		}()
 	}
 	for _, op := range ops {
 		if err = x.check(); err != nil {
@@ -223,7 +241,7 @@ func (x *syncRun) restoreTree(q Recovery, tree syncTree, total int64, origins ma
 			return "", err
 		}
 		if op.action == "mkdir" {
-			if cp != nil && q.Resume != "" {
+			if cp != nil && (q.Resume != "" || q.Reuse) {
 				err = x.resumeDir(cp, op, d)
 			} else {
 				err = x.mkdir(op, d)
@@ -250,4 +268,28 @@ func (x *syncRun) restoreTree(q Recovery, tree syncTree, total int64, origins ma
 		j.mu.Unlock()
 	}
 	return output, nil
+}
+
+func (x *syncRun) finishDirectory(cp *rescueCheckpoint, name string) error {
+	d, err := x.parent(1, name+"/_")
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	rights := cp.work.rights[strings.TrimPrefix(name, cp.Base+"/")]
+	if rights == nil || !rights.Directory {
+		return syncStale()
+	}
+	if cp.pending[name] && !cp.marked(d, name) {
+		return syncChanged()
+	}
+	if err = rights.apply(int(d.Fd())); err != nil {
+		return err
+	}
+	if cp.pending[name] {
+		if err = unix.Fremovexattr(int(d.Fd()), dirMarker); err != nil {
+			return err
+		}
+	}
+	return d.Sync()
 }

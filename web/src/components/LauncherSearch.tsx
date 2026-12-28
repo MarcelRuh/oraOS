@@ -15,12 +15,15 @@ type T = (de: string, en: string) => string
 // Reiter und Karte auf der Seite: Die Reiter haben keine eigene Adresse, deshalb
 // sucht reveal() sie nach dem Öffnen über ihren Namen. Wer dort etwas umbenennt,
 // ändert es auch hier (build/qa40-nav prüft jedes Ziel in beiden Sprachen).
+// Die Seiten der Sicherung haben eine Adresse (open = ?tab=…), dort nennt der
+// Reiter nur noch den Fundort.
 type Target = {
   app: string
   icon: IconName
   label: Text
   words: string
   view?: string
+  open?: string
   tab?: Text
   card?: Text
   // Karte fehlt, sobald oraOS als App installiert ist – dann auch der Treffer.
@@ -42,17 +45,17 @@ const targets: Target[] = [
   { app: '/me', icon: 'key', label: ['Passwort ändern', 'Change password'], words: 'kennwort anmelden login', card: ['Passwort ändern', 'Change password'] },
   { app: '/me', icon: 'monitor', label: ['Sprache und Darstellung', 'Language and appearance'], words: 'farbschema theme design dunkel dark hell light modus mode deutsch englisch english german', card: ['Darstellung', 'Appearance'] },
   { app: '/me', icon: 'download', label: ['oraOS als App', 'oraOS as an app'], words: 'installieren install web app webapp pwa startbildschirm home bildschirm screen handy phone', card: ['oraOS als App', 'oraOS as an app'], install: true },
-  { app: '/backup', icon: 'apps', label: ['Apps sichern', 'Back up apps'], words: 'sicherung backup app daten data', tab: ['App-Daten', 'App data'] },
-  { app: '/backup', icon: 'vm', label: ['VMs sichern', 'Back up VMs'], words: 'sicherung backup virtuelle maschinen virtual machines', tab: ['VMs', 'VMs'] },
-  { app: '/backup', icon: 'folder', label: ['Ordner sichern', 'Back up folders'], words: 'sicherung backup dateien files usb wiederherstellen restore', tab: ['Ordner', 'Folders'] },
-  { app: '/backup', icon: 'refresh', label: ['Dateien synchronisieren', 'Sync files'], words: 'synchronisation abgleichen spiegeln kopieren ziel festplatte raid usb mirror copy disks', tab: ['Synchronisation', 'Sync'] },
-  { app: '/backup', icon: 'search', label: ['Datenwege und Offline-Suche', 'Data routes and offline search'], words: 'sicherung kopien usb raid nas datei katalog speicher freigabe benutzer storage catalog share usage', tab: ['Datenwege', 'Data routes'] },
-  { app: '/backup', icon: 'refresh', label: ['Geräte abgleichen', 'Sync devices'], words: 'syncthing immich handy smartphone phone fotos photos geräteabgleich', tab: ['Geräte', 'Devices'] },
-  { app: '/backup', icon: 'refresh', label: ['Serverumzug', 'Migration'], words: 'umziehen move neuer server new neues gerät device', tab: ['Serverumzug', 'Migration'] },
-  { app: '/backup', icon: 'lock', label: ['Sicherungen schützen', 'Protect backups'], words: 'schutz verschlüsselung encryption schlüssel key prüfung check', tab: ['Schutz', 'Protection'] },
-  { app: '/backup', icon: 'download', label: ['Einstellungen sichern', 'Back up settings'], words: 'sicherung backup export konfiguration configuration', tab: ['Einstellungen', 'Settings'], card: ['Einstellungen sichern', 'Back up settings'] },
-  { app: '/backup', icon: 'undo', label: ['Notfallhilfe', 'Recovery'], words: 'raid zfs pool sd-karte ausfall festplatte retten wiederherstellen system disk failure restore', tab: ['Notfallhilfe', 'Recovery'] },
-  { app: '/backup', icon: 'undo', label: ['Einstellungen wiederherstellen', 'Restore settings'], words: 'sicherung backup import zurückspielen konfiguration configuration', tab: ['Einstellungen', 'Settings'], card: ['Sicherung wiederherstellen', 'Restore backup'] },
+  { app: '/backup', icon: 'apps', label: ['Apps sichern', 'Back up apps'], words: 'sicherung backup app daten data', open: 'apps', tab: ['App-Daten', 'App data'] },
+  { app: '/backup', icon: 'vm', label: ['VMs sichern', 'Back up VMs'], words: 'sicherung backup virtuelle maschinen virtual machines', open: 'vms', tab: ['VMs', 'VMs'] },
+  { app: '/backup', icon: 'folder', label: ['Ordner sichern', 'Back up folders'], words: 'sicherung backup dateien files usb wiederherstellen restore', open: 'folders', tab: ['Ordner', 'Folders'] },
+  { app: '/backup', icon: 'refresh', label: ['Dateien synchronisieren', 'Sync files'], words: 'synchronisation abgleichen spiegeln kopieren ziel festplatte raid usb mirror copy disks', open: 'sync', tab: ['Synchronisation', 'Sync'] },
+  { app: '/backup', icon: 'search', label: ['Datenwege und Offline-Suche', 'Data routes and offline search'], words: 'sicherung kopien usb raid nas datei katalog speicher freigabe benutzer storage catalog share usage', open: 'atlas', tab: ['Datenwege', 'Data routes'] },
+  { app: '/backup', icon: 'refresh', label: ['Geräte abgleichen', 'Sync devices'], words: 'syncthing immich handy smartphone phone fotos photos geräteabgleich', open: 'devices', tab: ['Geräte', 'Devices'] },
+  { app: '/backup', icon: 'refresh', label: ['Serverumzug', 'Migration'], words: 'umziehen move neuer server new neues gerät device', open: 'move', tab: ['Serverumzug', 'Migration'] },
+  { app: '/backup', icon: 'lock', label: ['Sicherungen schützen', 'Protect backups'], words: 'schutz verschlüsselung encryption schlüssel key prüfung check', open: 'protection', tab: ['Schutz', 'Protection'] },
+  { app: '/backup', icon: 'download', label: ['Einstellungen sichern', 'Back up settings'], words: 'sicherung backup export konfiguration configuration', open: 'settings', tab: ['Einstellungen', 'Settings'], card: ['Einstellungen sichern', 'Back up settings'] },
+  { app: '/backup', icon: 'undo', label: ['Notfallhilfe', 'Recovery'], words: 'raid zfs pool sd-karte ausfall festplatte retten wiederherstellen system disk failure restore', open: 'recovery', tab: ['Notfallhilfe', 'Recovery'] },
+  { app: '/backup', icon: 'undo', label: ['Einstellungen wiederherstellen', 'Restore settings'], words: 'sicherung backup import zurückspielen konfiguration configuration', open: 'settings', tab: ['Einstellungen', 'Settings'], card: ['Sicherung wiederherstellen', 'Restore backup'] },
   { app: '/vms', icon: 'vm', label: ['Virtuelle Maschinen', 'Virtual machines'], words: 'vm vms windows linux qemu kvm betriebssystem operating system', tab: ['VMs', 'VMs'] },
   { app: '/vms', icon: 'terminal', label: ['LXC-Container', 'LXC containers'], words: 'lxc container linux incus debian ubuntu alpine fedora vorlage template', tab: ['LXC-Container', 'LXC containers'] },
   { app: '/vms', icon: 'backup', label: ['VM- und LXC-Sicherungen', 'VM and LXC backups'], words: 'sicherung backup wiederherstellen restore container virtuelle maschinen', tab: ['Sicherungen', 'Backups'] },
@@ -125,9 +128,10 @@ export function quickHits(needle: string, t: T, all: Map<string, DockEntry>, act
       label: t(...x.label),
       where: inside ? `${name} › ${t(...inside)}` : name,
       score,
-      to: x.view ? `${x.app}?view=${x.view}` : x.app,
+      to: x.view ? `${x.app}?view=${x.view}` : x.open ? `${x.app}?tab=${x.open}` : x.app,
       run: () => {
-        if (inside) reveal(x.app, x.tab && t(...x.tab), x.card && t(...x.card))
+        const tab = x.open ? undefined : x.tab
+        if (tab || x.card) reveal(x.app, tab && t(...tab), x.card && t(...x.card))
       },
     })
   }

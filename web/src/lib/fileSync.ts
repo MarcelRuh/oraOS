@@ -9,6 +9,10 @@ export type Plan = {
   catalog?: boolean
   /** Probewiederherstellung nach erfolgreichen Abgleichen. */
   drill?: boolean
+  /** Jede Datei statt weniger Stichproben probeweise wiederherstellen. */
+  fullDrill?: boolean
+  /** Modus, numerische UID/GID und POSIX-Zugriffs-ACL im Katalog sichern. */
+  permissions?: boolean
   /** Unverschlüsselter Prüfsummenkatalog auf jeder externen Platte. */
   portable?: boolean
   /** Fehlende Wechselplatten wiederholt anfordern. */
@@ -117,6 +121,8 @@ export function normalize(plan: Plan): Plan {
     ...(plan.independent && (!multiple || plan.rotate) ? {independent:false} : {}),
     ...(!plan.catalog && plan.checkDays ? {checkDays:0} : {}),
     ...(plan.drill && !plan.catalog ? {drill:false} : {}),
+    ...(plan.fullDrill && !(plan.drill && plan.catalog) ? {fullDrill:false} : {}),
+    ...(plan.permissions && !canPermissions(plan) ? {permissions:false} : {}),
     ...(plan.portable && !canPortable(plan) ? {portable:false} : {}),
     ...(plan.remind && !canRemind(plan) ? {remind:false} : {}),
     ...((plan.catalog || plan.eject) && plan.quick ? {quick:false} : {}),
@@ -132,6 +138,7 @@ export function normalize(plan: Plan): Plan {
 
 export const samePlan = (a: Plan, b: Plan) =>
   !!a.catalog === !!b.catalog && !!a.drill === !!b.drill && !!a.portable === !!b.portable && !!a.remind === !!b.remind &&
+  !!a.fullDrill === !!b.fullDrill && !!a.permissions === !!b.permissions &&
   !!a.requireEncrypted === !!b.requireEncrypted && (a.reportFolder || '') === (b.reportFolder || '') &&
   !!a.eject === !!b.eject &&
   (a.checkDays || 0) === (b.checkDays || 0) &&
@@ -169,6 +176,9 @@ const overlap = (a: string, b: string) => inside(a, b) || inside(b, a)
 
 /** Der Prüfsummenkatalog braucht Kopieren, den Dateikatalog und nur externe Platten. NAS schließt der Aufrufer aus. */
 export const canPortable = (plan: Plan): boolean => !!plan.catalog && plan.mode === 'copy' && plan.targets.length > 0 && plan.targets.every(isDrive)
+/** Dateirechte gehören zum Katalog und gelten nur beim Kopieren in eine Richtung. */
+export const canPermissions = (plan: Plan): boolean => !!plan.catalog && plan.mode === 'copy'
+
 export const canRemind = (plan: Plan): boolean => !!plan.warnDays && plan.targets.some(isDrive)
 
 /** LUKS lässt sich nur für externe Platten verlangen. NAS schließt der Aufrufer aus. */
@@ -180,6 +190,10 @@ export type Problem = { field: 'source' | 'targets' | 'time'; text: string }
 export function planProblem(plan: Plan, t: T, nas = false): Problem | undefined {
   if (plan.drill && !plan.catalog)
     return {field:'targets', text:t('Für die Probewiederherstellung den Offline-Dateikatalog aktivieren.', 'Enable the offline file catalog for test restores.')}
+  if (plan.fullDrill && !plan.drill)
+    return {field:'targets', text:t('Für die Probe aller Dateien die automatische Probewiederherstellung aktivieren.', 'Enable automatic test restores to test all files.')}
+  if (plan.permissions && !canPermissions(plan))
+    return {field:'targets', text:t('Dateirechte lassen sich nur mit „Kopieren“ und dem Offline-Dateikatalog sichern.', 'Saving file permissions needs Copy and the offline file catalog.')}
   if (plan.portable && !canPortable(plan))
     return {field:'targets', text:t('Der Prüfsummenkatalog braucht „Kopieren“, den Offline-Dateikatalog und ausschließlich externe Platten.', 'The checksum catalog needs Copy, the offline file catalog and external drives only.')}
   if (plan.remind && !canRemind(plan))
@@ -259,4 +273,10 @@ export function phaseText(phase: Phase, t: T): string {
     case 'cancelled': return t('Synchronisation abgebrochen', 'Sync cancelled')
     default: return t('Synchronisation fehlgeschlagen', 'Sync failed')
   }
+}
+
+/** Kopfzeile einer Klappgruppe: Sie nennt, was darin eingeschaltet ist. */
+export function groupTitle(title: string, active: (string | false | undefined)[]): string {
+  const on = active.filter((x): x is string => !!x)
+  return on.length ? `${title} · ${on.join(', ')}` : title
 }

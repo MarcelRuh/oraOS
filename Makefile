@@ -19,8 +19,6 @@ VM_SCRIPT  := scripts/vm/oraos-testvm.sh
 # Debian 13. Für Cross-Builds z. B. make deb ARCH=arm64.
 GO         ?= go
 ARCH       ?= $(shell $(GO) env GOHOSTARCH)
-ORAD       := $(BUILD_DIR)/$(if $(filter amd64,$(ARCH)),,$(ARCH)/)orad
-GOFLAGS    := -trimpath
 LDFLAGS    := -s -w \
 	-X oraos/internal/version.Version=$(VERSION) \
 	-X oraos/internal/version.Commit=$(COMMIT) \
@@ -47,13 +45,22 @@ help: ## Diese Hilfe anzeigen
 	@echo "Beispiele:  make build   |   make test   |   make vm-create && make vm-start"
 
 # --- Backend ---------------------------------------------------------------------
-.PHONY: build
-build: check-go ## orad bauen (build/orad, linux/amd64 oder linux/arm64, statisch)
-	@case "$(ARCH)" in amd64|arm64) ;; *) echo "Ungültige Zielarchitektur: $(ARCH)" >&2; exit 2;; esac
-	@mkdir -p "$(dir $(ORAD))"
-	cd $(BACKEND) && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) \
-		$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o ../$(ORAD) ./cmd/orad
-	@echo "→ $(ORAD) ($(VERSION))"
+# Jeder Lauf besitzt seinen eigenen Arbeitsordner. Nur explizite Ausgabeziele
+# übergeben Dateien an nachfolgende Schritte (z. B. pi-image oder iso).
+BUILD_TARGETS := build binary package deb deb-all check-build
+.PHONY: $(BUILD_TARGETS)
+$(BUILD_TARGETS): private export ARCH := $(ARCH)
+$(BUILD_TARGETS): private export VERSION := $(VERSION)
+$(BUILD_TARGETS): private export GO := $(GO)
+$(BUILD_TARGETS): private export BUILD_DIR := $(BUILD_DIR)
+$(BUILD_TARGETS): private export DIST_DIR := $(DIST_DIR)
+$(BUILD_TARGETS): private export REPO := $(REPO)
+$(BUILD_TARGETS): private export LDFLAGS := $(LDFLAGS)
+$(BUILD_TARGETS): check-go
+	bash scripts/dev/build.sh "$@"
+
+build: ## orad zur Prüfung bauen und sofort löschen
+binary: ## orad behalten (build/orad oder build/arm64/orad)
 
 .PHONY: run
 run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
@@ -63,11 +70,17 @@ run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
 
 # --- Tests & Prüfungen -------------------------------------------------------------
 .PHONY: test
-test: test-go test-qmp test-platforms lint ## Alle Tests und Prüfungen ausführen
+test: test-go test-qmp test-platforms test-build-cleanup lint ## Alle Tests und Prüfungen ausführen
 
 .PHONY: test-platforms
 test-platforms: ## Architekturwahl von Installer und Paketen testen
 	bash tests/package/platforms.sh
+
+.PHONY: test-build-cleanup
+test-build-cleanup: ## Bereinigung in isolierten Testordnern prüfen
+	bash tests/package/build-cleanup.sh
+	bash tests/package/clean.sh
+	bash tests/package/iso-cleanup.sh
 
 .PHONY: test-go
 test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)
@@ -151,20 +164,9 @@ vm-replace-disk: ## Neue leere Platte einstecken: make vm-replace-disk DISK=3
 	$(VM_SCRIPT) replace-disk $(DISK)
 
 # --- Paket & Release ---------------------------------------------------------------
-.PHONY: deb
-deb: web ## Debian-Paket für ARCH=amd64 oder ARCH=arm64 bauen
-	$(MAKE) package
-
-.PHONY: package deb-all
-package: build
-	ARCH="$(ARCH)" packaging/deb/build-deb.sh "$(VERSION)" "$(ORAD)" "$(DIST_DIR)"
-
-deb-all: web ## Beide Architekturen mit denselben Webdateien und gemeinsamer Prüfliste
-	$(MAKE) package ARCH=amd64
-	$(MAKE) package ARCH=arm64
-	@cd "$(DIST_DIR)" && v="$(patsubst v%,%,$(VERSION))"; \
-	if [[ ! $$v =~ ^[0-9] ]]; then v=0.0.0~git$${v//-/.}; fi; \
-	sha256sum "oraos_$${v}_"{amd64,arm64}.deb >SHA256SUMS
+deb: web-deps ## Debian-Paket für ARCH=amd64 oder ARCH=arm64 bauen
+deb-all: web-deps ## Beide Pakete mit derselben Oberfläche und gemeinsamer Prüfliste
+check-build: web-deps ## Beide Pakete prüfen und löschen (optional mit Installationsskript per REPO)
 
 .PHONY: pi-image
 pi-image: ## Abbild für Raspberry Pi 4/5 nach make deb-all VERSION=…
@@ -206,9 +208,24 @@ web-dev: web-deps ## Vite-Entwicklungsserver (Proxy auf orad unter 127.0.0.1:808
 	cd web && npm run dev
 
 # --- Sonstiges ---------------------------------------------------------------------
-.PHONY: clean
-clean: ## Build-Ergebnisse löschen
-	rm -rf $(BUILD_DIR) $(DIST_DIR)
+# Nur auf der Befehlszeile wirksam, nicht aus der Umgebung.
+ITEMS      :=
+YES        :=
+CLEANUP    := python3 -I scripts/dev/cleanup.py
+.PHONY: clean clean-list clean-select
+clean clean-list clean-select: private export BUILD_DIR := $(BUILD_DIR)
+clean clean-list clean-select: private export DIST_DIR := $(DIST_DIR)
+clean clean-list clean-select: private export ITEMS := $(ITEMS)
+
+clean: ## Bekannte Build-Ergebnisse löschen (dev-data, Testsysteme und Fremdes bleiben)
+	@$(CLEANUP) clean
+
+clean-list: ## Build-Dateien und Reste mit Speicherbedarf anzeigen (Inhalt: ITEMS=build/alt)
+	@read -d '' -ra items <<<"$$ITEMS" || true; $(CLEANUP) list -- "$${items[@]}"
+
+clean-select: ## Auswahl löschen: ITEMS="build/alt dist/alt" zeigt die Vorschau, YES=1 löscht
+	@read -d '' -ra items <<<"$$ITEMS" || true; \
+		$(CLEANUP) select $(if $(and $(filter 1,$(words $(YES))),$(filter 1,$(YES))),--yes) -- "$${items[@]}"
 
 .PHONY: check-go
 check-go:

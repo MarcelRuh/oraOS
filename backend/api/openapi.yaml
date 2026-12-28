@@ -3067,7 +3067,7 @@ paths:
         - { name: revision, in: query, required: true, schema: { type: string } }
         - { name: q, in: query, schema: { type: string, maxLength: 512 } }
         - { name: after, in: query, schema: { type: string, maxLength: 4096 } }
-        - { name: failed, in: query, schema: { type: string } }
+        - { name: failed, in: query, description: "source, Ziel oder source+Ziel für den gemeinsamen Ausfall", schema: { type: string } }
         - { name: riskOnly, in: query, schema: { type: boolean } }
         - { name: analysis, in: query, schema: { type: string, enum: [space, largest, duplicates, duplicateFiles] } }
       responses:
@@ -4205,6 +4205,9 @@ components:
       description: Auffällig steigender Arbeitsspeicher
       required: [fromBytes, toBytes, since]
       properties:
+        samples: { type: integer }
+        bytesPerHour: { type: number }
+        peakBytes: { type: integer, format: int64 }
         fromBytes: { type: integer, format: int64 }
         toBytes: { type: integer, format: int64 }
         since: { type: integer, format: int64, description: Unix-Sekunden }
@@ -4455,7 +4458,8 @@ components:
             required: [path, kind]
             properties:
               path: { type: string }
-              kind: { type: string, enum: [missing, conflict] }
+              kind: { type: string, enum: [missing, conflict, damaged, permissions] }
+              damagedCopy: { type: boolean }
               variants:
                 type: array
                 items:
@@ -4470,6 +4474,11 @@ components:
       type: object
       required: [token, files, bytes, free, seconds, missing, conflicts, offline, stamp, verified, spaceOK]
       properties:
+        permissionFiles: { type: integer }
+        permissionDirs: { type: integer }
+        permissionDifferences: { type: integer }
+        identityIssue: { type: string, enum: [legacy, unknown, changed] }
+        partialBytes: { type: integer, format: int64 }
         token: { type: string }
         files: { type: integer }
         bytes: { type: integer, format: int64 }
@@ -4488,6 +4497,8 @@ components:
       type: object
       required: [revision, target, path, stamp, digest, mode, confirm]
       properties:
+        reuse: { type: boolean }
+        restorePermissions: { type: boolean }
         revision: { type: string }
         target: { type: string }
         path: { type: string }
@@ -4710,6 +4721,8 @@ components:
       type: object
       required: [revision, source, targets, mode, spread, daily, time, onConnect]
       properties:
+        fullDrill: { type: boolean }
+        permissions: { type: boolean }
         reportFolder: { type: string }
         requireEncrypted: { type: boolean }
         drill: { type: boolean }
@@ -6039,6 +6052,20 @@ components:
       type: object
       required: [current, state]
       properties:
+        postCheck:
+          type: object
+          required: [at, version, items]
+          properties:
+            version: { type: string }
+            at: { type: integer, format: int64 }
+            items:
+              type: array
+              items:
+                type: object
+                required: [id, state]
+                properties:
+                  id: { type: string, enum: [database, storage, docker, pi, web] }
+                  state: { type: string, enum: [ok, warning, unknown] }
         current: { type: string }
         latest: { type: string }
         available: { type: boolean }
@@ -6529,6 +6556,9 @@ components:
       type: object
       required: [pi]
       properties:
+        throttleHistory: { type: boolean }
+        model: { type: string }
+        frequencyMHz: { type: number }
         advice: { type: array, items: { type: string, enum: [power, heat, memory, swap, sd, sdBusy] } }
         pi: { type: boolean }
         powerHistory: { type: boolean }

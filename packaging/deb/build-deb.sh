@@ -31,7 +31,7 @@ if [[ ! $version =~ ^[0-9] ]]; then
 fi
 [[ $version =~ ^[0-9][0-9A-Za-z.+~-]*$ ]] || die "Ungültige Version: $version"
 
-[[ -f $binary ]] || die "orad-Binary fehlt: $binary (zuerst: make build)"
+[[ -f $binary ]] || die "orad-Binary fehlt: $binary (zuerst: make binary)"
 command -v dpkg-deb >/dev/null || die "dpkg-deb fehlt (sudo apt-get install dpkg)"
 
 # ELF64 Little Endian, e_machine an Offset 18. Auch bei Cross-Builds
@@ -46,8 +46,8 @@ esac
 
 # --- Paketinhalt zusammenstellen ------------------------------------------------
 root=$(mktemp -d)
+trap 'rm -rf -- "$root"' EXIT
 chmod 0755 "$root"   # mktemp legt 0700 an – das Paket-Wurzelverzeichnis muss 0755 sein
-trap 'rm -rf "$root"' EXIT
 
 install -D -m 0755 "$binary"                             "$root/usr/sbin/orad"
 install -D -m 0644 "$repo/packaging/systemd/orad.service" "$root/usr/lib/systemd/system/orad.service"

@@ -19,6 +19,8 @@ import (
 type SyncPlan struct {
 	ReportFolder     string     `json:"reportFolder,omitempty"`
 	RequireEncrypted bool       `json:"requireEncrypted,omitempty"`
+	FullDrill        bool       `json:"fullDrill,omitempty"`
+	Permissions      bool       `json:"permissions,omitempty"`
 	Drill            bool       `json:"drill,omitempty"`
 	Portable         bool       `json:"portable,omitempty"`
 	Remind           bool       `json:"remind,omitempty"`
@@ -111,7 +113,7 @@ func (p SyncPlan) validate() error {
 			return invalid
 		}
 	}
-	if p.Drill && !p.Catalog || p.Portable && (!p.Catalog || p.Mode != "copy" || slices.ContainsFunc(p.Targets, func(t string) bool { return !backupdest.External(t) })) || p.Remind && p.WarnDays <= 0 {
+	if p.FullDrill && !p.Drill || p.Permissions && (!p.Catalog || p.Mode != "copy") || p.Drill && !p.Catalog || p.Portable && (!p.Catalog || p.Mode != "copy" || slices.ContainsFunc(p.Targets, func(t string) bool { return !backupdest.External(t) })) || p.Remind && p.WarnDays <= 0 {
 		return invalid
 	}
 	if p.PowerSave && !p.Eject {

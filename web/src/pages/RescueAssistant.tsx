@@ -5,7 +5,7 @@ import { Alert, Badge, Button, Card, ErrorText, Field, Modal, TextArea, TextFiel
 import { isActive, type SyncView } from '../lib/fileSync'
 import { bytes } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
-import { addFolders, complete, duration, IMPORTANT, insideOf, inspectBody, planGroups, pointInTime, priorityFolders, recoverable, reportText, resumeBody, salvageBody, sha256, type Rescue, type Session, type Strategy } from '../lib/rescue'
+import { addFolders, complete, duration, finding, IMPORTANT, insideOf, inspectBody, planGroups, pointInTime, priorityFolders, recoverable, reportText, resumeBody, reusable, salvageBody, sha256, type Rescue, type Session, type Strategy } from '../lib/rescue'
 import { useInterval } from '../lib/useApi'
 import { ReplacementDisk } from './FileProtection'
 import { SyncProgress } from './FileSyncProgress'
@@ -55,6 +55,8 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
   const [external, setExternal] = useState('')
   const [folder, setFolder] = useState('')
   const [first, setFirst] = useState('')
+  const [again, setAgain] = useState(false) // vorhandenen Rettungsordner weiterverwenden
+  const [rights, setRights] = useState(false)
   const [picking, pick] = useState(false)
   const [confirmed, confirm] = useState(false)
   const [pending, send] = useState(false)
@@ -78,6 +80,9 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
   const byDisk = !group
   const at = pointInTime(when)
   const known = sha256(hash)
+  // Beides braucht einen bestätigten Katalog: aus dem Plan oder per SHA-256.
+  const reuse = byDisk && !session && !!known && again
+  const trusted = !byDisk || !!known
   const priority = priorityFolders(first)
   const priorityError = priority.bad !== undefined ? t(`Ungültiger Ordner: ${priority.bad}. Bitte relativ zum gesicherten Ordner angeben, ohne „/“ am Anfang und ohne „..“.`, `Invalid folder: ${priority.bad}. Enter it relative to the backed-up folder, without a leading “/” or “..”.`)
     : priority.many ? t('Höchstens 16 Ordner.', 'Up to 16 folders.') : ''
@@ -118,6 +123,7 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
     catch (e) { fail(errorText(e)) }
     finally { send(false) }
   }
+  const target = reuse ? reusable(folder) ? folder : '' : external || folder
   const inspect = () => {
     if (session) {
       setStep(2)
@@ -125,9 +131,9 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
       return
     }
     const revision = group?.revision ?? inventory.activeRevision
-    if (!revision || at === undefined || known === undefined || priorityError) return
+    if (!revision || at === undefined || known === undefined || priorityError || !target) return
     setStep(2)
-    void submit(inspectBody({ revision, folder: external || folder, strategy, priority: priority.folders, ...(byDisk ? { disks: picked, portableHash: known } : { at }) }))
+    void submit(inspectBody({ revision, folder: target, strategy, priority: priority.folders, reuse, restorePermissions: rights && trusted, ...(byDisk ? { disks: picked, portableHash: known } : { at }) }))
   }
   const cancel = async () => {
     if (!job) return
@@ -146,7 +152,7 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
     onClose={() => pick(false)} onPick={path => { edit(() => setFolder(path)); pick(false) }} />
 
   const originals = group ? [group.source, ...group.routes.map(r => r.target)] : []
-  const same = !external && !!folder && insideOf(folder, originals)
+  const same = (reuse || !external) && !!folder && insideOf(folder, originals)
   const sourceReady = byDisk ? picked.length > 0 && known !== undefined : group.online.length > 0 && at !== undefined
   // Beim Fortsetzen steht das Ziel fest; der Schritt „Ziel“ entfällt.
   const steps = [session ? t('Rettung', 'Recovery') : t('Quelle', 'Source'), ...(session ? [] : [t('Ziel', 'Destination')]), t('Prüfen', 'Check'), t('Retten', 'Recover')]
@@ -170,9 +176,9 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
     {step === 0 && session && <Button variant="primary" busy={pending} onClick={inspect}>{t('Rettung prüfen', 'Check recovery')}</Button>}
     {step === 0 && !session && <Button variant="primary" disabled={!sourceReady} onClick={() => setStep(1)}>{t('Weiter', 'Next')}</Button>}
     {step === 1 && (rescue ? <Button variant="primary" onClick={() => setStep(2)}>{t('Weiter', 'Next')}</Button>
-      : <Button variant="primary" busy={pending} disabled={(!external && !folder) || same || !sourceReady || !!priorityError} onClick={inspect}>{t('Rettung prüfen', 'Check recovery')}</Button>)}
+      : <Button variant="primary" busy={pending} disabled={!target || same || !sourceReady || !!priorityError} onClick={inspect}>{t('Rettung prüfen', 'Check recovery')}</Button>)}
     {step === 2 && !working && !pending && (saving ? status?.phase !== 'done' && (session || !partial) : true) && <Button onClick={inspect}>{t('Erneut prüfen', 'Check again')}</Button>}
-    {step === 2 && !saving && rescue && <Button variant="primary" busy={pending} disabled={!confirmed || !rescue.spaceOK || !recoverable(rescue)}
+    {step === 2 && !saving && rescue && <Button variant="primary" busy={pending} disabled={!confirmed || !!rescue.identityIssue || !rescue.spaceOK || !recoverable(rescue)}
       onClick={() => { if (checked) void submit(salvageBody(checked, rescue.token)) }}>{t('Jetzt retten', 'Recover now')}</Button>}
   </>}>
     <div className="space-y-4 text-sm wrap-anywhere">
@@ -190,6 +196,7 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
           <div><dt className={detail}>{t('Quelle', 'Source')}</dt><dd>{fixed.length ? fixed.map(diskName).join(' · ') : groups.find(g => g.revision === session.request.revision)?.name ?? '–'}</dd></div>
           {!!session.request.at && <div><dt className={detail}>{t('Stand', 'State')}</dt><dd>{new Date(session.request.at * 1000).toLocaleString(lang)}</dd></div>}
           {!!session.request.priority?.length && <div><dt className={detail}>{t('Zuerst gerettet', 'Recovered first')}</dt><dd>{session.request.priority.join(' · ')}</dd></div>}
+          {session.request.restorePermissions && <div><dt className={detail}>{t('Dateirechte', 'File permissions')}</dt><dd>{t('Aus dem Katalog, nur für neue Dateien und Unterordner', 'From the catalog, only for new files and subfolders')}</dd></div>}
         </dl>
         {!!fixed.length && (extra.length ? <fieldset className="space-y-2">
           <legend className="mb-2 font-medium">{t('Weitere Platten hinzunehmen (optional)', 'Add more drives (optional)')}</legend>
@@ -261,11 +268,18 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
       </>}
 
       {step === 1 && <>
-        <p>{t('oraOS legt am Ziel einen neuen Ordner an. Originale und Sicherungen bleiben unverändert.', 'oraOS creates a new folder at the destination. Originals and backups stay untouched.')}</p>
-        <ReplacementDisk value={external} sources={group ? group.routes.map(r => r.target) : picked} disabled={pending} change={id => edit(() => setExternal(id))} />
-        {!external && <div className="space-y-2">
-          <p>{t('Zielordner', 'Destination folder')}: {folder || t('noch nicht gewählt', 'not chosen yet')}</p>
+        <p>{reuse ? t('oraOS prüft die Dateien im gewählten Rettungsordner und kopiert nur, was fehlt. Originale und Sicherungen bleiben unverändert.', 'oraOS verifies the files in the chosen recovery folder and copies only what is missing. Originals and backups stay untouched.')
+          : t('oraOS legt am Ziel einen neuen Ordner an. Originale und Sicherungen bleiben unverändert.', 'oraOS creates a new folder at the destination. Originals and backups stay untouched.')}</p>
+        {byDisk && !!known && <label className={option}>
+          <input type="checkbox" className={mark} checked={again} disabled={pending} onChange={e => edit(() => setAgain(e.target.checked))} />
+          <span className="min-w-0"><strong className="block">{t('Unterbrochene Rettung nach Neuinstallation weiterführen', 'Continue an interrupted recovery after reinstalling')}</strong>
+            <span className={detail}>{t('Wähle den vorhandenen Ordner „Recovered-…“ aus der früheren Rettung.', 'Choose the existing “Recovered-…” folder from the earlier recovery.')}</span></span>
+        </label>}
+        {!reuse && <ReplacementDisk value={external} sources={group ? group.routes.map(r => r.target) : picked} disabled={pending} change={id => edit(() => setExternal(id))} />}
+        {(reuse || !external) && <div className="space-y-2">
+          <p>{reuse ? t('Vorhandener Rettungsordner', 'Existing recovery folder') : t('Zielordner', 'Destination folder')}: {folder || t('noch nicht gewählt', 'not chosen yet')}</p>
           <Button onClick={() => pick(true)}>{t('Ordner wählen', 'Choose folder')}</Button>
+          {reuse && !!folder && !reusable(folder) && <ErrorText error={t('Das ist kein Rettungsordner von oraOS. Sein Name beginnt mit „Recovered-“, gefolgt von zwölf Zeichen.', 'This is not an oraOS recovery folder. Its name starts with “Recovered-” followed by twelve characters.')} />}
           {same && <ErrorText error={t('Der Ordner liegt in der Quelle oder einem Sicherungsziel. Bitte einen getrennten Ordner wählen.', 'The folder is inside the source or a backup target. Choose a separate folder.')} />}
         </div>}
         <Field htmlFor={names + 'first'} label={t('Zuerst retten (optional)', 'Recover first (optional)')} error={priorityError || undefined}
@@ -276,7 +290,16 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
           <Button onClick={() => edit(() => setFirst(addFolders(first, IMPORTANT.documents)))}>{t('Dokumente zuerst', 'Documents first')}</Button>
           <Button onClick={() => edit(() => setFirst(addFolders(first, IMPORTANT.photos)))}>{t('Fotos zuerst', 'Photos first')}</Button>
         </div>
-        <p className={detail}>{t('Die Prüfung schreibt nichts. Sie liest alle Dateien und kann bei großen Platten lange dauern.', 'The check writes nothing. It reads all files and can take a long time on large drives.')}</p>
+        {trusted && <div className="space-y-2">
+          <label className={option}>
+            <input type="checkbox" className={mark} checked={rights} disabled={pending} onChange={e => edit(() => setRights(e.target.checked))} />
+            <span className="min-w-0"><strong className="block">{t('Gesicherte Dateirechte wiederherstellen', 'Restore saved file permissions')}</strong>
+              <span className={detail}>{t('Übernimmt Eigentümer, Gruppe und Zugriffsrechte aus dem Katalog für neue Dateien und Unterordner, einschließlich gespeicherter Standard-ACLs.', 'Applies the saved owner, group and permissions to new files and subfolders, including saved default ACLs.')}</span></span>
+          </label>
+          {rights && <Alert tone="warn">{t('oraOS vergleicht die Konten und Gruppen mit den Angaben im Katalog. Prüfe auch, wer heute zu den Gruppen gehört.', 'oraOS compares users and groups with the catalog. Also check who belongs to the groups today.')}</Alert>}
+        </div>}
+        <p className={detail}>{t('Die Prüfung schreibt nichts. Sie liest alle Dateien und kann bei großen Platten lange dauern.', 'The check writes nothing. It reads all files and can take a long time on large drives.')}
+          {' '}{t('Bricht das Kopieren ab, setzt oraOS Dateien ab 8 MiB später an den geprüften Blöcken fort.', 'If copying is interrupted, oraOS later resumes files of 8 MiB or more from the verified blocks.')}</p>
       </>}
 
       {step === 2 && <>
@@ -295,48 +318,63 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
             : t('Die gefundenen Dateien wurden kopiert. Ob weitere fehlen, ist nicht ausgeschlossen. Unter „Bisherige Rettungen“ lässt sich Fehlendes später nachholen.', 'The files found were copied. Others may still be missing. You can fetch them later under “Previous recoveries”.')}</Alert>}
         {partial && !session && <Alert tone="info">{t('Bereits gerettete Dateien bleiben erhalten. Dialog schließen und unter „Bisherige Rettungen“ fortsetzen.', 'Files recovered so far are kept. Close this dialog and continue under “Previous recoveries”.')}</Alert>}
         {status?.recovered && <p role="status"><strong>{status.phase === 'done' ? saving ? t('Gespeichert unter', 'Saved to') : t('Rettungsordner', 'Recovery folder') : t('Teilkopie unter', 'Partial copy in')}:</strong> {status.recovered}</p>}
-        {rescue && <Result key={rescue.token} rescue={rescue} name={diskName} saved={saving} />}
+        {rescue && <Result key={rescue.token} rescue={rescue} name={diskName} saved={saving} rights={!!checked?.restorePermissions} />}
         {hashFailed && <Alert tone="warn">{t('Die eingegebene Prüfsumme wurde nicht bestätigt. Der Katalog auf der Platte kann verändert oder veraltet sein.', 'The checksum you entered was not confirmed. The catalog on the drive may be modified or outdated.')}</Alert>}
-        {!saving && rescue && recoverable(rescue) && rescue.spaceOK && <label className={option}>
+        {!saving && rescue && recoverable(rescue) && !rescue.identityIssue && rescue.spaceOK && <label className={option}>
           <input type="checkbox" className={mark} checked={confirmed} disabled={pending} onChange={e => confirm(e.target.checked)} />
-          <span className="min-w-0">{session
+          <span className="min-w-0">{session || checked?.reuse
             ? complete(rescue) ? t('Umfang geprüft. Diese Rettung jetzt im vorhandenen Ordner abschließen.', 'Scope checked. Finish this recovery in the existing folder now.')
               : t('Mir ist klar, dass weiterhin Dateien fehlen können. Die gefundenen Dateien jetzt in den vorhandenen Rettungsordner kopieren.', 'I understand that files may still be missing. Copy the files found into the existing recovery folder now.')
             : complete(rescue)
             ? t('Ziel und Umfang geprüft. Dateien jetzt in einen neuen Ordner kopieren.', 'Destination and scope checked. Copy the files into a new folder now.')
-            : t('Mir ist klar, dass Dateien fehlen können. Die gefundenen Dateien jetzt in einen neuen Ordner kopieren.', 'I understand that files may be missing. Copy the files found into a new folder now.')}</span>
+            : t('Mir ist klar, dass Dateien fehlen können. Die gefundenen Dateien jetzt in einen neuen Ordner kopieren.', 'I understand that files may be missing. Copy the files found into a new folder now.')}
+            {checked?.restorePermissions && ' ' + t('Gesicherte Rechte gelten für neue Dateien und Unterordner. Offene Ordnerrechte dieser Rettung holt oraOS nach.', 'Saved permissions apply to new files and subfolders. oraOS also applies any folder permissions still pending from this recovery.')}</span>
         </label>}
       </>}
     </div>
   </Modal>
 }
 
-function Result({ rescue: r, name, saved }: { rescue: Rescue; name: (id: string) => string; saved: boolean }) {
+export function Result({ rescue: r, name, saved, rights = false }: { rescue: Rescue; name: (id: string) => string; saved: boolean; rights?: boolean }) {
   const { t, lang } = usePrefs()
   const n = (x: number) => x.toLocaleString(lang)
   const facts: [string, string][] = [
     [t('Kopien', 'Copies'), `${n(r.files)} · ${bytes(r.bytes, lang)}`],
     [t('Frei am Ziel', 'Free at destination'), bytes(r.free, lang)],
     ...(r.already ? [[t('Bereits gerettet', 'Already recovered'), n(r.already)] as [string, string]] : []),
+    ...(r.permissionDirs ? [[t('Ordner mit gesicherten Rechten', 'Folders with saved permissions'), n(r.permissionDirs)] as [string, string]] : []),
+    ...(!saved && r.partialBytes ? [[t('Durch Teildateien belegt', 'Space used by partial files'), bytes(r.partialBytes, lang)] as [string, string]] : []),
+    ...(r.permissionFiles ? [[t('Mit gesicherten Dateirechten', 'With saved file permissions'), n(r.permissionFiles)] as [string, string]] : []),
     ...(saved || !r.files ? [] : [[t('Dauer, aus gemessenem Lesetempo', 'Time, from measured read speed'), duration(r.seconds, t)] as [string, string]]),
     [t('Datenstand', 'Data state'), r.stamp ? new Date(r.stamp * 1000).toLocaleString(lang) : t('unbekannt', 'unknown')],
     [t('Fehlende Dateien', 'Missing files'), r.verified ? n(r.missing) : r.missing ? t(`mindestens ${n(r.missing)}`, `at least ${n(r.missing)}`) : t('nicht feststellbar', 'cannot be determined')],
     [t('Konflikte', 'Conflicts'), n(r.conflicts)],
     ...(r.damaged ? [[t('Beschädigte Kopien', 'Damaged copies'), n(r.damaged)] as [string, string]] : []),
+    ...(r.permissionDifferences ? [[t('Abweichende Rechte', 'Different permissions'), n(r.permissionDifferences)] as [string, string]] : []),
   ]
   return <div className="space-y-3">
     <dl className="grid gap-x-6 gap-y-2 @2xl:grid-cols-2">{facts.map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-x-3 border-b border-stone-400/30 pb-1">
       <dt className="text-stone-600 dark:text-stone-400">{label}</dt><dd className="font-medium tabular-nums">{value}</dd>
     </div>)}</dl>
-    {!saved && (complete(r) ? <Alert tone="ok">{t('Alle Dateien dieses Datenstands sind vorhanden und geprüft.', 'All files of this state are present and verified.')}</Alert>
+    {r.identityIssue && <Alert tone="crit" title={t('Rechte können nicht übernommen werden', 'Cannot restore permissions')}>
+      {r.identityIssue === 'changed'
+        ? t('Die Zuordnung einer Benutzer- oder Gruppennummer hat sich geändert.', 'A user or group ID now maps to a different account.')
+        : r.identityIssue === 'legacy'
+          ? t('Dieser ältere Katalog enthält keine Angaben für den Kontenvergleich.', 'This older catalog lacks the information required to compare accounts.')
+          : t('Mindestens ein Benutzer oder eine Gruppe lässt sich nicht zuordnen.', 'At least one user or group cannot be identified.')}
+      {' '}{t('Prüfe die Konten oder starte eine neue Rettung ohne Übernahme der Rechte.', 'Check the accounts or start a new recovery without restoring permissions.')}
+    </Alert>}
+    {!saved && !r.identityIssue && (complete(r) ? <Alert tone="ok">{t('Alle Dateien dieses Datenstands sind vorhanden und geprüft.', 'All files of this state are present and verified.')}</Alert>
       : !r.verified && <Alert tone="warn">{t('Kein bestätigter Katalog: oraOS sieht nur, was auf den Platten liegt. Ob Dateien fehlen, ist unbekannt.', 'No confirmed catalog: oraOS only sees what is on the drives. Whether files are missing is unknown.')}</Alert>)}
-    {!!r.damaged && <Alert tone="warn">{t('Bei diesen Dateien war mindestens eine Kopie beschädigt. oraOS verwendet nur Kopien mit passender Prüfsumme und sucht auf allen anderen Platten. Einzelheiten stehen im Rettungsprotokoll.', 'At least one copy of these files was damaged. oraOS only uses copies with a matching checksum and searches all other drives. See the recovery log for details.')}</Alert>}
-    {!saved && !r.files && recoverable(r) && <Alert tone="info">{t('Alles, was auf den Platten gefunden wurde, liegt schon im Rettungsordner.', 'Everything found on the drives is already in the recovery folder.')}</Alert>}
+    {!!r.damaged && <Alert tone="warn">{t('Bei diesen Dateien war mindestens eine Kopie beschädigt. oraOS verwendet nur Kopien mit passender Prüfsumme und sucht auf allen anderen Platten. Einzelheiten stehen unten und im Rettungsprotokoll.', 'At least one copy of these files was damaged. oraOS only uses copies with a matching checksum and searches all other drives. See below and the recovery log for details.')}</Alert>}
+    {!!r.permissionDifferences && <Alert tone="warn">{t('Bei vorhandenen Dateien oder Ordnern weichen die Rechte ab oder lassen sich nicht prüfen. oraOS lässt sie unverändert.', 'Permissions of existing files or folders differ or cannot be checked. oraOS leaves them unchanged.')}</Alert>}
+    {!saved && !r.files && !r.permissionDirs && recoverable(r) && <Alert tone="info">{t('Alles, was auf den Platten gefunden wurde, liegt schon im Rettungsordner.', 'Everything found on the drives is already in the recovery folder.')}</Alert>}
+    {rights && !r.permissionFiles && !!r.files && <Alert tone="warn">{t('Für die Kopien sind keine Dateirechte gesichert. Neue Dateien erhalten die üblichen Rechte des Zielordners.', 'No file permissions are saved for these copies. New files get the usual permissions of the destination folder.')}</Alert>}
     {!recoverable(r) && <Alert tone="crit">{t('Es wurden keine Dateien gefunden, die sich retten lassen.', 'No recoverable files were found.')}</Alert>}
     {!r.spaceOK && !saved && <Alert tone="crit">{t('Am Ziel ist zu wenig Platz. Bitte ein anderes Ziel wählen.', 'Not enough space at the destination. Choose another one.')}</Alert>}
     {!!r.offline?.length && <Alert tone="warn">{t('Nicht erreichbar', 'Unavailable')}: {r.offline.map(name).join(' · ')}. {t('Nach dem Anschließen erneut prüfen.', 'Connect and check again.')}</Alert>}
     {r.portableHash && <p className={detail}>{t('SHA-256 des verwendeten Katalogs', 'SHA-256 of the catalog used')}: <code>{r.portableHash}</code></p>}
-    {(r.missing > 0 || r.conflicts > 0) && <Details token={r.token} name={name} />}
+    {(r.missing > 0 || r.conflicts > 0 || !!r.damaged || !!r.permissionDifferences) && <Details token={r.token} name={name} />}
   </div>
 }
 
@@ -357,18 +395,19 @@ function Details({ token, name }: { token: string; name: (id: string) => string 
     } catch (e) { fail(errorText(e)) }
     finally { setBusy(false) }
   }
-  return <section aria-label={t('Fehlende Dateien und Konflikte', 'Missing files and conflicts')} className="space-y-2">
-    {!!rows.length && <ul tabIndex={0} aria-label={t('Betroffene Dateien', 'Affected files')} className="max-h-80 divide-y divide-stone-400/30 overflow-auto pr-2">
+  return <section aria-label={t('Einzelheiten der Rettung', 'Recovery details')} className="space-y-2">
+    {!!rows.length && <ul tabIndex={0} aria-label={t('Betroffene Einträge', 'Affected items')} className="max-h-80 divide-y divide-stone-400/30 overflow-auto pr-2">
       {rows.map((row, i) => <li key={i} className="space-y-1 py-2">
-        <Badge tone={row.kind === 'missing' ? 'crit' : 'warn'}>{row.kind === 'missing' ? t('Fehlt', 'Missing') : t('Konflikt', 'Conflict')}</Badge>
-        <p>{row.path}</p>
+        <Badge tone={finding(row.kind, t).tone}>{finding(row.kind, t).text}</Badge>
+        <p className="wrap-anywhere">{row.path}</p>
+        {row.kind === 'missing' && row.damagedCopy && <p className={detail}>{t('Gefundene Kopie ist beschädigt.', 'The copy found is damaged.')}</p>}
         {!!row.variants?.length && <ul className={detail + ' space-y-1 border-l-2 border-stone-400/50 pl-3'}>{row.variants.map((v, k) => <li key={k}>
           <strong>{name(v.source)}</strong> · {bytes(v.bytes, lang)} · {v.mtime ? new Date(v.mtime * 1000).toLocaleString(lang) : '–'} · SHA-256 <code title={v.digest}>{v.digest.slice(0, 12)}</code>
         </li>)}</ul>}
       </li>)}
     </ul>}
     {error && <ErrorText error={error} />}
-    {more ? <Button busy={busy} onClick={() => void load()}>{rows.length ? t('Weitere laden', 'Load more') : t('Betroffene Dateien anzeigen', 'Show affected files')}</Button>
+    {more ? <Button busy={busy} onClick={() => void load()}>{rows.length ? t('Weitere laden', 'Load more') : t('Betroffene Einträge anzeigen', 'Show affected items')}</Button>
       : <p role="status" className={detail}>{t(`Alle ${rows.length} Einträge geladen.`, `All ${rows.length} entries loaded.`)}</p>}
   </section>
 }

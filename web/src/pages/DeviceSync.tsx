@@ -26,7 +26,7 @@ export function DeviceSync() {
     t('Erlaube den Fotozugriff. Wähle die Alben, aktiviere die automatische Sicherung und prüfe das erste Foto im Browser.', 'Allow photo access. Select albums, enable automatic backup and check the first photo in the browser.'),
   ] : [
     t('Wähle für „sync“ den gewünschten Datenordner. Sichere die Syncthing-Oberfläche mit einem Passwort.', 'Choose your data folder for “sync”. Set a password on the Syncthing interface.'),
-    device === 'pc' ? t('Installiere Syncthing auf dem Windows-PC und aktiviere dort den Autostart.', 'Install Syncthing on Windows and enable automatic startup.') : t('Öffne auf der zweiten Box ebenfalls „Sicherung → Geräte“ und richte Syncthing ein.', 'Open Backup → Devices on the second server and set up Syncthing there too.'),
+    device === 'pc' ? t('Installiere Syncthing auf dem Windows-PC und aktiviere dort den Autostart.', 'Install Syncthing on Windows and enable automatic startup.') : t('Öffne auf der zweiten Box ebenfalls „Sicherung → Synchronisation → Geräte“ und richte Syncthing ein.', 'Open Backup → Sync → Devices on the second server and set up Syncthing there too.'),
     t('Vergleiche die Geräte-ID beider Seiten, füge das andere Gerät hinzu und bestätige die Verbindung dort.', 'Compare both device IDs, add the other device and confirm the pairing there.'),
     t('Teile /var/syncthing/Sync mit dem Gerät. Nimm die Freigabe am Ziel in einem eigenen Ordner an. Prüfe den automatischen Abgleich mit einer Testdatei.', 'Share /var/syncthing/Sync with the device. Accept the share in a dedicated folder there. Check automatic sync with a test file.'),
   ]

@@ -58,7 +58,7 @@ func (x *syncRun) writeReport(c syncSettings) error {
 			fmt.Fprintf(&b, "Katalog / Catalog SHA-256 %s\n", proof.hash)
 		}
 	}
-	b.WriteString("\nSicherung → Rettungsassistent. Platten anschließen, ggf. mit separatem Schlüssel öffnen. Katalog-Prüfsumme vergleichen, Vorschau prüfen und in einen leeren Zielordner retten. Originale behalten. Ohne Katalog ist die Vollständigkeit unbekannt.\nBackup → Rescue assistant. Connect disks, unlock with a separate key if necessary. Compare catalog digest, inspect preview and recover into a fresh folder. Keep originals. Without a catalog completeness is unknown.\n")
+	b.WriteString("\nSicherung → Wiederherstellen → Datenwege → Notfallassistent. Platten anschließen, ggf. mit separatem Schlüssel öffnen. Katalog-Prüfsumme vergleichen, Vorschau prüfen und in einen neuen Ordner retten. Für einen vorhandenen Recovered-Ordner ist die Katalog-Prüfsumme nötig. Gesicherte Dateirechte nur bei passender Benutzer- und Gruppenzuordnung übernehmen. Originale behalten. Ohne Katalog ist die Vollständigkeit unbekannt.\nBackup → Restore → Data routes → Emergency assistant. Connect disks, unlock with a separate key if necessary. Compare catalog digest, inspect preview and recover into a fresh folder. An existing Recovered folder requires the catalog digest. Only restore saved permissions if user and group IDs match. Keep originals. Without a catalog completeness is unknown.\n")
 	d, err := x.jobs.Folders.Files.reportRoot(x.ctx, p, x.roots)
 	if err != nil {
 		return err

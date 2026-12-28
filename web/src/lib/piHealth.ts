@@ -72,7 +72,11 @@ export function piRows(p: PiStatus, t: T, lang: 'de' | 'en'): PiRow[] {
   const degrees = num(p.temperatureC) ? `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(p.temperatureC)} °C` : undefined
   return [
     row('power', 'power', t('Stromversorgung', 'Power supply'), flag(p.undervoltage, t('Unterspannung', 'Undervoltage'), t('In Ordnung', 'OK')), p.undervoltage),
-    row('speed', 'cpu', t('Prozessortakt', 'Processor speed'), flag(p.throttled, t('Gebremst', 'Slowed down'), t('Volle Leistung', 'Full speed')), p.throttled),
+    row('speed', 'cpu', t('Prozessortakt', 'Processor speed'),
+      // Im Leerlauf taktet der Pi von selbst herunter, deshalb nur „aktuell“.
+      [flag(p.throttled, t('Gebremst', 'Slowed down'), t('Volle Leistung', 'Full speed')),
+        num(p.frequencyMHz) && p.frequencyMHz! > 0 ? `${t('aktuell', 'currently')} ${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(p.frequencyMHz!)} MHz` : undefined].filter(Boolean).join(' · ') || undefined,
+      p.throttled),
     row('temperature', 'temperature', t('Temperatur', 'Temperature'), degrees ?? flag(p.hot, t('Zu warm', 'Too hot'), t('In Ordnung', 'OK')), p.hot),
     row('memory', 'memory', t('Arbeitsspeicher', 'Memory'), share(p.availableMiB, p.totalMiB, (a, b) => t(`${a} von ${b} frei`, `${a} of ${b} free`)) ?? flag(p.lowMemory, t('Knapp', 'Low'), t('In Ordnung', 'OK')), p.lowMemory),
     row('swap', 'restore', t('Auslagerung (Swap)', 'Swap'), p.swapTotalMiB === 0 ? t('Nicht eingerichtet', 'Not set up') : (share(p.swapUsedMiB, p.swapTotalMiB, (a, b) => t(`${a} von ${b} belegt`, `${a} of ${b} used`)) ?? flag(p.highSwap, t('Hoch', 'High'), t('In Ordnung', 'OK'))), p.highSwap),

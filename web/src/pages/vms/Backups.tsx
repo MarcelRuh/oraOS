@@ -88,7 +88,7 @@ export function VmBackupDialog({ vm, onClose }: { vm: Vm; onClose: () => void })
             {place && `${place}/`}
             {result.file} · {bytes(result.size, lang)}
           </p>
-          <p>{t('Unter „Sicherung → VMs“ kannst du diesen Ordner öffnen und die VM wiederherstellen.', 'Open this folder under “Backup → VMs” to restore the VM.')}</p>
+          <p>{t('Unter „Sicherung → Sichern → VMs“ kannst du diesen Ordner öffnen und die VM wiederherstellen.', 'Open this folder under “Backup → Back up → VMs” to restore the VM.')}</p>
         </Alert>
       ) : (
         <>

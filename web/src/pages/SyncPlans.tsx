@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { S } from '../api/client'
 import { FolderPicker } from '../components/FolderPicker'
-import { Button, Card, ErrorText, Loading, Modal, Select, TextField, Toggle } from '../components/ui'
+import { Button, Card, Details, ErrorText, Loading, Modal, Select, TextField, Toggle } from '../components/ui'
 import { dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { useApi } from '../lib/useApi'
-import { canEncrypt, canPortable, isDrive, placeName, type Drive, type Plan } from '../lib/fileSync'
+import { canEncrypt, canPermissions, canPortable, groupTitle, isDrive, placeName, type Drive, type Plan } from '../lib/fileSync'
 import type { FileSyncState } from '../lib/useFileSync'
 
 type Options = { plan: Plan; change: (patch: Partial<Plan>) => void; locked: boolean }
@@ -15,35 +15,65 @@ export function SyncOptions({ plan, change, locked, nas }: Options & { nas?: boo
     <div className="grid gap-4 text-sm @3xl:grid-cols-2">
       <TextField label={t('Planname', 'Plan name')} maxLength={60} disabled={locked} value={plan.name || ''} placeholder={t('z. B. Filme auf USB', 'e.g. Movies to USB')} onChange={e => change({ name: e.target.value })} />
       <TextField label={t('Tempolimit in MiB/s', 'Speed limit in MiB/s')} type="number" disabled={locked} min={0} max={4096} placeholder={t('Ohne Limit', 'Unlimited')} value={plan.limitMiB || ''} onChange={e => change({ limitMiB: Number(e.target.value) })} />
-      <label className="space-y-1 @3xl:col-span-2">
-        <span>{t('Ausnahmen auf beiden Seiten', 'Exclusions on both sides')}</span>
-        <textarea disabled={locked} rows={2} className="block w-full rounded-md border border-stone-400/60 bg-transparent p-2" placeholder={'*.tmp\nFilme/Entwürfe'} value={plan.exclude?.join('\n') || ''} onChange={e => change({ exclude: e.target.value.split('\n') })} />
-        <span className="text-xs">{t('Ein Name, relativer Pfad oder Muster pro Zeile. Ausnahmen bleiben beim Spiegeln erhalten.', 'One name, relative path or pattern per line. Mirroring keeps excluded items.')}</span>
-      </label>
-      {plan.mode === 'copy' && <>
-        <Toggle label={t('Nach Neustart fortsetzen', 'Resume after restart')} checked={!!plan.resume} disabled={locked} onChange={resume => change({ resume })} hint={t('Prüft erneut. Ab 8 MiB nutzt oraOS passende Blöcke einer Teilkopie weiter, wenn das Ziel einen privaten Ordner unterstützt.', 'Rechecks files. For files of at least 8 MiB, reuses matching blocks if the target supports a private folder.')} />
-        <Toggle label={t('Schnellabgleich', 'Quick comparison')} checked={!!plan.quick} disabled={locked || plan.catalog || plan.eject} onChange={quick => change({ quick })} hint={t('Verwendet Prüfsummen unveränderter lokaler Dateien für höchstens sieben Tage. Externe Platten werden vollständig gelesen.', 'Reuses checksums of unchanged local files for up to seven days. External disks are always read in full.')} />
-      </>}
-      <TextField type="number" min={0} max={4096} label={t('Bei Medienverbindungen (MiB/s)', 'During media connections (MiB/s)')} disabled={locked} value={plan.streamMiB || ''} placeholder={t('Aus', 'Off')} onChange={e => change({ streamMiB: Number(e.target.value) })}
-        hint={t('Begrenzt Lesen und Kopieren bei erkannten TCP-Verbindungen auf 8096, 8920 oder 32400. Auch eine offene Mediathek kann das Limit auslösen.', 'Limits reads and copies when TCP connections on 8096, 8920 or 32400 are detected. Browsing a library may also trigger the limit.')} />
-      <Toggle checked={!plan.fixedSpeed} disabled={locked} label={t('Tempo automatisch anpassen', 'Adapt speed automatically')} onChange={enabled => change({fixedSpeed:!enabled})}
-        hint={t('Bei hoher CPU- oder Laufwerkslast und wenig freiem RAM liest und kopiert oraOS langsamer. Kleinere eigene Limits bleiben wirksam.', 'Slow down reads and copies when CPU or disk load is high or available RAM is low. Lower custom limits still apply.')} />
       <Toggle checked={!!plan.catalog} disabled={locked} label={t('Offline-Dateikatalog', 'Offline file catalog')} onChange={catalog => change({catalog})}
         hint={t('Speichert Pfade, Größen und Prüfsummen lokal für Admins. Die Vorschau erfasst die Quelle, ein vollständiger Abgleich die Ziele. Deaktivieren entfernt den Katalog beim Speichern.', 'Saves paths, sizes and checksums locally for admins. Preview indexes the source and a full sync indexes targets. Disable and save to remove the catalog.')} />
-      {plan.catalog && <TextField type="number" min={0} max={365} disabled={locked} value={plan.checkDays || ''} onChange={e => change({checkDays:Number(e.target.value)})} placeholder={t('Nur manuell', 'Manual only')}
-        label={t('Zielprüfung alle … Tage', 'Verify targets every … days')} hint={t('Liest die Zieldateien und vergleicht sie mit dem Katalog. Keine Reparatur oder Änderung.', 'Reads target files and compares them with the catalog. No changes or repairs.')} />}
-      {plan.catalog && <Toggle checked={!!plan.drill} disabled={locked} label={t('Automatische Probewiederherstellung', 'Automatic test restore')} onChange={drill => change({drill})}
-        hint={t('Stellt nach jedem erfolgreichen Abgleich einige Dateien vom Ziel probeweise wieder her und vergleicht die Prüfsummen. Das ist eine Stichprobe.', 'After each successful sync, restores a few files from the target as a test and compares checksums. This only covers a sample.')} />}
-      {plan.catalog && !nas && (canPortable(plan) || plan.portable) && <Toggle checked={!!plan.portable} disabled={locked} label={t('Prüfsummenkatalog auf der Platte', 'Checksum catalog on the drive')} onChange={portable => change({portable})}
-        hint={t('Achtung: Dateinamen, Pfade und Prüfsummen liegen unverschlüsselt auf jeder Platte. Wer sie anschließt, kann sie lesen. Mit dem Katalog prüfst du eine Rettung auch ohne diesen oraOS-Server.', 'Warning: file names, paths and checksums are stored unencrypted on every drive. Anyone who connects it can read them. The catalog lets you verify a recovery without this oraOS server.')} />}
-      {((plan.onConnect && plan.mode==='copy' && !plan.spread) || plan.fillOnly) &&
-        <Toggle label={t('Nur fehlende Dateien nachsichern','Only fill missing files')} checked={!!plan.fillOnly} onChange={fillOnly=>change({fillOnly})} disabled={locked}
-          hint={t('Beim Anschließen und bei jedem weiteren Lauf. Abweichende Dateien bleiben erhalten und erscheinen als Konflikt.', 'On connection and every other run. Differing files stay untouched and appear as conflicts.')} />}
-      {((!nas && canEncrypt(plan)) || plan.requireEncrypted) && <Toggle checked={!!plan.requireEncrypted} disabled={locked} label={t('Nur verschlüsselte Platten', 'Encrypted drives only')} onChange={requireEncrypted => change({requireEncrypted})}
-        hint={t('Sichert nur auf USB-Platten, die mit LUKS2 verschlüsselt und geöffnet sind. oraOS formatiert keine Platte. Passwort und Wiederherstellungsschlüssel getrennt von Platte und Server aufbewahren.', 'Backs up only to USB drives that are encrypted with LUKS2 and unlocked. oraOS never formats a drive. Keep the password and recovery key apart from the drive and the server.')} />}
-      <ReportFolder plan={plan} locked={locked} change={change}/>
-      <RuleEditor plan={plan} locked={locked} change={change}/>
       <TextField label={t('Versionen und Papierkorb in Tagen', 'Versions and trash retention in days')} type="number" min={1} max={365} placeholder="30" value={plan.trashDays || ''} disabled={locked} onChange={e => change({ trashDays: Number(e.target.value) })} hint={t('1 bis 365 Tage, standardmäßig 30. Frühere Versionen und entfernte Dateien belegen weiterhin Platz.', '1 to 365 days, default 30. Previous versions and removed files keep using space.')} />
+      <div className="@3xl:col-span-2">
+        <Details summary={groupTitle(t('Tempo und Neustart', 'Speed and restart'), [!!plan.streamMiB && t('Medienlimit', 'media limit'), plan.fixedSpeed && t('festes Tempo', 'fixed speed'),
+          plan.mode === 'copy' && plan.resume && t('Fortsetzen', 'resume'), plan.mode === 'copy' && plan.quick && t('Schnellabgleich', 'quick comparison')])}>
+          <div className="grid gap-4 @3xl:grid-cols-2">
+            <TextField type="number" min={0} max={4096} label={t('Bei Medienverbindungen (MiB/s)', 'During media connections (MiB/s)')} disabled={locked} value={plan.streamMiB || ''} placeholder={t('Aus', 'Off')} onChange={e => change({ streamMiB: Number(e.target.value) })}
+              hint={t('Begrenzt Lesen und Kopieren bei erkannten TCP-Verbindungen auf 8096, 8920 oder 32400. Auch eine offene Mediathek kann das Limit auslösen.', 'Limits reads and copies when TCP connections on 8096, 8920 or 32400 are detected. Browsing a library may also trigger the limit.')} />
+            <Toggle checked={!plan.fixedSpeed} disabled={locked} label={t('Tempo automatisch anpassen', 'Adapt speed automatically')} onChange={enabled => change({fixedSpeed:!enabled})}
+              hint={t('Bei hoher CPU- oder Laufwerkslast und wenig freiem RAM liest und kopiert oraOS langsamer. Kleinere eigene Limits bleiben wirksam.', 'Slow down reads and copies when CPU or disk load is high or available RAM is low. Lower custom limits still apply.')} />
+            {plan.mode === 'copy' && <>
+              <Toggle label={t('Nach Neustart fortsetzen', 'Resume after restart')} checked={!!plan.resume} disabled={locked} onChange={resume => change({ resume })} hint={t('Prüft erneut. Ab 8 MiB nutzt oraOS passende Blöcke einer Teilkopie weiter, wenn das Ziel einen privaten Ordner unterstützt.', 'Rechecks files. For files of at least 8 MiB, reuses matching blocks if the target supports a private folder.')} />
+              <Toggle label={t('Schnellabgleich', 'Quick comparison')} checked={!!plan.quick} disabled={locked || plan.catalog || plan.eject} onChange={quick => change({ quick })} hint={t('Verwendet Prüfsummen unveränderter lokaler Dateien für höchstens sieben Tage. Externe Platten werden vollständig gelesen.', 'Reuses checksums of unchanged local files for up to seven days. External disks are always read in full.')} />
+            </>}
+          </div>
+        </Details>
+      </div>
+      <div className="@3xl:col-span-2">
+        <Details summary={groupTitle(t('Prüfung und Rettung', 'Verification and recovery'), [plan.catalog && !!plan.checkDays && t('Zielprüfung', 'target check'),
+          plan.fullDrill ? t('Probe aller Dateien', 'test restore of all files') : plan.catalog && plan.drill && t('Probewiederherstellung', 'test restore'),
+          plan.permissions && t('Dateirechte', 'file permissions'), plan.portable && t('Prüfsummen auf der Platte', 'checksums on the drive'),
+          plan.requireEncrypted && t('nur verschlüsselt', 'encrypted only'), !!plan.reportFolder && t('Notfallbericht', 'emergency report')])}>
+          <div className="grid gap-4 @3xl:grid-cols-2">
+            {plan.catalog && <TextField type="number" min={0} max={365} disabled={locked} value={plan.checkDays || ''} onChange={e => change({checkDays:Number(e.target.value)})} placeholder={t('Nur manuell', 'Manual only')}
+              label={t('Zielprüfung alle … Tage', 'Verify targets every … days')} hint={t('Liest die Zieldateien und vergleicht sie mit dem Katalog. Keine Reparatur oder Änderung.', 'Reads target files and compares them with the catalog. No changes or repairs.')} />}
+            {plan.catalog && <Toggle checked={!!plan.drill} disabled={locked} label={t('Automatische Probewiederherstellung', 'Automatic test restore')} onChange={drill => change(drill ? {drill} : {drill, fullDrill:false})}
+              hint={plan.fullDrill ? t('Stellt nach jedem erfolgreichen Abgleich Dateien vom Ziel probeweise wieder her und vergleicht die Prüfsummen.', 'After each successful sync, restores files from the target as a test and compares checksums.')
+                : t('Stellt nach jedem erfolgreichen Abgleich einige Dateien vom Ziel probeweise wieder her und vergleicht die Prüfsummen. Das ist eine Stichprobe.', 'After each successful sync, restores a few files from the target as a test and compares checksums. This only covers a sample.')} />}
+            {(plan.catalog && plan.drill || plan.fullDrill) && <Toggle checked={!!plan.fullDrill} disabled={locked} label={t('Alle Dateien probeweise wiederherstellen', 'Test restore all files')} onChange={fullDrill => change({fullDrill})}
+              hint={t('Prüft jede Datei statt drei Stichproben. Das liest nach jedem Abgleich das ganze Ziel, dauert bei großen Platten Stunden und belastet sie.', 'Tests every file instead of three samples. This reads the entire target after each sync, takes hours on large drives and puts load on them.')
+                + (plan.permissions ? ' ' + t('Prüft dabei auch Kontenzuordnung und Dateirechte in einem privaten Bereich.', 'Also checks account mapping and file permissions in a private area.') : '')} />}
+            {(canPermissions(plan) || plan.permissions) && <Toggle checked={!!plan.permissions} disabled={locked} label={t('Dateirechte im Katalog sichern', 'Save file permissions in the catalog')} onChange={permissions => change({permissions})}
+              hint={t('Sichert Eigentümer, Gruppen und POSIX-Zugriffslisten von Dateien und Unterordnern samt Standard-ACLs. Du entscheidest bei der Rettung, ob oraOS die Rechte übernimmt.', 'Saves ownership, groups and POSIX access lists for files and subfolders, including default ACLs. You choose whether to apply them during recovery.')
+                + (plan.portable ? ' ' + t('Mit Prüfsummenkatalog stehen sie unverschlüsselt auf der Platte.', 'With the checksum catalog, they are stored unencrypted on the drive.') : '')} />}
+            {plan.catalog && !nas && (canPortable(plan) || plan.portable) && <Toggle checked={!!plan.portable} disabled={locked} label={t('Prüfsummenkatalog auf der Platte', 'Checksum catalog on the drive')} onChange={portable => change({portable})}
+              hint={t('Achtung: Dateinamen, Pfade und Prüfsummen liegen unverschlüsselt auf jeder Platte. Wer sie anschließt, kann sie lesen. Mit dem Katalog prüfst du eine Rettung auch ohne diesen oraOS-Server.', 'Warning: file names, paths and checksums are stored unencrypted on every drive. Anyone who connects it can read them. The catalog lets you verify a recovery without this oraOS server.')} />}
+            {((!nas && canEncrypt(plan)) || plan.requireEncrypted) && <Toggle checked={!!plan.requireEncrypted} disabled={locked} label={t('Nur verschlüsselte Platten', 'Encrypted drives only')} onChange={requireEncrypted => change({requireEncrypted})}
+              hint={t('Sichert nur auf USB-Platten, die mit LUKS2 verschlüsselt und geöffnet sind. oraOS formatiert keine Platte. Passwort und Wiederherstellungsschlüssel getrennt von Platte und Server aufbewahren.', 'Backs up only to USB drives that are encrypted with LUKS2 and unlocked. oraOS never formats a drive. Keep the password and recovery key apart from the drive and the server.')} />}
+            <ReportFolder plan={plan} locked={locked} change={change}/>
+          </div>
+        </Details>
+      </div>
+      <div className="@3xl:col-span-2">
+        <Details summary={groupTitle(t('Ausnahmen und Ordnerregeln', 'Exclusions and folder rules'), [plan.exclude?.some(x => x.trim()) && t('Ausnahmen', 'exclusions'), plan.fillOnly && t('nur Fehlendes', 'missing files only'),
+          !!plan.rules?.length && t('Ordnerregeln', 'folder rules')])}>
+          <div className="grid gap-4 @3xl:grid-cols-2">
+            <label className="space-y-1 @3xl:col-span-2">
+              <span>{t('Ausnahmen auf beiden Seiten', 'Exclusions on both sides')}</span>
+              <textarea disabled={locked} rows={2} className="block w-full rounded-md border border-stone-400/60 bg-transparent p-2" placeholder={'*.tmp\nFilme/Entwürfe'} value={plan.exclude?.join('\n') || ''} onChange={e => change({ exclude: e.target.value.split('\n') })} />
+              <span className="text-xs">{t('Ein Name, relativer Pfad oder Muster pro Zeile. Ausnahmen bleiben beim Spiegeln erhalten.', 'One name, relative path or pattern per line. Mirroring keeps excluded items.')}</span>
+            </label>
+            {((plan.onConnect && plan.mode==='copy' && !plan.spread) || plan.fillOnly) &&
+              <Toggle label={t('Nur fehlende Dateien nachsichern','Only fill missing files')} checked={!!plan.fillOnly} onChange={fillOnly=>change({fillOnly})} disabled={locked}
+                hint={t('Beim Anschließen und bei jedem weiteren Lauf. Abweichende Dateien bleiben erhalten und erscheinen als Konflikt.', 'On connection and every other run. Differing files stay untouched and appear as conflicts.')} />}
+            <RuleEditor plan={plan} locked={locked} change={change}/>
+          </div>
+        </Details>
+      </div>
     </div>
   </Card>
 }

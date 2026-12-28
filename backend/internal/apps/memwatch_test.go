@@ -42,6 +42,9 @@ func TestMemoryGrowth(t *testing.T) {
 			if (len(got) > 0) != tc.want || (w.growth("a") != nil) != tc.want {
 				t.Fatalf("Meldungen %+v, Anstieg %+v", got, w.growth("a"))
 			}
+			if g := w.growth("a"); tc.want && (g.Samples != memSamples || g.PeakBytes != 2180*mib || g.BytesPerHour != 240*mib) {
+				t.Fatal(g)
+			}
 			if len(got) > 3 {
 				t.Fatalf("zu viele Meldungen: %d", len(got))
 			}

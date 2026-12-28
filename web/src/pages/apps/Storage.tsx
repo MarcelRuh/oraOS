@@ -14,12 +14,20 @@ const muted = 'text-xs text-stone-600 dark:text-stone-400'
 export function GrowthNote({ growth }: { growth: MemoryGrowth }) {
   const { t, lang } = usePrefs()
   const since = dateTime(new Date(growth.since * 1000).toISOString(), lang)
+  const { samples = 0, bytesPerHour = 0, peakBytes = 0 } = growth
+  const trend = [
+    bytesPerHour > 0 && t(`Im Schnitt etwa ${bytes(bytesPerHour, lang)} mehr pro Stunde`, `About ${bytes(bytesPerHour, lang)} more per hour on average`),
+    peakBytes > 0 && t(`Höchstwert ${bytes(peakBytes, lang)}`, `Peak ${bytes(peakBytes, lang)}`),
+    samples > 0 && t(`${samples.toLocaleString(lang)} Messwerte`, `${samples.toLocaleString(lang)} readings`),
+  ].filter(Boolean)
   return (
     <Alert tone="warn" title={t('Arbeitsspeicher steigt ungewöhnlich', 'Memory use is rising unusually')}>
       {t(
         `Seit ${since} von ${bytes(growth.fromBytes, lang)} auf ${bytes(growth.toBytes, lang)}. Ein Neustart der App hilft oft; eine RAM-Grenze schützt den Server.`,
         `From ${bytes(growth.fromBytes, lang)} to ${bytes(growth.toBytes, lang)} since ${since}. Restarting the app often helps; a RAM limit protects the server.`,
       )}
+      {trend.length > 0 && <p className="mt-1 tabular-nums">{trend.join(' · ')}</p>}
+      <p className="mt-1">{t('Das ist ein Trend, kein Beweis für einen Fehler. Auch Zwischenspeicher oder viel Nutzung können ihn erklären.', 'This is a trend, not proof of a fault. Caches or heavy use can also explain it.')}</p>
     </Alert>
   )
 }
@@ -38,7 +46,7 @@ export function StorageSplit({ app }: { app: AppStorage }) {
       <div className="flex h-2 gap-px overflow-hidden rounded-full bg-stone-200 dark:bg-white/10" aria-hidden="true">
         {sum > 0 && parts.map((p) => !!p.value && <div key={p.label} className={p.color} style={{ width: `${(p.value / sum) * 100}%` }} />)}
       </div>
-      <dl className="grid grid-cols-3 gap-2">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
         {parts.map((p) => (
           <div key={p.label} className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
             <dt className={`flex items-center gap-1.5 ${muted}`}>
@@ -125,7 +133,8 @@ export function StorageModal({ onClose }: { onClose: () => void }) {
           <p className={`text-center ${muted}`}>{t('Bei großen Apps dauert das Messen etwas.', 'Measuring large apps takes a moment.')}</p>
         </>
       ) : (
-        <div className="space-y-4">
+        // Fokussierbar, damit die Liste auch ohne Maus rollt; meist steht kein Bedienelement darin.
+        <div className="space-y-4" role="group" tabIndex={0} aria-label={t('Belegung je App', 'Storage use per app')}>
           {data.imageBytes !== undefined && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <p>

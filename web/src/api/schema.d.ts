@@ -4257,6 +4257,10 @@ export interface components {
         };
         /** @description Auffällig steigender Arbeitsspeicher */
         AppMemoryGrowth: {
+            samples?: number;
+            bytesPerHour?: number;
+            /** Format: int64 */
+            peakBytes?: number;
             /** Format: int64 */
             fromBytes: number;
             /** Format: int64 */
@@ -4525,7 +4529,8 @@ export interface components {
             rows: {
                 path: string;
                 /** @enum {string} */
-                kind: "missing" | "conflict";
+                kind: "missing" | "conflict" | "damaged" | "permissions";
+                damagedCopy?: boolean;
                 variants?: {
                     source: string;
                     /** Format: int64 */
@@ -4537,6 +4542,13 @@ export interface components {
             }[];
         };
         SyncRescue: {
+            permissionFiles?: number;
+            permissionDirs?: number;
+            permissionDifferences?: number;
+            /** @enum {string} */
+            identityIssue?: "legacy" | "unknown" | "changed";
+            /** Format: int64 */
+            partialBytes?: number;
             token: string;
             files: number;
             /** Format: int64 */
@@ -4557,6 +4569,8 @@ export interface components {
             portableHash?: string;
         };
         SyncRecovery: {
+            reuse?: boolean;
+            restorePermissions?: boolean;
             revision: string;
             target: string;
             path: string;
@@ -4763,6 +4777,8 @@ export interface components {
             limited: boolean;
         };
         FileSyncPlan: {
+            fullDrill?: boolean;
+            permissions?: boolean;
             reportFolder?: string;
             requireEncrypted?: boolean;
             drill?: boolean;
@@ -5985,6 +6001,17 @@ export interface components {
             wizardDone?: boolean;
         };
         UpdateStatus: {
+            postCheck?: {
+                version: string;
+                /** Format: int64 */
+                at: number;
+                items: {
+                    /** @enum {string} */
+                    id: "database" | "storage" | "docker" | "pi" | "web";
+                    /** @enum {string} */
+                    state: "ok" | "warning" | "unknown";
+                }[];
+            };
             current: string;
             latest?: string;
             available?: boolean;
@@ -6468,6 +6495,9 @@ export interface components {
             ramPeak?: number;
         };
         PiStatus: {
+            throttleHistory?: boolean;
+            model?: string;
+            frequencyMHz?: number;
             advice?: ("power" | "heat" | "memory" | "swap" | "sd" | "sdBusy")[];
             pi: boolean;
             powerHistory?: boolean;
@@ -12341,6 +12371,7 @@ export interface operations {
                 revision: string;
                 q?: string;
                 after?: string;
+                /** @description source, Ziel oder source+Ziel für den gemeinsamen Ausfall */
                 failed?: string;
                 riskOnly?: boolean;
                 analysis?: "space" | "largest" | "duplicates" | "duplicateFiles";

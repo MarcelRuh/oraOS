@@ -16,7 +16,11 @@ func TestPiStatus(t *testing.T) {
 		t.Fatal("PC")
 	}
 	write(t, root, "sys/firmware/devicetree/base/model", "Raspberry Pi 5 Model B\x00")
+	write(t, root, "sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "2400000\n")
 	now = now.Add(time.Minute)
+	if p := s.PiStatus(); p.Model != "Raspberry Pi 5 Model B" || p.FrequencyMHz != 2400 || p.ThrottleHistory != nil {
+		t.Fatal(p)
+	}
 	if p := s.PiStatus(); !p.Pi || p.Undervoltage != nil || p.Temperature != nil || p.Throttled != nil || p.Total != nil || len(p.Advice) > 0 {
 		t.Fatal(p)
 	}
@@ -109,7 +113,10 @@ func TestPiUSBHistory(t *testing.T) {
 	s := Service{SysRoot: root}
 	var m piMonitor
 	p := PiStatus{Temperature: new(78.1)}
-	p.flags(1 << 16)
+	p.flags(1<<16 | 1<<18)
+	if p.ThrottleHistory == nil || !*p.ThrottleHistory || *p.Throttled {
+		t.Fatal(p)
+	}
 	write(t, root, "bus/usb/devices/1-2/devnum", "4")
 	write(t, root, "bus/usb/devices/1-2:1.0/devnum", "9")
 	p.connections(&s, &m, now)
