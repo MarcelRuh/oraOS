@@ -1,6 +1,6 @@
 // Erste Einrichtung und Anmeldung (Sperrbildschirm).
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, errorText, type S } from '../api/client'
+import { api, ApiError, errorText, type S } from '../api/client'
 import { usePrefs } from '../lib/prefs'
 import { Alert, Button, Details, ErrorText, TextField, Toggle } from '../components/ui'
 import { Icon } from '../components/icons'
@@ -231,7 +231,7 @@ export function LoginPage({ onDone }: { onDone: (s: S['Session']) => void }) {
     try {
       onDone(await api.post<S['Session']>('/auth/login', { name: name.trim(), password: pw, remember }))
     } catch (err) {
-      setError(errorText(err))
+      setError(err instanceof ApiError && err.code === 'login_failed' ? t('Name oder Passwort falsch.', 'Incorrect username or password.') : errorText(err))
       setPw('')
       // Der gesperrte Knopf hat den Fokus verloren; weiter geht es beim Passwort.
       form.current?.querySelector<HTMLInputElement>('input[type=password]')?.focus()

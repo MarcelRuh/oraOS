@@ -424,7 +424,7 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
                   />
                 </div>
               </Details>
-              {advErr && <p className="text-sm text-red-600 dark:text-red-400">{t('Bitte die Angaben unter „Erweitert“ prüfen.', 'Please check the entries under “Advanced”.')}</p>}
+              {advErr && <p className="text-sm text-red-700 dark:text-red-400">{t('Bitte die Angaben unter „Erweitert“ prüfen.', 'Please check the entries under “Advanced”.')}</p>}
             </>
           ) : (
             <>

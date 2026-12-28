@@ -1,0 +1,91 @@
+# Apps, Raspberry Pi und Home
+
+Die Einstellungen und die Messung für einzelne Geräte sind für Verwalter verfügbar.
+
+## Apps
+
+| Funktion | Wo | Gut zu wissen |
+| --- | --- | --- |
+| **CPU- und RAM-Grenzen** | App → Grenzen | Begrenzt den Ressourcenverbrauch der zugehörigen Container. |
+| **Startreihenfolge** | Apps → Startreihenfolge | Beim Neustart über oraOS halten die Apps in umgekehrter Reihenfolge an und starten danach einzeln. Die Pause dazwischen beträgt 0 bis 300 Sekunden. Nach einem Stromausfall ordnet oraOS den Start nachträglich. |
+| **Voraussetzungen** | Apps → Startreihenfolge → App aufklappen | Legt fest, welche Apps vorher laufen sollen, bis zu 20 je App. Voraussetzungen gehen der Liste vor. Kreise lehnt oraOS ab. |
+| **Rückkehr nach fehlgeschlagenem Update** | automatisch | Startet die neue Version nicht, läuft danach wieder die vorherige. |
+| **Ungenutztes** | Apps → Docker → Images | Zeigt Images und Volumes ohne Container sowie App-Daten ohne App. oraOS löscht dabei nichts. |
+| **Verbrauchsvergleich** | Verlauf unter „Aufgabenmanager“ und in der App | Stellt Mittel- und Höchstwerte der letzten 24 Stunden, 7 und 30 Tage nebeneinander. |
+| **Speicher der Apps** | Apps → Speicher | Getrennt nach Daten, Images und Protokollen. oraOS misst nur, wenn du die Ansicht öffnest. |
+| **RAM-Anstieg** | Benachrichtigung und App-Ansicht | Meldet sich, wenn eine App über mindestens zwei Stunden stetig wächst, um mindestens die Hälfte und um 256 MiB oder mehr. |
+| **Verschieben** | App → Auf anderen Speicher verschieben | Bringt Daten und Einstellungen auf einen anderen Pool oder die Systemplatte. |
+
+### Was beim Verschieben passiert
+
+1. oraOS prüft Platz und Ziel, solange die App noch läuft. Am Ziel dürfen keine Daten dieser App liegen.
+2. Die App hält an. oraOS kopiert die Daten mit Besitzern, Rechten und Zeiten.
+3. Die App startet am neuen Ort. Eine gestoppte App bleibt gestoppt.
+
+Klappt ein Schritt nicht, läuft die App am alten Ort weiter und die halbe Kopie verschwindet. Nach einem Absturz oder Stromausfall räumt oraOS beim nächsten Start selbst auf.
+
+**Die alten Daten löscht oraOS nie.** Du findest sie unter „Speicher“ oder, auf der Systemplatte, unter „Dateien“. Solange sie dort liegen, kann die App nicht dorthin zurückziehen.
+
+Für den Umzug gelten folgende Einschränkungen.
+
+- Zugriffslisten (ACL), erweiterte Attribute und Kontingente ziehen nicht mit um. Harte Links werden zu einzelnen Dateien, Dateien mit Lücken belegen den vollen Platz.
+- Schnappschüsse, Freigaben und Zeitpläne des alten Ordners bleiben am alten Ort. Prüfe danach deine Sicherungen.
+- Zeigt eine Einstellung auf einen selbst gewählten Ordner im App-Ordner, stelle ihn vorher zurück.
+
+### Grenzen der übrigen Funktionen
+
+- **Startreihenfolge:** Apps mit der Docker-Einstellung `restart: always` startet Docker immer selbst. Startest du eine einzelne App von Hand, startet oraOS ihre Voraussetzungen nicht mit.
+- **Stromausfall:** Docker startet zunächst alle Apps gleichzeitig. Ist die Startreihenfolge eingeschaltet, hält oraOS die späteren kurz an und startet sie der Reihe nach. Die erste App und reine Voraussetzungen wie eine Datenbank laufen durch, damit sie ihre Daten in Ruhe prüfen können. Startet eine Voraussetzung nicht, starten die übrigen Apps trotzdem.
+- **Rückkehr nach einem Update:** Zurück geht nur die Version, die Daten der App bleiben unverändert. Hat die neue Version ihre Daten schon umgebaut, kommt die alte damit vielleicht nicht zurecht. Dafür gibt es den Update-Schutz, der auch die Daten sichert. Als fehlgeschlagen gilt ein Container, der sich beendet oder ständig neu startet. Startet eine App nur langsam oder meldet sie sich als „unhealthy“, bleibt die neue Version. Bei selbst gebauten Images und wenn die alte Version nicht eindeutig feststeht, ist keine Rückkehr möglich.
+- **Ungenutztes:** Images teilen sich Schichten, deshalb ist ihre Größe eine Obergrenze. Die Größe von Volumes nennt Docker nicht. Volumes und Ordner ohne App können persönliche Daten enthalten, prüfe sie vor dem Löschen.
+- **Verbrauchsvergleich:** oraOS bewahrt 30 Tage Verlauf auf. Der Trend vergleicht die letzten 24 Stunden mit dem Mittel der 30 Tage und erscheint erst nach zwei Tagen mit Messungen. Die Zahlen sind bis zu fünf Minuten alt und umfassen höchstens 100 Quellen.
+- **Speicher der Apps:** Gemeinsam genutzte Images zählen bei jeder App voll. Dauert das Messen eines Datenordners länger als zwei Sekunden, steht dort „unbekannt“. Selbst gewählte Ordner außerhalb des App-Ordners zählen nicht mit.
+
+## Raspberry Pi und kleine Geräte
+
+Der Sparmodus steht unter **System → Sparmodus und Kapazität** und ist ab Werk aus. oraOS empfiehlt ihn bei weniger als 3 GB RAM oder wenn das System auf einer SD-Karte liegt.
+
+Eingeschaltet wartet Hintergrundarbeit, wenn einer dieser Werte überschritten ist:
+
+| Wert | Vorgabe | Einstellbar |
+| --- | --- | --- |
+| Last je Kern | 85 % | 50 bis 200 % |
+| Temperatur | 75 °C | 50 bis 95 °C |
+| Freier Arbeitsspeicher | 10 %, höchstens 512 MiB | 0 (automatisch) bis 512 MiB |
+
+- oraOS misst alle 30 Sekunden. Zwei Messungen über der Grenze bremsen, vier darunter geben wieder frei.
+- Die Prüfung der Sicherungen, automatische App-Updates, automatische Systeminstallationen, geplante Ordnersicherungen und automatische Dateiabgleiche warten, bis wieder genügend Ressourcen frei sind. Was du selbst startest, läuft immer sofort.
+- Wartet die Arbeit länger als sechs Stunden, bekommst du eine Nachricht.
+- **Weniger Schreibzugriffe:** Verlaufswerte schreibt oraOS gesammelt etwa alle 30 Minuten. Bei einem Stromausfall fehlt dann höchstens diese Zeit im Verlauf. Docker und das Systemprotokoll schreiben unverändert weiter.
+
+**Kapazität** zeigt, wie viele kleine (256 MiB), mittlere (768 MiB) und große Apps (2 GiB) noch passen. Zehn Prozent des Arbeitsspeichers bleiben frei, mindestens 256 MiB und höchstens 2 GiB. Hohe Last und Temperatur senken die Bewertung. Das ist eine Schätzung.
+
+## Home
+
+- **Neue Karten:** Übertragungen, Sicherungen und Platz für weitere Apps. Platz und Breite änderst du wie bei allen Karten im Bearbeiten-Modus.
+- **Übertragungen:** Laufende Aufträge und der Dateiabgleich an einer Stelle.
+- **Sicherungen:** Grün heißt, dass die letzte Prüfung geklappt hat und höchstens einen Monat alt ist. Gelb heißt, dass eine Prüfung fehlt oder veraltet ist. Rot heißt, dass sie fehlgeschlagen ist. Die Ampel sagt nicht, ob jede App eine Sicherung hat.
+- **Netz:** Zusätzlich zu den Raten je Schnittstelle, App und VM findest du unter **Netzwerk → Geräte im Heimnetz** den TCP-Durchsatz je privater oder linklokaler IP-Adresse. Die erste Messung dauert rund fünf Sekunden. Der Pfeil nach unten zeigt, was der Server empfängt. Die Gegenstellen werden nur bei geöffneter Anzeige abgefragt.
+
+  oraOS vergleicht die Bytezähler von Verbindungen, die bei beiden Messungen aktiv sind. Kurze Übertragungen, UDP, eigenständige Container-Netze und Verkehr zwischen anderen Geräten bleiben außen vor. Mehrere IP-Adressen können zu einem Gerät gehören. Hinter einem Proxy kann dieselbe Adresse für mehrere Geräte stehen.
+- **Suche:** Findet neben Apps und Einstellungen auch Apps aus dem App-Store sowie Dateien und Ordner nach Namen. Die Dateisuche arbeitet ohne Index, deshalb begrenzt auf 30 Treffer, 3000 Ordner und vier Sekunden. Links werden nicht verfolgt.
+- **Smartphone:** Nachrichten gehen über die vorhandenen Kanäle ntfy, Telegram, Discord und E-Mail. Die Karte „Sicherungen“ erinnert, wenn noch keiner eingerichtet ist.
+
+## Für Entwickler
+
+| Schnittstelle | Zweck |
+| --- | --- |
+| `GET`, `PUT /api/v1/resources/saver` | Sparmodus und aktuelle Lage |
+| `GET /api/v1/resources/capacity` | Kapazität |
+| `GET`, `PUT /api/v1/resources/autostart` | Startreihenfolge und Voraussetzungen. Fehlt `dependencies` beim Speichern, bleiben sie unverändert. |
+| `GET /api/v1/resources/unused` | Ungenutzte Images, Volumes und App-Daten |
+| `GET /api/v1/resources/compare` | Verbrauch über 24 Stunden, 7 und 30 Tage |
+| `GET /api/v1/resources/storage` | Speicher der Apps |
+| `GET /api/v1/resources/search?q=` | Dateisuche |
+| `GET /api/v1/resources/peers` | Aktive TCP-Übertragungen je lokaler IP-Adresse |
+| `GET`, `POST /api/v1/apps/{id}/move` | Ziele abfragen, App verschieben (Auftrag `app.move`) |
+
+- Alle Routen verlangen einen Verwalter. Speichermessung und Suche teilen sich eine eigene Aufrufgrenze von 60 Anfragen pro Minute.
+- Nach einem fehlgeschlagenen Update endet der Auftrag `app.update` mit `version_reverted` (alte Version läuft) oder `rollback_failed` (auch sie startet nicht). Das Protokoll nennt die Rückkehr als `app.revert`.
+- `system.BackgroundBusy()` sagt anderen Paketen, ob Hintergrundarbeit warten soll. Bei ausgeschaltetem Sparmodus ist es immer `false`.
+- Die Netzwerkmessung ist auf 30 Anfragen pro Minute begrenzt. Es gibt keinen Verlauf der Geräteadressen.

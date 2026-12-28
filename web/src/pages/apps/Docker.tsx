@@ -225,7 +225,7 @@ function DockerRow({ row, busy, onAction, onRemove, onLogs }: { row: Row; busy: 
           o.actions.includes(a) ? <IconButton key={a} icon={ACTIONS[a].icon} label={busy === o.id + a ? t('Bitte warten …', 'Please wait …') : t(ACTIONS[a].de, ACTIONS[a].en)} disabled={busy !== ''} onClick={() => onAction(a)} /> : null,
         )}
         {kind === 'container' && <IconButton icon="log" label={t('Protokoll', 'Log')} onClick={onLogs} />}
-        {o.actions.includes('remove') && <IconButton icon="trash" label={t('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={busy !== ''} onClick={onRemove} />}
+        {o.actions.includes('remove') && <IconButton icon="trash" label={t('Entfernen', 'Remove')} className="hover:text-red-700! dark:hover:text-red-400!" disabled={busy !== ''} onClick={onRemove} />}
       </div>
     </li>
   )

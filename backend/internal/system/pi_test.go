@@ -3,6 +3,7 @@ package system
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -99,5 +100,119 @@ func TestAppSummary(t *testing.T) {
 	out, err = h.Summary(ctx, now, "app:z")
 	if err != nil || out.Samples != 0 || out.CPUAvg != nil || out.RAMPeak != nil {
 		t.Fatal(err, out)
+	}
+}
+
+func TestPiUSBHistory(t *testing.T) {
+	root := t.TempDir()
+	now := time.Unix(1800000000, 0)
+	s := Service{SysRoot: root}
+	var m piMonitor
+	p := PiStatus{Temperature: new(78.1)}
+	p.flags(1 << 16)
+	write(t, root, "bus/usb/devices/1-2/devnum", "4")
+	write(t, root, "bus/usb/devices/1-2:1.0/devnum", "9")
+	p.connections(&s, &m, now)
+	if p.PowerHistory == nil || !*p.PowerHistory || *p.Undervoltage || *p.USBDisconnects != 0 || p.ObservedSince != now.Unix() {
+		t.Fatal(p)
+	}
+	write(t, root, "bus/usb/devices/1-2/devnum", "5")
+	write(t, root, "bus/usb/devices/1-2:1.0/devnum", "10")
+	p = PiStatus{Temperature: new(64.3)}
+	p.connections(&s, &m, now.Add(time.Minute))
+	p.connections(&s, &m, now.Add(2*time.Minute))
+	if *p.USBDisconnects != 1 || p.USBLast != now.Unix()+60 || *p.PeakC != 78.1 || p.ObservedSince != now.Unix() {
+		t.Fatal(p)
+	}
+}
+
+// Wiederholte Ausfälle eines Anschlusses zählen, ein einzelner Hub-Ausfall mit
+// mehreren Geräten oder Umstecken an verschiedenen Anschlüssen nicht.
+func TestPiUSBUnstable(t *testing.T) {
+	root := t.TempDir()
+	now := time.Unix(1800000000, 0)
+	s := Service{SysRoot: root}
+	var m piMonitor
+	read := func(after time.Duration, ids map[string]string) PiStatus {
+		for k, id := range ids {
+			write(t, root, "bus/usb/devices/"+k+"/devnum", id)
+		}
+		var p PiStatus
+		p.connections(&s, &m, now.Add(after))
+		return p
+	}
+	read(0, map[string]string{"1-1": "2", "1-1.1": "3", "1-1.2": "4", "1-1.3": "5", "2-1": "2"})
+	if p := read(time.Minute, map[string]string{"1-1": "6", "1-1.1": "7", "1-1.2": "8", "1-1.3": "9"}); p.usbUnstable || *p.USBDisconnects != 4 || len(m.drops) != 1 {
+		t.Fatal("Hub-Ausfall zählt einmal", m.drops)
+	}
+	read(2*time.Minute, map[string]string{"2-1": "3"})
+	if p := read(3*time.Minute, map[string]string{"1-1.2": "10"}); p.usbUnstable {
+		t.Fatal("verschiedene Anschlüsse", m.drops)
+	}
+	read(10*time.Minute, map[string]string{"2-1": "4"})
+	if p := read(20*time.Minute, map[string]string{"2-1": "5"}); !p.usbUnstable {
+		t.Fatal("dreimal derselbe Anschluss", m.drops)
+	}
+	if p := read(63*time.Minute, nil); p.usbUnstable {
+		t.Fatal("nach einer Stunde Ruhe", m.drops)
+	}
+	if read(3*time.Hour, nil); len(m.drops) != 0 {
+		t.Fatal("alte Ausfälle bleiben liegen", m.drops)
+	}
+}
+
+func TestPiNotices(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	status := func(bits uint32) PiStatus {
+		var p PiStatus
+		p.flags(bits)
+		if *p.Undervoltage {
+			p.Advice = append(p.Advice, "power")
+		} else if *p.Throttled {
+			p.Advice = append(p.Advice, "heat")
+		}
+		return p
+	}
+	check := func(name string, w *piWatch, after time.Duration, p PiStatus, booted bool, want ...string) {
+		t.Helper()
+		var got []string
+		for _, v := range w.due(now.Add(after), p, booted) {
+			got = append(got, v.key)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: %v statt %v", name, got, want)
+		}
+	}
+	var w piWatch
+	check("ruhig", &w, 0, status(0), false)
+	check("kurz zwischen Messungen", &w, time.Minute, status(1<<16), false, "powerHistory")
+	check("Merker bleibt", &w, 2*time.Hour, status(1<<16|1<<18), false)
+	w = piWatch{}
+	check("Dienst neu gestartet", &w, 0, status(1<<16|1<<18), false)
+	check("weiter bekannt", &w, 2*time.Hour, status(1<<16|1<<18), false)
+	w = piWatch{}
+	check("Gerät neu gestartet", &w, 0, status(1<<16), true, "powerHistory")
+	w = piWatch{}
+	check("akut", &w, 0, status(0x50005), true, "power")
+	check("akut vorbei", &w, 2*time.Hour, status(0x50000), true)
+	w = piWatch{}
+	check("ruhig", &w, 0, status(0), false)
+	check("kurz gedrosselt", &w, time.Minute, status(1<<18), false, "heatHistory")
+	w = piWatch{}
+	check("gedrosselt", &w, 0, status(1<<18|1<<2), true, "heat")
+	check("wieder normal", &w, 2*time.Hour, status(1<<18), true)
+	w = piWatch{}
+	check("keine Werte", &w, 0, PiStatus{Pi: true}, true)
+	check("USB", &w, time.Minute, PiStatus{usbUnstable: true}, true, "usb")
+
+	p := status(1 << 2)
+	p.Temperature = new(84.6)
+	p.usbUnstable, p.PowerHistory = true, new(true)
+	all := map[string]string{}
+	for _, v := range p.notices() {
+		all[v.key] = v.msg
+	}
+	if !strings.Contains(all["heat"], "gedrosselt (85 °C)") || !strings.Contains(all["usb"], "Unterspannung") {
+		t.Fatal(all)
 	}
 }

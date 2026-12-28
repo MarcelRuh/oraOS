@@ -1,7 +1,7 @@
 import { Horizon } from '../components/Horizon'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { S } from '../api/client'
-import { useApi, type Loaded } from '../lib/useApi'
+import { useApi, useInterval, type Loaded } from '../lib/useApi'
 import { WidgetLayout } from './WidgetLayout'
 import { FileSyncNotice } from './FileSyncProgress'
 import { TemplateIcon } from './vms/TemplateIcon'
@@ -26,6 +26,9 @@ import { clock, longDate, useNow } from '../lib/useNow'
 import { Alert, Badge, Bar, Button, Field, IconButton, Loading, Select, Toggle, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
 import { PiNotice } from '../components/PiHealth'
+import { BackupBody, TransfersBody } from '../components/HomeCards'
+import './desktop-grid.css'
+import { CapacityBody } from '../components/Saver'
 import { AppLogo } from '../components/AppLogo'
 import { AppUsageModal } from '../components/AppUsage'
 import { appIconUrl } from '../lib/appIcon'
@@ -134,7 +137,7 @@ function Stat({ icon, label, value, sub, tone }: { icon: IconName; label: string
 const accent = {
   ok: 'text-brand-600 dark:text-brand-400',
   warn: 'text-amber-700 dark:text-amber-300',
-  crit: 'text-red-600 dark:text-red-400',
+  crit: 'text-red-700 dark:text-red-400',
 }
 
 const pill = 'inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10'
@@ -191,7 +194,7 @@ function Hero({ pools, info, active }: { pools?: S['Pool'][]; info: Loaded<S['Sy
           <Stat
             icon="cpu"
             label={t('Prozessor', 'CPU')}
-            value={s ? `${Math.round(s.cpuPercent)} %` : '–'}
+            value={s ? percent(s.cpuPercent, lang) : '–'}
             sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : blank}
             tone={accent[load]}
           />
@@ -199,7 +202,7 @@ function Hero({ pools, info, active }: { pools?: S['Pool'][]; info: Loaded<S['Sy
             icon="memory"
             tone="text-violet-700 dark:text-violet-300"
             label={t('Arbeitsspeicher', 'Memory')}
-            value={s ? `${Math.round(memPercent(s))} %` : '–'}
+            value={s ? percent(memPercent(s), lang) : '–'}
             sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : blank}
           />
           <Stat
@@ -303,7 +306,38 @@ function StorageWidget({ pools }: { pools: HomePools }) {
   )
 }
 
+function PeerRates({ active }: { active: boolean }) {
+  const { t, lang } = usePrefs()
+  const [open, setOpen] = useState(false)
+  const enabled = active && open
+  const { data, error, reload } = useApi<S['PeerRates']>(enabled ? '/resources/peers' : null)
+  useInterval(() => void reload(), 5000, enabled)
+  return (
+    <details className="mt-3 border-t border-stone-900/10 pt-3 text-xs dark:border-white/10" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer py-1 font-semibold pointer-coarse:py-3.5">{t('Geräte im Heimnetz', 'Devices on this network')}</summary>
+      <p className="my-2 text-stone-600 dark:text-stone-400">
+        {t('Aktive TCP-Verbindungen zu diesem Server, je lokaler IP-Adresse. ↓ Empfangen · ↑ Gesendet', 'Active TCP connections to this server by local IP address. ↓ Received · ↑ Sent')}
+      </p>
+      {error ? <p role="alert">{t('Messung nicht verfügbar.', 'Measurement unavailable.')}</p> : !data?.ready ? (
+        <p>{t('Erste Messung dauert etwa fünf Sekunden …', 'First reading takes about five seconds …')}</p>
+      ) : data.peers.length === 0 ? (
+        <p>{t('Keine Übertragung gemessen.', 'No transfers measured.')}</p>
+      ) : (
+        <ul className="max-h-56 space-y-2 overflow-auto">
+          {data.peers.map((peer) => (
+            <li key={peer.address} className="flex flex-wrap justify-between gap-x-3">
+              <span className="font-mono break-all">{peer.address}</span>
+              <span className="tabular-nums">↓ {rate(peer.rxBytesPerSec, lang)} · ↑ {rate(peer.txBytesPerSec, lang)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  )
+}
+
 function NetworkWidget({ active }: { active: boolean }) {
+  const { isAdmin } = useSession()
   const { t, lang } = usePrefs()
   const { s, hist } = useLiveStats(undefined, active, 'home')
   if (!s) return null
@@ -333,13 +367,18 @@ function NetworkWidget({ active }: { active: boolean }) {
       {list.length > 0 && (
         <ul className="mt-3 space-y-1 border-t border-stone-900/10 pt-3 text-xs dark:border-white/10">
           {list.map((n) => (
-            <li key={n.name} className="flex items-center justify-between gap-3">
+            <li key={n.name} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
               <span className="font-semibold">{n.name}</span>
               <span className="truncate font-mono text-stone-600 dark:text-stone-400">{n.addresses?.find((a) => a.includes('.')) ?? n.addresses?.[0] ?? '–'}</span>
+              <span className="w-full text-right text-stone-600 tabular-nums dark:text-stone-400">
+                <span className="sr-only">{t('Empfangen', 'Received')} </span><span aria-hidden="true">↓ </span>{rate(n.rxBytesPerSec, lang)}
+                <span className="sr-only">, {t('gesendet', 'sent')} </span><span aria-hidden="true"> · ↑ </span>{rate(n.txBytesPerSec, lang)}
+              </span>
             </li>
           ))}
         </ul>
       )}
+      {isAdmin && <PeerRates active={active} />}
     </Widget>
   )
 }
@@ -431,7 +470,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
           type="button"
           title={hint}
           className={cx(
-            'group inline-flex min-h-7 items-center gap-0.5 rounded hover:text-ink pointer-coarse:min-h-11 dark:hover:text-white',
+            'group inline-flex min-h-7 items-center gap-0.5 rounded hover:text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:hover:text-white',
             key !== 'name' && 'flex-row-reverse',
             on && 'font-semibold text-ink dark:text-white',
           )}
@@ -513,7 +552,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
                             type="button"
                             aria-haspopup="dialog"
                             title={t(`Verlauf und Grenzen von ${app.name}`, `History and limits of ${app.name}`)}
-                            className="rounded text-left hover:text-brand-700 hover:underline pointer-coarse:min-h-9 dark:hover:text-brand-400"
+                            className="rounded text-left hover:text-brand-700 hover:underline pointer-coarse:min-h-11 dark:hover:text-brand-400"
                             onClick={() => setOpen(app.id)}
                           >
                             {app.name}
@@ -720,6 +759,36 @@ const LxcUsageWidget = memo(function LxcUsageWidget({ active }: { active: boolea
   )
 })
 
+/* ------------------------------------- Übertragungen, Sicherungen, Kapazität */
+
+const TransfersWidget = memo(function TransfersWidget({ active }: { active: boolean }) {
+  const { t } = usePrefs()
+  const { isAdmin } = useSession()
+  return (
+    <Widget title={t('Übertragungen', 'Transfers')} icon="upload" action={isAdmin && <WidgetLink to="/backup?tab=sync">{t('Dateiabgleich', 'File sync')}</WidgetLink>}>
+      <TransfersBody active={active} />
+    </Widget>
+  )
+})
+
+const BackupWidget = memo(function BackupWidget({ active }: { active: boolean }) {
+  const { t } = usePrefs()
+  return (
+    <Widget title={t('Sicherungen', 'Backups')} icon="backup" action={<WidgetLink to="/backup?tab=protection">{t('Prüfstand', 'Checks')}</WidgetLink>}>
+      <BackupBody active={active} />
+    </Widget>
+  )
+})
+
+const CapacityWidget = memo(function CapacityWidget({ active }: { active: boolean }) {
+  const { t } = usePrefs()
+  return (
+    <Widget title={t('Platz für weitere Apps', 'Room for more apps')} icon="memory" action={<WidgetLink to="/system">{t('Details', 'Details')}</WidgetLink>}>
+      <CapacityBody active={active} />
+    </Widget>
+  )
+})
+
 // Endliche CSS-Animationen, die noch laufen oder auf ihren Einsatz warten.
 const arriving = (el: Element) => el.getAnimations?.({ subtree: true }).some((a) => typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation && Number.isFinite(a.effect?.getComputedTiming().endTime))
 
@@ -764,6 +833,9 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
           lxc: isAdmin && <LxcUsageWidget active={active} />,
           storage: isAdmin && <StorageWidget pools={pools} />,
           network: <NetworkWidget active={active} />,
+          transfers: <TransfersWidget active={active} />,
+          backup: isAdmin && <BackupWidget active={active} />,
+          capacity: isAdmin && <CapacityWidget active={active} />,
         }}
       />
     </div>

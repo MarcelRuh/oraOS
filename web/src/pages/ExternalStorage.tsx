@@ -88,8 +88,8 @@ export function ExternalStorage() {
       <div className="space-y-4">
         <p className="text-sm text-stone-600 dark:text-stone-300">
           {t(
-            "Verbinde einen Speicher für Sicherungen. Für die Dateisynchronisation kannst du USB-Platten nutzen. Wähle vor dem Abziehen „Auswerfen“ und warte, bis die Platte offline ist. Die Verbindung bleibt gespeichert.",
-            "Connect storage for backups. You can also use USB drives for file sync. Before unplugging a drive, choose Eject and wait until it is offline. The connection is saved.",
+            "Verbinde einen Speicher für Sicherungen. Für die Dateisynchronisation kannst du USB-Platten sowie SMB- und NFS-Freigaben nutzen. Wähle vor dem Abziehen „Auswerfen“ und warte, bis die Platte offline ist. Die Verbindung bleibt gespeichert.",
+            "Connect storage for backups. You can use USB drives, SMB and NFS shares for file sync. Before unplugging a drive, choose Eject and wait until it is offline. The connection is saved.",
           )}
         </p>
         {loading && <Loading />}

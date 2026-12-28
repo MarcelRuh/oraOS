@@ -51,6 +51,7 @@ type Source struct {
 	Dir     func(ctx context.Context, folder string) (string, error)
 	List    func(ctx context.Context, dir string) ([]Stored, error)
 	Check   func(ctx context.Context, dir, file string) error
+	Boot    func(ctx context.Context, dir, file string) error
 	Restore func(ctx context.Context, dir, file string) error
 }
 
@@ -64,8 +65,14 @@ type AppStore interface {
 
 // AppSource liefert die Sicherungen der Apps.
 func AppSource(a AppStore, sched *Scheduler) Source {
+	var boot func(context.Context, string, string) error
+	if t, ok := a.(interface {
+		TestBoot(context.Context, string, string) error
+	}); ok {
+		boot = t.TestBoot
+	}
 	return Source{
-		Kind: KindApp,
+		Boot: boot, Kind: KindApp,
 		Folder: func(ctx context.Context) (string, error) {
 			st, err := sched.settings(ctx)
 			return st.Folder, err
@@ -86,14 +93,16 @@ func AppSource(a AppStore, sched *Scheduler) Source {
 
 // Check ist das letzte Ergebnis für eine Sicherung.
 type Check struct {
-	Kind      string `json:"kind"`
-	Folder    string `json:"folder"`
-	File      string `json:"file"`
-	CheckedAt int64  `json:"checkedAt"`
-	Mode      string `json:"mode"`
-	OK        bool   `json:"ok"`
-	Code      string `json:"code,omitempty"`
-	Error     string `json:"error,omitempty"`
+	RestoredAt int64  `json:"restoredAt,omitempty"`
+	Boot       string `json:"boot,omitempty"`
+	Kind       string `json:"kind"`
+	Folder     string `json:"folder"`
+	File       string `json:"file"`
+	CheckedAt  int64  `json:"checkedAt"`
+	Mode       string `json:"mode"`
+	OK         bool   `json:"ok"`
+	Code       string `json:"code,omitempty"`
+	Error      string `json:"error,omitempty"`
 	// Note: Die Sicherung ist in Ordnung, ließ sich aber nicht testweise
 	// wiederherstellen, z. B. weil Platz fehlt.
 	Note string `json:"note,omitempty"`
@@ -133,6 +142,7 @@ type CheckView struct {
 // CheckRequest startet eine Prüfung. Ohne File werden alle Sicherungen in den
 // Ordnern beider Zeitpläne geprüft.
 type CheckRequest struct {
+	Boot   bool   `json:"boot,omitempty"`
 	Kind   string `json:"kind"`
 	Folder string `json:"folder"`
 	File   string `json:"file"`
@@ -261,13 +271,16 @@ func (c *Checker) Running() bool {
 
 // Get liefert Ergebnisse und Fortschritt.
 func (c *Checker) Get(ctx context.Context) (CheckView, error) {
-	st, err := c.state(ctx)
-	if err != nil {
-		return CheckView{}, svc.Internal("Die Ergebnisse der Prüfung sind nicht lesbar.", err)
-	}
 	cfg, err := c.Protection.Settings(ctx)
 	if err != nil {
 		return CheckView{}, svc.Internal("", err)
+	}
+	// A stopped run must never be reported with the previous snapshot.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.state(ctx)
+	if err != nil {
+		return CheckView{}, svc.Internal("Die Ergebnisse der Prüfung sind nicht lesbar.", err)
 	}
 	v := CheckView{Last: st.Last, Checks: st.Checks}
 	if v.Checks == nil {
@@ -276,8 +289,7 @@ func (c *Checker) Get(ctx context.Context) (CheckView, error) {
 	if cfg.CheckDays > 0 {
 		v.NextRun = c.next(ctx, cfg, st).Unix()
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+
 	v.Running = c.cancel != nil
 	if c.progress != nil {
 		p := *c.progress
@@ -354,7 +366,7 @@ func (c *Checker) Tick(ctx context.Context) {
 		return
 	}
 	defer c.end()
-	c.all(run, cfg.CheckRestore, true, t.Unix())
+	c.allWithBoot(run, cfg.CheckRestore, true, t.Unix(), cfg.CheckBoot)
 }
 
 func (c *Checker) begin(ctx context.Context) (context.Context, bool) {
@@ -406,12 +418,15 @@ func (c *Checker) Start(ctx context.Context, a plans.Actor, in CheckRequest) err
 	if in.Mode != ModeCheck && in.Mode != ModeRestore {
 		return svc.Bad("invalid_input", "Bitte Prüfung oder Testwiederherstellung wählen.")
 	}
+	if in.Boot && (in.Mode != ModeRestore || in.Kind == KindVM) {
+		return svc.Bad("invalid_input", "Der Starttest erfordert eine App-Testwiederherstellung.")
+	}
 	var task func(context.Context)
 	if in.File == "" {
 		if in.Kind != "" || in.Folder != "" {
 			return svc.Bad("invalid_input", "Bitte eine Sicherung angeben.")
 		}
-		task = func(ctx context.Context) { c.all(ctx, in.Mode == ModeRestore, false, 0) }
+		task = func(ctx context.Context) { c.allWithBoot(ctx, in.Mode == ModeRestore, false, 0, in.Boot) }
 	} else {
 		src, ok := c.source(in.Kind)
 		if !ok {
@@ -428,7 +443,7 @@ func (c *Checker) Start(ctx context.Context, a plans.Actor, in CheckRequest) err
 		if !slices.ContainsFunc(list, func(b Stored) bool { return b.File == in.File }) {
 			return svc.NotFound("backup_not_found", "Diese Sicherung gibt es nicht mehr.")
 		}
-		j := checkJob{src: src, dir: dir, folder: path.Clean(in.Folder), Stored: Stored{File: in.File}, restore: in.Mode == ModeRestore}
+		j := checkJob{boot: in.Boot, src: src, dir: dir, folder: path.Clean(in.Folder), Stored: Stored{File: in.File}, restore: in.Mode == ModeRestore}
 		task = func(ctx context.Context) {
 			c.step(j, 0, 1)
 			if _, err := c.one(ctx, j); err != nil {
@@ -460,6 +475,7 @@ type checkJob struct {
 	Stored
 	src         Source
 	dir, folder string
+	boot        bool
 	restore     bool
 }
 
@@ -496,7 +512,28 @@ func (c *Checker) one(ctx context.Context, j checkJob) (Check, error) {
 	r := Check{Kind: j.src.Kind, Folder: j.folder, File: j.File, Mode: ModeCheck}
 	var err error
 	if j.restore {
-		err = c.patient(ctx, func() error { return j.src.Restore(ctx, j.dir, j.File) })
+		fn := j.src.Restore
+		if j.boot && j.src.Boot != nil {
+			fn = j.src.Boot
+		}
+		err = c.patient(ctx, func() error { return fn(ctx, j.dir, j.File) })
+		if j.boot {
+			switch errCode(err) {
+			case "trial_unsupported", "trial_unavailable", "trial_failed":
+				r.Boot = "skipped"
+				if errCode(err) == "trial_failed" {
+					r.Boot = "failed"
+				}
+				r.Note = errText(err)
+				err = nil
+			default:
+				if err == nil && j.src.Boot != nil {
+					r.Boot = "passed"
+				} else {
+					r.Boot = "skipped"
+				}
+			}
+		}
 		if err != nil && ctx.Err() == nil && slices.Contains(untestable, errCode(err)) {
 			r.Note = errText(err)
 		} else {
@@ -517,7 +554,15 @@ func (c *Checker) one(ctx context.Context, j checkJob) (Check, error) {
 		r.Code, r.Error = errCode(err), errText(err)
 		c.log().Warn("Sicherung hat die Prüfung nicht bestanden", "kind", r.Kind, "file", r.File, "mode", r.Mode, "err", err)
 	}
+	if r.Mode == ModeRestore && r.OK {
+		r.RestoredAt = r.CheckedAt
+	}
 	return r, c.change(ctx, func(st *checkState) {
+		for _, o := range st.Checks {
+			if o.Kind == r.Kind && o.Folder == r.Folder && o.File == r.File && r.RestoredAt == 0 {
+				r.RestoredAt = o.RestoredAt
+			}
+		}
 		st.Checks = slices.DeleteFunc(st.Checks, func(o Check) bool {
 			return o.Kind == r.Kind && o.Folder == r.Folder && o.File == r.File
 		})
@@ -602,6 +647,9 @@ func (c *Checker) known(ctx context.Context, kind, folder string) bool {
 
 // all prüft alle Sicherungen nacheinander. slot 0 = von Hand gestartet.
 func (c *Checker) all(ctx context.Context, restore, scheduled bool, slot int64) {
+	c.allWithBoot(ctx, restore, scheduled, slot, false)
+}
+func (c *Checker) allWithBoot(ctx context.Context, restore, scheduled bool, slot int64, boot bool) {
 	c.publish(true)
 	res := CheckRun{At: c.now().Unix(), Scheduled: scheduled, RestoreRequested: restore}
 	jobs, problems := c.jobs(ctx, restore)
@@ -610,6 +658,7 @@ func (c *Checker) all(ctx context.Context, restore, scheduled bool, slot int64) 
 		if ctx.Err() != nil {
 			break
 		}
+		j.boot = boot && j.restore && j.src.Kind == KindApp
 		c.step(j, i, len(jobs))
 		r, err := c.one(ctx, j)
 		if err != nil {
@@ -619,6 +668,10 @@ func (c *Checker) all(ctx context.Context, restore, scheduled bool, slot int64) 
 			continue
 		}
 		res.Checked++
+		if r.OK && r.Mode == ModeRestore && (r.Boot == "failed" || r.Boot == "skipped") {
+			res.Skipped++
+			notes = append(notes, fmt.Sprintf("%s: %s", j.File, r.Note))
+		}
 		switch {
 		case !r.OK:
 			res.Failed++

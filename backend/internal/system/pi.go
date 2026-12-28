@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,27 +18,41 @@ import (
 // Fehlende Sensoren bleiben unbekannt. Historische Firmware-Flags seit dem
 // letzten Boot sind kein Beleg für eine aktuelle Störung.
 type PiStatus struct {
-	Pi           bool     `json:"pi"`
-	Undervoltage *bool    `json:"undervoltage,omitempty"`
-	Throttled    *bool    `json:"throttled,omitempty"`
-	Hot          *bool    `json:"hot,omitempty"`
-	LowMemory    *bool    `json:"lowMemory,omitempty"`
-	HighSwap     *bool    `json:"highSwap,omitempty"`
-	SDCard       *bool    `json:"sdCard,omitempty"`
-	Temperature  *float64 `json:"temperatureC,omitempty"`
-	Available    *uint64  `json:"availableMiB,omitempty"`
-	Total        *uint64  `json:"totalMiB,omitempty"`
-	SwapUsed     *uint64  `json:"swapUsedMiB,omitempty"`
-	SwapTotal    *uint64  `json:"swapTotalMiB,omitempty"`
-	SDWrite      *float64 `json:"sdWriteBps,omitempty"`
-	Advice       []string `json:"advice,omitempty"`
+	PowerHistory   *bool    `json:"powerHistory,omitempty"`
+	PeakC          *float64 `json:"peakC,omitempty"`
+	USBDisconnects *int     `json:"usbDisconnects,omitempty"`
+	USBLast        int64    `json:"usbLast,omitempty"`
+	ObservedSince  int64    `json:"observedSince,omitempty"`
+	Pi             bool     `json:"pi"`
+	Undervoltage   *bool    `json:"undervoltage,omitempty"`
+	Throttled      *bool    `json:"throttled,omitempty"`
+	Hot            *bool    `json:"hot,omitempty"`
+	LowMemory      *bool    `json:"lowMemory,omitempty"`
+	HighSwap       *bool    `json:"highSwap,omitempty"`
+	SDCard         *bool    `json:"sdCard,omitempty"`
+	Temperature    *float64 `json:"temperatureC,omitempty"`
+	Available      *uint64  `json:"availableMiB,omitempty"`
+	Total          *uint64  `json:"totalMiB,omitempty"`
+	SwapUsed       *uint64  `json:"swapUsedMiB,omitempty"`
+	SwapTotal      *uint64  `json:"swapTotalMiB,omitempty"`
+	SDWrite        *float64 `json:"sdWriteBps,omitempty"`
+	Advice         []string `json:"advice,omitempty"`
+
+	// Nur für Benachrichtigungen, nicht Teil der API.
+	throttleHistory bool // Firmware: seit dem Start gedrosselt
+	usbUnstable     bool // derselbe Anschluss fiel wiederholt aus
 }
 type piMonitor struct {
-	mu      sync.Mutex
-	at      time.Time
-	status  PiStatus
-	card    string
-	written uint64
+	devices        map[string]string
+	drops          map[string][]time.Time // Ausfälle der letzten Stunde je Anschluss
+	disconnects    int
+	since, lastUSB time.Time
+	peak           *float64
+	mu             sync.Mutex
+	at             time.Time
+	status         PiStatus
+	card           string
+	written        uint64
 }
 
 func (s *Service) PiStatus() PiStatus {
@@ -56,6 +71,7 @@ func (s *Service) PiStatus() PiStatus {
 	if p.Pi {
 		p.memory(s.meminfo())
 		p.thermal(s)
+		p.connections(s, m, now)
 		p.card(s, m, dt)
 		if p.Undervoltage != nil && *p.Undervoltage {
 			p.Advice = append(p.Advice, "power")
@@ -79,6 +95,74 @@ func (s *Service) PiStatus() PiStatus {
 	}
 	m.at, m.status = now, p
 	return p
+}
+
+// Ab so vielen Ausfällen desselben Anschlusses in diesem Zeitraum gilt die
+// Verbindung als instabil. Einmaliges Umstecken löst damit nichts aus.
+const (
+	usbDrops  = 3
+	usbWindow = time.Hour
+)
+
+// Count observed disappearances and device-number changes on physical
+// USB ports. Do not retain serial numbers or infer whether removal was intended.
+func (p *PiStatus) connections(s *Service, m *piMonitor, now time.Time) {
+	if m.since.IsZero() {
+		m.since = now
+	}
+	p.ObservedSince = m.since.Unix()
+	if p.Temperature != nil && (m.peak == nil || *p.Temperature > *m.peak) {
+		m.peak = new(*p.Temperature)
+	}
+	p.PeakC = m.peak
+	root := s.sys("bus/usb/devices")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	seen := map[string]string{}
+	for _, e := range entries {
+		n := e.Name()
+		if !strings.Contains(n, "-") || strings.Contains(n, ":") {
+			continue
+		}
+		id := readTrim(filepath.Join(root, n, "devnum"))
+		if id == "" {
+			return
+		}
+		seen[n] = id
+	}
+	for k, id := range m.devices {
+		if seen[k] != id {
+			m.disconnects++
+			m.lastUSB = now
+			// Fällt ein Hub aus, verschwinden alle Geräte dahinter mit. Das ist
+			// ein Ausfall des Hubs, nicht einer je Gerät.
+			if i := strings.LastIndexByte(k, '.'); i > 0 {
+				if hub, ok := m.devices[k[:i]]; ok && seen[k[:i]] != hub {
+					continue
+				}
+			}
+			if m.drops == nil {
+				m.drops = map[string][]time.Time{}
+			}
+			m.drops[k] = append(m.drops[k], now)
+		}
+	}
+	for k, at := range m.drops {
+		at = slices.DeleteFunc(at, func(t time.Time) bool { return now.Sub(t) >= usbWindow })
+		if len(at) == 0 {
+			delete(m.drops, k)
+			continue
+		}
+		m.drops[k] = at
+		p.usbUnstable = p.usbUnstable || len(at) >= usbDrops
+	}
+	m.devices = seen
+	p.USBDisconnects = new(m.disconnects)
+	if !m.lastUSB.IsZero() {
+		p.USBLast = m.lastUSB.Unix()
+	}
 }
 
 func (p *PiStatus) memory(info map[string]uint64) {
@@ -164,8 +248,10 @@ func (p *PiStatus) thermal(s *Service) {
 	}
 }
 func (p *PiStatus) flags(bits uint32) {
+	p.PowerHistory = new(bits&(1<<16) != 0)
 	p.Undervoltage = new(bits&1 != 0)
 	p.Throttled = new(bits&4 != 0)
+	p.throttleHistory = bits&(1<<18) != 0
 	if bits&8 != 0 {
 		p.Hot = new(true)
 	}
@@ -207,31 +293,89 @@ func (a *piAlert) trigger(now time.Time, on bool, delay time.Duration) bool {
 	}
 	return false
 }
+
+type piNotice struct {
+	key, level, msg string
+	on              bool
+	delay           time.Duration
+	// Merker der Firmware bleibt bis zum Neustart gesetzt: nur melden, wenn er
+	// neu ist und die akute Meldung (now) nicht schon dasselbe gesagt hat.
+	history, now bool
+}
+
+func isSet(b *bool) bool { return b != nil && *b }
+
+func (p *PiStatus) notices() []piNotice {
+	advice := func(k string) bool { return slices.Contains(p.Advice, k) }
+	heat := "Hohe Temperatur erkannt"
+	if isSet(p.Throttled) {
+		heat = "Der Prozessor wird gedrosselt"
+	}
+	if p.Temperature != nil {
+		heat += fmt.Sprintf(" (%.0f °C)", *p.Temperature)
+	}
+	usb := "Derselbe USB-Anschluss hat innerhalb einer Stunde mindestens dreimal die Verbindung verloren. Falls nichts absichtlich abgezogen wurde: "
+	if isSet(p.Undervoltage) || isSet(p.PowerHistory) {
+		usb += "Auch Unterspannung wurde registriert – zuerst das Netzteil prüfen, dann USB-Kabel und Hub."
+	} else {
+		usb += "USB-Kabel, Hub und Stromversorgung der angeschlossenen Geräte prüfen."
+	}
+	return []piNotice{
+		{key: "power", level: "critical", msg: "Unterspannung erkannt. Bitte Netzteil und Stromkabel prüfen.", on: advice("power")},
+		{key: "powerHistory", level: "warning", msg: "Die Stromversorgung war kurzzeitig zu schwach (Unterspannung zwischen zwei Messungen). Bitte Netzteil und Stromkabel prüfen.",
+			on: isSet(p.PowerHistory), history: true, now: isSet(p.Undervoltage)},
+		{key: "heat", level: "critical", msg: heat + ". Bitte Kühlung und Auslastung prüfen.", on: advice("heat")},
+		// Ohne registrierte Unterspannung bleibt als Ursache nur die Temperatur.
+		{key: "heatHistory", level: "warning", msg: "Der Prozessor wurde wegen Hitze kurzzeitig gedrosselt. Bitte Kühlung und Auslastung prüfen.",
+			on: p.throttleHistory && p.PowerHistory != nil && !*p.PowerHistory, history: true, now: advice("heat")},
+		{key: "usb", level: "warning", msg: usb, on: p.usbUnstable},
+		{key: "memory", level: "critical", msg: "Weniger als 10 % RAM verfügbar. Bitte den App-Verbrauch prüfen.", on: advice("memory"), delay: 3 * time.Minute},
+		{key: "swap", level: "warning", msg: "Der Auslagerungsspeicher ist zu mindestens 75 % belegt. Bitte nicht benötigte Apps anhalten.", on: advice("swap"), delay: 3 * time.Minute},
+		{key: "sdBusy", level: "warning", msg: "Anhaltend hohe Schreiblast auf der SD-Karte. App-Daten auf einer SSD ablegen.", on: advice("sdBusy"), delay: 5 * time.Minute},
+	}
+}
+
+type piWatch struct{ alerts map[string]*piAlert }
+
+// due liefert die jetzt fälligen Meldungen. booted: Das Gerät ist gerade erst
+// gestartet. Sonst gelten schon gesetzte Merker als bekannt, damit ein Neustart
+// des Dienstes sie nicht erneut meldet.
+func (w *piWatch) due(now time.Time, p PiStatus, booted bool) []piNotice {
+	first := w.alerts == nil
+	if first {
+		w.alerts = map[string]*piAlert{}
+	}
+	var out []piNotice
+	for _, v := range p.notices() {
+		a := w.alerts[v.key]
+		if a == nil {
+			a = &piAlert{}
+			w.alerts[v.key] = a
+		}
+		if v.history && v.on && (v.now || first && !booted) {
+			a.since, a.sent = now, true
+			continue
+		}
+		if a.trigger(now, v.on, v.delay) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func (s *Service) WatchPi(ctx context.Context, n Notifier) {
 	if s.Dev || n == nil || !s.PiStatus().Pi {
 		return
 	}
 	tick := time.NewTicker(45 * time.Second)
 	defer tick.Stop()
-	alerts := map[string]*piAlert{}
+	up, _, _ := strings.Cut(readTrim(s.proc("uptime")), " ")
+	sec, err := strconv.ParseFloat(up, 64)
+	booted := err == nil && sec < 15*60
+	var w piWatch
 	for {
-		p := s.PiStatus()
-		for _, v := range []struct {
-			key, level, msg string
-			delay           time.Duration
-		}{
-			{"power", "critical", "Unterspannung erkannt. Bitte Netzteil und Stromkabel prüfen.", 0},
-			{"heat", "critical", "Hohe Temperatur oder Drosselung erkannt. Bitte Kühlung und Auslastung prüfen.", 0},
-			{"memory", "critical", "Weniger als 10 % RAM verfügbar. Bitte den App-Verbrauch prüfen.", 3 * time.Minute},
-			{"swap", "warning", "Der Auslagerungsspeicher ist zu mindestens 75 % belegt. Bitte nicht benötigte Apps anhalten.", 3 * time.Minute},
-			{"sdBusy", "warning", "Anhaltend hohe Schreiblast auf der SD-Karte. App-Daten auf einer SSD ablegen.", 5 * time.Minute},
-		} {
-			if alerts[v.key] == nil {
-				alerts[v.key] = &piAlert{}
-			}
-			if alerts[v.key].trigger(time.Now(), slices.Contains(p.Advice, v.key), v.delay) {
-				n.Notify(ctx, v.level, "Raspberry Pi", v.msg, "system")
-			}
+		for _, v := range w.due(time.Now(), s.PiStatus(), booted) {
+			n.Notify(ctx, v.level, "Raspberry Pi", v.msg, "system")
 		}
 		select {
 		case <-ctx.Done():

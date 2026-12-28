@@ -59,12 +59,18 @@ type stored struct {
 }
 
 type status struct {
-	LastSlot  int64  `json:"lastSlot"`
-	LastRun   int64  `json:"lastRun"`
-	LastError string `json:"lastError,omitempty"`
+	Archived     map[string]string
+	PlanRevision string
+	Saved        []string
+	LastSlot     int64  `json:"lastSlot"`
+	LastRun      int64  `json:"lastRun"`
+	LastError    string `json:"lastError,omitempty"`
 }
 
 type View struct {
+	Archived     map[string]string `json:"-"`
+	PlanRevision string            `json:"-"`
+	Saved        []string          `json:"-"`
 	Settings
 	LastRun   int64  `json:"lastRun,omitempty"` // Beginn des letzten Laufs, Unix-Sekunden
 	LastError string `json:"lastError,omitempty"`
@@ -179,7 +185,7 @@ func (s *Scheduler) Get(ctx context.Context) (View, error) {
 	if err := s.read(ctx, keyStatus, &last); err != nil {
 		return View{}, err
 	}
-	return View{st.Settings, last.LastRun, last.LastError, s.Running()}, nil
+	return View{Settings: st.Settings, LastRun: last.LastRun, LastError: last.LastError, Running: s.Running(), Saved: last.Saved, Archived: last.Archived, PlanRevision: last.PlanRevision}, nil
 }
 
 // Save prüft und speichert den Zeitplan.
@@ -346,8 +352,8 @@ func (s *Scheduler) RunNow(ctx context.Context, a plans.Actor) error {
 // run sichert die gewählten VMs nacheinander und merkt sich das Ergebnis.
 func (s *Scheduler) run(ctx context.Context, st Settings, slot int64) {
 	s.publish()
-	res := status{LastSlot: slot, LastRun: s.now().Unix()}
-	saved, failed := s.saveAll(ctx, st)
+	res := status{PlanRevision: st.Revision, LastSlot: slot, LastRun: s.now().Unix()}
+	saved, failed := s.saveAll(ctx, st, &res)
 	if ctx.Err() != nil {
 		// oraOS wird beendet: Status unverändert lassen, damit der nächste
 		// Start einen fälligen Lauf nachholt.
@@ -356,6 +362,9 @@ func (s *Scheduler) run(ctx context.Context, st Settings, slot int64) {
 	res.LastError = summary(failed)
 	if err := s.write(ctx, keyStatus, res); err != nil {
 		s.log().Warn("Status der VM-Sicherung nicht gespeichert", "err", err)
+	}
+	if s.Notify != nil && len(failed) == 0 && saved > 0 && ctx.Err() == nil {
+		s.Notify.Notify(ctx, notify.Info, "VM-Sicherung fertig", fmt.Sprintf("Gesicherte VMs: %d.", saved), "backup")
 	}
 	if len(failed) == 0 || s.Notify == nil {
 		return
@@ -367,7 +376,7 @@ func (s *Scheduler) run(ctx context.Context, st Settings, slot int64) {
 	s.Notify.Notify(ctx, level, title, res.LastError, "backup")
 }
 
-func (s *Scheduler) saveAll(ctx context.Context, st Settings) (saved int, failed []string) {
+func (s *Scheduler) saveAll(ctx context.Context, st Settings, recorded *status) (saved int, failed []string) {
 	dir, err := s.VMs.BackupFolder(ctx, st.Folder, true)
 	if err != nil {
 		return 0, []string{errText(err)}
@@ -405,6 +414,11 @@ func (s *Scheduler) saveAll(ctx context.Context, st Settings) (saved int, failed
 			continue
 		}
 		saved++
+		recorded.Saved = append(recorded.Saved, id)
+		if recorded.Archived == nil {
+			recorded.Archived = make(map[string]string)
+		}
+		recorded.Archived[id] = file.File
 		// Alte Sicherungen erst löschen, wenn die neue fertig geprüft ist.
 		if err := s.VMs.PruneBackups(dir, file.File, st.Keep, s.Checks.Failed(ctx, backup.KindVM, st.Folder)); err != nil {
 			s.log().Warn("Alte VM-Sicherungen nicht aufgeräumt", "id", id, "err", err)

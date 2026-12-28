@@ -140,7 +140,7 @@ export function TileMenu({
             className={cx(
               'flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium outline-none disabled:cursor-not-allowed disabled:opacity-45',
               it.danger
-                ? 'text-red-600 hover:bg-red-50 focus-visible:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/15 dark:focus-visible:bg-red-500/15'
+                ? 'text-red-700 hover:bg-red-50 focus-visible:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/15 dark:focus-visible:bg-red-500/15'
                 : 'hover:bg-stone-900/[0.06] focus-visible:bg-stone-900/[0.06] dark:hover:bg-white/10 dark:focus-visible:bg-white/10',
             )}
           >

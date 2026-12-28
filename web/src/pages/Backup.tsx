@@ -13,18 +13,21 @@ import { Backups } from './apps/Backups'
 import { VmBackups } from './vms/Backups'
 import { BackupProtection } from './BackupProtection'
 
+import { DeviceSync } from './DeviceSync'
+import { DriveAtlas } from './DriveAtlas'
 import { FileSync } from './FileSync'
 import { FolderBackups } from './FolderBackups'
+import { Recovery } from './Recovery'
 import { Migration } from './Migration'
 
-type Tab = 'apps' | 'vms' | 'folders' | 'sync' | 'move' | 'protection' | 'settings'
+type Tab = 'atlas' | 'recovery' | 'apps' | 'vms' | 'folders' | 'sync' | 'devices' | 'move' | 'protection' | 'settings'
 
 export function BackupPage() {
   const { t } = usePrefs()
   const requested = useQuery('tab')
   const [chosen, choose] = useState<Tab>('apps')
   // Hinweise verlinken diese Reiter direkt.
-  const linked = requested === 'protection' || requested === 'sync'
+  const linked = requested === 'atlas' || requested === 'recovery' || requested === 'folders' || requested === 'apps' || requested === 'vms' || requested === 'settings' || requested === 'protection' || requested === 'sync' || requested === 'devices'
   const tab = linked ? requested : chosen
   const setTab = (next: Tab) => {
     choose(next)
@@ -32,7 +35,7 @@ export function BackupPage() {
   }
   return (
     <>
-      <PageHeader title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen, Ordner und Einstellungen sichern.', 'Back up apps, virtual machines, folders and settings.')} />
+      <PageHeader actions={<Button onClick={() => navigate('/system?tab=reports&section=coverage')}>{t('Sicherungsübersicht', 'Backup coverage')}</Button>} title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen, Ordner und Einstellungen sichern.', 'Back up apps, virtual machines, folders and settings.')} />
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
@@ -41,12 +44,15 @@ export function BackupPage() {
           { id: 'vms', label: 'VMs' },
           { id: 'folders', label: t('Ordner', 'Folders') },
           { id: 'sync', label: t('Synchronisation', 'Sync') },
+          { id: 'atlas', label: t('Datenwege', 'Data routes') },
+          { id: 'devices', label: t('Geräte', 'Devices') },
           { id: 'move', label: t('Serverumzug', 'Migration') },
           { id: 'protection', label: t('Schutz', 'Protection') },
+          { id: 'recovery', label: t('Notfallhilfe', 'Recovery') },
           { id: 'settings', label: t('Einstellungen', 'Settings') },
         ]}
       />
-      <div className="@container">{tab === 'move' ? <Migration settings={<SettingsBackup />} apps={<AppData />} /> : tab === 'folders' ? <FolderBackups /> : tab === 'sync' ? <FileSync /> : tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
+      <div className="@container">{tab === 'atlas' ? <DriveAtlas onSetup={() => setTab('sync')} /> : tab === 'recovery' ? <Recovery /> : tab === 'move' ? <Migration settings={<SettingsBackup />} apps={<AppData />} /> : tab === 'folders' ? <FolderBackups /> : tab === 'devices' ? <DeviceSync /> : tab === 'sync' ? <FileSync /> : tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
     </>
   )
 }
@@ -91,6 +97,7 @@ function SettingsBackup() {
   // Inhalt der geprüften Datei; done = eingespielt, sonst war es nur der Probelauf.
   const [result, setResult] = useState<{ content: S['SystemBackupContent']; done: boolean } | null>(null)
 
+  const reviewPools = result?.content.pools?.some(p => p.match !== 'same')
   const download = async () => {
     setBusy(true)
     setErr('')
@@ -163,14 +170,14 @@ function SettingsBackup() {
           </Alert>
         ) : (
           <div className="space-y-4">
-            <p className="text-sm text-stone-600 dark:text-stone-400">{t('Übernimmt die Einstellungen aus der Sicherung. Dateien auf den Festplatten bleiben unverändert. Passkeys und Energieoptionen musst du danach neu einrichten.', 'Applies settings from the backup. Files on the disks stay unchanged. Set up passkeys and power options again afterwards.')}</p>
+            <p className="text-sm text-stone-600 dark:text-stone-400">{t('Übernimmt die Einstellungen aus der Sicherung. Dateien auf den Festplatten bleiben unverändert. Richte danach Passkeys und Energieoptionen neu ein. Sync-Pläne bleiben bis zum erneuten Speichern angehalten.', 'Applies settings from the backup. Files on the disks stay unchanged. Set up passkeys and power options again afterwards. Sync schedules remain paused until saved again.')}</p>
             <Field label={t('Sicherungsdatei (.oraosbak)', 'Backup file (.oraosbak)')} htmlFor="restore-file">
               <Input id="restore-file" type="file" accept=".oraosbak,application/octet-stream" disabled={rbusy !== ''} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setRerr('') }} />
             </Field>
-            <TextField label={t('Passwort der Sicherung', 'Backup password')} type="password" autoComplete="off" disabled={rbusy !== ''} value={rpass} onChange={(e) => setRpass(e.target.value)} />
+            <TextField label={t('Passwort der Sicherung', 'Backup password')} type="password" autoComplete="off" disabled={rbusy !== ''} value={rpass} onChange={(e) => { setRpass(e.target.value); setResult(null) }} />
             <ErrorText error={rerr} />
             {result && (
-              <Alert tone="ok" title={t('Probelauf erfolgreich', 'Trial run successful')}>
+              <Alert tone={reviewPools ? 'warn' : 'ok'} title={reviewPools ? t('Sicherung lesbar · Speicher prüfen', 'Backup readable · review storage') : t('Probelauf erfolgreich', 'Trial run successful')}>
                 <BackupContent content={result.content} />
                 <p className="mt-2">{t('An diesem Server wurde nichts geändert.', 'Nothing was changed on this server.')}</p>
               </Alert>
@@ -192,6 +199,7 @@ function SettingsBackup() {
             <Button disabled={rbusy !== ''} onClick={() => setConfirmRestore(false)}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="danger" busy={rbusy !== ''} onClick={() => void restore(false)}>{t('Einstellungen ersetzen', 'Replace settings')}</Button>
           </>}>
+          {reviewPools && <Alert tone="warn">{t('Mindestens ein Pool ließ sich nicht eindeutig zuordnen. Vergleiche die Pool-IDs, bevor du die Einstellungen übernimmst.', 'One or more pools could not be matched. Compare pool IDs before applying settings.')}</Alert>}
           <p>{t(`„${file.name}“ ersetzt die aktuellen Konten, Freigaben und Einstellungen. Danach startet der oraOS-Dienst neu.`, `“${file.name}” replaces the current accounts, shares and settings. The oraOS service then restarts.`)}</p>
         </Modal>
       )}
@@ -205,6 +213,17 @@ function BackupContent({ content: c }: { content: S['SystemBackupContent'] }) {
     <>
       <p>{t(`Gerät „${c.hostname}“, Version ${c.version}, erstellt ${dateTime(c.createdAt, lang)}.`, `Device “${c.hostname}”, version ${c.version}, created ${dateTime(c.createdAt, lang)}.`)}</p>
       {c.apps?.length > 0 && <p>Apps: {c.apps.join(', ')}</p>}
+      {!!c.pools?.length && <ul className="my-2 space-y-1 wrap-anywhere">
+        {c.pools.map(p => <li key={p.name}><strong>{p.name}</strong> · ID {p.id} · {{
+          same: t('Name und ID stimmen', 'Name and ID match'),
+          different: t('Achtung, andere ID unter diesem Namen', 'Warning, a different ID uses this name'),
+          offline: t('Nicht aktiv', 'Not active'),
+          renamed: t('ID unter anderem Namen aktiv', 'ID active under another name'),
+          unknown: t('Ohne Abgleich', 'No comparison'),
+        }[p.match]}</li>)}
+      </ul>}
+      {!!c.syncEntries && <p>{t(`Enthält ${c.syncEntries} Verweise auf Versionen und Papierkorb. Du brauchst die Originaldatenträger.`, `Includes ${c.syncEntries} version and trash references. You need the original disks.`)}</p>}
+      {c.syncTruncated && <Alert tone="warn">{t('Ältere Verweise fehlen aus Platzgründen.', 'Older references were omitted due to size limits.')}</Alert>}
       <p>{c.backupKey ? t('Enthält den Schlüssel für verschlüsselte App- und VM-Sicherungen.', 'Contains the key for encrypted app and VM backups.') : t('Enthält keinen Schlüssel für App- und VM-Sicherungen.', 'Does not contain a key for app and VM backups.')}</p>
     </>
   )

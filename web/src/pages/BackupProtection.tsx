@@ -67,7 +67,9 @@ export function BackupCheckLine({ kind, folder, backup: b, checks }: { kind: Kin
     text = `${last.mode === 'restore' ? t(`Testwiederherstellung am ${when} fehlgeschlagen`, `Trial restore failed on ${when}`) : t(`Prüfung am ${when} fehlgeschlagen`, `Check failed on ${when}`)}${last.error ? `: ${last.error}` : ''}`
   } else if (last) {
     text = last.mode === 'restore' ? t(`Testwiederherstellung am ${when} erfolgreich`, `Trial restore succeeded on ${when}`) : t(`Geprüft am ${when}: in Ordnung`, `Checked on ${when}: OK`)
-    if (last.note) text += ` · ${t('Keine Testwiederherstellung', 'No trial restore')}: ${last.note}`
+    if (last.boot) text += ' · ' + (last.boot === 'passed' ? t('Teststart erfolgreich', 'Boot test passed') : last.boot === 'failed' ? t('Teststart fehlgeschlagen', 'Boot test failed') : t('Teststart übersprungen', 'Boot test skipped'))
+    if (last.note && last.boot) text += ' · ' + last.note
+    else if (last.note) text += ` · ${t('Keine Testwiederherstellung', 'No trial restore')}: ${last.note}`
   } else if (checks.data) {
     text = t('Noch nicht geprüft', 'Not checked yet')
   }
@@ -86,6 +88,7 @@ export function BackupCheckButton({ name, date, disabled, onClick }: { name: str
 export function BackupCheckDialog({ kind, folder, file, name, checks, onClose }: { kind: Kind; folder: string; file: string; name: string; checks: BackupChecks; onClose: () => void }) {
   const { t } = usePrefs()
   const id = useId()
+  const [boot, setBoot] = useState(false)
   const [mode, setMode] = useState<Mode>('check')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -93,7 +96,7 @@ export function BackupCheckDialog({ kind, folder, file, name, checks, onClose }:
     setBusy(true)
     setErr('')
     try {
-      await api.post('/backup-checks', { kind, folder, file, mode })
+      await api.post('/backup-checks', { kind, folder, file, mode, boot: boot && mode === 'restore' && kind === 'app' })
       void checks.reload()
       onClose()
     } catch (e) {
@@ -107,8 +110,8 @@ export function BackupCheckDialog({ kind, folder, file, name, checks, onClose }:
       mode: 'restore',
       label: t('Testweise wiederherstellen', 'Trial restore'),
       hint: t(
-        'Entpackt sie zusätzlich in einen vorübergehenden Ordner, der danach wieder verschwindet. Braucht freien Speicherplatz. Vorhandene Apps, VMs und Daten bleiben unverändert, gestartet wird nichts.',
-        'Also unpacks it into a temporary folder that is removed afterwards. Needs free storage space. Existing apps, VMs and data stay unchanged and nothing is started.',
+        'Entpackt sie zusätzlich in einen vorübergehenden Ordner, der danach wieder verschwindet. Braucht freien Speicherplatz. Vorhandene Apps, VMs und Daten bleiben unverändert.',
+        'Also unpacks it into a temporary folder that is removed afterwards. Needs free storage space. Existing apps, VMs and data stay unchanged.',
       ),
     },
   ]
@@ -144,6 +147,7 @@ export function BackupCheckDialog({ kind, folder, file, name, checks, onClose }:
           </label>
         ))}
       </fieldset>
+      {kind === 'app' && mode === 'restore' && <TrialToggle value={boot} disabled={busy || checks.running} change={setBoot} />}
       {checks.running ? (
         <Alert>{t('Es läuft schon eine Prüfung. Warte, bis sie fertig ist.', 'A check is already running. Wait until it has finished.')}</Alert>
       ) : (
@@ -204,11 +208,11 @@ const save = (change: Partial<Protection>, seen?: Protection, keySaved = false) 
   const session = sessionEnd()
   const next = saving.then(async () => {
     session.throwIfAborted()
-    const { encrypt, key, checkDays, checkTime, checkRestore } = await api.get<Protection>('/backup-protection')
+    const { encrypt, key, checkDays, checkTime, checkRestore, checkBoot } = await api.get<Protection>('/backup-protection')
     session.throwIfAborted()
     // Beim Schlüsselwechsel gilt der angezeigte Stand. Nur der Prüfplan
     // darf den zuletzt auf dem Server gewählten Schlüssel direkt übernehmen.
-    const expected = { encrypt: seen?.encrypt ?? encrypt, key: seen?.key ?? key, checkDays, checkTime, checkRestore }
+    const expected = { encrypt: seen?.encrypt ?? encrypt, key: seen?.key ?? key, checkDays, checkTime, checkRestore, checkBoot }
     return api.put<Protection>('/backup-protection', { ...expected, ...change, keySaved, expected })
   })
   saving = next.catch(() => {})
@@ -587,13 +591,13 @@ function ImportDialog({ onClose, onDone, t }: { onClose: () => void; onDone: (ad
 
 function ScheduleCard({ data, reload, onSaved, t }: { data: Protection; reload: () => Promise<void>; onSaved: (p: Protection) => void; t: T }) {
   const id = useId()
-  const [edit, setEdit] = useState<Partial<Pick<Protection, 'checkDays' | 'checkTime' | 'checkRestore'>>>({})
+  const [edit, setEdit] = useState<Partial<Pick<Protection, 'checkDays' | 'checkTime' | 'checkRestore' | 'checkBoot'>>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const f = { ...data, ...edit }
   const off = f.checkDays === 0
-  const dirty = f.checkDays !== data.checkDays || f.checkTime !== data.checkTime || f.checkRestore !== data.checkRestore
+  const dirty = f.checkDays !== data.checkDays || f.checkTime !== data.checkTime || f.checkRestore !== data.checkRestore || !!f.checkBoot !== !!data.checkBoot
   const change = (e: typeof edit) => {
     setEdit((o) => ({ ...o, ...e }))
     setMsg('')
@@ -639,10 +643,11 @@ function ScheduleCard({ data, reload, onSaved, t }: { data: Protection; reload: 
         <Toggle
           checked={f.checkRestore}
           disabled={busy || off}
-          onChange={(v) => change({ checkRestore: v })}
+          onChange={(v) => change({ checkRestore: v, checkBoot: v && !!f.checkBoot })}
           label={t('Neueste Sicherungen testweise wiederherstellen', 'Trial-restore the newest backups')}
-          hint={t('Je App und VM die neueste, in einen vorübergehenden Ordner. Braucht freien Speicherplatz und dauert länger. Überschrieben oder gestartet wird nichts.', 'The newest one per app and VM, into a temporary folder. Needs free storage space and takes longer. Nothing is overwritten or started.')}
+          hint={t('Je App und VM die neueste, in einen vorübergehenden Ordner. Braucht freien Speicherplatz und dauert länger. Bestehende Daten bleiben unverändert.', 'The newest one per app and VM, into a temporary folder. Needs free storage space and takes longer. Existing data stays unchanged.')}
         />
+        {f.checkRestore && <TrialToggle disabled={busy || off} value={!!f.checkBoot} change={checkBoot => change({ checkBoot })} />}
         <ErrorText error={err} />
         {msg && <Alert tone="ok">{msg}</Alert>}
         <Button variant="primary" icon="check" busy={busy} disabled={!dirty || !f.checkTime} onClick={() => void submit()}>
@@ -664,6 +669,13 @@ function downloadReport(data: S['BackupChecks']) {
   link.href = URL.createObjectURL(blob)
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+}
+
+function TrialToggle({ value, disabled, change }: { value: boolean; disabled: boolean; change: (v: boolean) => void }) {
+  const { t } = usePrefs()
+  return <Toggle checked={value} disabled={disabled} onChange={change}
+    label={t('App isoliert starten und Antwort prüfen', 'Start app in isolation and check response')}
+    hint={t('Für Radarr, Sonarr und Prowlarr mit lokalem Image. Verwendet eine temporäre Kopie ohne externes Netzwerk. Andere Apps werden nur entpackt.', 'For Radarr, Sonarr and Prowlarr with a local image. Uses a temporary copy without external networking. Other apps are only unpacked.')} />
 }
 
 function StatusCard({ checks }: { checks: BackupChecks }) {
@@ -738,8 +750,9 @@ function StatusCard({ checks }: { checks: BackupChecks }) {
             </div>
           </dl>
         )}
+        {data?.checks.some(c => c.boot === 'failed') && <Alert tone="warn">{t('Mindestens ein Teststart ist fehlgeschlagen. Details stehen im Prüfbericht.', 'At least one boot test failed. See the report for details.')}</Alert>}
         {data && (data.last || !!data.checks.length) && <details>
-          <summary className="cursor-pointer py-2 font-semibold">{t('Prüfbericht je Datei', 'Report by file')}</summary>
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold">{t('Prüfbericht je Datei', 'Report by file')}</summary>
           <p className="mb-2">{t('Letztes Ergebnis je Datei, auch aus früheren Läufen.', 'Latest result for each file, including earlier runs.')}</p>
           <Button icon="download" onClick={() => downloadReport(data)}>{t('Bericht herunterladen', 'Download report')} · JSON</Button>
           <ul className="mt-2 max-h-80 divide-y divide-current/15 overflow-auto">
@@ -747,6 +760,7 @@ function StatusCard({ checks }: { checks: BackupChecks }) {
               <strong>{c.file}</strong> · {c.kind} · {at(c.checkedAt, lang)}
               <p>{c.folder}</p>
               <p>{!c.ok ? c.error || t('Fehlgeschlagen', 'Failed') : c.mode === 'restore' ? t('Testweise wiederhergestellt', 'Trial restore succeeded') : t('Geprüft', 'Checked')} {c.note}</p>
+              {c.boot && <Badge tone={c.boot === 'passed' ? 'ok' : c.boot === 'failed' ? 'crit' : 'warn'}>{c.boot === 'passed' ? t('Teststart erfolgreich', 'Boot test passed') : c.boot === 'failed' ? t('Teststart fehlgeschlagen', 'Boot test failed') : t('Teststart übersprungen', 'Boot test skipped')}</Badge>}
             </li>)}
           </ul>
         </details>}
@@ -756,7 +770,7 @@ function StatusCard({ checks }: { checks: BackupChecks }) {
             <ul className="space-y-2">
               {failed.map((c) => (
                 <li key={checkKey(c.kind, c.folder, c.file)} className="flex items-start gap-2 text-xs">
-                  <Icon name="alert" className="mt-0.5 size-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                  <Icon name="alert" className="mt-0.5 size-3.5 shrink-0 text-red-700 dark:text-red-400" />
                   <span className="min-w-0">
                     <span className="font-mono break-all">{c.file}</span>
                     <span className="block break-words text-red-700 dark:text-red-300">{c.error || t('Nicht lesbar', 'Not readable')}</span>

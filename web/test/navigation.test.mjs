@@ -17,7 +17,9 @@ const pages = {
   '/vms': { file: 'Virtualization', without: [] },
 }
 const tabsOf = (file) =>
-  [...read(`pages/${file}.tsx`).matchAll(/\{ id: '\w+', label: (?:t\('([^']+)', '([^']+)'\)|'([^']+)')/g)].map((m) => [m[1] ?? m[3], m[2] ?? m[3]])
+  // Nur Tab-Listen auswerten. Auch Optionsgruppen haben id und label.
+  [...read(`pages/${file}.tsx`).matchAll(/(?:tabs=\{|const tabs:[^\n]*?=\s*)\[([\s\S]*?)\n\s*\]/g)]
+    .flatMap(([, list]) => [...list.matchAll(/\{ id: '\w+', label: (?:t\('([^']+)', '([^']+)'\)|'([^']+)')/g)]).map((m) => [m[1] ?? m[3], m[2] ?? m[3]])
 const targets = read('components/LauncherSearch.tsx')
   .split('\n')
   .filter((line) => line.startsWith("  { app: '"))

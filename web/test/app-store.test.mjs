@@ -203,3 +203,9 @@ test('Die Emulationsoption bleibt von der nativen Freigabe getrennt', () => {
   store.lang = 'en'
   assert.match(open('?view=all').html, /aria-label="Try with QEMU: Audacity"/)
 })
+
+test('Treffer der globalen Suche öffnen den gefilterten App-Store', () => {
+  const match = open('?view=all&find=Immich')
+  assert.deepEqual(match.cards, ['Immich'])
+  assert.deepEqual(open('?view=all&find=ora-music').cards, ['ora-music'])
+})

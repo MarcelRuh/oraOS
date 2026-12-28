@@ -111,7 +111,11 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 ### Sicherung und Wiederherstellung
 
-- **[Dateien synchronisieren](docs/dateisynchronisation.md)** – Einen Pool oder Ordner auf weitere Platten kopieren, spiegeln oder in beide Richtungen abgleichen.
+- **[System → Berichte](docs/berichte.md)** – offene Sicherungen, Speicherprognosen, Einbaupositionen, Wochenberichte und weitere oraOS-Server. **System → Einrichten** führt durch NAS, Medienserver und Smart Home.
+
+- **[Dateiwerkzeuge](docs/dateiwerkzeuge.md)** – Ordnergrößen anzeigen, große Dateien und Duplikate finden, Inhalte vergleichen und mehrere Einträge mit Vorschau umbenennen.
+- **[Apps, Raspberry Pi und Home](docs/ressourcen.md)** – Abhängigkeiten, Startreihenfolge und Speicherort von Apps wählen, den Verbrauch über 24 Stunden, 7 und 30 Tage vergleichen und ungenutzte Daten prüfen.
+- **[Dateien synchronisieren](docs/dateisynchronisation.md)** – Pools und Ordner mit mehreren Zeitplänen kopieren, mit Papierkorb spiegeln oder in beide Richtungen abgleichen. Frühere Versionen lassen sich getrennt wiederherstellen. Bei ungewöhnlich vielen Änderungen stoppt die Automatik. Unter **Sicherung → Geräte** weitere Server, PCs und Smartphone-Fotos anbinden.
 - **[Ordnersicherung und Serverumzug](docs/ordner-umzug.md)** – Eigene Ordner täglich sichern, Archive getrennt wiederherstellen und den Umzug Schritt für Schritt prüfen.
 - **[Externe Speicher](#externe-sicherungsziele-und-update-schutz)** – USB, SMB, NFS und WebDAV als
   Sicherungsziele für Ordner, Apps und VMs einrichten.

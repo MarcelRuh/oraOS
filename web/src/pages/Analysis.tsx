@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { usePrefs } from '../lib/prefs'
+import { reclaimable } from '../lib/backupDates'
 import { bytes } from '../lib/format'
 import { Button, Card, ErrorText, Toggle } from '../components/ui'
 import { FolderPicker } from '../components/FolderPicker'
@@ -97,6 +98,10 @@ export function Analysis() {
           </div>
           {duplicates && (
             <Card title={t('Duplikate', 'Duplicates')}>
+              {!!data.duplicates.length && <p className="mb-3 text-sm" role="status">
+                <strong>{t('Mögliche Ersparnis', 'Potential savings')} · {bytes(reclaimable(data.duplicates), lang)}</strong>
+                <span className="mt-1 block">{t('Wenn pro angezeigter Gruppe eine Datei bleibt. Kompression und Snapshots können den tatsächlichen Gewinn verringern. Es wird nichts gelöscht.', 'If one file per displayed group is kept. Compression and snapshots may reduce actual savings. No files are removed.')}</span>
+              </p>}
               {data.limited && (
                 <p>
                   {t('Ergebnis begrenzt. Für eine genauere Suche wähle einen Unterordner.', 'Limited results. Choose a subfolder for a more detailed search.')}
@@ -106,7 +111,7 @@ export function Analysis() {
               {data.duplicates.map((g) => (
                 <div key={g.paths[0]} className="py-2 text-sm">
                   <b>
-                    {g.paths.length} × {bytes(g.bytes, lang)}
+                    {g.paths.length} × {bytes(g.bytes, lang)} · {t('davon doppelt', 'redundant')} {bytes(reclaimable([g]), lang)}
                   </b>
                   {g.paths.map((p) => (
                     <div className="break-all" key={p}>

@@ -29,6 +29,9 @@ import { CareModal } from './apps/Care'
 import { installLabel, PreflightNote, usePreflight } from './apps/Preflight'
 import { IssueModal } from './apps/Issue'
 import { type AppLimits, AppLimitsModal } from './apps/Limits'
+import { AutostartModal } from './apps/Autostart'
+import { AppMoveModal } from './apps/Move'
+import { StorageModal } from './apps/Storage'
 import { limitsLine } from './apps/limitFields'
 import './apps.css'
 
@@ -88,9 +91,16 @@ export function AppsPage() {
   const catQ = useQuery('cat')
   const issueQ = useQuery('issue')
   const appQ = useQuery('app')
-  const settingsQ = useQuery('open') === 'settings'
+  const openQ = useQuery('open')
+  const settingsQ = openQ === 'settings'
   const [drawer, setDrawer] = useState(false)
-  const [search, setSearch] = useState('')
+  const find = useQuery('find')
+  const [manualSearch, setManualSearch] = useState('')
+  const search = find || manualSearch
+  const setSearch = (value: string) => {
+    setManualSearch(value)
+    if (find) navigate('/apps?view=all', true)
+  }
   const searchBox = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [install, setInstall] = useState<CatalogApp | null>(null)
@@ -245,6 +255,8 @@ export function AppsPage() {
         <div ref={scroller} className="scroll-thin @container min-h-0 flex-1 overflow-y-auto">
           {view !== 'docker' && <StoreRail view={view} cat={cat} counts={categoryCounts} updates={updates.length} t={t} />}
           <div className="mx-auto max-w-6xl space-y-6 p-4 @xl:p-6">
+            {view === 'installed' && isAdmin && openQ === 'order' && <AutostartModal onClose={() => navigate(INSTALLED_HREF, true)} />}
+            {view === 'installed' && isAdmin && openQ === 'storage' && <StorageModal onClose={() => navigate(INSTALLED_HREF, true)} />}
             {(view === 'installed' || view === 'updates') && (
               <>
                 {apps.loading && <Loading />}
@@ -255,6 +267,7 @@ export function AppsPage() {
                     apps={appsShown}
                     onIssue={(a) => navigate(issueHref(a.id, listView), true)}
                     openId={settingsQ ? appQ : ''}
+                    onPanel={view === 'installed' && isAdmin ? (panel) => navigate(`${INSTALLED_HREF}&open=${panel}`) : undefined}
                     onOpened={() => navigate(`${INSTALLED_HREF}&app=${enc(appQ)}`, true)}
                     empty={
                       q ? (
@@ -695,7 +708,7 @@ function UpdateCheck({ st, reload }: { st: S['AppUpdates']; reload: () => void }
 
 /* ---------------------------------------------------------------- Installiert */
 
-function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: App[]; empty: React.ReactNode; reload: () => void; onIssue: (a: App) => void; openId: string; onOpened: () => void }) {
+function Installed({ apps, empty, reload, onIssue, onPanel, openId, onOpened }: { apps: App[]; empty: React.ReactNode; reload: () => void; onIssue: (a: App) => void; onPanel?: (panel: 'order' | 'storage') => void; openId: string; onOpened: () => void }) {
   const { t, lang } = usePrefs()
   const { isAdmin } = useSession()
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
@@ -703,6 +716,7 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
   const [remove, setRemove] = useState<App | null>(null)
   const [edit, setEdit] = useState<App | null>(null)
   const [limits, setLimits] = useState<{ app: App; suggest?: number } | null>(null)
+  const [move, setMove] = useState<App | null>(null)
   const [careId, setCareId] = useState('')
   const care = isAdmin ? apps.find((a) => a.id === careId) : undefined
   // Die Einstellungen lassen sich auch über die Adresse öffnen, etwa von der Startseite.
@@ -750,11 +764,23 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
         <BulkBar apps={apps} selected={apps.filter((a) => picked.includes(a.id))} onSelect={setPicked} onClose={() => setPicked(null)} />
       ) : (
         isAdmin &&
-        apps.length > 1 && (
-          <div className="flex justify-end">
-            <Button size="sm" icon="check" onClick={() => setPicked([])}>
-              {t('Mehrere auswählen', 'Select several')}
-            </Button>
+        apps.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-2">
+            {onPanel && (
+              <>
+                <Button size="sm" icon="clock" onClick={() => onPanel('order')}>
+                  {t('Startreihenfolge', 'Start order')}
+                </Button>
+                <Button size="sm" icon="storage" onClick={() => onPanel('storage')}>
+                  {t('Speicher', 'Storage')}
+                </Button>
+              </>
+            )}
+            {apps.length > 1 && (
+              <Button size="sm" icon="check" onClick={() => setPicked([])}>
+                {t('Mehrere auswählen', 'Select several')}
+              </Button>
+            )}
           </div>
         )
       )}
@@ -872,9 +898,10 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
                       {!stopped && <IconButton icon="refresh" label={named('Neu starten', 'Restart')} disabled={off} onClick={() => void act(a, 'restart', t(`${a.name} wird neu gestartet`, `Restarting ${a.name}`))} />}
                       <IconButton icon="edit" label={named('Bearbeiten', 'Edit')} disabled={off} onClick={() => setEdit(a)} />
                       {isAdmin && <IconButton icon="cpu" label={named('Grenzen', 'Limits')} disabled={off} onClick={() => setLimits({ app: a })} />}
+                      {isAdmin && <IconButton icon="disk" label={named('Auf anderen Speicher verschieben', 'Move to another storage')} disabled={off} onClick={() => setMove(a)} />}
                       {isAdmin && <IconButton icon="shield" label={named('Updates und Schutz', 'Updates and protection')} onClick={() => setCareId(a.id)} />}
                       <IconButton icon="log" label={named('Protokoll', 'Log')} onClick={() => setLogs(a)} />
-                      <IconButton icon="trash" label={named('Entfernen', 'Remove')} className="hover:text-red-600! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
+                      <IconButton icon="trash" label={named('Entfernen', 'Remove')} className="hover:text-red-700! dark:hover:text-red-400!" disabled={a.busy} onClick={() => setRemove(a)} />
                     </div>
                   </div>
                   {isAdmin && (
@@ -966,6 +993,16 @@ function Installed({ apps, empty, reload, onIssue, openId, onOpened }: { apps: A
           onJob={(id) => {
             setLimits(null)
             setJob({ id, title: t(`Grenzen für ${limits.app.name} werden gesetzt`, `Setting limits for ${limits.app.name}`) })
+          }}
+        />
+      )}
+      {move && (
+        <AppMoveModal
+          app={move}
+          onClose={() => setMove(null)}
+          onJob={(id) => {
+            setMove(null)
+            setJob({ id, title: t(`${move.name} wird verschoben`, `Moving ${move.name}`) })
           }}
         />
       )}
@@ -1366,7 +1403,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   )
 }
 
-function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose: () => void; onDone: () => void }) {
+export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; onClose: () => void; onDone: () => void }) {
   const { t, lang } = usePrefs()
   const [ports, setPorts] = useState<Record<string, string>>(() => Object.fromEntries(app.ports.filter((p) => !p.fixed).map((p) => [p.name, String(p.suggested || p.default)])))
   const [settings, setSettings] = useState<Record<string, string>>(() => Object.fromEntries(app.settings.filter((s) => !s.generate).map((s) => [s.key, s.default])))

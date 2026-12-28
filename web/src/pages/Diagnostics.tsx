@@ -3,11 +3,12 @@ import { api, errorText, type S } from '../api/client'
 import { Alert, Badge, Button, Card, Modal, Loading } from '../components/ui'
 import { Link } from '../lib/router'
 import { useApi, useInterval } from '../lib/useApi'
+import { percent } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 
 type Service = NonNullable<S['SystemInfo']['services']>[number]
 export function Diagnostics() {
-  const { t } = usePrefs()
+  const { t, lang } = usePrefs()
   const info = useApi<S['SystemInfo']>('/system/info')
   const pools = useApi<{ pools: S['Pool'][] }>('/pools')
   const stats = useApi<S['SystemStats']>('/system/stats')
@@ -90,6 +91,9 @@ export function Diagnostics() {
                 : t('In den geprüften Bereichen ist alles in Ordnung.', 'All checks passed.')}
           </p>
           {notice && <p>{notice}</p>}
+          <Link className="inline-flex items-center text-brand-700 underline pointer-coarse:min-h-11 dark:text-brand-300" to="/system?tab=reports">
+            {t('Diagnoseassistent für Speicher, Last und Sicherungen', 'Troubleshoot storage, load and backups')}
+          </Link>
         </div>
         <div className="my-3 flex flex-wrap gap-2">
           <Button
@@ -146,7 +150,7 @@ export function Diagnostics() {
           {disks.map((p) => (
             <div key={p.name} className="break-words">
               <p className="font-medium">
-                {p.name} · {p.health} · {p.capacityPercent} %
+                {p.name} · {p.health} · {percent(p.capacityPercent, lang)}
               </p>
               {critical(p) && (
                 <Alert tone="crit">
@@ -173,7 +177,7 @@ export function Diagnostics() {
                 : t('Kein Speicher eingerichtet.', 'No pools configured.')}
             </p>
           )}
-          <Link to="/storage" className="inline-block text-brand-700 underline dark:text-brand-300">
+          <Link to="/storage" className="inline-flex items-center text-brand-700 underline pointer-coarse:min-h-11 dark:text-brand-300">
             {t('Speicher prüfen', 'Inspect storage')}
           </Link>
           <p>

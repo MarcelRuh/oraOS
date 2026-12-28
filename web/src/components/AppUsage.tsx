@@ -4,11 +4,13 @@ import type { S } from '../api/client'
 import { careAdvice } from '../lib/appCare'
 import { cpuUsage, ramUsage } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
+import { useSession } from '../lib/session'
 import { navigate } from '../lib/router'
 import { useAppUsage } from '../lib/useAppUsage'
 import { useTrends } from '../lib/usageTrend'
 import { limitsLine } from '../pages/apps/limitFields'
 import { AppLimitsModal } from '../pages/apps/Limits'
+import { AppSpace } from '../pages/apps/Storage'
 import { AppMetrics } from './AppMetrics'
 import { JobProgress } from './JobProgress'
 import { Sparkline } from './Sparkline'
@@ -22,6 +24,7 @@ export const RAM_FLOOR = 64 * 1024 * 1024
 
 export function AppUsageModal({ app, onClose, onChanged }: { app: S['App']; onClose: () => void; onChanged: () => void }) {
   const { t, lang } = usePrefs()
+  const { isAdmin } = useSession()
   const [limits, setLimits] = useState<{ suggest?: number } | null>(null)
   const [job, setJob] = useState('')
   const usage = useAppUsage(!limits && !job)
@@ -98,6 +101,7 @@ export function AppUsageModal({ app, onClose, onChanged }: { app: S['App']; onCl
             </Alert>
           ))}
           <AppMetrics id={app.id} estimated={now?.memoryEstimated} />
+          {isAdmin && <AppSpace id={app.id} />}
           <section className="space-y-3">
             <h3 className="font-semibold">{t('Verlauf', 'History')}</h3>
             <Suspense fallback={<Loading />}>

@@ -155,3 +155,83 @@ func TestExportNeedsReadableKey(t *testing.T) {
 		t.Fatalf("Reste: %v", got)
 	}
 }
+
+func TestRestorePausesSync(t *testing.T) {
+	s, _, _, _ := newService(t)
+	ctx := t.Context()
+	if e := s.Store.SetSetting(ctx, "files.sync", `{"Plan":{"daily":true},"Others":[{"Plan":{"onConnect":true}},{"Plan":{"daily":false}}]}`); e != nil {
+		t.Fatal(e)
+	}
+	copy := filepath.Join(t.TempDir(), store.FileName)
+	if _, e := s.Store.DB().ExecContext(ctx, "VACUUM INTO ?", copy); e != nil {
+		t.Fatal(e)
+	}
+	if e := prepareRestoreDB(ctx, copy); e != nil {
+		t.Fatal(e)
+	}
+	st, e := store.Open(ctx, filepath.Dir(copy), nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer st.Close()
+	v, _, e := st.Setting(ctx, "files.sync")
+	if e != nil || strings.Count(v, `"held":true`) != 3 || !strings.Contains(v, `"onConnect":true`) {
+		t.Fatal(v, e)
+	}
+}
+
+func TestRecoverSyncIndex(t *testing.T) {
+	s, _, admin, dir := newService(t)
+	ctx := t.Context()
+	db, e := s.Store.SyncHistory(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := "20260101010101.000000000-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	if _, e = db.ExecContext(ctx, "INSERT INTO trash(id,record,expires) VALUES(?,?,?)", id, `{"id":"`+id+`","action":"version","expires":"2025-01-01T00:00:00Z"}`, "2025"); e != nil {
+		t.Fatal(e)
+	}
+	b := &Backups{S: s, DataDir: dir}
+	data, _, e := b.Create(ctx, admin, exportPass)
+	if e != nil {
+		t.Fatal(e)
+	}
+	man, e := b.Verify(ctx, admin, data, exportPass)
+	if e != nil || man.SyncEntries != 1 || man.SyncTruncated {
+		t.Fatal(man, e)
+	}
+	if _, ok, e := s.Store.Setting(ctx, "files.sync.recovery"); e != nil || ok {
+		t.Fatal("modified original database")
+	}
+	root := t.TempDir()
+	copy := filepath.Join(root, store.FileName)
+	if _, e = s.Store.DB().ExecContext(ctx, "VACUUM INTO ?", copy); e != nil {
+		t.Fatal(e)
+	}
+	if n, truncated, err := s.Store.AddSyncIndex(ctx, copy, maxEntrySize); err != nil || n != 1 || truncated {
+		t.Fatal(n, truncated, err)
+	}
+	st, e := store.Open(ctx, root, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer st.Close()
+	restored, e := st.SyncHistory(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var expires, record string
+	if e = restored.QueryRowContext(ctx, "SELECT expires,record FROM trash WHERE id=?", id).Scan(&expires, &record); e != nil || !strings.HasPrefix(expires, "9999-") || !strings.Contains(record, expires) {
+		t.Fatal(expires, record, e)
+	}
+	if _, ok, e := st.Setting(ctx, "files.sync.recovery"); e != nil || ok {
+		t.Fatal("did not consume marker")
+	}
+}
+
+func TestRecoveryPoolIDs(t *testing.T) {
+	got := poolIDs([]byte(`{"output_version":{},"pools":{"tank":{"pool_guid":18446744073709551615},"missing":{"guid":"0"},"bad":{"guid":"foo"}}}`))
+	if len(got) != 1 || got["tank"] != "18446744073709551615" {
+		t.Fatal(got)
+	}
+}

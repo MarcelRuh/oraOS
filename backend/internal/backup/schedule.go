@@ -80,14 +80,15 @@ type Item struct {
 
 // Status beschreibt den letzten Lauf.
 type Status struct {
-	LastRun   int64  `json:"lastRun"`
-	LastSlot  int64  `json:"lastSlot"`
-	Scheduled bool   `json:"scheduled"`
-	OK        int    `json:"ok"`
-	Failed    int    `json:"failed"`
-	Pruned    int    `json:"pruned"`
-	Error     string `json:"error,omitempty"`
-	Items     []Item `json:"items"`
+	PlanRevision string `json:"planRevision,omitempty"`
+	LastRun      int64  `json:"lastRun"`
+	LastSlot     int64  `json:"lastSlot"`
+	Scheduled    bool   `json:"scheduled"`
+	OK           int    `json:"ok"`
+	Failed       int    `json:"failed"`
+	Pruned       int    `json:"pruned"`
+	Error        string `json:"error,omitempty"`
+	Items        []Item `json:"items"`
 }
 
 // View geht an die Oberfläche (ohne Webhook-Adresse).
@@ -333,7 +334,7 @@ func (s *Scheduler) RunNow(ctx context.Context, a plans.Actor) error {
 func (s *Scheduler) run(ctx context.Context, st Settings, slotUnix int64, scheduled bool) {
 	svc.Publish(s.Events, "backups", map[string]any{"running": true})
 	started := s.now()
-	res := Status{LastRun: started.Unix(), LastSlot: slotUnix, Scheduled: scheduled, Items: []Item{}}
+	res := Status{PlanRevision: st.Revision, LastRun: started.Unix(), LastSlot: slotUnix, Scheduled: scheduled, Items: []Item{}}
 	var prevSlot int64
 	if last := s.status(ctx); last != nil {
 		prevSlot = last.LastSlot
@@ -423,8 +424,11 @@ func errText(err error) string {
 // report meldet das Ergebnis an Discord und bei Fehlern an die
 // Benachrichtigungen von oraOS.
 func (s *Scheduler) report(ctx context.Context, st Settings, res Status, started time.Time) {
-	ctx = context.WithoutCancel(ctx)
 	failed := res.Failed > 0 || res.Error != ""
+	if !failed && (ctx.Err() != nil || res.OK == 0) {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
 	level, title := notify.Info, "Sicherung fertig"
 	switch {
 	case res.Error != "" || (res.OK == 0 && res.Failed > 0):
@@ -458,6 +462,8 @@ func (s *Scheduler) report(ctx context.Context, st Settings, res Status, started
 			msg += " " + strings.Join(names, "; ")
 		}
 		s.Notify.Notify(ctx, level, title, msg, "backup")
+	} else if !failed && s.Notify != nil {
+		s.Notify.Notify(ctx, notify.Info, "App-Sicherung fertig", fmt.Sprintf("Gesicherte Apps: %d.", res.OK), "backup")
 	}
 	if st.Webhook == "" || st.Discord == DiscordOff || (st.Discord == DiscordErrors && !failed) || s.Notify == nil {
 		return

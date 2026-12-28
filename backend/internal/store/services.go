@@ -212,7 +212,13 @@ type Channel struct {
 	Secret    string            `json:"-"`
 	LastError string            `json:"lastError,omitempty"`
 	CreatedAt int64             `json:"-"`
+	// Categories schränkt die Themen ein; leer = alle (Altbestand).
+	Categories []string `json:"categories,omitempty"`
 }
+
+// Die Themen liegen als reservierter Schlüssel in der Konfiguration. Ein
+// Unterstrich am Anfang ist in keiner Kanalart als Eingabe erlaubt.
+const channelCategories = "_categories"
 
 const channelCols = "id, kind, name, min_level, enabled, config, secret, last_error, created_at"
 
@@ -230,6 +236,10 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	if err := json.Unmarshal([]byte(cfg), &c.Config); err != nil {
 		return Channel{}, err
 	}
+	if v := c.Config[channelCategories]; v != "" {
+		c.Categories = strings.Split(v, ",")
+	}
+	delete(c.Config, channelCategories)
 	return c, nil
 }
 
@@ -258,7 +268,15 @@ func (s *Store) ChannelByID(ctx context.Context, id int64) (Channel, error) {
 
 // SaveChannel legt einen Weg an (ID 0) oder ändert ihn.
 func (s *Store) SaveChannel(ctx context.Context, c Channel) (Channel, error) {
-	cfg, err := json.Marshal(c.Config)
+	stored := make(map[string]string, len(c.Config)+1)
+	for k, v := range c.Config {
+		stored[k] = v
+	}
+	delete(stored, channelCategories)
+	if len(c.Categories) > 0 {
+		stored[channelCategories] = strings.Join(c.Categories, ",")
+	}
+	cfg, err := json.Marshal(stored)
 	if err != nil {
 		return Channel{}, err
 	}

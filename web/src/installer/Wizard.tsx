@@ -505,7 +505,7 @@ function DiskChooser({
           {t('Schließe eine Platte an und suche neu.', 'Connect a disk and rescan.')}
         </Alert>
       ) : (
-        <div role="radiogroup" aria-label={t('Systemplatte', 'System disk')} className="grid gap-3 sm:grid-cols-2">
+        <div role="radiogroup" aria-label={t('Systemplatte', 'System disk')} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {list.disks.map((d) => {
             const on = selected?.byId === d.byId
             return (
@@ -544,7 +544,7 @@ function DiskChooser({
                   </span>
                   {d.why && <span className="mt-1.5 block text-xs font-medium text-amber-700 dark:text-amber-300">{d.why}</span>}
                   {d.eligible && d.hasData && (
-                    <span className="mt-1.5 block text-xs font-medium text-red-600 dark:text-red-400">
+                    <span className="mt-1.5 block text-xs font-medium text-red-700 dark:text-red-400">
                       {t('Enthält Daten', 'Contains data')}
                       {d.dataHints?.length ? `: ${d.dataHints.join(', ')}` : ''}
                     </span>

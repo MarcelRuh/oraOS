@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	_ "modernc.org/sqlite" // Treiber "sqlite"
 )
@@ -44,8 +45,12 @@ var (
 
 // Store kapselt die Datenbank.
 type Store struct {
-	db  *sql.DB
-	log *slog.Logger
+	path      string
+	receiptMu sync.Mutex
+	historyMu sync.Mutex
+	history   *sql.DB
+	db        *sql.DB
+	log       *slog.Logger
 }
 
 // Open öffnet (bzw. erzeugt) dataDir/oraos.db und wendet Migrationen an.
@@ -84,7 +89,7 @@ func OpenFile(ctx context.Context, path string, log *slog.Logger) (*Store, error
 	}
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
-	s := &Store{db: db, log: log}
+	s := &Store{db: db, log: log, path: path}
 	if err := s.ping(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -112,7 +117,15 @@ func (s *Store) ping(ctx context.Context) error {
 }
 
 // Close schließt die Datenbank.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	var err error
+	if s.history != nil {
+		err = s.history.Close()
+	}
+	return errors.Join(err, s.db.Close())
+}
 
 // DB gibt die Verbindung für Tests und Diagnose frei.
 func (s *Store) DB() *sql.DB { return s.db }

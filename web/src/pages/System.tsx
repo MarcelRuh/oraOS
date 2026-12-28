@@ -9,21 +9,25 @@ import { checkUi, reloadUi, useUiStale } from '../lib/uiVersion'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, dateTime, duration } from '../lib/format'
+import { Reports } from './Reports'
+import { SetupGuide } from './SetupGuide'
 import { Diagnostics } from './Diagnostics'
 import { Energy } from './Energy'
 import { NetworkTab } from './Network'
 import { PiCard } from '../components/PiHealth'
+import { SaverCard } from '../components/Saver'
 import { openPower } from '../components/Power'
 import { Alert, Badge, Button, Card, CopyText, Details, ErrorText, Field, KV, Loading, PageHeader, Select, Spinner, Tabs, TextField } from '../components/ui'
 
-type Tab = 'device' | 'network' | 'update' | 'energy' | 'diagnostics' | 'audit' | 'about'
+type Tab = 'reports' | 'setup' | 'device' | 'network' | 'update' | 'energy' | 'diagnostics' | 'audit' | 'about'
 
 export function SystemPage() {
   const { t } = usePrefs()
   const requested = useQuery('tab')
   const [chosen, choose] = useState<Tab>('device')
   // Von der Startseite führen Hinweise direkt zu diesen Bereichen.
-  const linked = requested === 'update' || requested === 'device' ? requested : undefined
+  const linked = requested === 'reports' || requested === 'setup' || requested === 'energy' || requested === 'diagnostics' ||
+    requested === 'network' || requested === 'update' || requested === 'device' ? requested : undefined
   const tab = linked ?? chosen
   const setTab = (next: Tab) => {
     choose(next)
@@ -37,6 +41,8 @@ export function SystemPage() {
         onChange={setTab}
         tabs={[
           { id: 'device', label: t('Gerät', 'Device') },
+          { id: 'reports', label: t('Berichte', 'Reports') },
+          { id: 'setup', label: t('Einrichten', 'Set up') },
           { id: 'network', label: t('Netzwerk', 'Network') },
           { id: 'update', label: t('Updates', 'Updates') },
           { id: 'energy', label: t('Energie', 'Energy') },
@@ -46,6 +52,8 @@ export function SystemPage() {
         ]}
       />
       {tab === 'device' && <Device />}
+      {tab === 'reports' && <Reports />}
+      {tab === 'setup' && <SetupGuide />}
       {tab === 'network' && <NetworkTab />}
       {tab === 'update' && <Update />}
       {tab === 'energy' && <Energy />}
@@ -118,6 +126,7 @@ function Device() {
         </Card>
       )}
       <PiCard />
+      <SaverCard />
       <SettingsCard info={i} onSaved={() => void info.reload()} />
       <PowerCard />
     </div>
@@ -295,7 +304,7 @@ function UpdateStatus() {
           <Alert tone="crit" title={stateText.failed}>
             {u.message || t('Details stehen im Protokoll.', 'See the log for details.')}
             <details className="mt-2 text-sm">
-              <summary className="cursor-pointer py-2 font-semibold">{t('Installation reparieren', 'Repair installation')}</summary>
+              <summary className="cursor-pointer py-2 font-semibold pointer-coarse:py-3">{t('Installation reparieren', 'Repair installation')}</summary>
               <p>{t('Prüfe zuerst die Version und das Protokoll. Bei einem Downloadfehler erneut nach Updates suchen.', 'Check the version and log first. Retry the update check if the download failed.')}</p>
               <code className="block py-2 break-all">sudo journalctl -u oraos-update.service</code>
               <p>{t('Nur nach einem abgebrochenen Installationsversuch mit vorhandenem Paket und Prüfdaten. Sichere deine Daten und warte, bis alle Aufträge beendet sind. Führe diese Befehle einzeln an der lokalen Konsole aus. Die Weboberfläche wird gestoppt.', 'Only after an interrupted installation with a staged package and verification files. Back up your data and wait for all tasks to finish. Run these commands individually at the local console. The web interface will stop.')}</p>

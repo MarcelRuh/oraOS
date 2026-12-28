@@ -112,8 +112,10 @@ export function InstallerApp() {
 }
 
 function BootPanel() {
+  const { t } = usePrefs()
   return (
     <div className="h-1 w-52 overflow-hidden rounded-full bg-stone-900/10 dark:bg-white/[0.06]" role="status">
+      <span className="sr-only">{t('Wird geladen …', 'Loading…')}</span>
       <div className="ora-fill-3 h-full w-2/5 animate-boot rounded-full" />
     </div>
   )

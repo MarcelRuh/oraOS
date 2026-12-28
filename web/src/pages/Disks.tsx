@@ -4,12 +4,14 @@ import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
+import { cardState, type DriveMapData } from '../lib/diskMap'
 import { bytes, dateTime, percent } from '../lib/format'
 import { smartHealth } from '../lib/labels'
-import { Link } from '../lib/router'
-import { DriveArt, driveGroups, driveLevel, driveState, needsAttention } from '../components/DriveMap'
+import { Link, navigate } from '../lib/router'
+import { DriveArt, driveGroups, driveLevel, needsAttention } from '../components/DriveMap'
 import { Alert, Badge, Button, Card, Details, Empty, KV, Loading, Modal, PageHeader } from '../components/ui'
 import { Icon } from '../components/icons'
+import { DiskMap } from './DiskMap'
 
 export function diskName(byId: string): string {
   return byId.split('/').pop() ?? byId
@@ -99,7 +101,7 @@ export function SmartDialog({ disk, onClose }: { disk: S['Disk'] | null; onClose
               ...(r.powerOnHours !== undefined
                 ? ([[t('Betriebsstunden', 'Power-on hours'), `${r.powerOnHours.toLocaleString(lang === 'en' ? 'en-US' : 'de-DE')} h (${Math.round(r.powerOnHours / 876) / 10} ${t('Jahre', 'years')})`]] as [string, string][])
                 : []),
-              ...(r.percentageUsed !== undefined ? ([[t('Abnutzung', 'Wear'), `${r.percentageUsed} %`]] as [string, string][]) : []),
+              ...(r.percentageUsed !== undefined ? ([[t('Abnutzung', 'Wear'), percent(r.percentageUsed, lang)]] as [string, string][]) : []),
               ...(r.firmware ? ([[t('Firmware', 'Firmware'), r.firmware]] as [string, string][]) : []),
               [t('Zuletzt geprüft', 'Last checked'), dateTime(r.checkedAt, lang)],
             ]}
@@ -108,7 +110,7 @@ export function SmartDialog({ disk, onClose }: { disk: S['Disk'] | null; onClose
             <Details summary={t(`Technische Werte (${r.attributes?.length})${bad.length ? ' – ' + bad.length + ' auffällig' : ''}`, `Technical values (${r.attributes?.length})${bad.length ? ' – ' + bad.length + ' flagged' : ''}`)}>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="font-display text-[0.65rem] tracking-[0.12em] text-ora-cyan uppercase">
+                  <thead className="text-stone-600 dark:text-stone-400">
                     <tr>
                       <th className="py-1 pr-3">ID</th>
                       <th className="py-1 pr-3">{t('Name', 'Name')}</th>
@@ -119,7 +121,7 @@ export function SmartDialog({ disk, onClose }: { disk: S['Disk'] | null; onClose
                   </thead>
                   <tbody className="font-mono">
                     {r.attributes?.map((a) => (
-                      <tr key={a.id} className={bad.includes(a) ? 'text-red-600 dark:text-red-400' : ''}>
+                      <tr key={a.id} className={bad.includes(a) ? 'text-red-700 dark:text-red-400' : ''}>
                         <td className="py-0.5 pr-3">{a.id}</td>
                         <td className="py-0.5 pr-3">{a.name}</td>
                         <td className="py-0.5 pr-3">{a.value}</td>
@@ -144,10 +146,14 @@ export function DisksPage() {
   const inv = useApi<S['Inventory']>('/disks')
   // Erst der Speicher weiß, ob eine Platte Fehler meldet oder fehlt. Ohne ihn bleibt die Liste nutzbar.
   const pools = useApi<{ pools: S['Pool'][] }>('/pools')
-  useEvents(['disks.changed', 'pool.changed'], () => {
+  // Kein regelmäßiges Abfragen: Messwerte zu lesen könnte Platten wach halten.
+  const map = useApi<DriveMapData>('/storage/drive-map')
+  const reload = () => {
     void inv.reload()
     void pools.reload()
-  })
+    void map.reload()
+  }
+  useEvents(['disks.changed', 'pool.changed'], reload)
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const list = inv.data?.disks ?? []
   const drives = driveGroups(list, inv.data ? pools.data?.pools ?? [] : []).flatMap((g) => g.drives)
@@ -159,9 +165,12 @@ export function DisksPage() {
         title={t('Festplatten', 'Disks')}
         subtitle={t('Alle eingebauten Platten. Die Systemplatte ist geschützt und kann nie gelöscht werden.', 'All installed disks. The system disk is protected and can never be erased.')}
         actions={
-          <Button icon="refresh" onClick={() => { void inv.reload(); void pools.reload() }}>
+          <>
+          <Button onClick={() => navigate('/system?tab=reports&section=drives')}>{t('Einbaupositionen und Zustand', 'Drive bays and health')}</Button>
+          <Button icon="refresh" onClick={reload}>
             {t('Neu einlesen', 'Rescan')}
           </Button>
+          </>
         }
       />
       {inv.loading && <Loading />}
@@ -185,10 +194,13 @@ export function DisksPage() {
         </Alert>
       ))}
       {inv.data && list.length === 0 && <Empty icon="disk" title={t('Keine Festplatten gefunden', 'No disks found')} />}
+      <DiskMap disks={list} pools={inv.data ? pools.data?.pools ?? [] : []} data={map.data} error={map.error} onHealth={setSmartDisk} onSaved={map.reload} />
       <div className="grid gap-4 md:grid-cols-2">
         {drives.map((drive) => {
           const { disk, pool } = drive
-          const state = driveState(drive, t)
+          const status = disk?.byId ? map.data?.disks.find((d) => d.byId === disk.byId) : undefined
+          const ownName = status?.look?.name
+          const state = cardState({ drive, status }, t, lang)
           const level = driveLevel(drive)
           return (
             <Card key={drive.key}>
@@ -200,6 +212,7 @@ export function DisksPage() {
                     <Badge tone={state.tone}>{state.short}</Badge>
                     {disk && <Badge>{disk.rotational ? 'HDD' : 'SSD'}</Badge>}
                   </div>
+                  {ownName && <p className="font-medium">{ownName}</p>}
                   <p className="text-sm">{disk ? disk.model || t('Unbekanntes Modell', 'Unknown model') : <span className="font-mono text-xs">{drive.name}</span>}</p>
                   {disk && <p className="text-xs text-stone-600 dark:text-stone-400">
                     {t('Seriennr.', 'Serial')} <span className="font-mono">{disk.serial || '–'}</span>

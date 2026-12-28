@@ -1,13 +1,14 @@
 // Fortschritt der Dateisynchronisation mit Pause, Fortsetzen und Abbrechen –
 // auf der Sicherungsseite und als Hinweis auf der Startseite.
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import { Alert, Button, ErrorText, Spinner } from '../components/ui'
 import { Icon } from '../components/icons'
 import { remaining } from '../lib/download'
 import { countSteps, isActive, percentDone, phaseText, type Action, type Status } from '../lib/fileSync'
-import { bytes } from '../lib/format'
+import { bytes, percentSign, rate } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
+import { syncPace, useSyncRate } from '../lib/transfers'
 import { useFileSync, type FileSyncState } from '../lib/useFileSync'
 
 const muted = 'text-xs text-stone-600 dark:text-stone-400'
@@ -15,16 +16,21 @@ const muted = 'text-xs text-stone-600 dark:text-stone-400'
 export function SyncProgress({ status }: { status: Status }) {
   const { t, lang } = usePrefs()
   const percent = percentDone(status)
+  const measured = useSyncRate(useMemo(() => ({ status }), [status]))
+  const pace = syncPace(status, measured)
+  const speed = pace?.bytesPerSecond || status.speed
+  const left = pace?.etaSeconds ?? status.eta
   // Beim Vergleichen – auch pausiert – steht noch nicht fest, wie viel zu tun ist.
   if (status.phase === 'scanning' || status.total === 0) return status.current ? <p className={`${muted} truncate`} title={status.current}>{status.current}</p> : null
   return (
     <div className="space-y-1.5">
       <progress className="bar block w-full" value={percent} max={100} aria-label={t('Fortschritt', 'Progress')} />
       <p className={`${muted} flex flex-wrap gap-x-3 tabular-nums`}>
-        {percent !== undefined && <span>{percent} %</span>}
+        {percent !== undefined && <span>{percent}{percentSign(lang)}</span>}
         {status.bytes > 0 && <span>{t(`${bytes(status.transferred, lang)} von ${bytes(status.bytes, lang)}`, `${bytes(status.transferred, lang)} of ${bytes(status.bytes, lang)}`)}</span>}
         <span>{countSteps(status, t)}</span>
-        {status.phase === 'copying' && status.eta !== undefined && status.eta > 0 && <span>{t(`noch etwa ${remaining(status.eta, lang)}`, `about ${remaining(status.eta, lang)} left`)}</span>}
+        {status.phase === 'copying' && !!speed && <span>{rate(speed, lang)}</span>}
+        {status.phase === 'copying' && left !== undefined && left > 0 && <span>{t(`noch etwa ${remaining(left, lang)}`, `about ${remaining(left, lang)} left`)}</span>}
       </p>
       {status.current && <p className={`${muted} truncate`} title={status.current}>{status.current}</p>}
     </div>

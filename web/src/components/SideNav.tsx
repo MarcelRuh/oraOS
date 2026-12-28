@@ -57,7 +57,7 @@ export function NavGroup({ title, action, children }: { title: string; action?: 
   return (
     <section aria-labelledby={id}>
       <div className="mb-1 flex min-h-7 items-center justify-between gap-2 pl-2.5">
-        <h3 id={id} className="text-xs font-semibold tracking-wide text-stone-500 dark:text-stone-400">
+        <h3 id={id} className="text-xs font-semibold tracking-wide text-stone-600 dark:text-stone-400">
           {title}
         </h3>
         {action}
@@ -69,7 +69,7 @@ export function NavGroup({ title, action, children }: { title: string; action?: 
 
 const itemClass = (active?: boolean) =>
   cx(
-    'ora-press flex min-h-10 w-full items-center gap-3 rounded-lg px-2.5 py-1 text-left text-sm transition-colors',
+    'ora-press flex min-h-10 w-full items-center gap-3 rounded-lg px-2.5 py-1 text-left text-sm pointer-coarse:min-h-11',
     active ? 'ora-active font-semibold text-stone-900 dark:text-white' : 'text-stone-700 hover:bg-stone-200/60 dark:text-stone-300 dark:hover:bg-white/[0.05] dark:hover:text-white',
   )
 
@@ -79,7 +79,7 @@ function ItemBody({ icon, tone, label, sub, badge }: { icon: IconName; tone: str
       <Icon name={icon} className={cx('size-5 shrink-0', tone)} />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{label}</span>
-        {sub && <span className="block truncate text-xs font-normal text-stone-500 dark:text-stone-400">{sub}</span>}
+        {sub && <span className="block truncate text-xs font-normal text-stone-600 dark:text-stone-400">{sub}</span>}
       </span>
       {badge && <span className="shrink-0 rounded-full bg-stone-200/80 px-2 py-0.5 text-xs font-medium text-stone-600 tabular-nums dark:bg-white/[0.08] dark:text-stone-300">{badge}</span>}
     </>

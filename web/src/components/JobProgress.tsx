@@ -124,7 +124,7 @@ function DownloadLine({ job }: { job: JobLite }) {
     <div aria-live="off" data-download="" className="rounded-lg bg-stone-100/80 px-3 py-2 text-sm dark:bg-white/[0.05]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 tabular-nums">
         <span className="font-medium">Download: {amount}</span>
-        {percent !== undefined && <span className="text-stone-600 dark:text-stone-400">{percent} %</span>}
+        {percent !== undefined && <span className="text-stone-600 dark:text-stone-400">{percent}{lang === 'en' ? '%' : ' %'}</span>}
       </div>
       {percent !== undefined && <progress className="bar mt-1.5" value={percent} max={100} aria-label="Download" />}
       {pace && <p className="mt-1 text-xs tabular-nums text-stone-600 dark:text-stone-400">{pace}</p>}
@@ -158,11 +158,11 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
           return (
             <li key={i} className={cx('flex min-w-0 items-start gap-2', !done && !active && !failed && 'text-stone-500')}>
               <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
-                {done ? <Icon name="check" className="size-4 text-emerald-600 dark:text-emerald-400" /> : active ? <Spinner className="size-4" /> : failed ? <Icon name="x" className="size-4 text-red-600 dark:text-red-400" /> : <span className="size-2 rounded-full bg-stone-400/60" />}
+                {done ? <Icon name="check" className="size-4 text-emerald-600 dark:text-emerald-400" /> : active ? <Spinner className="size-4" /> : failed ? <Icon name="x" className="size-4 text-red-700 dark:text-red-400" /> : <span className="size-2 rounded-full bg-stone-400/60" />}
               </span>
               <span className="min-w-0">
                 <span className={cx(active && 'font-medium')}>{stepLabel(c, t)}</span>
-                <span className="block truncate font-mono text-[11px] text-stone-500">{c.join(' ')}</span>
+                <span className="block truncate font-mono text-xs text-stone-600 dark:text-stone-400">{c.join(' ')}</span>
               </span>
             </li>
           )
@@ -182,7 +182,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
           <progress className="bar" value={p} max={100} aria-label={t('Fortschritt', 'Progress')} />
           <span className="shrink-0 text-sm tabular-nums text-stone-600 dark:text-stone-400">
             {n > 1 ? t(`Schritt ${current + 1} von ${n}`, `Step ${current + 1} of ${n}`) + ' · ' : ''}
-            {p} %
+            {t(`${p} %`, `${p}%`)}
           </span>
         </div>
         {job && <DownloadLine job={job} />}
@@ -250,7 +250,7 @@ export function RunningJobs({ prefix }: { prefix: string }) {
           <div className="mt-1 flex items-center gap-3">
             <Spinner className="size-4" />
             <progress className="bar" value={Math.round(j.progress * 100)} max={100} aria-label={t('Fortschritt', 'Progress')} />
-            <span className="shrink-0 text-sm tabular-nums">{Math.round(j.progress * 100)} %</span>
+            <span className="shrink-0 text-sm tabular-nums">{t(`${Math.round(j.progress * 100)} %`, `${Math.round(j.progress * 100)}%`)}</span>
           </div>
         </Alert>
       ))}

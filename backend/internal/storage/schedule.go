@@ -49,9 +49,14 @@ func (s *Service) RunScheduler(ctx context.Context, n Notifier) {
 
 // Tick erledigt alle fälligen Aufgaben einmal.
 func (s *Service) Tick(ctx context.Context, n Notifier) {
+	now := s.now()
+	s.runDue(ctx, now, n)
+	s.watchWear(ctx, now, n)
+}
+
+func (s *Service) runDue(ctx context.Context, now time.Time, n Notifier) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.now()
 	s.autoSnapshots(ctx, now, n)
 	if s.boolSetting(ctx, keyScrubEnabled, true) && scrubDue(now, s.unixSetting(ctx, keyLastScrub)) {
 		s.scheduledScrub(ctx, now, n)

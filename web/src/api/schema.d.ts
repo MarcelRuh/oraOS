@@ -2825,6 +2825,453 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shares/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Belegter Platz je Freigabe und Sichtbereich aktiver Konten (Admin) */
+        get: operations["getShareUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/drive-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Laufwerkskarte mit Temperatur, Zustand, Verschleiß, USB-Verbindung, eigener Darstellung und Speicherprognose */
+        get: operations["getDriveMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/drive-map/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Anzeigename, Farbe und Symbol eines Laufwerks speichern (alles leer entfernt sie) */
+        put: operations["setDriveLook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eigene Schreibtischprofile (leere Liste, solange keines angelegt ist) */
+        get: operations["getWorkspaces"];
+        put?: never;
+        /** Profil als Kopie der aktuellen Anordnung anlegen und aktivieren */
+        post: operations["createWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/workspaces/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Profil umbenennen */
+        put: operations["renameWorkspace"];
+        post?: never;
+        /** Profil löschen (das Standardprofil bleibt immer erhalten) */
+        delete: operations["deleteWorkspace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/workspaces/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Zu diesem Profil wechseln */
+        post: operations["activateWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/rescue-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportRescueLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/luks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listBackupDisks"];
+        put?: never;
+        post: operations["openBackupDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/rescue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fehlende Dateien und abweichende Fassungen der letzten Rettungsvorschau (Admin) */
+        get: operations["getRescuePage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Zielstatus und lokale Suche nach relativen Dateipfaden (Admin) */
+        get: operations["searchSyncCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lokaler Quellkatalog und inhaltsgleiche Kopien (Admin) */
+        get: operations["syncFileProtection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recoverFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/enqueue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["enqueueFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/dequeue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dequeueFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dispatchFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["promoteFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/demote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["demoteFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["holdFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verifyFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["replaceFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adoptFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["newFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["selectFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["removeFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreFileSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["historyFileSync"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/file-sync/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["trashFileSync"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/file-sync/preview": {
         parameters: {
             query?: never;
@@ -3131,10 +3578,757 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/resources/saver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sparmodus samt aktueller Lage (Verwalter) */
+        get: operations["getResourceSaver"];
+        /**
+         * Sparmodus einstellen (Verwalter)
+         * @description Bei hoher Auslastung, Temperatur oder knappem Arbeitsspeicher wartet Hintergrundarbeit. Verlaufswerte werden seltener auf den Systemdatenträger geschrieben. Alle Felder sind Pflicht.
+         */
+        put: operations["setResourceSaver"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Wie viel für weitere Apps frei ist (Verwalter) */
+        get: operations["getResourceCapacity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/autostart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Startreihenfolge der Apps (Verwalter) */
+        get: operations["getAppAutostart"];
+        /**
+         * Startreihenfolge der Apps festlegen (Verwalter)
+         * @description Gilt nach dem Herunterfahren, Neustarten und nach einem Stromausfall. Dann startet Docker zunächst alles, oraOS hält spätere Apps kurz an und startet sie der Reihe nach. Nur dependencies darf fehlen. Fehlercodes: invalid_delay, invalid_order, missing_field, invalid_dependencies, dependency_cycle.
+         */
+        put: operations["setAppAutostart"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Erkennbare ZFS-Pools ohne Import auflisten (Verwalter) */
+        get: operations["recoveryScan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Schutzquote des ausgewählten Sync-Plans (Verwalter)
+         * @description Zählt serverseitig, wie viele Dateien genug unabhängige Kopien haben, und merkt sich das Ergebnis zehn Minuten.
+         *     Dauert die Zählung länger, kommt state=running; später erneut abfragen. Unklare Dateien zählen nie als geschützt.
+         */
+        get: operations["getProtectionQuota"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plattenzustand, Platzprognose und Sicherungspläne (Verwalter) */
+        get: operations["getSystemReport"];
+        /** Warnungen, Wochenbericht, Einbaupositionen und Serverliste ändern (Verwalter) */
+        put: operations["saveReportPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/fleet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mit bestätigtem TLS-Fingerabdruck die gespeicherten Server im privaten Netz prüfen (Verwalter) */
+        get: operations["checkManagedServers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * TCP-Durchsatz je lokaler Gegenstelle (Verwalter)
+         * @description Zwei Messungen im Abstand von fünf Sekunden benötigt. Nur bestehende TCP-Verbindungen des Hosts mit privaten oder linklokalen IP-Adressen.
+         */
+        get: operations["getPeerRates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Speicher der Apps nach Daten, Images und Protokollen (Verwalter)
+         * @description Misst bei jedem Aufruf neu und ist entsprechend aufwendig – nicht regelmäßig abfragen. Läuft schon eine Messung: 409 storage_busy.
+         */
+        get: operations["getAppStorage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dateien und Ordner nach Namen finden (Verwalter)
+         * @description Sucht ohne Index und deshalb begrenzt nach Treffern, Ordnern und Zeit. `truncated` sagt, dass es mehr geben kann. Links werden nicht verfolgt.
+         */
+        get: operations["searchFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apps/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Mögliche Ziele zum Verschieben einer App (Verwalter) */
+        get: operations["getAppMovePlan"];
+        put?: never;
+        /**
+         * App samt Einstellungen und Daten auf anderen Speicher verschieben (Verwalter)
+         * @description Die App ist während des Kopierens aus. Die alten Daten bleiben liegen. Auftragsart app.move, Ergebnis { appId, pool, oldPool, oldPath }. Fehlercodes: same_pool, missing_field (400); app_files_missing, move_own_folder, move_target_not_empty, move_data_missing, move_pending, pool_offline, no_space (409).
+         */
+        post: operations["moveApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/unused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ungenutzte Images, Volumes und Datenordner anzeigen (Verwalter)
+         * @description Zeigt nur an und löscht nichts. Ist Docker nicht erreichbar, steht dockerAvailable auf false; die Datenordner kommen trotzdem.
+         */
+        get: operations["getUnusedResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verbrauch über 24 Stunden, 7 und 30 Tage vergleichen (Verwalter)
+         * @description Mittel- und Spitzenwerte des Geräts, der Apps und der virtuellen Maschinen aus dem vorhandenen Verlauf. Das Ergebnis gilt bis zu fünf Minuten.
+         */
+        get: operations["compareUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/tools/sizes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Größe der Einträge eines Ordners (Verwalter)
+         * @description Zählt Dateigrößen, folgt keinen Links und verlässt das Dateisystem nicht. limited heißt, dass Zeit- oder Mengengrenzen erreicht wurden. Fehlercodes: busy, not_a_folder.
+         */
+        get: operations["getFolderSizes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/tools/large": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Große oder lange ungenutzte Dateien finden (Verwalter)
+         * @description accessTimes ist false, wenn das Dateisystem keine Zugriffszeiten führt; dann zählt die letzte Änderung. Fehlercodes: busy, invalid_filter.
+         */
+        get: operations["getLargeFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/tools/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inhaltsgleiche Dateien finden (Verwalter)
+         * @description Vergleicht den vollständigen Inhalt. Harte Links auf dieselbe Datei zählen nicht als Duplikat. Ändert nichts. Fehlercodes: busy, invalid_filter.
+         */
+        post: operations["findDuplicateFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/tools/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Zwei Dateien vergleichen (Verwalter)
+         * @description Vergleicht Byte für Byte; bei Textdateien kommt die erste abweichende Zeile dazu. Fehlercodes: busy, not_a_file, file_changed, compare_timeout.
+         */
+        post: operations["compareFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/tools/rename/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Umbenennen mehrerer Einträge vorab zeigen (Verwalter)
+         * @description Ändert nichts. token gehört zu genau dieser Vorschau und muss beim Umbenennen mitkommen. Fehlercodes: invalid_rule, too_many_items, bad_path, different_folders, duplicate_item.
+         */
+        post: operations["previewRename"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/tools/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mehrere Einträge eines Ordners umbenennen (Verwalter)
+         * @description Überschreibt nie etwas. Passt der Ordner nicht mehr zur Vorschau, bleibt alles, wie es ist. Fehlercodes: preview_outdated, rename_problems, rename_partial, file_changed, name_taken sowie die der Vorschau.
+         */
+        post: operations["renameFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ManagedServer: {
+            name: string;
+            /** @description Private IP-Adresse mit Port, z. B. 192.168.1.20:443 oder [fd00::2]:8443 */
+            address: string;
+            /** @description SHA-256 des TLS-Zertifikats, 32 Hex-Paare in Großbuchstaben mit Doppelpunkten */
+            fingerprint: string;
+        };
+        ServerState: {
+            address: string;
+            /** @enum {string} */
+            state: "online" | "offline" | "certificate";
+            version?: string;
+            /** Format: int64 */
+            uptime: number;
+        };
+        ReportPreferences: {
+            revision: string;
+            weekly: boolean;
+            alerts: boolean;
+            /**
+             * @description Wöchentliche Sicherungsübersicht: aus, nur bei offenen Problemen, immer; weggelassen = unverändert
+             * @enum {string}
+             */
+            backups?: "off" | "problems" | "weekly";
+            slots: {
+                [key: string]: string;
+            };
+            servers: components["schemas"]["ManagedServer"][];
+        };
+        ReportDisk: {
+            id: string;
+            device: string;
+            model: string;
+            serial: string;
+            /** Format: int64 */
+            size: number;
+            pool: string;
+            health: string;
+            temperature?: number;
+            standby: boolean;
+            rotational: boolean;
+            transport: string;
+        };
+        RecoveryScan: {
+            available: boolean;
+            candidates: {
+                name: string;
+                id: string;
+                state: string;
+            }[];
+        };
+        ProtectionQuota: {
+            /** @enum {string} */
+            state: "none" | "unscanned" | "running" | "partial" | "ready" | "error";
+            /** @description Name oder Quelle des ausgewählten Plans */
+            plan?: string;
+            /** @description Weitere Pläne, die hier nicht mitzählen */
+            otherPlans: number;
+            /** Format: int64 */
+            files: number;
+            /**
+             * Format: int64
+             * @description Genug nachgewiesene unabhängige Kopien
+             */
+            protected: number;
+            /**
+             * Format: int64
+             * @description Kopie vorhanden, aber weniger als gewünscht
+             */
+            short: number;
+            /** Format: int64 */
+            unprotected: number;
+            /**
+             * Format: int64
+             * @description Nicht beurteilbar; zählt nie als geschützt
+             */
+            unknown: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            protectedBytes: number;
+            /** @description Abgerundet; nur bei vollständiger Zählung */
+            percent?: number;
+            /**
+             * Format: int64
+             * @description Stand des Dateiverzeichnisses in Unix-Sekunden
+             */
+            stamp: number;
+            /** @description Dateiverzeichnis ist älter als sieben Tage */
+            stale?: boolean;
+            /**
+             * Format: int64
+             * @description Zeitpunkt der Zählung in Unix-Sekunden
+             */
+            at: number;
+        };
+        BackupOverview: {
+            kinds: {
+                /** @enum {string} */
+                kind: "app" | "vm" | "lxc" | "folder" | "sync";
+                total: number;
+                current: number;
+                pending: number;
+                problems: number;
+                unplanned: number;
+                unknown: number;
+                /** @description Art ließ sich gerade nicht prüfen */
+                unavailable?: boolean;
+                /**
+                 * Format: int64
+                 * @description Letzte erfolgreiche Sicherung in Unix-Sekunden
+                 */
+                last: number;
+            }[];
+            issues: {
+                /** @enum {string} */
+                code: "failed" | "late" | "missing" | "partial" | "unknown" | "unavailable" | "target" | "space";
+                /** @enum {string} */
+                kind: "app" | "vm" | "lxc" | "folder" | "sync" | "target";
+                count: number;
+            }[];
+            /** @description Anzahl offener Punkte */
+            open: number;
+            /**
+             * Format: int64
+             * @description Zuletzt verschickt (Unix-Sekunden, 0 = nie)
+             */
+            last: number;
+            /**
+             * Format: int64
+             * @description Nächste Auswertung (Unix-Sekunden)
+             */
+            next?: number;
+        };
+        BackupForecast: {
+            id: string;
+            name: string;
+            kind: string;
+            online: boolean;
+            /**
+             * Format: int64
+             * @description Letzte Messung in Unix-Sekunden (0 = nie); days gilt ab diesem Zeitpunkt
+             */
+            at: number;
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            freeBytes: number;
+            samples: number;
+            spanDays: number;
+            /** @enum {string} */
+            state: "unknown" | "collecting" | "stable" | "growing" | "full";
+            days?: number;
+            reliable: boolean;
+            points: {
+                /** Format: int64 */
+                at: number;
+                /** Format: int64 */
+                usedBytes: number;
+            }[];
+        };
+        SystemReport: {
+            /** Format: int64 */
+            at: number;
+            /** Format: int64 */
+            lastWeekly: number;
+            preferences: components["schemas"]["ReportPreferences"];
+            fingerprint: string;
+            missing: string[];
+            limits: string[];
+            destinations?: {
+                name: string;
+                target: string;
+                source: string;
+                /** Format: int64 */
+                copied: number;
+                /** Format: int64 */
+                verified: number;
+                /** Format: int64 */
+                restored: number;
+                /** Format: int64 */
+                seen: number;
+                missing: boolean;
+            }[];
+            backupDisks: components["schemas"]["BackupForecast"][];
+            overview: components["schemas"]["BackupOverview"];
+            coverage: {
+                /** Format: int64 */
+                verified?: number;
+                name: string;
+                /** @enum {string} */
+                kind: "folder" | "vm" | "app" | "lxc";
+                /** @enum {string} */
+                state: "missing" | "partial" | "pending" | "late" | "failed" | "done" | "unknown";
+                /** Format: int64 */
+                last: number;
+            }[];
+            disks: components["schemas"]["ReportDisk"][];
+            weeklyDisks: components["schemas"]["ReportDisk"][];
+            space: {
+                name: string;
+                /** Format: int64 */
+                total: number;
+                /** Format: int64 */
+                free: number;
+                samples: number;
+                days?: number;
+            }[];
+        };
+        PeerRates: {
+            ready: boolean;
+            peers: {
+                address: string;
+                rxBytesPerSec: number;
+                txBytesPerSec: number;
+            }[];
+        };
+        ResourceSaver: {
+            enabled: boolean;
+            /** @description Auslastung, ab der gewartet wird (100 = alle Kerne belegt) */
+            loadPercent: number;
+            /** @description °C, ab denen gewartet wird */
+            temperature: number;
+            /** @description Freier Arbeitsspeicher, unter dem gewartet wird (0 = automatisch) */
+            memoryMiB: number;
+            /** @description Hintergrundarbeit wartet gerade */
+            active: boolean;
+            reasons: ("load" | "heat" | "memory")[];
+            /** Format: date-time */
+            since: string | null;
+            /** @description Das Gerät hat wenig Arbeitsspeicher oder läuft von SD-Karte */
+            recommended: boolean;
+            /** @description Aktuelle Auslastung in Prozent */
+            load: number;
+            celsius: number | null;
+            freeMiB: number | null;
+            /** @description Tatsächlich geltende Speichergrenze */
+            limitMiB: number;
+        };
+        ResourceSaverRequest: {
+            enabled: boolean;
+            loadPercent: number;
+            temperature: number;
+            memoryMiB: number;
+        };
+        ResourceCapacity: {
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            freeBytes: number;
+            /**
+             * Format: int64
+             * @description Bleibt für das System frei
+             */
+            reserveBytes: number;
+            /**
+             * Format: int64
+             * @description Für weitere Apps nutzbar
+             */
+            usableBytes: number;
+            cores: number;
+            loadPercent: number;
+            celsius: number | null;
+            /** @description Weitere Apps mit etwa 256 MiB */
+            small: number;
+            /** @description Weitere Apps mit etwa 768 MiB */
+            medium: number;
+            /** @description Weitere Apps mit etwa 2 GiB */
+            large: number;
+            /** @enum {string} */
+            level: "good" | "tight" | "full" | "unknown";
+            /** @description Was gerade begrenzt */
+            limits: ("memory" | "load" | "heat")[];
+        };
+        AppAutostart: {
+            enabled: boolean;
+            /** @description Abstand zwischen zwei Apps */
+            delaySeconds: number;
+            /** @description Alle Apps in Startreihenfolge */
+            apps: {
+                id: string;
+                name: string;
+                /** @description Apps, die vorher laufen sollen */
+                dependencies: string[];
+            }[];
+            /** @description Apps, deren Start noch aussteht */
+            starting: string[];
+        };
+        AppAutostartRequest: {
+            enabled: boolean;
+            delaySeconds: number;
+            /** @description App-Kennungen in Startreihenfolge */
+            order: string[];
+            /** @description Voraussetzungen je App; fehlt das Feld, bleiben sie unverändert */
+            dependencies?: {
+                [key: string]: string[];
+            };
+        };
+        /** @description Auffällig steigender Arbeitsspeicher */
+        AppMemoryGrowth: {
+            /** Format: int64 */
+            fromBytes: number;
+            /** Format: int64 */
+            toBytes: number;
+            /**
+             * Format: int64
+             * @description Unix-Sekunden
+             */
+            since: number;
+        };
+        AppStorageUsage: {
+            /**
+             * Format: int64
+             * @description Unix-Sekunden der Messung
+             */
+            at: number;
+            apps: {
+                id: string;
+                name: string;
+                /** @description Leer = Systemdatenträger */
+                pool: string;
+                /** Format: int64 */
+                dataBytes?: number;
+                /** Format: int64 */
+                imageBytes?: number;
+                /** Format: int64 */
+                logBytes?: number;
+                /** @description Images werden auch von anderen Apps genutzt */
+                imagesShared: boolean;
+                memoryGrowth?: components["schemas"]["AppMemoryGrowth"];
+            }[];
+            /**
+             * Format: int64
+             * @description Alle Images zusammen
+             */
+            imageBytes?: number;
+            /**
+             * Format: int64
+             * @description Images ohne Container
+             */
+            unusedImageBytes?: number;
+        };
+        FileSearchResult: {
+            items: (components["schemas"]["FileEntry"] & {
+                path: string;
+            })[];
+            /** @description Suche wurde vorzeitig beendet */
+            truncated: boolean;
+        };
+        AppMovePlan: {
+            /** @description Leer = Systemdatenträger */
+            pool: string;
+            /** Format: int64 */
+            dataBytes?: number;
+            /**
+             * @description Warum die App gerade nicht verschoben werden kann
+             * @enum {string}
+             */
+            blocked?: "own_folder" | "data_missing" | "app_files_missing";
+            targets: {
+                /** @description Leer = Systemdatenträger */
+                pool: string;
+                /** Format: int64 */
+                freeBytes?: number;
+                /** @enum {string} */
+                problem?: "offline" | "space" | "occupied";
+            }[];
+        };
+        AppMoveRequest: {
+            /** @description Name des Pools; @system oder leer = Systemdatenträger */
+            pool: string;
+        };
         LXCUsage: components["schemas"]["ResourceUsage"] & {
             name: string;
             template: string;
@@ -3308,8 +4502,300 @@ export interface components {
                 bytes: number;
             }[];
         };
-        FileSyncPlan: {
+        ShareUsage: {
+            shares: {
+                name: string;
+                dataset: string;
+                /** Format: int64 */
+                used: number;
+                /** Format: int64 */
+                free: number;
+                known: boolean;
+            }[];
+            users: {
+                name: string;
+                shares: string[];
+                /** Format: int64 */
+                used: number;
+                unknown: boolean;
+            }[];
+        };
+        RescuePage: {
+            more: boolean;
+            rows: {
+                path: string;
+                /** @enum {string} */
+                kind: "missing" | "conflict";
+                variants?: {
+                    source: string;
+                    /** Format: int64 */
+                    bytes: number;
+                    digest: string;
+                    /** Format: int64 */
+                    mtime: number;
+                }[];
+            }[];
+        };
+        SyncRescue: {
+            token: string;
+            files: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            free: number;
+            /** Format: int64 */
+            seconds: number;
+            missing: number;
+            conflicts: number;
+            offline: string[];
+            /** Format: int64 */
+            stamp: number;
+            verified: boolean;
+            spaceOK: boolean;
+            already?: number;
+            damaged?: number;
+            portableHash?: string;
+        };
+        SyncRecovery: {
             revision: string;
+            target: string;
+            path: string;
+            /** Format: int64 */
+            stamp: number;
+            digest: string;
+            resume?: string;
+            priority?: string[];
+            /** @enum {string} */
+            mode: "recover" | "repair" | "folder" | "merge" | "heal" | "emergency" | "inspect" | "salvage";
+            /** Format: int64 */
+            at?: number;
+            /** @enum {string} */
+            strategy?: "both" | "first";
+            portableHash?: string;
+            token?: string;
+            disks?: string[];
+            prefix?: string;
+            folder?: string;
+            confirm: boolean;
+        };
+        ProtectionPage: {
+            source: string;
+            /** Format: int64 */
+            stamp: number;
+            more: boolean;
+            unverified?: boolean;
+            analysis?: {
+                name: string;
+                other?: string;
+                count: number;
+                /** Format: int64 */
+                bytes: number;
+            }[];
+            loss?: {
+                total: number;
+                risk: number;
+                below: number;
+                /** Format: int64 */
+                bytes: number;
+                unknown: boolean;
+            };
+            rows: {
+                path: string;
+                /** Format: int64 */
+                bytes: number;
+                copies: number;
+                independent: number;
+                missing?: string[];
+                required: number;
+                unknown?: boolean;
+                targets: string[];
+            }[];
+        };
+        DriveLook: {
+            name: string;
+            /** @enum {string} */
+            color: "" | "violet" | "blue" | "teal" | "rose" | "sand" | "slate";
+            /** @enum {string} */
+            icon: "" | "disk" | "media" | "backup" | "star" | "camera" | "folder" | "image" | "server" | "vm" | "lock";
+        };
+        DriveMap: {
+            disks: {
+                byId: string;
+                /** @description Laufwerk schläft; die Werte sind die zuletzt gelesenen. */
+                standby: boolean;
+                temperatureC?: number;
+                /** @enum {string} */
+                health?: "ok" | "warning" | "failing" | "unknown";
+                summary?: string;
+                /** Format: date-time */
+                checkedAt?: string;
+                /** @description Verbrauchte Lebensdauer; NVMe darf über 100 melden. */
+                wearPercent?: number;
+                badSectors?: number;
+                usb?: {
+                    mbps: number;
+                    /** @description Höchstens 480 Mbit/s (USB 2) */
+                    slow: boolean;
+                    /** @description Laufwerk kann vermutlich USB 3 */
+                    usb3: boolean;
+                    hub: boolean;
+                };
+                look?: components["schemas"]["DriveLook"];
+            }[];
+            backups: components["schemas"]["BackupForecast"][];
+            pools: {
+                name: string;
+                /** Format: int64 */
+                totalBytes: number;
+                /** Format: int64 */
+                freeBytes: number;
+                samples: number;
+                spanDays: number;
+                /** @enum {string} */
+                state: "collecting" | "stable" | "growing" | "full";
+                /** @description Geschätzte Tage bis voll; nur bei growing und full */
+                days?: number;
+                /** @description Messreihe umfasst mindestens 14 Tage */
+                reliable: boolean;
+                points: {
+                    /** @description Unix-Sekunden */
+                    at: number;
+                    /** Format: int64 */
+                    usedBytes: number;
+                }[];
+            }[];
+        };
+        WorkspaceName: {
+            name: string;
+            /** @description ID des angezeigten Profils beim Anlegen. Ohne Angabe gilt das aktive Profil. */
+            source?: string;
+        };
+        Workspaces: {
+            /** @description Leer, solange kein Profil angelegt ist */
+            active: string;
+            items: {
+                /** @description default ist das Standardprofil */
+                id: string;
+                /** @description Leer beim nicht umbenannten Standardprofil */
+                name: string;
+            }[];
+        };
+        SleepPlan: {
+            /** @description Leer beim Anlegen */
+            id: string;
+            name: string;
+            /** @description Starttage, 0 = Sonntag */
+            days: number[];
+            /** @description HH:MM in der Zeitzone des Servers */
+            from: string;
+            /** @description HH:MM; früher als from heißt bis zum Folgetag, gleich heißt 24 Stunden */
+            to: string;
+            /**
+             * @description 0 = in dieser Zeit wach lassen
+             * @enum {integer}
+             */
+            minutes: 0 | 10 | 20 | 30 | 60;
+            disks: string[];
+            enabled: boolean;
+        };
+        SyncInventory: {
+            activeRevision?: string;
+            sessions?: {
+                id: string;
+                recovered: string;
+                /** Format: int64 */
+                created: number;
+                complete: boolean;
+                request: components["schemas"]["SyncRecovery"];
+            }[];
+            rescue?: {
+                id: string;
+                name: string;
+            }[];
+            routes: {
+                name: string;
+                revision: string;
+                plan: string;
+                target: string;
+                source: string;
+                kind: string;
+                online: boolean;
+                catalog: boolean;
+                /** Format: int64 */
+                stamp: number;
+                files: number;
+                /** Format: int64 */
+                bytes: number;
+                /** Format: int64 */
+                copied: number;
+                /** Format: int64 */
+                verified: number;
+                /** Format: int64 */
+                restored: number;
+                /** Format: int64 */
+                seen: number;
+                missing: boolean;
+                /** Format: int64 */
+                drillAt?: number;
+                drillFiles?: number;
+                portableHash?: string;
+                remind?: boolean;
+                /** @enum {string} */
+                mode?: "copy" | "mirror" | "both";
+                failed?: boolean;
+                held?: boolean;
+                overdue?: boolean;
+                /** Format: int64 */
+                since?: number;
+                /** Format: int64 */
+                success?: number;
+            }[];
+            matches: {
+                revision: string;
+                digest: string;
+                /** Format: int64 */
+                stamp: number;
+                path: string;
+                target: string;
+                /** Format: int64 */
+                bytes: number;
+            }[];
+            limited: boolean;
+        };
+        FileSyncPlan: {
+            reportFolder?: string;
+            requireEncrypted?: boolean;
+            drill?: boolean;
+            portable?: boolean;
+            remind?: boolean;
+            fixedSpeed?: boolean;
+            independent?: boolean;
+            powerSave?: boolean;
+            fillOnly?: boolean;
+            rules?: {
+                folder: string;
+                copies: number;
+            }[];
+            readonly held?: boolean;
+            readonly replaces?: string;
+            catalog?: boolean;
+            eject?: boolean;
+            streamMiB?: number;
+            checkDays?: number;
+            until?: string;
+            rotate?: boolean;
+            warnDays?: number;
+            revision: string;
+            name?: string;
+            /** @enum {string} */
+            frequency?: "daily" | "weekly" | "monthly";
+            day?: number;
+            exclude?: string[];
+            limitMiB?: number;
+            /** @description 0 oder fehlend bedeutet 30 Tage. */
+            trashDays?: number;
+            quick?: boolean;
+            resume?: boolean;
             source: string;
             targets: string[];
             /** @enum {string} */
@@ -3321,10 +4807,16 @@ export interface components {
         };
         FileSyncAction: {
             revision: string;
-            /** @description Für run ist das Einmaltoken der letzten Vorschau erforderlich. */
+            /** @description run und enqueue erfordern ein Vorschautoken, promote, demote, dequeue und dispatch die Auftrags-ID, select die Revision des anderen Plans , restore die Papierkorb-ID, replace eine neue Ziel-ID und adopt die bisherige Planrevision. */
             token?: string;
         };
         FileSyncItem: {
+            /** Format: int64 */
+            before?: number;
+            /** Format: int64 */
+            after?: number;
+            leftKind?: string;
+            rightKind?: string;
             /** @enum {string} */
             action: "copy" | "delete" | "conflict" | "mkdir";
             path: string;
@@ -3332,6 +4824,30 @@ export interface components {
             to: string;
         };
         FileSyncStatus: {
+            rescue?: components["schemas"]["SyncRescue"];
+            recovered?: string;
+            loadReason?: string;
+            autoSuspend?: boolean;
+            skipped?: string[];
+            suspicious?: number;
+            suspiciousPaths?: string[];
+            usbWarnings?: {
+                target: string;
+                slow: boolean;
+                /** Format: int64 */
+                errors: number;
+            }[];
+            autoMiB?: number;
+            /** Format: int64 */
+            speed?: number;
+            checking?: boolean;
+            throttled?: boolean;
+            ejected?: boolean;
+            sameDevice?: boolean;
+            guarded?: boolean;
+            /** Format: int64 */
+            continued?: number;
+            reused?: number;
             /** @enum {string} */
             phase: "idle" | "scanning" | "ready" | "copying" | "paused" | "done" | "error" | "cancelled";
             token?: string;
@@ -3354,12 +4870,45 @@ export interface components {
             truncated: boolean;
         };
         FileSyncView: {
+            /** @description Zuletzt bekannte Namen externer Ziele des aktiven Plans */
+            driveNames?: {
+                [key: string]: string;
+            };
+            review?: boolean;
+            dispatching?: boolean;
+            queueError?: string;
+            queue?: {
+                id: string;
+                revision: string;
+                name: string;
+                /** Format: int64 */
+                bytes: number;
+                deletes: number;
+            }[];
+            plans?: components["schemas"]["FileSyncPlan"][];
             plan: components["schemas"]["FileSyncPlan"];
             status: components["schemas"]["FileSyncStatus"];
+        };
+        FileSyncPage: {
+            next?: string;
+            rows: {
+                id: string;
+                at: string;
+                plan: string;
+                run: string;
+                action: string;
+                path: string;
+                from?: string;
+                to?: string;
+                expires?: string;
+                message?: string;
+            }[];
         };
         FolderPlan: {
             /** @description Stand beim Lesen. Beim Speichern mitsenden. Ein veralteter Stand ergibt HTTP 409 (backup_plan_changed). */
             revision?: string;
+            until?: string;
+            checkRestore?: boolean;
             paths: string[];
             folder: string;
             time: string;
@@ -3373,6 +4922,11 @@ export interface components {
                 last: string;
                 error: string;
                 result: string;
+                checked?: boolean;
+                /** Format: int64 */
+                backupAt?: number;
+                backupRevision?: string;
+                backupFailed?: boolean;
             };
         };
         VMBackupResult: {
@@ -3397,6 +4951,17 @@ export interface components {
             hostname: string;
             version: string;
             apps: string[];
+            /** @description Gesicherte ZFS-Kennungen. Vergleich mit aktiven Pools nur beim Probelauf. */
+            pools?: {
+                name: string;
+                id: string;
+                /** @enum {string} */
+                match: "same" | "different" | "offline" | "renamed" | "unknown";
+            }[] | null;
+            /** @description Indexeinträge aus Versionen und Papierkorb */
+            syncEntries?: number;
+            /** @description Nur die neuesten Indexeinträge sind enthalten */
+            syncTruncated?: boolean;
             /** @description Enthält den Schlüssel für App- */
             backupKey: boolean;
         };
@@ -3405,6 +4970,7 @@ export interface components {
             key: string;
             checkDays: number;
             checkTime: string;
+            checkBoot?: boolean;
             checkRestore: boolean;
             keys: {
                 /** @description Öffentlicher Teil */
@@ -3422,6 +4988,10 @@ export interface components {
             name: string;
         };
         BackupCheck: {
+            /** Format: int64 */
+            restoredAt?: number;
+            /** @enum {string} */
+            boot?: "passed" | "failed" | "skipped";
             /** @enum {string} */
             kind: "app" | "vm";
             folder: string;
@@ -3740,10 +5310,12 @@ export interface components {
             image: string;
         };
         HomeLayout: {
-            /** @description Jede Karte höchstens einmal. Karten rücken in dieser Reihenfolge nach oben. */
+            /** @description Profil, zu dem die Anordnung gehört. Beim Speichern optional; ohne Angabe gilt das aktive Profil. */
+            workspace?: string;
+            /** @description Jede Karte höchstens einmal. Ohne freie Zeilenangabe rücken Karten in dieser Reihenfolge nach oben. */
             widgets: {
                 /** @enum {string} */
-                id: "system" | "apps" | "vms" | "lxc" | "storage" | "network" | "launchpad" | "shares";
+                id: "system" | "apps" | "vms" | "lxc" | "storage" | "network" | "launchpad" | "shares" | "transfers" | "backup" | "capacity";
                 /**
                  * @description Breite im Raster aus drei Spalten: left 1, right 2, full 3.
                  * @enum {string}
@@ -3751,6 +5323,10 @@ export interface components {
                 position: "full" | "left" | "right" | "hidden";
                 /** @description Frei gewählte erste Spalte. Fehlt sie, gilt der Standardplatz der Breite. */
                 column?: number;
+                /** @description Startzeile im Raster mit 10 Pixeln pro Zeile. */
+                row?: number;
+                /** @description Höhe in Rasterzeilen inklusive Abstand. Ohne Angabe bestimmt der Inhalt die Höhe. */
+                height?: number;
             }[];
         };
         HomeDock: {
@@ -4193,6 +5769,7 @@ export interface components {
             nextRun: number;
             running: boolean;
             last?: {
+                planRevision?: string;
                 /** Format: int64 */
                 lastRun?: number;
                 scheduled?: boolean;
@@ -4333,6 +5910,8 @@ export interface components {
             failed: boolean;
         };
         EnergyView: {
+            plans: components["schemas"]["SleepPlan"][];
+            activePlans: string[];
             time: string;
             zone: string;
             ups: string;
@@ -4351,8 +5930,9 @@ export interface components {
             };
         };
         EnergyInput: {
+            plan?: components["schemas"]["SleepPlan"];
             /** @enum {string} */
-            action: "schedule" | "ups" | "wake" | "standby";
+            action: "schedule" | "ups" | "wake" | "standby" | "plan" | "plan-delete";
             /** @constant */
             confirm: true;
             time?: string;
@@ -4734,6 +6314,8 @@ export interface components {
             config: {
                 [key: string]: string;
             };
+            /** @description Themen dieses Kanals; leer = alle, weggelassen = unverändert */
+            categories?: ("backup" | "storage" | "apps" | "update" | "system")[];
             /** @description Passwort bzw. Token (wird verschlüsselt gespeichert, nie zurückgegeben) */
             secret?: string;
         };
@@ -4749,6 +6331,8 @@ export interface components {
                 [key: string]: string;
             };
             hasSecret: boolean;
+            /** @description Themen, über die dieser Kanal informiert (alle = kein Filter) */
+            categories?: ("backup" | "storage" | "apps" | "update" | "system")[];
             lastError?: string;
         };
         Notification: {
@@ -4886,6 +6470,13 @@ export interface components {
         PiStatus: {
             advice?: ("power" | "heat" | "memory" | "swap" | "sd" | "sdBusy")[];
             pi: boolean;
+            powerHistory?: boolean;
+            peakC?: number;
+            usbDisconnects?: number;
+            /** Format: int64 */
+            usbLast?: number;
+            /** Format: int64 */
+            observedSince?: number;
             undervoltage?: boolean;
             throttled?: boolean;
             hot?: boolean;
@@ -5119,6 +6710,214 @@ export interface components {
         AppRemoveParams: {
             id: string;
             deleteData?: boolean;
+        };
+        UnusedImage: {
+            id: string;
+            name: string;
+            tags: string[];
+            /** Format: int64 */
+            bytes: number | null;
+            /**
+             * Format: int64
+             * @description Unix-Sekunden; 0 = unbekannt
+             */
+            created: number;
+        };
+        /** @description Kein Container nutzt dieses Volume; eine Größe nennt Docker dafür nicht. */
+        UnusedVolume: {
+            name: string;
+            driver: string;
+            project: string;
+            app: string;
+            appName: string;
+        };
+        /** @description App-Ordner, zu dem keine App mehr gehört */
+        UnusedData: {
+            id: string;
+            path: string;
+            pool: string;
+            /** Format: int64 */
+            bytes: number | null;
+            /**
+             * Format: int64
+             * @description Unix-Sekunden; 0 = unbekannt
+             */
+            changed: number;
+        };
+        UnusedResources: {
+            dockerAvailable: boolean;
+            images: components["schemas"]["UnusedImage"][];
+            volumes: components["schemas"]["UnusedVolume"][];
+            data: components["schemas"]["UnusedData"][];
+            /**
+             * Format: int64
+             * @description Obergrenze; geteilte Schichten zählen mehrfach
+             */
+            imageBytes: number;
+            /** Format: int64 */
+            dataBytes: number;
+            /** @description Unvollständig, weil eine Grenze erreicht wurde */
+            limited: boolean;
+        };
+        /** @description Fehlende Messwerte sind null. */
+        UsageWindow: {
+            /** @enum {integer} */
+            days: 1 | 7 | 30;
+            samples: number;
+            cpuAvg: number | null;
+            cpuPeak: number | null;
+            ramAvg: number | null;
+            ramPeak: number | null;
+        };
+        UsageCompared: {
+            /** @description host, app:… oder Kennung der Maschine */
+            id: string;
+            name: string;
+            windows: components["schemas"]["UsageWindow"][];
+        };
+        UsageComparison: {
+            /**
+             * Format: int64
+             * @description Unix-Sekunden
+             */
+            at: number;
+            /** @description Unvollständig, weil eine Grenze erreicht wurde */
+            limited: boolean;
+            items: components["schemas"]["UsageCompared"][];
+        };
+        ToolFile: {
+            path: string;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: date-time */
+            modified: string;
+            /** Format: date-time */
+            used: string;
+        };
+        FolderSize: {
+            name: string;
+            path: string;
+            folder: boolean;
+            /** Format: int64 */
+            bytes: number;
+            files: number;
+        };
+        /** @description restCount und restBytes fassen die nicht einzeln genannten Einträge zusammen. */
+        FolderSizes: {
+            path: string;
+            /** Format: int64 */
+            bytes: number;
+            files: number;
+            items: components["schemas"]["FolderSize"][];
+            restCount: number;
+            /** Format: int64 */
+            restBytes: number;
+            /** @description Nicht lesbare oder ausgelassene Einträge */
+            skipped: number;
+            /** @description Unvollständig, weil eine Grenze erreicht wurde */
+            limited: boolean;
+        };
+        LargeFiles: {
+            items: components["schemas"]["ToolFile"][];
+            count: number;
+            /** Format: int64 */
+            bytes: number;
+            accessTimes: boolean;
+            /** @description Nicht lesbare oder ausgelassene Einträge */
+            skipped: number;
+            /** @description Unvollständig, weil eine Grenze erreicht wurde */
+            limited: boolean;
+        };
+        /** @description Älteste Datei zuerst */
+        DuplicateGroup: {
+            /**
+             * Format: int64
+             * @description Größe je Datei
+             */
+            bytes: number;
+            count: number;
+            files: components["schemas"]["ToolFile"][];
+        };
+        DuplicateFiles: {
+            groups: components["schemas"]["DuplicateGroup"][];
+            /** Format: int64 */
+            wasted: number;
+            files: number;
+            /** @description Nicht lesbare oder ausgelassene Einträge */
+            skipped: number;
+            /** @description Unvollständig, weil eine Grenze erreicht wurde */
+            limited: boolean;
+        };
+        DuplicateFilesRequest: {
+            path: string;
+            /** Format: int64 */
+            minBytes?: number;
+        };
+        FileComparison: {
+            a: components["schemas"]["ToolFile"];
+            b: components["schemas"]["ToolFile"];
+            equal: boolean;
+            /** @description Beide Namen gehören zur selben Datei */
+            sameFile: boolean;
+            /** Format: int64 */
+            firstDifference: number | null;
+            line?: number;
+            textA?: string;
+            textB?: string;
+        };
+        FileComparisonRequest: {
+            a: string;
+            b: string;
+        };
+        RenameRule: {
+            /** @description Neuer Grundname; leer = bisheriger Name */
+            name?: string;
+            find?: string;
+            replace?: string;
+            ignoreCase?: boolean;
+            /** @enum {string} */
+            case?: "" | "lower" | "upper";
+            prefix?: string;
+            suffix?: string;
+            number?: boolean;
+            start?: number;
+            digits?: number;
+            /** @description Regel gilt auch für die Dateiendung */
+            extension?: boolean;
+        };
+        RenameItem: {
+            path: string;
+            from: string;
+            to: string;
+            folder: boolean;
+            /** @enum {string} */
+            status: "ok" | "same" | "invalid" | "conflict" | "protected" | "missing";
+            reason?: string;
+        };
+        RenamePreview: {
+            items: components["schemas"]["RenameItem"][];
+            changes: number;
+            problems: number;
+            token: string;
+        };
+        RenamePreviewRequest: {
+            folder: string;
+            /** @description Namen im Ordner; die Reihenfolge bestimmt die Nummern */
+            names: string[];
+            rule: components["schemas"]["RenameRule"];
+        };
+        RenameFilesRequest: {
+            folder: string;
+            /** @description Namen im Ordner; die Reihenfolge bestimmt die Nummern */
+            names: string[];
+            rule: components["schemas"]["RenameRule"];
+            token: string;
+        };
+        RenamedFiles: {
+            items: {
+                from: string;
+                to: string;
+            }[];
         };
     };
     responses: {
@@ -8451,6 +10250,7 @@ export interface operations {
                     /** @description Abstand der Prüfungen in Tagen, 0 = aus */
                     checkDays: number;
                     checkTime: string;
+                    checkBoot?: boolean;
                     /** @description Bei der regelmäßigen Prüfung die neueste Sicherung jeder App und VM testweise wiederherstellen */
                     checkRestore: boolean;
                     /** @description Letzter gelesener Stand. Bei einer zwischenzeitlichen Änderung bleibt der neue Stand erhalten (409 backup_settings_changed). */
@@ -8459,6 +10259,7 @@ export interface operations {
                         key: string;
                         checkDays: number;
                         checkTime: string;
+                        checkBoot?: boolean;
                         checkRestore: boolean;
                     };
                     /** @description Der Schlüssel liegt außerhalb des Servers */
@@ -8602,6 +10403,7 @@ export interface operations {
                     file?: string;
                     /** @enum {string} */
                     mode: "check" | "restore";
+                    boot?: boolean;
                 };
             };
         };
@@ -10223,6 +12025,725 @@ export interface operations {
             };
         };
     };
+    getShareUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gemeinsame Daten ohne Zuschreibung an einzelne Ersteller */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareUsage"];
+                };
+            };
+        };
+    };
+    getDriveMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveMap"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setDriveLook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name unter /dev/disk/by-id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriveLook"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveLook"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkspaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspaces"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceName"];
+            };
+        };
+        responses: {
+            /** @description Angelegt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspaces"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    renameWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceName"];
+            };
+        };
+        responses: {
+            /** @description Umbenannt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspaces"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gelöscht */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspaces"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    activateWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gewechselt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspaces"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exportRescueLog: {
+        parameters: {
+            query: {
+                id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vollständiges Rettungsprotokoll */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+        };
+    };
+    listBackupDisks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description LUKS2 USB */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        disks: {
+                            id: string;
+                            name: string;
+                            open: boolean;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    openBackupDisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                    /** @enum {string} */
+                    action: "unlock" | "lock";
+                    /** Format: password */
+                    key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Plattenzustand geändert */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getRescuePage: {
+        parameters: {
+            query: {
+                token: string;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bis zu 100 Einträge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RescuePage"];
+                };
+            };
+        };
+    };
+    searchSyncCatalog: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Letzter erfasster Stand je Ziel, höchstens 100 Treffer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncInventory"];
+                };
+            };
+        };
+    };
+    syncFileProtection: {
+        parameters: {
+            query: {
+                revision: string;
+                q?: string;
+                after?: string;
+                failed?: string;
+                riskOnly?: boolean;
+                analysis?: "space" | "largest" | "duplicates" | "duplicateFiles";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bis zu 100 Dateien ab dem angegebenen Pfad */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectionPage"];
+                };
+            };
+        };
+    };
+    recoverFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRecovery"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    enqueueFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    dequeueFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    dispatchFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    promoteFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    demoteFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    holdFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    verifyFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    replaceFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    adoptFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    newFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    selectFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    removeFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    restoreFileSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSyncAction"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherter Abgleich und aktueller Fortschritt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncView"];
+                };
+            };
+        };
+    };
+    historyFileSync: {
+        parameters: {
+            query?: {
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bis zu 100 Einträge, neueste zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncPage"];
+                };
+            };
+        };
+    };
+    trashFileSync: {
+        parameters: {
+            query?: {
+                versions?: 1;
+                q?: string;
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bis zu 100 Einträge, neueste zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSyncPage"];
+                };
+            };
+        };
+    };
     previewFileSync: {
         parameters: {
             query?: never;
@@ -10675,6 +13196,559 @@ export interface operations {
                     "application/json": components["schemas"]["VM"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    getResourceSaver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Einstellung und Lage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceSaver"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setResourceSaver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourceSaverRequest"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceSaver"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getResourceCapacity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schätzung aus freiem Arbeitsspeicher */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceCapacity"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAppAutostart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reihenfolge und Abstand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppAutostart"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAppAutostart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppAutostartRequest"];
+            };
+        };
+        responses: {
+            /** @description Gespeichert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppAutostart"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    recoveryScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erkennung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryScan"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProtectionQuota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schutzquote; percent fehlt, solange kein vollständiges Ergebnis vorliegt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectionQuota"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSystemReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aktueller Bericht */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemReport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveReportPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportPreferences"];
+            };
+        };
+        responses: {
+            /** @description Gespeicherte Einstellungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPreferences"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    checkManagedServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status je Adresse */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerState"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPeerRates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Durchsatz aus Sicht des Servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerRates"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getAppStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verbrauch je App */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppStorageUsage"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    searchFiles: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Treffer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSearchResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getAppMovePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Jetziger Ort und Ziele */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppMovePlan"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Error"];
+        };
+    };
+    moveApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description Auftrag gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getUnusedResources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Was keine App mehr nutzt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnusedResources"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    compareUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verbrauch je Quelle */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageComparison"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getFolderSizes: {
+        parameters: {
+            query: {
+                /** @description Ordner */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Größte Einträge zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderSizes"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getLargeFiles: {
+        parameters: {
+            query: {
+                /** @description Ordner */
+                path: string;
+                /** @description Mindestgröße */
+                minBytes?: number;
+                /** @description So viele Tage ungenutzt; 0 = egal */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Größte Dateien zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LargeFiles"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    findDuplicateFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateFilesRequest"];
+            };
+        };
+        responses: {
+            /** @description Gruppen gleicher Dateien */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateFiles"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    compareFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileComparisonRequest"];
+            };
+        };
+        responses: {
+            /** @description Ergebnis des Vergleichs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileComparison"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    previewRename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Alte und neue Namen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenamePreview"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            default: components["responses"]["Error"];
+        };
+    };
+    renameFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameFilesRequest"];
+            };
+        };
+        responses: {
+            /** @description Umbenannte Einträge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenamedFiles"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
             default: components["responses"]["Error"];
         };
     };

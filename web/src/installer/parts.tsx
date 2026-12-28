@@ -11,20 +11,24 @@ import type { Access } from './api'
 export function Frame({ children, version, actions }: { children: ReactNode; version?: string; actions?: ReactNode }) {
   const { t, lang, setLang } = usePrefs()
   return (
-    <Wallpaper className="flex flex-col">
+    <Wallpaper className="flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
       <header className="flex items-center justify-between gap-3 p-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
           <Logo className="size-9 drop-shadow-[0_0_10px_rgb(255_0_110/0.5)]" />
           <span className="ora-logo text-xl">oraOS</span>
           <span className="ora-kicker mt-0.5 hidden sm:inline">{t('Installation', 'Setup')}</span>
-          {version && <Badge>v{version}</Badge>}
+          {version && (
+            <span className="hidden shrink-0 sm:inline-flex">
+              <Badge>v{version}</Badge>
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {actions}
           <button
             type="button"
             onClick={() => setLang(lang === 'de' ? 'en' : 'de')}
-            className="glass ora-press inline-flex h-10 items-center gap-1.5 rounded-md px-4 text-sm font-semibold"
+            className="glass ora-press inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md px-4 text-sm pointer-coarse:min-h-11 font-semibold"
             aria-label={t('Sprache wechseln – English', 'Change language – Deutsch')}
           >
             <Icon name="globe" className="size-4" />
@@ -64,7 +68,7 @@ export function Window({
         <div className="mb-6 flex items-center gap-4">
           <AppTile app={{ icon, tile }} />
           <div className="min-w-0">
-            <p className="ora-kicker mb-1">{kicker}</p>
+            <p className="mb-0.5 text-sm font-medium text-stone-600 dark:text-stone-400">{kicker}</p>
             <h1 className="ora-title text-2xl font-bold">{title}</h1>
             {subtitle && <p className="text-stone-600 dark:text-stone-400">{subtitle}</p>}
           </div>
@@ -123,7 +127,7 @@ export function RemoteAccess({ access }: { access: Access }) {
             ))}
           </ul>
           <p className="ora-kicker mt-4">{t('Zugangscode', 'Access code')}</p>
-          <p className="ora-gradient-text mt-1 font-mono text-3xl font-bold tracking-[0.18em]">{access.code}</p>
+          <p className="mt-1 text-brand-700 dark:text-brand-300 font-mono text-3xl font-bold tracking-[0.18em]">{access.code}</p>
           {access.fingerprint && (
             <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
               {t(

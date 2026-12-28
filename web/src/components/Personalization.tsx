@@ -108,7 +108,7 @@ export function Personalization({ account, names }: { account: number; names: Re
   }
   return (
     <div className="space-y-2">
-      <p className="ora-kicker text-[0.65rem]">{t('Hintergrund', 'Wallpaper')}</p>
+      <p className="ora-kicker">{t('Hintergrund', 'Wallpaper')}</p>
       <div role="group" aria-label={t('Hintergrund', 'Wallpaper')} className="grid grid-cols-4 gap-2.5">
         {wallpapers.map((w) => {
           const name = t(...names[w])
@@ -164,7 +164,7 @@ export function Personalization({ account, names }: { account: number; names: Re
       <p className="text-xs text-pretty text-stone-600 dark:text-stone-300">
         {t('Nur in diesem Browser · JPG, PNG oder WebP bis 20\u00a0MB', 'Only in this browser · JPG, PNG or WebP up to 20\u00a0MB')}
       </p>
-      <p className="ora-kicker pt-2 text-[0.65rem]">{t('Akzentfarbe', 'Accent colour')}</p>
+      <p className="ora-kicker pt-2">{t('Akzentfarbe', 'Accent colour')}</p>
       <div role="group" aria-label={t('Akzentfarbe', 'Accent colour')} className="grid grid-cols-6 justify-items-center">
         {(Object.keys(labels) as Accent[]).map((a) => (
           <button

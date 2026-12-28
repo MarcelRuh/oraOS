@@ -41,6 +41,10 @@ func classify(p Program, args []string) Class {
 		first = args[0]
 	}
 	switch p {
+	case ssStats:
+		if slices.Equal(args, tcpArgs()) {
+			return ReadOnly
+		}
 	case arpProbe:
 		if validARPProbe(args) {
 			return ReadOnly
@@ -62,6 +66,9 @@ func classify(p Program, args []string) Class {
 			return ReadOnly
 		}
 	case Zpool:
+		if first == "import" && len(args) == 1 {
+			return ReadOnly
+		}
 		switch first {
 		case "status", "list", "get", "version":
 			return ReadOnly
@@ -158,8 +165,12 @@ func classify(p Program, args []string) Class {
 		if slices.Equal(args, []string{"obscure", "-"}) {
 			return ReadOnly
 		}
+	case Cryptsetup:
+		if luksArgs(args) {
+			return Change
+		}
 	case Mount:
-		if externalMountArgs(args) {
+		if externalMountArgs(args) || luksMountArgs(args) {
 			return Change
 		}
 		return classifyMount(args)
@@ -206,7 +217,7 @@ func classifyDocker(args []string) Class {
 	if dockerReadOnly(args) {
 		return ReadOnly
 	}
-	if containerChange(args) {
+	if containerChange(args) || trialChange(args) {
 		return Change
 	}
 	switch args[0] {

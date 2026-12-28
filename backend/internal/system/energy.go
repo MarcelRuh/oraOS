@@ -3,18 +3,27 @@ package system
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 
 	"oraos/internal/disks"
 	"oraos/internal/plans"
+	"oraos/internal/smart"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
 )
@@ -28,10 +37,17 @@ type Energy struct {
 	LockDisk func(string, func() error) error
 	Busy     func(context.Context) string
 	Notify   Notifier
+	// SMART sagt, ob eine Platte gerade schläft, ohne sie zu wecken (optional).
+	SMART    *smart.Service
 	mu       sync.Mutex
 	upsState string
 	upsCount int
 	failed   map[string]bool
+	// applied: Wartezeit, die ein Zeitplan zuletzt an die Platte gegeben hat.
+	applied map[string]sleepApplied
+	diskSeq func(string) uint64
+	// retry: vor diesem Zeitpunkt nicht erneut versuchen.
+	retry map[string]time.Time
 }
 
 type EnergyInput struct {
@@ -41,6 +57,22 @@ type EnergyInput struct {
 	Enabled bool   `json:"enabled"`
 	Time    string `json:"time"`
 	Confirm bool   `json:"confirm"`
+	// Plan gehört zu „plan“; „plan-delete“ braucht nur die ID.
+	Plan *SleepPlan `json:"plan"`
+}
+
+// SleepPlan setzt für ein wiederkehrendes Zeitfenster eine andere Wartezeit
+// bis zum Ruhezustand. Er schaltet nie aus und weckt keine Platte: Die neue
+// Wartezeit wird erst übergeben, wenn die Platte ohnehin läuft.
+type SleepPlan struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Days    []int    `json:"days"` // Starttage, 0 = Sonntag
+	From    string   `json:"from"` // HH:MM in der Zeitzone des Servers
+	To      string   `json:"to"`   // früher als From: bis zum Folgetag; gleich: 24 Stunden
+	Minutes int      `json:"minutes"`
+	Disks   []string `json:"disks"`
+	Enabled bool     `json:"enabled"`
 }
 type powerConfig struct {
 	Time     string          `json:"time"`
@@ -48,6 +80,7 @@ type powerConfig struct {
 	Shutdown bool            `json:"shutdown"`
 	Wake     map[string]bool `json:"wake"`
 	Sleep    map[string]int  `json:"sleep"`
+	Plans    []SleepPlan     `json:"plans"`
 }
 type PowerDevice struct {
 	ID     string `json:"id"`
@@ -63,6 +96,8 @@ type EnergyView struct {
 	Charge    *int          `json:"charge,omitempty"`
 	ScanError bool          `json:"scanError"`
 	Dev       bool          `json:"dev"`
+	// ActivePlans sind die IDs der Zeitpläne, deren Fenster gerade läuft.
+	ActivePlans []string `json:"activePlans"`
 }
 
 const energyKey = "power.options"
@@ -78,7 +113,297 @@ func (e *Energy) load(ctx context.Context) (powerConfig, error) {
 	if c.Wake == nil || c.Sleep == nil {
 		return c, fmt.Errorf("Energieeinstellungen ungültig")
 	}
+	if c.Plans == nil {
+		c.Plans = []SleepPlan{}
+	}
 	return c, err
+}
+
+const (
+	maxPlans     = 20
+	maxPlanDisks = 64
+	asleepPause  = 2 * time.Minute
+	failedPause  = 10 * time.Minute
+)
+
+// active sagt, ob das Zeitfenster zum Ortszeitpunkt now läuft.
+func (p SleepPlan) active(now time.Time) bool {
+	if !p.Enabled {
+		return false
+	}
+	day, clock := int(now.Weekday()), now.Format("15:04")
+	if p.From < p.To {
+		return slices.Contains(p.Days, day) && clock >= p.From && clock < p.To
+	}
+	return slices.Contains(p.Days, day) && clock >= p.From ||
+		slices.Contains(p.Days, (day+6)%7) && clock < p.To
+}
+
+// sleepFor liefert die gerade gültige Wartezeit einer Platte. covered heißt:
+// Mindestens ein eingeschalteter Zeitplan ist für sie zuständig. Bei mehreren
+// laufenden Fenstern gewinnt „wach lassen“, sonst die kürzere Wartezeit.
+func (c powerConfig) sleepFor(id string, now time.Time) (minutes int, covered bool) {
+	minutes = c.Sleep[id]
+	planned, inside := 0, false
+	for _, p := range c.Plans {
+		if !p.Enabled || !slices.Contains(p.Disks, id) {
+			continue
+		}
+		covered = true
+		if !p.active(now) {
+			continue
+		}
+		switch {
+		case !inside:
+			planned, inside = p.Minutes, true
+		case planned == 0 || p.Minutes == 0:
+			planned = 0
+		default:
+			planned = min(planned, p.Minutes)
+		}
+	}
+	if inside {
+		minutes = planned
+	}
+	return minutes, covered
+}
+
+func (e *Energy) localTime(ctx context.Context, now time.Time) time.Time {
+	loc, err := time.LoadLocation(e.S.Timezone(ctx))
+	if err != nil {
+		return now
+	}
+	return now.In(loc)
+}
+
+// savePlan prüft den Zeitplan und übernimmt ihn in die Einstellungen.
+func (e *Energy) savePlan(ctx context.Context, c *powerConfig, in *SleepPlan) error {
+	if in == nil {
+		return svc.Bad("plan", "Der Zeitplan fehlt.")
+	}
+	p := *in
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" || !utf8.ValidString(p.Name) || utf8.RuneCountInString(p.Name) > 40 || strings.ContainsFunc(p.Name, unicode.IsControl) {
+		return svc.Bad("plan_name", "Gib dem Zeitplan einen Namen mit höchstens 40 Zeichen.")
+	}
+	p.Days = slices.Compact(slices.Sorted(slices.Values(p.Days)))
+	if len(p.Days) == 0 || p.Days[0] < 0 || p.Days[len(p.Days)-1] > 6 {
+		return svc.Bad("plan_days", "Wähle mindestens einen Wochentag.")
+	}
+	if !autoTimeRe.MatchString(p.From) || !autoTimeRe.MatchString(p.To) {
+		return svc.Bad("time", "Wähle eine Uhrzeit.")
+	}
+	if !slices.Contains([]int{0, 10, 20, 30, 60}, p.Minutes) {
+		return svc.Bad("plan_minutes", "Wähle eine der angebotenen Wartezeiten.")
+	}
+	p.Disks = slices.Compact(slices.Sorted(slices.Values(p.Disks)))
+	if len(p.Disks) == 0 || len(p.Disks) > maxPlanDisks {
+		return svc.Bad("plan_disks", "Wähle mindestens eine Festplatte.")
+	}
+	at := -1
+	var known []string
+	if p.ID != "" {
+		at = slices.IndexFunc(c.Plans, func(o SleepPlan) bool { return o.ID == p.ID })
+		if at < 0 {
+			return svc.NotFound("plan_unknown", "Den Zeitplan gibt es nicht mehr.")
+		}
+		known = c.Plans[at].Disks
+	} else if len(c.Plans) >= maxPlans {
+		return svc.Conflict("plan_limit", "Mehr als 20 Zeitpläne sind nicht möglich.")
+	}
+	// Schon eingeplante Platten dürfen gerade fehlen, neue müssen passen.
+	if slices.ContainsFunc(p.Disks, func(id string) bool { return !slices.Contains(known, id) }) {
+		inv, err := e.Identify(ctx)
+		if err != nil {
+			return err
+		}
+		for _, id := range p.Disks {
+			if slices.Contains(known, id) {
+				continue
+			}
+			if d, ok := inv.Lookup(id); !ok || !sleepOK(inv, d) {
+				return svc.Conflict("disk_unavailable", "Nur SATA-Festplatten außerhalb des Systems sind erlaubt.")
+			}
+		}
+	}
+	if at >= 0 {
+		c.Plans[at] = p
+		return nil
+	}
+	p.ID = strings.ToLower(rand.Text()[:12])
+	c.Plans = append(c.Plans, p)
+	return nil
+}
+
+// asleep fragt die Platte so ab, dass sie dabei nicht anläuft. Ohne sichere
+// Auskunft gilt ein Fehler; dann bleibt die Platte unberührt.
+func (e *Energy) asleep(ctx context.Context, id string) (bool, error) {
+	if e.S.Dev {
+		return false, nil
+	}
+	e.mu.Lock()
+	if e.SMART == nil {
+		e.SMART = smart.NewService(e.S.Run, smart.DefaultTTL, 1)
+	}
+	health := e.SMART
+	e.mu.Unlock()
+	inv, err := e.Identify(ctx)
+	if err != nil {
+		return false, err
+	}
+	d, ok := inv.Lookup(id)
+	if !ok || !sleepOK(inv, d) {
+		return false, errDiskGone
+	}
+	r, err := health.Refresh(ctx, smart.Target{ByID: d.ByID, Serial: d.Serial})
+	if err != nil {
+		return false, err
+	}
+	if r == nil || !r.Standby && !r.Supported {
+		return false, errors.New("Ruhezustand nicht feststellbar")
+	}
+	return r.Standby, nil
+}
+
+var errDiskGone = errors.New("Festplatte nicht verfügbar")
+
+type sleepApplied struct {
+	minutes  int
+	sequence uint64
+}
+
+// diskGeneration bemerkt ein erneutes Anschließen unter derselben ID.
+// stat und das Kernelattribut lesen keine Daten von der Platte selbst.
+func (e *Energy) diskGeneration(id string) uint64 {
+	if e.S.Dev {
+		return 0
+	}
+	if e.diskSeq != nil {
+		return e.diskSeq(id)
+	}
+	if _, err := sysexec.ParseByID(id); err != nil {
+		return 0
+	}
+	var st unix.Stat_t
+	if unix.Stat(id, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFBLK {
+		return 0
+	}
+	path := fmt.Sprintf("/sys/dev/block/%d:%d/diskseq", unix.Major(st.Rdev), unix.Minor(st.Rdev))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
+	return n
+}
+
+// nextPlanned wählt eine Platte, deren Wartezeit nicht zum Zeitplan passt.
+func (e *Energy) nextPlanned(ctx context.Context, now, local time.Time) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, err := e.load(ctx)
+	if err != nil {
+		return "", err
+	}
+	ids := map[string]bool{}
+	for _, p := range c.Plans {
+		if p.Enabled {
+			for _, id := range p.Disks {
+				ids[id] = true
+			}
+		}
+	}
+	for id := range e.applied {
+		ids[id] = true
+	}
+	for id := range e.retry {
+		if !ids[id] {
+			delete(e.retry, id)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		if wait := e.retry[id].Sub(now); wait > 0 && wait <= failedPause {
+			continue
+		}
+		want, covered := c.sleepFor(id, local)
+		have, set := e.applied[id]
+		if set && have.minutes == want && (!covered || have.sequence == e.diskGeneration(id)) {
+			if !covered {
+				delete(e.applied, id) // Grundeinstellung gilt wieder, fertig
+			}
+			continue
+		}
+		return id, nil
+	}
+	return "", nil
+}
+
+// runPlans gleicht höchstens eine Platte je Takt an. Schlafende Platten
+// bleiben liegen, bis sie von selbst laufen: Schon das Setzen der Wartezeit
+// kann ein Laufwerk hochdrehen.
+func (e *Energy) runPlans(ctx context.Context, now time.Time) error {
+	local := e.localTime(ctx, now)
+	id, err := e.nextPlanned(ctx, now, local)
+	if err != nil || id == "" {
+		return err
+	}
+	sequence := e.diskGeneration(id)
+	sleeping, err := e.asleep(ctx, id)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.retry == nil {
+		e.retry = map[string]time.Time{}
+	}
+	if err != nil {
+		e.retry[id] = now.Add(failedPause)
+		if errors.Is(err, errDiskGone) {
+			// Nach dem Wiederanstecken gilt an der Platte wieder ihr Werkswert.
+			delete(e.applied, id)
+			return nil
+		}
+		if ctx.Err() == nil {
+			if e.failed == nil {
+				e.failed = map[string]bool{}
+			}
+			e.failed[id] = true
+		}
+		return err
+	}
+	if sleeping {
+		e.retry[id] = now.Add(asleepPause)
+		return nil
+	}
+	// Seit der Auswahl kann jemand den Plan geändert haben.
+	c, err := e.load(ctx)
+	if err != nil {
+		return err
+	}
+	want, covered := c.sleepFor(id, local)
+	if e.diskGeneration(id) != sequence {
+		return nil // zwischenzeitlich ausgetauscht, im nächsten Takt neu prüfen
+	}
+	if have, set := e.applied[id]; set && have.minutes == want && have.sequence == sequence || !set && !covered {
+		return nil
+	}
+	if e.failed == nil {
+		e.failed = map[string]bool{}
+	}
+	if err := e.applyDevice(ctx, EnergyInput{Action: "standby", ID: id, Minutes: want}); err != nil {
+		e.failed[id] = true
+		e.retry[id] = now.Add(failedPause)
+		return err
+	}
+	delete(e.failed, id)
+	delete(e.retry, id)
+	if e.applied == nil {
+		e.applied = map[string]sleepApplied{}
+	}
+	if covered {
+		e.applied[id] = sleepApplied{minutes: want, sequence: sequence}
+	} else {
+		delete(e.applied, id)
+	}
+	return nil
 }
 
 func sleepOK(inv *disks.Inventory, d *disks.Disk) bool {
@@ -96,7 +421,13 @@ func (e *Energy) View(ctx context.Context) (EnergyView, error) {
 	if err != nil {
 		return EnergyView{}, err
 	}
-	v := EnergyView{powerConfig: c, Zone: e.S.Timezone(ctx), Dev: e.S.Dev, Cards: []PowerDevice{}, Disks: []PowerDevice{}}
+	v := EnergyView{powerConfig: c, Zone: e.S.Timezone(ctx), Dev: e.S.Dev, Cards: []PowerDevice{}, Disks: []PowerDevice{}, ActivePlans: []string{}}
+	local := e.localTime(ctx, time.Now())
+	for _, p := range c.Plans {
+		if p.active(local) {
+			v.ActivePlans = append(v.ActivePlans, p.ID)
+		}
+	}
 	n, err := e.Network.Get(ctx)
 	if err != nil {
 		return EnergyView{}, err
@@ -206,8 +537,25 @@ func (e *Energy) Change(ctx context.Context, a plans.Actor, in EnergyInput) erro
 			c.Wake[in.ID] = in.Enabled
 		} else {
 			c.Sleep[in.ID] = in.Minutes
+			if _, set := e.applied[in.ID]; set {
+				// Die Platte hat jetzt diesen Wert; ein laufender Plan setzt seinen neu.
+				e.applied[in.ID] = sleepApplied{minutes: in.Minutes, sequence: e.diskGeneration(in.ID)}
+			}
+			delete(e.retry, in.ID)
 		}
 		delete(e.failed, in.ID)
+	case "plan":
+		if err = e.savePlan(ctx, &c, in.Plan); err != nil {
+			return err
+		}
+		clear(e.retry)
+	case "plan-delete":
+		at := slices.IndexFunc(c.Plans, func(p SleepPlan) bool { return p.ID == in.ID && p.ID != "" })
+		if at < 0 {
+			return svc.NotFound("plan_unknown", "Den Zeitplan gibt es nicht mehr.")
+		}
+		c.Plans = slices.Delete(c.Plans, at, at+1)
+		clear(e.retry)
 	default:
 		return svc.Bad("action", "Unbekannte Energieeinstellung.")
 	}
@@ -236,7 +584,11 @@ func (e *Energy) restore(ctx context.Context) {
 			e.failed[mac] = true
 		}
 	}
+	now := e.localTime(ctx, time.Now())
 	for id, m := range c.Sleep {
+		if _, covered := c.sleepFor(id, now); covered {
+			continue // übernimmt runPlans, ohne die Platte zu wecken
+		}
 		if err := e.applyDevice(ctx, EnergyInput{Action: "standby", ID: id, Minutes: m}); err != nil {
 			e.failed[id] = true
 		}
@@ -387,6 +739,9 @@ func (e *Energy) Run(ctx context.Context) {
 		case now := <-t.C:
 			if err := e.step(ctx, now); err != nil && ctx.Err() == nil {
 				e.S.log().Warn("Energieautomatik", "err", err)
+			}
+			if err := e.runPlans(ctx, now); err != nil && ctx.Err() == nil {
+				e.S.log().Warn("Zeitplan für den Ruhezustand", "err", err)
 			}
 		}
 	}

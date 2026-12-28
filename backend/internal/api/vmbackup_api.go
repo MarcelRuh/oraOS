@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"oraos/internal/notify"
 	"oraos/internal/vmbackup"
 	"oraos/internal/vms"
 )
@@ -54,16 +55,20 @@ func (s *Server) handleBackupVM(w http.ResponseWriter, r *http.Request) {
 	vmCopyDeadline(w)
 	// Ein geschlossener Browser-Tab bricht die Sicherung nicht ab.
 	ctx := context.WithoutCancel(r.Context())
-	_, dir, err := s.vmBackupDir(ctx, in.Folder, true)
+	folder, dir, err := s.vmBackupDir(ctx, in.Folder, true)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
 	res, err := s.VMs.Backup(ctx, actorOf(r), r.PathValue("id"), dir)
+	if s.Notify != nil {
+		notify.ManualBackup(ctx, s.Notify.Notify, "VM-Sicherung", err)
+	}
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.Store.RecordBackup(ctx, "vm", folder, false)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -113,7 +118,7 @@ func (s *Server) handleRestoreVMBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	vmCopyDeadline(w)
 	ctx := context.WithoutCancel(r.Context())
-	_, dir, err := s.vmBackupDir(ctx, in.Folder, false)
+	folder, dir, err := s.vmBackupDir(ctx, in.Folder, false)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -123,6 +128,7 @@ func (s *Server) handleRestoreVMBackup(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.Store.RecordBackup(ctx, "vm", folder, true)
 	writeJSON(w, http.StatusCreated, v)
 }
 

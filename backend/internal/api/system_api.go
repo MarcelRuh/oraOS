@@ -355,9 +355,18 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	var pools []poolComparison
+	if len(man.Pools) > 0 {
+		var active map[string]string
+		if dryRun {
+			active = system.PoolIDs(r.Context(), s.Run)
+		}
+		pools = comparePools(man.Pools, active)
+	}
 	writeJSON(w, status, map[string]any{
+		"pools":     pools,
 		"createdAt": man.CreatedAt.Format(time.RFC3339), "hostname": man.Hostname,
-		"version": man.Version, "apps": man.Apps, "backupKey": man.BackupKey,
+		"version": man.Version, "apps": man.Apps, "backupKey": man.BackupKey, "syncEntries": man.SyncEntries, "syncTruncated": man.SyncTruncated,
 	})
 }
 

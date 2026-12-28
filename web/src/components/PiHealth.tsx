@@ -3,6 +3,7 @@ import { useApi, useInterval } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
 import { Link } from '../lib/router'
+import { piHints } from '../lib/deviceGuide'
 import { piProblems, piRows, piTips, type PiStatus } from '../lib/piHealth'
 import { Icon } from './icons'
 import { Alert, Badge, Button, Card, cx } from './ui'
@@ -21,7 +22,7 @@ function usePi(active: boolean) {
 export function PiNotice({ active }: { active: boolean }) {
   const { t } = usePrefs()
   const { data } = usePi(active)
-  const bad = piProblems(data, t)
+  const bad = [...piProblems(data, t), ...piHints(data, t).filter((x) => x.recent)]
   if (!bad.length) return null
   return (
     <Alert tone="warn" title={bad.length === 1 ? `Raspberry Pi: ${bad[0].title}` : t(`Raspberry Pi: ${bad.length} Hinweise`, `Raspberry Pi: ${bad.length} notices`)}>
@@ -48,7 +49,7 @@ export function PiCard() {
     )
   if (!pi.data?.pi) return null
   const rows = piRows(pi.data, t, lang)
-  const tips = piTips(pi.data, t)
+  const tips = [...piTips(pi.data, t), ...piHints(pi.data, t)]
   return (
     <Card title={t('Zustand des Raspberry Pi', 'Raspberry Pi condition')} icon="temperature">
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2" data-pi="">
@@ -65,6 +66,15 @@ export function PiCard() {
           </div>
         ))}
       </dl>
+      {pi.data.powerHistory && <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">{t('Die Firmware hat seit dem letzten Start Unterspannung registriert.', 'Firmware recorded undervoltage since boot.')}</p>}
+      {pi.data.observedSince && <div className="mt-3 space-y-1 text-sm">
+        <p className="font-medium">{t('Beobachtet seit ', 'Observed since ')}{new Date(pi.data.observedSince * 1000).toLocaleString(lang)}</p>
+        {pi.data.peakC !== undefined && <p>{t('Höchste Temperatur', 'Peak temperature')} · {pi.data.peakC.toLocaleString(lang, {maximumFractionDigits: 1})} °C</p>}
+        {pi.data.usbDisconnects !== undefined && <>
+          <p>{t('USB-Trennungen', 'USB disconnects')} · {pi.data.usbDisconnects}{!!pi.data.usbLast && ' · ' + t('zuletzt ', 'last ') + new Date(pi.data.usbLast * 1000).toLocaleString(lang)}</p>
+          <p className="text-xs text-stone-600 dark:text-stone-400">{t('Auch absichtliches Abziehen zählt. Kurze Unterbrechungen zwischen Messungen können fehlen.', 'Includes intentional removals. Brief interruptions between readings may be missed.')}</p>
+        </>}
+      </div>}
       {tips.length > 0 && (
         <ul className="mt-4 space-y-3 text-sm" aria-label={t('Tipps', 'Tips')}>
           {tips.map((x) => (
@@ -82,8 +92,8 @@ export function PiCard() {
         )}
       </p>
       <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
-        <Link to="/notifications" className={linkClass}>
-          {t('E-Mail und Telegram einrichten', 'Set up email and Telegram')}
+        <Link to="/notifications?tab=channels" className={linkClass}>
+          {t('Meldungen aufs Handy oder per E-Mail', 'Alerts by phone or email')}
         </Link>
         <Link to="/backup?tab=protection" className={linkClass}>
           {t('Wiederherstellung prüfen lassen', 'Have restores checked')}

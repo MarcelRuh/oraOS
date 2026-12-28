@@ -165,7 +165,7 @@ export function RowCard({ title, removeLabel, onRemove, children }: { title: str
     <div className={cx(rowCls, 'space-y-2.5')}>
       <div className="-my-1 -mr-1.5 flex items-center justify-between gap-2">
         <span className="truncate text-xs font-semibold text-stone-600 dark:text-stone-300">{title}</span>
-        <IconButton icon="trash" label={removeLabel} className="shrink-0 hover:text-red-600 dark:hover:text-red-400" onClick={onRemove} />
+        <IconButton icon="trash" label={removeLabel} className="shrink-0 hover:text-red-700 dark:hover:text-red-400" onClick={onRemove} />
       </div>
       {children}
     </div>
@@ -241,7 +241,7 @@ export function VarRow({ row, err, onChange, onRemove, t }: { row: XVar; err?: R
 // als Tabelle untereinander, auf dem Handy als Karte mit sichtbaren Beschriftungen.
 const MOUNT_GRID = 'sm:grid sm:grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1.15fr)] sm:items-start sm:gap-x-2'
 const smallLabel = 'block text-xs font-medium text-stone-500 sm:sr-only dark:text-stone-400'
-const errCls = 'text-xs font-medium text-red-600 dark:text-red-400'
+const errCls = 'text-xs font-medium text-red-700 dark:text-red-400'
 const fixedCls =
   'block min-h-11 w-full min-w-0 truncate rounded-md border-0 bg-stone-100/80 px-3 py-2 font-mono text-base text-stone-600 ring-1 ring-stone-200 focus:ring-2 focus:ring-brand-500 focus:outline-none sm:text-sm dark:bg-white/[0.04] dark:text-stone-300 dark:ring-white/10'
 const sqBtn = 'ora-press inline-flex size-10 shrink-0 items-center justify-center rounded-md'
@@ -367,7 +367,7 @@ export function MountRow({ label, host, placeholder, onHost, hostErr, container,
               </button>
             )}
             {onRemove && (
-              <button type="button" aria-label={removeLabel} title={removeLabel} onClick={onRemove} className={cx(sqBtn, 'text-stone-500 hover:bg-red-500/10 hover:text-red-600 dark:text-stone-400 dark:hover:text-red-400')}>
+              <button type="button" aria-label={removeLabel} title={removeLabel} onClick={onRemove} className={cx(sqBtn, 'text-stone-500 hover:bg-red-500/10 hover:text-red-700 dark:text-stone-400 dark:hover:text-red-400')}>
                 <Icon name="trash" />
               </button>
             )}

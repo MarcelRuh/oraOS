@@ -135,12 +135,16 @@ func TestTick(t *testing.T) {
 	*now = start.Add(16*time.Hour + time.Minute) // 04:01
 	s.Tick(ctx)
 	f.want(t, "sichern a", "aufräumen a", "sichern b", "aufräumen b")
-	if v := view(t, s); v.LastRun != now.Unix() || v.LastError != "" || v.Running || len(*n) > 0 {
+	if v := view(t, s); v.LastRun != now.Unix() || v.LastError != "" || v.Running || len(*n) != 1 || (*n)[0] != "info|VM-Sicherung fertig|Gesicherte VMs: 2.|backup" {
 		t.Errorf("Status %+v, Meldungen %v", v, *n)
 	}
 	s.Tick(ctx)
 	f.want(t)
 
+	if len(*n) != 1 {
+		t.Fatal(*n)
+	}
+	*n = nil
 	// Am nächsten Tag läuft Alpha: melden, nicht aufräumen, Beta trotzdem.
 	*now = now.Add(24 * time.Hour)
 	f.errs[vmA] = []error{svc.Conflict("vm_running", "Bitte zuerst herunterfahren.")}

@@ -40,13 +40,20 @@ erhalten, und die Schlüsseldatei enthält immer alle.
    Sicherungsdatei von oraOS einspielen, die den Schlüssel ebenfalls enthält.
 3. Unter „Ordner“, „App-Daten“ oder „VMs“ den Sicherungsort öffnen und wiederherstellen.
 
+## Nach Ausfall der Systemplatte oder SD-Karte
+
+Öffne **Sicherung → Notfallhilfe** auf dem neu installierten System. Formatiere keine vorhandenen Datenplatten. Die Suche zeigt aktive Pools, auffindbare ZFS-Pools und eingehängte Ziele. Prüfe Geräte und Pool-ID. Importiere fehlende Pools separat und verbinde die Sicherungsziele unter den bisherigen Pfaden. Bei fremden RAID-Verbünden muss die ursprüngliche Speicherverwaltung das Array wieder bereitstellen.
+
+Wähle bei deiner verschlüsselten Systemkopie **Nur prüfen**. Neue Kopien enthalten nach erfolgreicher ZFS-Abfrage die numerischen Pool-IDs. Bei einer Abweichung unter gleichem Namen, einem umbenannten Pool oder einem fehlenden Pool prüfe erst die Zuordnung der Platten. Eine übereinstimmende ID allein sagt nichts über den Zustand der Daten aus. Über die Notfallhilfe kannst du die gespeicherten USB- und Netzwerkverbindungen öffnen. Melde dich nach dem Neustart mit dem wiederhergestellten Konto an. Prüfe die Archive und stelle eine Stichprobe separat wieder her. Nach einer Systemwiederherstellung bleiben die automatischen [Synchronisationspläne](dateisynchronisation.md) angehalten. Prüfe Quelle, Ziel und Vorschau vor dem erneuten Speichern jedes Plans.
+
 ## Prüfung und Testwiederherstellung
 
 - **Prüfen** liest die ganze Sicherung und findet beschädigte oder veränderte
   Stellen.
 - **Testweise wiederherstellen** entpackt sie zusätzlich in einen
   vorübergehenden Ordner, der danach entfernt wird. Vorhandene Apps, VMs und
-  Daten bleiben unverändert, gestartet wird nichts.
+  Daten bleiben unverändert.
+- Aktiviere bei Bedarf zusätzlich den **Teststart** für Radarr, Sonarr oder Prowlarr. oraOS verwendet das lokal verfügbare LinuxServer-Image und die entpackte Konfiguration. Ein eigener Container ohne externes Netzwerk oder veröffentlichte Ports muss auf die interne HTTP-Prüfung antworten. Andere Apps und VMs erhalten keinen Teststart. Der Bericht unterscheidet Entpacken, Startfehler und übersprungene Tests. Verwende dafür nur vertrauenswürdige Sicherungen und Images.
 - Die regelmäßige Prüfung (Voreinstellung: alle 7 Tage um 04:30 Uhr) umfasst die
   Speicherorte der beiden Zeitpläne. Auf Wunsch wird je App und VM die neueste
   Sicherung testweise wiederhergestellt.
@@ -59,6 +66,14 @@ erhalten, und die Schlüsseldatei enthält immer alle.
   zählen beim Aufräumen nicht mit und verdrängen keine heile Sicherung.
 - Die Sicherungsdatei von oraOS lässt sich mit „Nur prüfen“ testen, ohne etwas
   zu ändern.
+
+### Ordner und externe Sicherungsziele
+
+Unter **Sicherung → Ordner** kannst du zusätzlich die Testwiederherstellung nach jedem neuen Archiv aktivieren. Dazu öffnet oraOS das fertig geschriebene Archiv erneut, entschlüsselt es bei Bedarf und entpackt es vollständig in einen privaten temporären Ordner auf der Systemplatte. Plane freien Platz für die entpackten Daten ein. Bei einem Fehler bleibt das Archiv erhalten und der Ordnerauftrag meldet den fehlgeschlagenen Test. Nach dem Test entfernt oraOS die temporären Daten. Nach einem Stromausfall können unverschlüsselte Reste in einem privaten `.oraos-test-…`-Ordner im Dienstverzeichnis verbleiben.
+
+Die Zielauswahl zeigt für externe Sicherungsziele den aktuellen Verschlüsselungsstatus. Aktiviere den Schutz vor dem ersten Archiv und verwahre den Schlüssel separat. Die Verschlüsselung der Archive erfasst keine gewöhnlichen Synchronisationskopien.
+
+Beim Plattentausch zeigt **Speicher** den letzten Prüfstand für Apps und VMs neben dem ersten Schritt. Kontrolliere separat den letzten erfolgreichen Ordnerauftrag und die Abdeckung aller Pooldaten. Der Tauschassistent ist für von oraOS unterstützte ZFS-Verbünde vorgesehen.
 
 ## Aufbewahrung von App-Sicherungen
 
@@ -120,7 +135,7 @@ Oberfläche bis zur Behebung des Fehlers unerreichbar.
 - Ist der Dateikopf an der Stelle des Empfängers beschädigt, meldet oraOS
   „Schlüssel fehlt“ statt „beschädigt“.
 - Eine Testwiederherstellung zeigt, dass sich die Daten vollständig entpacken
-  lassen, nicht, dass die App oder VM damit startet.
+  lassen. Der zusätzliche Teststart prüft die Antwort der App. Externe Dienste, Medienpfade und die Vollständigkeit einzelner Datensätze musst du separat prüfen.
 - Eine Prüfung liest jede Sicherung vollständig und hat keine Zeitgrenze; sie
   lässt sich stoppen. Automatische Systemupdates warten so lange.
 - Snapshots von VMs bleiben unverschlüsselt auf dem Speicher der VMs.

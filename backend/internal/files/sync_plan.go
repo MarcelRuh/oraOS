@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -16,23 +17,86 @@ import (
 
 // SyncPlan uses the same virtual paths as Files, never host paths.
 type SyncPlan struct {
-	Revision  string   `json:"revision"`
-	Source    string   `json:"source"`
-	Targets   []string `json:"targets"`
-	Mode      string   `json:"mode"`
-	Spread    bool     `json:"spread"`
-	Daily     bool     `json:"daily"`
-	Time      string   `json:"time"`
-	OnConnect bool     `json:"onConnect"`
+	ReportFolder     string     `json:"reportFolder,omitempty"`
+	RequireEncrypted bool       `json:"requireEncrypted,omitempty"`
+	Drill            bool       `json:"drill,omitempty"`
+	Portable         bool       `json:"portable,omitempty"`
+	Remind           bool       `json:"remind,omitempty"`
+	PowerSave        bool       `json:"powerSave,omitempty"`
+	Independent      bool       `json:"independent,omitempty"`
+	Rules            []CopyRule `json:"rules,omitempty"`
+	FillOnly         bool       `json:"fillOnly,omitempty"`
+	FixedSpeed       bool       `json:"fixedSpeed,omitempty"`
+	Replaces         string     `json:"replaces,omitempty"`
+	Catalog          bool       `json:"catalog,omitempty"`
+	Eject            bool       `json:"eject,omitempty"`
+	Until            string     `json:"until,omitempty"`
+	StreamMiB        int        `json:"streamMiB,omitempty"`
+	CheckDays        int        `json:"checkDays,omitempty"`
+	Held             bool       `json:"held,omitempty"`
+	Rotate           bool       `json:"rotate,omitempty"`
+	WarnDays         int        `json:"warnDays,omitempty"`
+	Name             string     `json:"name,omitempty"`
+	Frequency        string     `json:"frequency,omitempty"`
+	Day              int        `json:"day,omitempty"`
+	Exclude          []string   `json:"exclude,omitempty"`
+	LimitMiB         int        `json:"limitMiB,omitempty"`
+	TrashDays        int        `json:"trashDays,omitempty"`
+	Resume           bool       `json:"resume,omitempty"`
+	Quick            bool       `json:"quick,omitempty"`
+	Revision         string     `json:"revision"`
+	Source           string     `json:"source"`
+	Targets          []string   `json:"targets"`
+	Mode             string     `json:"mode"`
+	Spread           bool       `json:"spread"`
+	Daily            bool       `json:"daily"`
+	Time             string     `json:"time"`
+	OnConnect        bool       `json:"onConnect"`
 }
 
 func (p SyncPlan) validate() error {
 	invalid := svc.Bad("sync_plan", "Bitte Quelle, Ziele, Modus und Uhrzeit prüfen.")
+	if p.ReportFolder != "" && (!validPath(p.ReportFolder) || path.Clean(p.ReportFolder) != p.ReportFolder) {
+		return invalid
+	}
+	if p.RequireEncrypted && slices.ContainsFunc(p.Targets, func(t string) bool { return !backupdest.External(t) }) {
+		return svc.Bad("encrypted_target", "Für diesen Plan nur verschlüsselte USB-Platten auswählen.")
+	}
+	if !p.validRules() {
+		return invalid
+	}
 	if _, err := time.Parse("15:04", p.Time); err != nil || len(p.Time) != 5 || len(p.Targets) < 1 || len(p.Targets) > 8 || !validPath(p.Source) || path.Clean(p.Source) != p.Source {
 		return invalid
 	}
 	if p.Mode != "copy" && p.Mode != "mirror" && p.Mode != "both" || p.Spread && (p.Mode != "copy" || len(p.Targets) < 2) || p.Mode == "both" && len(p.Targets) != 1 {
 		return invalid
+	}
+	if len(p.Name) > 120 || p.LimitMiB < 0 || p.LimitMiB > 4096 || p.TrashDays < 0 || p.TrashDays > 365 || len(p.Exclude) > 64 || (p.Resume || p.Quick) && p.Mode != "copy" {
+		return invalid
+	}
+	if p.StreamMiB < 0 || p.StreamMiB > 4096 || p.CheckDays < 0 || p.CheckDays > 365 || p.CheckDays > 0 && !p.Catalog || p.Quick && (p.Eject || p.Catalog) {
+		return invalid
+	}
+	if !validWindow(p.Time, p.Until) {
+		return invalid
+	}
+	switch p.Frequency {
+	case "", "daily":
+	case "weekly":
+		if p.Day < 1 || p.Day > 7 {
+			return invalid
+		}
+	case "monthly":
+		if p.Day < 1 || p.Day > 31 {
+			return invalid
+		}
+	default:
+		return invalid
+	}
+	for _, v := range p.Exclude {
+		if _, err := path.Match(v, ""); err != nil || v == "" || len(v) > 256 || strings.HasPrefix(v, "/") || path.Clean(v) != v || v == ".." || strings.HasPrefix(v, "../") {
+			return svc.Bad("sync_filter", "Ungültiger Ausschluss. Bitte relative Namen oder Muster wie *.tmp angeben.")
+		}
 	}
 	ext := false
 	seen := map[string]bool{p.Source: true}
@@ -47,6 +111,31 @@ func (p SyncPlan) validate() error {
 			return invalid
 		}
 	}
+	if p.Drill && !p.Catalog || p.Portable && (!p.Catalog || p.Mode != "copy" || slices.ContainsFunc(p.Targets, func(t string) bool { return !backupdest.External(t) })) || p.Remind && p.WarnDays <= 0 {
+		return invalid
+	}
+	if p.PowerSave && !p.Eject {
+		return invalid
+	}
+	if p.Eject && (!ext || len(p.Targets) != 1 && !p.Rotate) {
+		return svc.Bad("sync_usb", "Zum Auswerfen ein einzelnes USB-Ziel oder Wechselplatten wählen.")
+	}
+	if p.WarnDays < 0 || p.WarnDays > 365 || p.WarnDays > 0 && !ext {
+		return invalid
+	}
+	if p.Independent && (p.Rotate || p.Mode != "copy" || !p.OnConnect || p.Spread || len(p.Targets) < 2 || slices.ContainsFunc(p.Targets, func(t string) bool { return !backupdest.External(t) })) {
+		return invalid
+	}
+	if p.Rotate {
+		if p.Mode != "copy" || p.Spread || !p.OnConnect || len(p.Targets) < 2 || len(p.Name) > 110 {
+			return invalid
+		}
+		for _, id := range p.Targets {
+			if !backupdest.External(id) {
+				return invalid
+			}
+		}
+	}
 	if p.OnConnect && !ext {
 		return invalid
 	}
@@ -54,35 +143,58 @@ func (p SyncPlan) validate() error {
 }
 
 type SyncItem struct {
-	Action string `json:"action"`
-	Path   string `json:"path"`
-	From   string `json:"from,omitempty"`
-	To     string `json:"to"`
+	Before    *int64 `json:"before,omitempty"`
+	After     *int64 `json:"after,omitempty"`
+	LeftKind  string `json:"leftKind,omitempty"`
+	RightKind string `json:"rightKind,omitempty"`
+	Action    string `json:"action"`
+	Path      string `json:"path"`
+	From      string `json:"from,omitempty"`
+	To        string `json:"to"`
 }
 type SyncStatus struct {
-	Phase       string     `json:"phase"`
-	Token       string     `json:"token,omitempty"`
-	Message     string     `json:"message,omitempty"`
-	Current     string     `json:"current,omitempty"`
-	Started     string     `json:"started,omitempty"`
-	Finished    string     `json:"finished,omitempty"`
-	Done        int        `json:"done"`
-	Total       int        `json:"total"`
-	Bytes       int64      `json:"bytes"`
-	Transferred int64      `json:"transferred"`
-	ETA         int64      `json:"eta,omitempty"`
-	Copies      int        `json:"copies"`
-	Deletes     int        `json:"deletes"`
-	Conflicts   int        `json:"conflicts"`
-	Items       []SyncItem `json:"items"`
-	Truncated   bool       `json:"truncated"`
+	Rescue          *RescuePreview `json:"rescue,omitempty"`
+	proofs          map[string]syncProof
+	USBWarnings     []USBWarning `json:"usbWarnings,omitempty"`
+	AutoSuspend     bool         `json:"autoSuspend,omitempty"`
+	Skipped         []string     `json:"skipped,omitempty"`
+	Suspicious      int          `json:"suspicious,omitempty"`
+	SuspiciousPaths []string     `json:"suspiciousPaths,omitempty"`
+	LoadReason      string       `json:"loadReason,omitempty"`
+	AutoMiB         int          `json:"autoMiB,omitempty"`
+	Recovered       string       `json:"recovered,omitempty"`
+	Speed           int64        `json:"speed,omitempty"`
+	Throttled       bool         `json:"throttled,omitempty"`
+	Checking        bool         `json:"checking,omitempty"`
+	Ejected         bool         `json:"ejected,omitempty"`
+	Continued       int64        `json:"continued,omitempty"`
+	SameDevice      bool         `json:"sameDevice,omitempty"`
+	Guarded         bool         `json:"guarded,omitempty"`
+	Reused          int          `json:"reused,omitempty"`
+	Phase           string       `json:"phase"`
+	Token           string       `json:"token,omitempty"`
+	Message         string       `json:"message,omitempty"`
+	Current         string       `json:"current,omitempty"`
+	Started         string       `json:"started,omitempty"`
+	Finished        string       `json:"finished,omitempty"`
+	Done            int          `json:"done"`
+	Total           int          `json:"total"`
+	Bytes           int64        `json:"bytes"`
+	Transferred     int64        `json:"transferred"`
+	ETA             int64        `json:"eta,omitempty"`
+	Copies          int          `json:"copies"`
+	Deletes         int          `json:"deletes"`
+	Conflicts       int          `json:"conflicts"`
+	Items           []SyncItem   `json:"items"`
+	Truncated       bool         `json:"truncated"`
 }
 
 type syncEntry struct {
 	fileRef
-	kind  string // file, dir, blocked
-	hash  string
-	ctime unix.Timespec
+	kind    string // file, dir, blocked
+	hash    string
+	profile uint8
+	ctime   unix.Timespec
 }
 type syncTree map[string]syncEntry
 
@@ -166,8 +278,13 @@ func planSync(p SyncPlan, trees []syncTree, free []int64, prior map[string]strin
 			if dest > 0 && dest != i {
 				continue
 			}
+			if src.kind == "file" && len(p.Rules) > 0 && i >= p.copiesFor(n) {
+				continue
+			}
 			dst := trees[i][n]
 			switch {
+			case src.kind == "excluded" || dst.kind == "excluded":
+				blocked[i][n] = true
 			case src.kind == "blocked" || dst.kind == "blocked" || src.kind != "" && dst.kind != "" && src.kind != dst.kind:
 				add("conflict", n, 0, i)
 				blocked[i][n] = true
@@ -191,6 +308,8 @@ func planSync(p SyncPlan, trees []syncTree, free []int64, prior map[string]strin
 				if b.agreed != nil {
 					b.agreed[n] = src.hash
 				}
+			case p.FillOnly && dst.kind != "":
+				add("conflict", n, 0, i)
 			case p.Mode == "both" && dst.kind != "" && prior[n] != dst.hash:
 				if prior[n] == src.hash {
 					add("copy", n, i, 0)
@@ -213,6 +332,16 @@ func planSync(p SyncPlan, trees []syncTree, free []int64, prior map[string]strin
 			name  string
 		}
 		keep := map[location]bool{}
+		for i, t := range trees {
+			for name, e := range t {
+				if e.kind != "excluded" {
+					continue
+				}
+				for d := path.Dir(name); d != "."; d = path.Dir(d) {
+					keep[location{i, d}] = true
+				}
+			}
+		}
 		for _, o := range b.ops {
 			if o.action != "conflict" {
 				continue
@@ -254,7 +383,6 @@ func planSync(p SyncPlan, trees []syncTree, free []int64, prior map[string]strin
 				return b, svc.Conflict("sync_full", "Der Platz am Ziel reicht für die Kopie nicht aus. Dateien werden nicht aufgeteilt.")
 			}
 			free[o.to] -= size
-			free[o.to] += trees[o.to][o.name].size
 		}
 		fmt.Fprintf(sum, "%s:%q:%d:%d\n", o.action, o.name, o.from, o.to)
 	}
@@ -290,7 +418,15 @@ func (b syncBatch) describe(p SyncPlan, trees []syncTree, st *SyncStatus) {
 			if (o.action == "delete") != deletions {
 				continue
 			}
-			st.Items = append(st.Items, SyncItem{Action: o.action, Path: o.name, From: labels[o.from], To: labels[o.to]})
+			left, right := trees[o.from][o.name], trees[o.to][o.name]
+			item := SyncItem{Action: o.action, Path: o.name, From: labels[o.from], To: labels[o.to], LeftKind: left.kind, RightKind: right.kind}
+			if left.kind == "file" {
+				item.After = &left.size
+			}
+			if right.kind == "file" {
+				item.Before = &right.size
+			}
+			st.Items = append(st.Items, item)
 			if len(st.Items) == limit {
 				return
 			}

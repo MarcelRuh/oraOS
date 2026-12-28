@@ -4,6 +4,7 @@ import { useApi, useInterval } from '../lib/useApi'
 import { cpuUsage, ramUsage, rate, dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import type { S } from '../api/client'
+import { UsageCompareView } from './apps/UsageCompare'
 
 type Series = S['UsageSeries']
 type Metric = 'cpu' | 'ram' | 'rx' | 'tx'
@@ -179,6 +180,7 @@ export default function UsageHistory({ active, source = 'host', name }: { active
             </div>
           </>
         ))}
+      {active && <UsageCompareView key={src} source={src} />}
     </div>
   )
 }

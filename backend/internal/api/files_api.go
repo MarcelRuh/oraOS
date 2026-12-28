@@ -93,6 +93,12 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	release, err := s.Files.Transfer(r.Context(), f)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer release()
 	attachment(w, fi.Name())
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
@@ -125,6 +131,12 @@ func (s *Server) handleFileMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	release, err := s.Files.Transfer(r.Context(), f)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer release()
 	attachment(w, fi.Name())
 	w.Header().Set("Content-Type", typ)
 	w.Header().Set("Content-Disposition", "inline")
@@ -156,6 +168,12 @@ func (s *Server) handleFileVersionDownload(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer f.Close()
+	release, err := s.Files.Transfer(r.Context(), f)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer release()
 	attachment(w, fi.Name())
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }

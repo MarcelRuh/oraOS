@@ -159,7 +159,7 @@ export function CareModal({
               })}
             </div>
             {days.length === 0 && (
-              <p id={ids.days} role="alert" className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+              <p id={ids.days} role="alert" className="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">
                 {t('Wähle mindestens einen Tag.', 'Choose at least one day.')}
               </p>
             )}

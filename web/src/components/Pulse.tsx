@@ -10,7 +10,7 @@ import { cx } from './ui'
 const tone: Record<Level, string> = {
   ok: 'text-brand-600 dark:text-brand-400',
   warn: 'text-amber-700 dark:text-amber-300',
-  crit: 'text-red-600 dark:text-red-400',
+  crit: 'text-red-700 dark:text-red-400',
 }
 // Anfangsfarbe des Strichs (läuft nach rechts in die Zustandsfarbe über)
 const tail: Record<Level, string> = { ok: '#8338ec', warn: '#ff5400', crit: '#ff006e' }

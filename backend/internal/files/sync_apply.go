@@ -89,6 +89,11 @@ func matches(d int, name string, want syncEntry, beforeRename bool) bool {
 // Read back the synced temporary file before publishing its name. If the
 // destination changed since scanning, do not overwrite the newer copy.
 func (x *syncRun) copy(op syncOp, d *os.File) error {
+	release, err := x.reserve(x.roots[op.from], x.roots[op.to])
+	if err != nil {
+		return err
+	}
+	defer release()
 	src, dst := x.trees[op.from][op.name], x.trees[op.to][op.name]
 	fd := int(d.Fd())
 	var pst unix.Stat_t
@@ -96,20 +101,51 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 		return err
 	}
 	tmp := fmt.Sprintf(".oraos-upload-%x.part", randBytes())
-	out, err := unix.Openat(fd, tmp, unix.O_CREAT|unix.O_EXCL|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+	// Unnamed staging files disappear on a crash, even in the middle of
+	// a large download. Older or removable filesystems may need a name.
+	partial, err := x.openPartial(op, true)
 	if err != nil {
 		return err
 	}
-	f := os.NewFile(uintptr(out), tmp)
+	var f *os.File
+	var out int
+	named := false
+	if partial != nil {
+		defer partial.bin.Close()
+		f = partial.file
+		out = int(f.Fd())
+	} else {
+		out, err = unix.Openat(fd, ".", unix.O_TMPFILE|unix.O_RDWR|unix.O_CLOEXEC, 0600)
+		named = err != nil
+		if named {
+			out, err = unix.Openat(fd, tmp, unix.O_CREAT|unix.O_EXCL|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+			if err != nil {
+				return err
+			}
+		}
+		f = os.NewFile(uintptr(out), tmp)
+	}
 	cleanup := true
 	defer func() {
-		if cleanup {
-			_ = unix.Unlinkat(fd, tmp, 0)
+		if cleanup && named {
+			var file, entry unix.Stat_t
+			if unix.Fstat(out, &file) == nil && unix.Fstatat(fd, tmp, &entry, unix.AT_SYMLINK_NOFOLLOW) == nil && file.Dev == entry.Dev && file.Ino == entry.Ino {
+				_ = unix.Unlinkat(fd, tmp, 0)
+			}
 		}
 		f.Close()
 	}()
-	if err = src.copyTo(x.ctx, x.roots[op.from].dir, syncWriter{x, f, true}); err != nil {
+	var writer io.Writer = syncWriter{x, f, true}
+	if partial != nil {
+		writer = &continuingWriter{x: x, f: f}
+	}
+	if err = src.copyTo(x.ctx, x.roots[op.from].dir, writer); err != nil {
 		return err
+	}
+	if partial != nil {
+		if err = f.Truncate(src.size); err != nil {
+			return err
+		}
 	}
 	if err = f.Sync(); err != nil {
 		return err
@@ -126,6 +162,19 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 	}
 	if err = x.check(); err != nil {
 		return err
+	}
+	if partial != nil {
+		named = true
+		if err = partial.publish(x, d, tmp); err != nil {
+			return err
+		}
+	} else if !named {
+		// Linking via our open descriptor also works for an unprivileged
+		// daemon. Publish only after the checksum was verified.
+		if err := unix.Linkat(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", out), fd, tmp, unix.AT_SYMLINK_FOLLOW); err != nil {
+			return err
+		}
+		named = true
 	}
 	if !x.roots[op.to].external {
 		owner := pst
@@ -164,7 +213,7 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 		return syncChanged()
 	}
 	if dst.kind == "" {
-		if err = unix.Renameat2(fd, tmp, fd, name, unix.RENAME_NOREPLACE); err != nil {
+		if err = installNew(x.roots[op.to].network, fd, tmp, fd, name); err != nil {
 			return err
 		}
 		cleanup = false
@@ -172,19 +221,7 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 		if !matches(fd, name, dst, true) {
 			return syncChanged()
 		}
-		if err = unix.Renameat2(fd, tmp, fd, name, unix.RENAME_EXCHANGE); err != nil {
-			return err
-		}
-		cleanup = false
-		if !matches(fd, tmp, dst, false) || !matches(fd, name, fresh, false) {
-			if matches(fd, name, fresh, false) {
-				_ = unix.Renameat2(fd, tmp, fd, name, unix.RENAME_EXCHANGE)
-			}
-			return syncChanged()
-		}
-		if err = unix.Unlinkat(fd, tmp, 0); err != nil {
-			return err
-		}
+		return x.exchangeVersion(op, d, tmp, dst, fresh)
 	}
 	return d.Sync()
 }
@@ -210,6 +247,9 @@ func (x *syncRun) remove(op syncOp, d *os.File) error {
 	if !matches(fd, name, old, true) {
 		return syncChanged()
 	}
+	if old.kind == "file" {
+		return x.recycle(op, d, old)
+	}
 	tmp := fmt.Sprintf(".oraos-sync-%x", randBytes())
 	if err = unix.Renameat2(fd, name, fd, tmp, unix.RENAME_NOREPLACE); err != nil {
 		return err
@@ -231,6 +271,7 @@ func (x *syncRun) remove(op syncOp, d *os.File) error {
 }
 
 func (x *syncRun) apply(p SyncPlan, b syncBatch) error {
+	x.plan = p
 	for _, r := range x.roots {
 		if err := r.materialize(); err != nil {
 			return err
@@ -239,6 +280,9 @@ func (x *syncRun) apply(p SyncPlan, b syncBatch) error {
 	var verified time.Time
 	for _, o := range b.ops {
 		if o.action == "conflict" {
+			if err := x.record(p, o); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := x.check(); err != nil {
@@ -257,6 +301,10 @@ func (x *syncRun) apply(p SyncPlan, b syncBatch) error {
 		switch o.action {
 		case "copy":
 			err = x.copy(o, d)
+			if x.written == nil {
+				x.written = map[int]bool{}
+			}
+			x.written[o.to] = true
 		case "mkdir":
 			err = x.mkdir(o, d)
 		case "delete":
@@ -269,6 +317,9 @@ func (x *syncRun) apply(p SyncPlan, b syncBatch) error {
 		x.jobs.mu.Lock()
 		x.jobs.status.Done++
 		x.jobs.mu.Unlock()
+		if err := x.record(p, o); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -291,7 +342,7 @@ func (x *syncRun) verifySource() error {
 		if err := x.check(); err != nil {
 			return err
 		}
-		if e.kind == "blocked" {
+		if e.kind == "blocked" || e.kind == "excluded" {
 			continue
 		}
 		var st unix.Stat_t

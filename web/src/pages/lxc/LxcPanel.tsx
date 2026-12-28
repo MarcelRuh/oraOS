@@ -125,7 +125,7 @@ export function LxcStatus({ lxc }: { lxc: Lxc }) {
           </Button>
         </Alert>
       )}
-      {list && !list.available && <Alert tone="warn" title={t('LXC-Container sind gerade nicht verfügbar', 'LXC containers are not available right now')}>{list.reason}</Alert>}
+      {list && !list.available && <Alert tone="warn" title={t('LXC-Container sind gerade nicht verfügbar', 'LXC containers are not available right now')}>{list.reason === 'LXC ist im Entwicklungsmodus ausgeschaltet.' ? t(list.reason, 'LXC is disabled in development mode.') : list.reason}</Alert>}
       {list?.error && <Alert tone="warn" title={t('Nicht alles ließ sich abfragen', 'Not everything could be read')}>{list.error}</Alert>}
       {/* Immer im Dokument, sonst überhören Screenreader die erste Meldung. */}
       <div role="status" className="empty:hidden">

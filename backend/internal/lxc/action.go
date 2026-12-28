@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/svc"
 )
@@ -256,7 +257,11 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 			return s.change(ctx, "PUT", scoped(path), q.spec(x.Config, x.Devices))
 		}, nil
 	case "backup":
-		return id, func() error { return s.backup(ctx, x, false) }, nil
+		return id, func() error {
+			err := s.backup(ctx, x, false)
+			notify.ManualBackup(ctx, s.Notify, "LXC-Sicherung", err)
+			return err
+		}, nil
 	}
 	if !nameRE.MatchString(q.Target) {
 		return "", nil, invalid()

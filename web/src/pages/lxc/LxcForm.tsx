@@ -122,7 +122,7 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
                     </label>
                   ))}
                 </div>
-                {errors.template && <p id={`${id}-template-error`} className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{errors.template}</p>}
+                {errors.template && <p id={`${id}-template-error`} className="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400">{errors.template}</p>}
               </fieldset>
               <TextField id={field('name')} label="Name" hint={t('Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel „webserver“', 'Lowercase letters, digits and hyphens, for example “webserver”')} error={errors.name} value={form.name} onChange={(e) => set('name', e.target.value)} required maxLength={40} autoComplete="off" autoCapitalize="off" spellCheck={false} data-autofocus={rejected ? undefined : true} />
             </>

@@ -172,7 +172,11 @@ func (s *Service) acquireChange(ctx context.Context, app store.App, op string) e
 		return err
 	}
 	if op != "stop" {
-		if err := s.checkRestore(ctx, app); err != nil {
+		err := s.checkMove(app.ID)
+		if err == nil {
+			err = s.checkRestore(ctx, app)
+		}
+		if err != nil {
 			s.release(app.ID)
 			return err
 		}
@@ -188,6 +192,11 @@ func (s *Service) acquireChange(ctx context.Context, app store.App, op string) e
 // den Stand der Sicherung ersetzt; sonst wird sie neu eingerichtet. Schlägt
 // etwas fehl, kommt der vorherige Stand zurück.
 func (s *Service) RestoreApp(ctx context.Context, a plans.Actor, dir, file string) (store.Job, error) {
+	return s.RestoreAppFrom(ctx, a, dir, file, "")
+}
+
+// RestoreAppFrom records the user-selected source only after the job succeeds.
+func (s *Service) RestoreAppFrom(ctx context.Context, a plans.Actor, dir, file, folder string) (store.Job, error) {
 	if !a.Admin {
 		return store.Job{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
 	}
@@ -229,7 +238,11 @@ func (s *Service) RestoreApp(ctx context.Context, a plans.Actor, dir, file strin
 			s.release(id)
 			return store.Job{}, svc.Conflict("app_busy", "Mit dieser App passiert gerade schon etwas. Bitte warte, bis es fertig ist.")
 		}
-		if err := s.checkRestore(ctx, app); err != nil {
+		err := s.checkMove(id)
+		if err == nil {
+			err = s.checkRestore(ctx, app)
+		}
+		if err != nil {
 			s.release(id)
 			return store.Job{}, err
 		}
@@ -261,7 +274,11 @@ func (s *Service) RestoreApp(ctx context.Context, a plans.Actor, dir, file strin
 	}
 	s.audit(ctx, a, JobRestore, "started", map[string]any{"id": id, "file": file, "installed": installed})
 	return s.startJob(ctx, a, JobRestore, id, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runRestore(ctx, a, app, installed, dir, file, man, progress)
+		err := s.runRestore(ctx, a, app, installed, dir, file, man, progress)
+		if err == nil {
+			s.Store.RecordBackup(ctx, "app", folder, true)
+		}
+		return nil, err
 	}, "Die Wiederherstellung hat nicht geklappt. Details stehen im Systemprotokoll.")
 }
 

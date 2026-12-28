@@ -315,6 +315,9 @@ func (s *Service) CheckBackup(ctx context.Context, dir, file string) error {
 // entfernt ihn danach. Die App und ihre Daten bleiben unberührt; die App wird
 // dabei nicht gestartet.
 func (s *Service) TestRestore(ctx context.Context, dir, file string) error {
+	return s.testRestore(ctx, dir, file, false)
+}
+func (s *Service) testRestore(ctx context.Context, dir, file string, boot bool) error {
 	if err := s.ready(); err != nil {
 		return err
 	}
@@ -378,6 +381,9 @@ func (s *Service) TestRestore(ctx context.Context, dir, file string) error {
 	_, err = a.unpack(ctx, filepath.Join(stage, "data"))
 	if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
 		return noTestSpace()
+	}
+	if boot && err == nil {
+		return s.trial(ctx, stage, info.man)
 	}
 	return err
 }

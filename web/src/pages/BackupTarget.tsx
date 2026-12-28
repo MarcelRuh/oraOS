@@ -3,6 +3,8 @@
 // unverändert als folder an die API. Fehlt ein Ziel gerade, bleibt es gewählt –
 // auf einen lokalen Ordner wechselt nur, wer das selbst auswählt.
 import { useId, useState } from 'react'
+import type { S } from '../api/client'
+import { Link } from '../lib/router'
 import type { operations } from '../api/schema'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
@@ -102,6 +104,7 @@ export function TargetField({
   const [pick, setPick] = useState(false)
   const [lastLocal, setLastLocal] = useState('')
   const external = isTarget(value)
+  const protection = useApi<S['BackupProtection']>(external ? '/backup-protection' : null)
   const missing = targetMissing(value, targets)
   return (
     <div className="space-y-4">
@@ -146,6 +149,14 @@ export function TargetField({
                 ? t('Keine externen Ziele gefunden.', 'No external targets found.')
                 : ''}
         </p>
+        {external && !protection.loading && (
+          <Alert tone={protection.data?.encrypt ? 'info' : 'warn'}>
+            {!protection.data ? t('Verschlüsselungsstatus unbekannt.', 'Encryption status unknown.') : protection.data.encrypt
+              ? t('Neue Sicherungsarchive werden verschlüsselt. Bewahre den Schlüssel getrennt auf.', 'New backup archives will be encrypted. Store the key separately.')
+              : t('Neue Sicherungsarchive werden unverschlüsselt geschrieben.', 'New backup archives will be unencrypted.')}
+            {' '}<Link className="underline" to="/backup?tab=protection">{t('Schutz prüfen', 'Review protection')}</Link>
+          </Alert>
+        )}
         {missing && (
           <Alert tone="warn" title={t('Ziel gerade nicht verfügbar', 'Target currently unavailable')}>
             {t(

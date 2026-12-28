@@ -107,7 +107,8 @@ type Deps struct {
 
 // Server bündelt die Abhängigkeiten der HTTP-Handler.
 type Server struct {
-	chunks chunkStore
+	reports reportControl
+	chunks  chunkStore
 	Deps
 	log     *slog.Logger
 	mux     *http.ServeMux
@@ -180,6 +181,7 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/auth/session", s.authed(s.handleSession))
 	s.handle("POST /api/v1/auth/logout", s.authed(s.handleLogout))
 	s.handle("PUT /api/v1/auth/password", s.authed(s.limited(s.loginLimit, s.handleOwnPassword)))
+	s.handle("GET /api/v1/shares/usage", s.admin(s.handleShareUsage))
 	s.handle("GET /api/v1/shares", s.authed(s.handleShares))
 	s.handle("GET /api/v1/ws", s.authed(s.handleWS))
 	s.handle("GET /api/v1/system/info", s.authed(s.handleSystemInfo))
@@ -215,8 +217,10 @@ func (s *Server) register() {
 	s.handle("PUT /api/v1/home/folders", s.authed(s.handleSetHomeFolders))
 
 	// Nur Administratoren.
+	s.driveMapRoutes()
 	s.handle("GET /api/v1/disks", s.admin(s.handleDisks))
 	s.handle("GET /api/v1/disks/{id}/smart", s.admin(s.handleDiskSMART))
+	s.handle("GET /api/v1/system/recovery", s.admin(s.limited(newLimiter(4, time.Minute, s.Now), s.handleRecovery)))
 	s.handle("GET /api/v1/pools", s.admin(s.handlePools))
 	s.handle("POST /api/v1/pools/layouts", s.admin(s.handleLayouts))
 	s.handle("POST /api/v1/plans", s.admin(s.limited(s.planLimit, s.handleCreatePlan)))
@@ -329,7 +333,32 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/vm-backups/run", s.admin(s.limited(s.execLimit, s.handleRunVMBackups)))
 	s.handle("GET /api/v1/vms/{id}/console", s.admin(s.limited(s.planLimit, s.handleVMConsole)))
 	s.handle("POST /api/v1/files/analysis", s.admin(s.limited(s.execLimit, s.handleAnalysis)))
+	s.registerResources()
+	s.registerReports()
+	s.registerTools()
+	s.handle("GET /api/v1/file-sync/luks", s.admin(s.handleLUKS))
+	s.handle("POST /api/v1/file-sync/luks", s.admin(s.limited(s.loginLimit, s.handleLUKS)))
+	s.handle("GET /api/v1/file-sync/rescue-log", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("GET /api/v1/file-sync/rescue", s.admin(s.handleFileSync))
+	s.handle("GET /api/v1/file-sync/protection", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/enqueue", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/dequeue", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/dispatch", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/promote", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/demote", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/hold", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/recover", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("GET /api/v1/file-sync/catalog", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/verify", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/replace", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/adopt", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
 	s.handle("GET /api/v1/file-sync", s.admin(s.handleFileSync))
+	s.handle("POST /api/v1/file-sync/new", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/select", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/remove", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("POST /api/v1/file-sync/restore", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
+	s.handle("GET /api/v1/file-sync/history", s.admin(s.handleFileSync))
+	s.handle("GET /api/v1/file-sync/trash", s.admin(s.handleFileSync))
 	s.handle("PUT /api/v1/file-sync", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
 	s.handle("POST /api/v1/file-sync/preview", s.admin(s.limited(s.writeLimit, s.handleFileSync)))
 	s.handle("POST /api/v1/file-sync/run", s.admin(s.limited(s.writeLimit, s.handleFileSync)))

@@ -59,8 +59,10 @@ type Service struct {
 
 	nowFn func() time.Time
 
+	peers     peerMeter
 	processes processSampler
 	pi        piMonitor
+	saver     saverMonitor
 
 	tzMu sync.Mutex
 	tz   []string

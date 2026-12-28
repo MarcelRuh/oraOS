@@ -194,6 +194,15 @@ func (s *Server) handleShareDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.sharing.end(ip)
+	release, err := s.Files.Transfer(r.Context(), f.File)
+	if err != nil {
+		return
+	}
+	defer release()
+	if !s.Files.LinkActive(r.Context(), f.LinkID) {
+		http.NotFound(w, r)
+		return
+	}
 	s.Files.AuditLink(r.Context(), f, ip)
 	attachment(w, f.Info.Name())
 	w.Header().Set("Content-Length", strconv.FormatInt(f.Info.Size(), 10))
@@ -279,7 +288,7 @@ const shareHTML = `<!doctype html>
 <h1 id="name">Freigegebene Datei</h1>
 <p id="info" role="status">Wird geladen …</p>
 <form id="unlock" hidden>
-<label for="password">Passwort</label>
+<label for="password" id="password-label">Passwort</label>
 <input id="password" type="password" autocomplete="off" maxlength="1024" required>
 <button>Öffnen</button>
 </form>
@@ -288,7 +297,7 @@ const shareHTML = `<!doctype html>
 <input type="hidden" name="password">
 <button>Herunterladen</button>
 </form>
-<noscript><p>Für diese Seite muss JavaScript eingeschaltet sein.</p></noscript>
+<noscript><p>Für diese Seite muss JavaScript eingeschaltet sein.</p><p lang="en">This page needs JavaScript.</p></noscript>
 </main>
 <script>{{script}}</script>
 </body>
@@ -319,11 +328,32 @@ const $ = (id) => document.getElementById(id)
 const token = location.hash.slice(1)
 const unlock = $('unlock'), download = $('download'), password = $('password'), info = $('info')
 
+// Empfänger haben kein Konto und damit keine gespeicherte Sprache: Es zählt der Browser.
+const german = /^de\b/i.test(navigator.language || 'de')
+const locale = german ? 'de-DE' : navigator.language
+const t = (de, en) => (german ? de : en)
+const english = {
+  link_not_found: 'This link is invalid, has expired or was withdrawn.',
+  link_password_required: 'This link is protected with a password.',
+  link_password_wrong: 'The password is wrong.',
+  link_owner: 'This link no longer works because the account that created it is no longer an active administrator.',
+  link_file: 'The shared file is no longer there.',
+  rate_limited: 'Too many attempts. Please wait a moment and try again.',
+}
+if (!german) {
+  document.documentElement.lang = 'en'
+  document.title = $('name').textContent = 'Shared file'
+  info.textContent = 'Loading …'
+  $('password-label').textContent = 'Password'
+  unlock.querySelector('button').textContent = 'Open'
+  download.querySelector('button').textContent = 'Download'
+}
+
 function size(n) {
   const units = ['Byte', 'KiB', 'MiB', 'GiB', 'TiB']
   let i = 0
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++ }
-  return n.toLocaleString('de-DE', { maximumFractionDigits: i ? 1 : 0 }) + ' ' + units[i]
+  return n.toLocaleString(locale, { maximumFractionDigits: i ? 1 : 0 }) + ' ' + units[i]
 }
 
 async function open(secret) {
@@ -338,20 +368,20 @@ async function open(secret) {
     if (!res.ok) {
       const code = body.error && body.error.code
       if (code === 'link_password_required' || code === 'link_password_wrong' || secret) unlock.hidden = false
-      info.textContent = (body.error && body.error.message) || 'Die Datei ist gerade nicht erreichbar.'
+      info.textContent = (german ? body.error && body.error.message : english[code]) || t('Die Datei ist gerade nicht erreichbar.', 'The file is not available right now.')
       if (!unlock.hidden) password.focus()
       return
     }
     $('name').textContent = body.name
     document.title = body.name
-    info.textContent = size(body.size) + ' · verfügbar bis ' + new Date(body.expiresAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+    info.textContent = size(body.size) + t(' · verfügbar bis ', ' · available until ') + new Date(body.expiresAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
     download.elements.token.value = token
     download.elements.password.value = secret
     unlock.hidden = true
     download.hidden = false
     download.querySelector('button').focus()
   } catch {
-    info.textContent = 'Keine Verbindung. Lade die Seite neu und versuche es noch einmal.'
+    info.textContent = t('Keine Verbindung. Lade die Seite neu und versuche es noch einmal.', 'No connection. Reload the page and try again.')
   } finally {
     button.disabled = false
   }
@@ -360,5 +390,5 @@ async function open(secret) {
 unlock.addEventListener('submit', (e) => { e.preventDefault(); void open(password.value) })
 addEventListener('hashchange', () => location.reload())
 if (token) void open('')
-else info.textContent = 'Dieser Link ist unvollständig. Bitte noch einmal vollständig kopieren.'
+else info.textContent = t('Dieser Link ist unvollständig. Bitte noch einmal vollständig kopieren.', 'This link is incomplete. Please copy the whole link again.')
 `

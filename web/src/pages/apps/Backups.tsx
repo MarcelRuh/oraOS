@@ -269,7 +269,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
           <p className="text-xs text-stone-500 dark:text-stone-400">
             {t('Nach erfolgreichem Update bleiben je App 3 Schutzsicherungen, unabhängig von „Aufbewahren“. Zurück geht es über „Vorhandene Sicherungen“.', 'After a successful update, 3 protection backups per app are kept, regardless of “Keep”. Use “Existing backups” to go back.')}
           </p>
-          {f.protectUpdates && folderErr && <p className="text-xs font-medium text-red-600 dark:text-red-400">{t('Wähle dafür oben einen Speicherort.', 'Choose a storage location above first.')}</p>}
+          {f.protectUpdates && folderErr && <p className="text-xs font-medium text-red-700 dark:text-red-400">{t('Wähle dafür oben einen Speicherort.', 'Choose a storage location above first.')}</p>}
         </div>
       </Card>
 
@@ -385,7 +385,7 @@ function Status({ s, t, lang }: { s: Settings; t: T; lang: Lang }) {
                   <ul className="space-y-1.5">
                     {last.items!.map((it, i) => (
                       <li key={(it.app ?? '') + i} className="flex items-start gap-2 text-xs">
-                        <Icon name={it.ok ? 'check' : 'alert'} className={cx('mt-0.5 size-3.5 shrink-0', it.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400')} />
+                        <Icon name={it.ok ? 'check' : 'alert'} className={cx('mt-0.5 size-3.5 shrink-0', it.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-700 dark:text-red-400')} />
                         <span className="min-w-0">
                           <span className="font-medium">{it.name || it.app}</span>
                           {it.ok ? <span className="text-stone-500 dark:text-stone-400"> · {bytes(it.size, lang)}</span> : <span className="block break-words text-red-700 dark:text-red-300">{it.error}</span>}
@@ -481,7 +481,7 @@ function BackupList({
                   {t('Wiederherstellen', 'Restore')}
                 </Button>
                 <BackupCheckButton name={b.name} date={b.createdAt} disabled={b.problem === 'backup_key_missing'} onClick={() => setCheck({ b, folder })} />
-                <IconButton icon="trash" label={t(`Sicherung von ${b.name} löschen`, `Delete backup of ${b.name}`)} className="hover:text-red-600! dark:hover:text-red-400!" onClick={() => setRemove({ b, folder })} />
+                <IconButton icon="trash" label={t(`Sicherung von ${b.name} löschen`, `Delete backup of ${b.name}`)} className="hover:text-red-700! dark:hover:text-red-400!" onClick={() => setRemove({ b, folder })} />
               </div>
             </li>
           ))}

@@ -25,11 +25,14 @@ export function ramUsage(n: number | undefined, lang: Lang, estimated = false): 
   return estimated && Number.isFinite(n) ? '≈ ' + value : value
 }
 
+/** Deutsch mit Abstand vor dem Prozentzeichen, Englisch ohne. */
+export const percentSign = (lang: Lang) => (lang === 'en' ? '%' : ' %')
+
 // 100 % pro Kern. Auch eine sehr kleine Last von echtem Leerlauf unterscheiden.
 export function cpuUsage(n: number | undefined, lang: Lang): string {
   if (n === undefined || !Number.isFinite(n)) return '–'
-  if (n > 0 && n < 0.1) return lang === 'de' ? '< 0,1 %' : '< 0.1 %'
-  return n.toLocaleString(lang, { maximumFractionDigits: 1 }) + ' %'
+  if (n > 0 && n < 0.1) return (lang === 'de' ? '< 0,1' : '< 0.1') + percentSign(lang)
+  return n.toLocaleString(lang, { maximumFractionDigits: 1 }) + percentSign(lang)
 }
 
 export function rate(n: number, lang: Lang = 'de'): string {
@@ -58,7 +61,7 @@ export function duration(sec: number, lang: Lang = 'de'): string {
 }
 
 export function percent(v: number, lang: Lang = 'de'): string {
-  return Math.round(v).toLocaleString(lang === 'en' ? 'en-US' : 'de-DE') + ' %'
+  return Math.round(v).toLocaleString(lang === 'en' ? 'en-US' : 'de-DE') + percentSign(lang)
 }
 
 // GB-Eingabe in Bytes (Dezimal, wie Festplattenhersteller).

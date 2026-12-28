@@ -162,6 +162,9 @@
     -webkit-text-size-adjust: 100%;
     font-feature-settings: "cv11", "ss01", "ss03";
     color-scheme: light;
+    /* Kontrollkästchen, Regler und Tipp-Blitz des Browsers in der Hausfarbe */
+    accent-color: var(--color-brand-600);
+    -webkit-tap-highlight-color: rgb(131 56 236 / 0.16);
   }
   html.dark {
     color-scheme: dark;
@@ -169,6 +172,21 @@
   }
   body {
     @apply bg-stone-100 text-stone-900 antialiased dark:bg-ink dark:text-stone-100;
+  }
+  /* Kein Warten auf einen Doppeltipp; Zoomen mit zwei Fingern bleibt möglich. */
+  a,
+  button,
+  input,
+  label,
+  select,
+  summary,
+  textarea {
+    touch-action: manipulation;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
   :focus-visible {
     outline: 2px solid var(--color-ora-pink);
@@ -214,14 +232,6 @@
 @utility ora-title {
   font-weight: 650;
   letter-spacing: -0.03em;
-}
-
-/* Text mit Neon-Verlauf */
-@utility ora-gradient-text {
-  background-image: linear-gradient(90deg, #ff006e, #8338ec);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }
 
 @utility ora-fill {
@@ -270,12 +280,17 @@
   }
 }
 
-/* aktiver Navigationspunkt: Pink-Balken links + Leuchten */
+/* aktiver Navigationspunkt: freistehende Neon-Marke links + zarte Kontur.
+   Ein Balken direkt am Rand würde an den runden Ecken abknicken. */
 @utility ora-active {
-  background-color: rgb(255 0 110 / 0.1);
+  background-color: rgb(255 0 110 / 0.09);
+  background-image: linear-gradient(180deg, #ff006e, #8338ec);
+  background-position: 0.1875rem 50%;
+  background-size: 3px 1.125rem;
+  background-repeat: no-repeat;
   box-shadow:
-    inset 3px 0 0 #ff006e,
-    0 0 16px -6px rgb(255 0 110 / 0.6);
+    inset 0 0 0 1px rgb(255 0 110 / 0.2),
+    0 0 16px -8px rgb(255 0 110 / 0.5);
 }
 
 /* ---------- Hintergründe (nur CSS, keine Dateien) ---------- */
@@ -454,15 +469,16 @@
 /* ---------- Ausklapp-Menüs (Popover-API, kein JavaScript-Layout) ---------- */
 .menu-panel {
   inset: auto;
-  top: 3.25rem;
-  right: 0.75rem;
+  top: calc(3.25rem + env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
   margin: 0;
   padding: 0;
   border: 0;
   color: inherit;
-  max-height: calc(100dvh - 4.5rem);
+  max-height: calc(100dvh - 4.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   width: min(24rem, calc(100vw - 1.5rem));
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: var(--radius-2xl);
   opacity: 1;
   transform: none;
@@ -829,6 +845,41 @@ dialog:not(.launcher)::backdrop {
 }
 @keyframes ora-shade {
   from { opacity: 0; }
+}
+
+/* Kontrastmodus (Windows): Dort entfallen Schatten und Flächenfarben. Felder,
+   Schalter, Auswahl und Fokus brauchen deshalb echte Linien. */
+@media (forced-colors: active) {
+  :is([role="tab"], [role="option"])[aria-selected="true"],
+  :is(a, button)[aria-current]:not([aria-current="false"]),
+  button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+    text-decoration: underline 2px;
+    text-underline-offset: 4px;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px !important;
+  }
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    border: 1px solid FieldText;
+  }
+  [role="switch"] {
+    outline: 1px solid ButtonText;
+  }
+  [role="switch"] > span {
+    background: ButtonText;
+  }
+  [role="switch"][aria-checked="true"] {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  [role="switch"][aria-checked="true"] > span {
+    background: HighlightText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

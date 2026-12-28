@@ -71,11 +71,13 @@ let server // plan, status, held (angehaltene Anfragen), hold(call), fail(call)
 const calls = []
 const sent = []
 const fail = (status, message, code = 'test') => Response.json({ error: { code, message } }, { status })
-const view = () => Response.json({ plan: server.plan, status: server.status })
+const view = () => Response.json({ plan: server.plan, status: server.status, queue: server.queue, review: server.review })
 
 function handle(call, body) {
   const error = server.fail?.(call)
   if (error) return error
+  if (call === 'GET /apps') return Response.json({ apps: [{id:'sync1', catalogId:'syncthing', state:'running', webUrl:'http://box:8384'}] })
+  if (call === 'GET /apps/catalog') return Response.json({ apps: [{ id:'immich', supported:true, memoryMB:4096, name:'Immich' }] })
   if (call === 'GET /backup-targets') return Response.json({ items: server.drives })
   if (call === 'GET /files/roots') return Response.json({ roots: [], favorites: [] })
   if (call === 'GET /file-sync') return view()
@@ -177,6 +179,20 @@ test('normalize schaltet ab, was der Server ablehnt', () => {
   assert.equal(lib.normalize({ ...base, time: '', daily: true }).time, '') // erst melden, nicht raten
 })
 
+test('Probewiederherstellung, Plattenkatalog und Erinnerung nur mit ihren Voraussetzungen', () => {
+  const plan = { ...base, targets: [DISK, DISK2], catalog: true, warnDays: 7, drill: true, portable: true, remind: true }
+  const on = (patch) => { const p = lib.normalize({ ...plan, ...patch }); return [!!p.drill, !!p.portable, !!p.remind] }
+  assert.deepEqual(on({}), [true, true, true])
+  assert.deepEqual(on({ catalog: false }), [false, false, true])
+  assert.deepEqual(on({ mode: 'mirror' }), [true, false, true])
+  assert.deepEqual(on({ targets: [DISK, '/tank/kopie'] }).slice(0, 2), [true, false]) // Namen im Klartext nur auf Wechselplatten
+  assert.equal(on({ warnDays: 0 })[2], false)
+  for (const key of ['drill', 'portable', 'remind']) assert.equal(lib.samePlan(plan, { ...plan, [key]: false }), false, key)
+  assert.equal(lib.samePlan(base, { ...base, drill: false, portable: false, remind: false }), true)
+  assert.equal(lib.planProblem(plan, DE), undefined)
+  for (const patch of [{ catalog: false }, { mode: 'mirror' }, { warnDays: 0 }]) assert.ok(lib.planProblem({ ...plan, ...patch }, DE), JSON.stringify(patch))
+})
+
 test('planProblem nennt fehlende und überlappende Angaben', () => {
   const field = (patch) => lib.planProblem({ ...base, ...patch }, DE)?.field
   assert.equal(field({}), undefined)
@@ -211,11 +227,11 @@ test('Der Reiter öffnet sich über ?tab=sync', async () => {
   assert.equal(count('GET /file-sync'), 1)
 })
 
-test('Neuer Plan: nur externe Platten zur Wahl, Speichern mit Vorschau', async () => {
+test('Neuer Plan: externe Platten und NAS zur Wahl, Speichern mit Vorschau', async () => {
   await open(still, { ...base, source: '', targets: [] })
-  assert.equal(all('Card', '').length, 3) // ohne Plan kein Stand
+  assert.equal(all('Card', '').length, 4) // einschließlich Übertragung und Schutz, ohne Stand
   await press('/mnt/usb1/oraos-sync')
-  assert.ok(!words().includes('NAS'))
+  assert.ok(words().includes('NAS'))
   await press('Speichern')
   assert.equal(sent.length, 0)
   assert.match(all('ErrorText').map((p) => p.error).join(), /Quellordner/)
@@ -257,6 +273,19 @@ test('Ohne passende Vorschau kein Start', async () => {
   assert.equal(button('Jetzt synchronisieren').length, 0)
 })
 
+test('Bei Massenänderungen verlangt auch Kopieren eine ausdrückliche Bestätigung', async () => {
+  await open({ ...preview, guarded: true, copies: 100 })
+  await press('Jetzt synchronisieren')
+  assert.equal(sent.length, 0)
+  assert.equal(modal().title, 'Viele Änderungen übernehmen?')
+  assert.match(words(), /Verschlüsselung/)
+  await press('Zurück')
+  assert.equal(sent.length, 0)
+  await press('Jetzt synchronisieren')
+  await press('Geprüft, synchronisieren')
+  assert.deepEqual(sent, [['POST /file-sync/run', { revision: 'r1', token: 'tok' }]])
+})
+
 test('Spiegeln von Hand fragt nach und nennt die Löschungen', async () => {
   await open(erase, mirror)
   assert.match(alerts(), /3 Einträge am Ziel werden gelöscht .*nur 1 davon/)
@@ -295,7 +324,7 @@ test('Automatisches Spiegeln speichert erst nach Zustimmung', async () => {
 test('Ändert sich der Plan während der Rückfrage, wird nichts gespeichert', async () => {
   await open()
   await pickMode('mirror')
-  await toggle('Täglich', true)
+  await toggle('Zeitplan aktiv', true)
   await press('Speichern')
   server.plan = { ...base, revision: 'r2' }
   await later(15_000)
@@ -330,12 +359,12 @@ test('Verteilen und Anschluss gehen nur mit passenden Zielen', async () => {
 
 test('Uhrzeit: leer wird gemeldet, ohne Tagesplan repariert', async () => {
   await open()
-  await toggle('Täglich', true)
+  await toggle('Zeitplan aktiv', true)
   await use(() => find('TextField', '', 'Uhrzeit').onChange({ target: { value: '' } }))
   await press('Speichern')
   assert.equal(sent.length, 0)
   assert.match(find('TextField', '', 'Uhrzeit').error, /Uhrzeit/)
-  await toggle('Täglich', false)
+  await toggle('Zeitplan aktiv', false)
   assert.ok(button('Speichern')[0].disabled)
 })
 
@@ -444,4 +473,124 @@ test('Startseite im Hintergrund fragt nicht', async () => {
   const start = count('GET /file-sync')
   await later(60_000)
   assert.equal(count('GET /file-sync'), start)
+})
+
+test('Planoptionen und Kalender werden auch ohne Pfadänderung gespeichert', async () => {
+  for (const patch of [{ name: 'Film' }, { frequency: 'weekly' }, { day: 2 }, { exclude: ['*.tmp'] }, { limitMiB: 10 }, { quick: true }, { resume: true }, { trashDays: 60 }])
+    assert.equal(lib.samePlan(base, { ...base, ...patch }), false, JSON.stringify(patch))
+  await open()
+  await toggle('Nach Neustart', true)
+  await toggle('Schnellabgleich', true)
+  await press('Speichern')
+  assert.equal(server.plan.quick, true)
+  assert.equal(server.plan.resume, true)
+  await pickMode('mirror')
+  await press('Speichern')
+  assert.ok(!server.plan.quick && !server.plan.resume)
+})
+
+test('Geräte verwenden die vorhandene App oder bieten ihre Einrichtung an', async () => {
+  const { DeviceSync } = await import('../src/pages/DeviceSync.tsx')
+  await open(still, base, createElement(DeviceSync))
+  await press('Windows-PC')
+  assert.match(words(), /8384/)
+  await press('Weitere oraOS-Box')
+  assert.match(words(), /Geräte-ID/)
+  await press('Smartphone-Fotos')
+  assert.equal(button('Immich einrichten').length,1)
+  assert.ok(!words().includes('8384'))
+  assert.ok(calls.every(c => c.startsWith('GET ')))
+})
+
+test('Schutzwarnungen erscheinen einmal im Status und lassen die Vorschau bedienbar', async () => {
+  await open({ ...preview, sameDevice:true, guarded:true, reused:4 })
+  assert.equal((alerts().match(/Gemeinsamer Speicher erkannt/g)||[]).length,1)
+  assert.equal(button('Neue Vorschau').length,1)
+})
+
+test('Rotation nur bei passenden Zielen, Änderungen haben einen eigenen Entwurf', () => {
+  const pair = { ...base, targets: [DISK, DISK2], rotate: true, onConnect: true, warnDays: 5 }
+  assert.deepEqual(lib.normalize(pair), pair)
+  for (const patch of [{ mode: 'mirror' }, { spread: true }, { targets: [DISK] }, { onConnect: false }]) assert.equal(lib.normalize({ ...pair, ...patch }).rotate, false)
+  assert.equal(lib.normalize({ ...pair, targets: ['/data'] }).warnDays, 0)
+  for (const patch of [{ rotate: false }, { warnDays: 6 }]) assert.ok(!lib.samePlan(pair, { ...pair, ...patch }))
+})
+test('Gehaltenen Plan bewusst freigeben, Teilkopie ausweisen', async () => {
+  await open({ ...still, continued: 1048576, phase: 'done' }, { ...base, held: true })
+  assert.ok(!button('Speichern')[0].disabled)
+  assert.match(words(), /Aus Teilkopie übernommen/)
+  await press('Speichern')
+  assert.equal(sent[0][0], 'PUT /file-sync')
+})
+
+test('Freigabe der Warteschlange bleibt an die geprüfte Vorschau gebunden', async () => {
+  await open(preview)
+  await press('Zur Warteschlange')
+  assert.equal(count('POST /file-sync/enqueue'), 0)
+  await press('Geprüft, einreihen')
+  assert.deepEqual(sent.at(-1), ['POST /file-sync/enqueue', { revision: base.revision, token: preview.token }])
+  assert.equal(count('POST /file-sync/run'), 0)
+})
+
+test('Die Priorität gilt für die Auftrags-ID, Start nur mit bestätigtem ersten Auftrag', async () => {
+  server.queue = ['a', 'b'].map(id => ({ id, name: id, revision: 'plan-' + id, bytes: 42, deletes: 0 }))
+  await open()
+  const higher = button('Höher')
+  assert.equal(higher.length, 2)
+  assert.ok(higher[0].disabled)
+  await use(higher[1].onClick)
+  assert.deepEqual(sent.at(-1), ['POST /file-sync/promote', { revision: base.revision, token: 'b' }])
+  await press('Warteschlange starten')
+  assert.deepEqual(sent.at(-1), ['POST /file-sync/dispatch', { revision: base.revision, token: 'a' }])
+})
+
+test('Automatik bleibt sichtbar pausiert, auch wenn die neue Vorschau leer ist', async () => {
+  server.review = true
+  await open({ ...still, phase: 'ready', token: 'safe' })
+  assert.match(alerts(), /Automatik pausiert/)
+  assert.equal(button('Stand bestätigen').length, 1)
+  assert.equal(button('Zur Warteschlange').length, 0)
+})
+
+test('Das automatische Tempo ist voreingestellt und je Plan abschaltbar', async () => {
+  await open()
+  assert.equal(find('Toggle', '', 'Tempo automatisch anpassen').checked, true)
+  await toggle('Tempo automatisch anpassen', false)
+  await press('Speichern')
+  assert.equal(server.plan.fixedSpeed, true)
+})
+
+test('Kopierregeln und reine Nachsicherung ändern die Freigabe und brauchen passende Ziele', () => {
+  const full = { ...base, targets: ['/DATA/one', DISK], catalog: true, onConnect: true }
+  const plan = { ...full, rules: [{folder:'Fotos', copies:3},{folder:'.', copies:2}], fillOnly:true }
+  assert.equal(lib.planProblem(plan, DE), undefined)
+  assert.equal(lib.samePlan(plan, structuredClone(plan)), true)
+  assert.equal(lib.samePlan(plan, {...plan, rules:[]}), false)
+  assert.equal(lib.samePlan(plan, {...plan, fillOnly:false}), false)
+  for (const patch of [{catalog:false}, {mode:'mirror'}, {spread:true}, {onConnect:false}, {rotate:true}, {targets:[DISK]},
+    {rules:[...plan.rules, plan.rules[0]]}, {rules:[{folder:'../Fotos',copies:3}]}]) {
+    assert.equal(lib.planProblem({...plan,...patch},DE)?.field, 'targets')
+  }
+})
+
+test('Einzelplatten und Energiesparen bleiben an die passende USB-Auswahl gebunden', () => {
+  const p={ ...base, targets:[DISK,DISK2], independent:true, onConnect:true }
+  assert.deepEqual(lib.normalize(p),p)
+  assert.ok(!lib.samePlan(p,{...p,independent:false}))
+  for (const patch of [{rotate:true},{onConnect:false},{spread:true},{mode:'mirror'},{targets:[DISK]}]) {
+    assert.equal(lib.normalize({...p,...patch}).independent,false)
+  }
+  const u={...base, targets:[DISK], eject:true,powerSave:true}
+  assert.deepEqual(lib.normalize(u),u)
+  assert.equal(lib.normalize({...u,eject:false}).powerSave,false)
+  assert.ok(!lib.samePlan(u,{...u,powerSave:false}))
+})
+
+test('Verdächtige Inhalte erfordern eine eigene Bestätigung bei nur einer Datei', async () => {
+  await open({ ...preview, guarded:true, suspicious:1, copies:1 })
+  assert.match(alerts(),/Inhaltsänderung/)
+  await press('Jetzt synchronisieren')
+  assert.equal(modal().title,'Auffällige Änderungen übernehmen?')
+  await press('Zurück')
+  assert.equal(sent.length,0)
 })

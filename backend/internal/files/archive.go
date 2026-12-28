@@ -176,6 +176,11 @@ func (j *FolderJobs) writeSource(ctx context.Context, tw *tar.Writer, target *os
 		return err
 	}
 	defer d.Close()
+	release, err := j.Files.Transfer(ctx, d, target)
+	if err != nil {
+		return err
+	}
+	defer release()
 	from, to := realDir(d, ""), realDir(target, "")
 	if from == "" || to == "" || within(to, from) {
 		return svc.Bad("overlap", "Das Ziel darf nicht im Quellordner liegen.")
@@ -303,6 +308,13 @@ func (j *FolderJobs) unpack(ctx context.Context, f *os.File, encrypted bool, out
 // Ausschließlich in einen neuen, privaten Ordner entpacken. Kein vorhandener
 // Eintrag wird überschrieben, auch bei einer wiederholten Wiederherstellung.
 func (j *FolderJobs) restore(ctx context.Context, folder, name, dest string) (string, error) {
+	return j.restoreInto(ctx, folder, name, dest, false)
+}
+
+// Test the published file via the same read and extraction path as recovery.
+// In test mode the temporary tree lives under the private service directory
+// and is never published, including when extraction or cleanup fails.
+func (j *FolderJobs) restoreInto(ctx context.Context, folder, name, dest string, test bool) (result string, retErr error) {
 	if !folderFile.MatchString(name) {
 		return "", badName()
 	}
@@ -319,7 +331,15 @@ func (j *FolderJobs) restore(ctx context.Context, folder, name, dest string) (st
 	if st, e := f.Stat(); e != nil || !st.Mode().IsRegular() {
 		return "", badName()
 	}
-	out, err := j.targetLocal(ctx, dest)
+	var out *os.Root
+	if test {
+		if j.Crypt == nil || !path.IsAbs(j.Crypt.Path) {
+			return "", os.ErrInvalid
+		}
+		out, err = os.OpenRoot(path.Dir(j.Crypt.Path))
+	} else {
+		out, err = j.targetLocal(ctx, dest)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -329,15 +349,28 @@ func (j *FolderJobs) restore(ctx context.Context, folder, name, dest string) (st
 		return "", err
 	}
 	defer d.Close()
+	release, err := j.Files.Transfer(ctx, f, d)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	tree := &restoreTree{}
 	if err = unix.Fstat(int(d.Fd()), &tree.parent); err != nil {
 		return "", err
 	}
 	tmp := fmt.Sprintf(".oraos-restore-%x", randBytes())
+	if test {
+		tmp = fmt.Sprintf(".oraos-test-%x", randBytes())
+		tree.parent.Mode = 0700
+	}
 	if err = out.Mkdir(tmp, 0700); err != nil {
 		return "", err
 	}
-	defer out.RemoveAll(tmp)
+	defer func() {
+		if e := out.RemoveAll(tmp); e != nil && test {
+			retErr = errors.Join(retErr, e)
+		}
+	}()
 	fresh, err := out.OpenRoot(tmp)
 	if err != nil {
 		return "", err
@@ -347,6 +380,9 @@ func (j *FolderJobs) restore(ctx context.Context, folder, name, dest string) (st
 	fresh.Close()
 	if err != nil {
 		return "", err
+	}
+	if test {
+		return "", nil
 	}
 	if err = j.Files.adoptDir(int(d.Fd()), tmp, &tree.parent); err != nil {
 		return "", err

@@ -97,7 +97,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
                     <span className="font-medium">{d.label || d.byId}</span>
                     <span className="text-stone-600 dark:text-stone-400">
                       {t('Seriennr.', 'Serial')} <span className="font-mono">{d.serial}</span> · {d.sizeText || bytes(d.sizeBytes, lang)}
-                      {d.hasData && <span className="ml-2 font-semibold text-red-600 dark:text-red-400">{t('enthält Daten', 'contains data')}</span>}
+                      {d.hasData && <span className="ml-2 font-semibold text-red-700 dark:text-red-400">{t('enthält Daten', 'contains data')}</span>}
                     </span>
                   </li>
                 ))}

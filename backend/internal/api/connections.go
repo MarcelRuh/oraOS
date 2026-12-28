@@ -46,6 +46,46 @@ func (s *Server) handleExternalStorage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleLUKS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodGet {
+		v := external.LUKSView{Disks: []external.LUKSDisk{}}
+		if s.External != nil {
+			var err error
+			v, err = s.External.LUKS(r.Context())
+			if err != nil {
+				s.writeErr(w, r, err)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, v)
+		return
+	}
+	if s.External == nil {
+		unavailable(w)
+		return
+	}
+	if s.FileSync != nil && s.FileSync.Running() {
+		s.writeErr(w, r, svc.Conflict("sync_busy", "Während des Abgleichs ist die Platte gesperrt."))
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+		ID     string `json:"id"`
+		Key    string `json:"key"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := s.External.ChangeLUKS(r.Context(), in.ID, in.Action, in.Key); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	_ = svc.Audit(context.WithoutCancel(r.Context()), s.Store, s.log, actorOf(r), "external."+in.Action, "done", map[string]string{"id": in.ID})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleDomains(w http.ResponseWriter, r *http.Request) {
 	if s.Gateway == nil {
 		unavailable(w)

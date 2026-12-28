@@ -20,14 +20,16 @@ import (
 const diskFolder = "oraos-sync"
 
 type syncRoot struct {
-	dir      *os.File
-	host     string
-	key      string
-	mount    string
-	missing  bool
-	external bool
-	nested   map[string]bool
-	free     int64
+	transferKeys map[string]bool
+	dir          *os.File
+	host         string
+	key          string
+	mount        string
+	missing      bool
+	external     bool
+	network      bool
+	nested       map[string]bool
+	free         int64
 }
 type syncRoots []*syncRoot
 
@@ -62,14 +64,14 @@ func syncDisk(sel string) (*syncRoot, error) {
 		return nil, err
 	}
 	for _, t := range targets {
-		if t.ID != sel || t.Kind != "disk" {
+		if t.ID != sel || (t.Kind != "disk" && t.Kind != "nas") {
 			continue
 		}
 		mount, err := t.OpenSyncDisk()
 		if err != nil {
 			return nil, err
 		}
-		r := &syncRoot{key: sel, mount: t.Name, host: path.Join(t.Name, diskFolder), external: true}
+		r := &syncRoot{key: sel, mount: t.Name, host: path.Join(t.Name, diskFolder), external: true, network: t.Kind == "nas"}
 		sub, err := syncDir(mount, diskFolder, false)
 		if errors.Is(err, os.ErrNotExist) {
 			// Preview holds only the mount. Create the directory after confirmation.
@@ -185,6 +187,12 @@ func (s *Service) syncRoots(ctx context.Context, p SyncPlan) (syncRoots, error) 
 			return nil, err
 		}
 		rs = append(rs, r)
+		if i > 0 && p.RequireEncrypted && (!r.external || r.network || !backupdest.Encrypted(r.dir)) {
+			return nil, svc.Bad("encrypted_target", "Für diesen Plan muss jede Zielplatte mit LUKS2 verschlüsselt und entsperrt sein.")
+		}
+		if r.network && (p.Mode != "copy" || p.Spread || p.OnConnect || p.Eject || p.Rotate || p.Portable || p.Remind) {
+			return nil, svc.Bad("sync_nas", "Für ein NAS bitte Kopieren ohne Verteilung oder Anschlussautomatik wählen.")
+		}
 		var fs unix.Statfs_t
 		if err = unix.Fstatfs(int(r.dir.Fd()), &fs); err != nil {
 			return nil, err

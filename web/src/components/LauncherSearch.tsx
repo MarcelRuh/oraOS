@@ -1,6 +1,6 @@
 // Suche im Startmenü: Suchleiste, Reihenfolge der Treffer und der Schnellzugriff
 // auf einzelne Reiter und Karten („Updates“, „Passkeys“, „Einstellungen sichern“ …).
-// Alles läuft im Browser, ohne zusätzliche Anfragen an orad.
+// Alles läuft im Browser, ohne zusätzliche Anfragen an orad. Dateien sucht FileHits.
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react'
 import { sysKey, type DockEntry } from '../lib/dock'
 import { usePrefs } from '../lib/prefs'
@@ -29,10 +29,12 @@ type Target = {
 
 const targets: Target[] = [
   { app: '/system', icon: 'edit', label: ['Gerätename und Zeitzone', 'Device name and time zone'], words: 'hostname uhrzeit uhr clock', tab: ['Gerät', 'Device'], card: ['Einstellungen', 'Settings'] },
+  { app: '/system', icon: 'check', label: ['Berichte', 'Reports'], words: 'sicherungsübersicht sicherung backup coverage speicher prognose platz forecast seriennummer einbauposition server smart diagnose', tab: ['Berichte', 'Reports'] },
+  { app: '/system', icon: 'edit', label: ['Geführte Einrichtung', 'Guided setup'], words: 'einrichten assistent nas medienserver media server jellyfin smart home assistant', tab: ['Einrichten', 'Set up'] },
   { app: '/system', icon: 'network', label: ['Netzwerk', 'Network'], words: 'ip adresse address dns gateway router lan ethernet https zertifikat certificate weboberfläche web', tab: ['Netzwerk', 'Network'] },
   { app: '/system', icon: 'download', label: ['Updates von oraOS', 'oraOS updates'], words: 'aktualisieren aktualisierung upgrade version neu new', tab: ['Updates', 'Updates'] },
   { app: '/system', icon: 'shield', label: ['Automatische Updates', 'Automatic updates'], words: 'aktualisierung zeitplan schedule', tab: ['Updates', 'Updates'], card: ['Automatische Updates', 'Automatic updates'] },
-  { app: '/system', icon: 'power', label: ['Energie', 'Energy'], words: 'strom sparen power saving zeitgesteuert zeitplan schedule wake on lan wol ruhezustand standby festplatten disks', tab: ['Energie', 'Energy'] },
+  { app: '/system', icon: 'power', label: ['Energie', 'Energy'], words: 'usv nut ups strom sparen power saving zeitgesteuert zeitplan schedule wake on lan wol ruhezustand standby festplatten disks', tab: ['Energie', 'Energy'] },
   { app: '/system', icon: 'check', label: ['Diagnose', 'Diagnostics'], words: 'dienste services fehler errors prüfen check problem hilfe help support', tab: ['Diagnose', 'Diagnostics'] },
   { app: '/system', icon: 'log', label: ['Protokoll', 'Log'], words: 'audit verlauf history ereignisse events', tab: ['Protokoll', 'Log'] },
   { app: '/system', icon: 'info', label: ['Über oraOS', 'About oraOS'], words: 'version lizenz license datenschutz privacy', tab: ['Über', 'About'] },
@@ -44,9 +46,12 @@ const targets: Target[] = [
   { app: '/backup', icon: 'vm', label: ['VMs sichern', 'Back up VMs'], words: 'sicherung backup virtuelle maschinen virtual machines', tab: ['VMs', 'VMs'] },
   { app: '/backup', icon: 'folder', label: ['Ordner sichern', 'Back up folders'], words: 'sicherung backup dateien files usb wiederherstellen restore', tab: ['Ordner', 'Folders'] },
   { app: '/backup', icon: 'refresh', label: ['Dateien synchronisieren', 'Sync files'], words: 'synchronisation abgleichen spiegeln kopieren ziel festplatte raid usb mirror copy disks', tab: ['Synchronisation', 'Sync'] },
+  { app: '/backup', icon: 'search', label: ['Datenwege und Offline-Suche', 'Data routes and offline search'], words: 'sicherung kopien usb raid nas datei katalog speicher freigabe benutzer storage catalog share usage', tab: ['Datenwege', 'Data routes'] },
+  { app: '/backup', icon: 'refresh', label: ['Geräte abgleichen', 'Sync devices'], words: 'syncthing immich handy smartphone phone fotos photos geräteabgleich', tab: ['Geräte', 'Devices'] },
   { app: '/backup', icon: 'refresh', label: ['Serverumzug', 'Migration'], words: 'umziehen move neuer server new neues gerät device', tab: ['Serverumzug', 'Migration'] },
   { app: '/backup', icon: 'lock', label: ['Sicherungen schützen', 'Protect backups'], words: 'schutz verschlüsselung encryption schlüssel key prüfung check', tab: ['Schutz', 'Protection'] },
   { app: '/backup', icon: 'download', label: ['Einstellungen sichern', 'Back up settings'], words: 'sicherung backup export konfiguration configuration', tab: ['Einstellungen', 'Settings'], card: ['Einstellungen sichern', 'Back up settings'] },
+  { app: '/backup', icon: 'undo', label: ['Notfallhilfe', 'Recovery'], words: 'raid zfs pool sd-karte ausfall festplatte retten wiederherstellen system disk failure restore', tab: ['Notfallhilfe', 'Recovery'] },
   { app: '/backup', icon: 'undo', label: ['Einstellungen wiederherstellen', 'Restore settings'], words: 'sicherung backup import zurückspielen konfiguration configuration', tab: ['Einstellungen', 'Settings'], card: ['Sicherung wiederherstellen', 'Restore backup'] },
   { app: '/vms', icon: 'vm', label: ['Virtuelle Maschinen', 'Virtual machines'], words: 'vm vms windows linux qemu kvm betriebssystem operating system', tab: ['VMs', 'VMs'] },
   { app: '/vms', icon: 'terminal', label: ['LXC-Container', 'LXC containers'], words: 'lxc container linux incus debian ubuntu alpine fedora vorlage template', tab: ['LXC-Container', 'LXC containers'] },
@@ -61,8 +66,11 @@ const targets: Target[] = [
   { app: '/accounts', icon: 'users', label: ['Gruppen', 'Groups'], words: 'rechte berechtigungen permissions rights', tab: ['Gruppen', 'Groups'] },
   { app: '/tasks', icon: 'cpu', label: ['Prozesse', 'Processes'], words: 'auslastung usage arbeitsspeicher ram memory beenden kill pid', tab: ['Prozesse', 'Processes'] },
   { app: '/tasks', icon: 'cpu', label: ['Auslastungsverlauf', 'Usage history'], words: 'verlauf auslastung usage cpu arbeitsspeicher ram memory', tab: ['Verlauf', 'History'] },
+  { app: '/system', icon: 'memory', label: ['Sparmodus und Kapazität', 'Saver mode and capacity'], words: 'raspberry pi ressourcen resources temperatur temperature drosseln throttle arbeitsspeicher ram sd karte card', tab: ['Gerät', 'Device'], card: ['Sparmodus und Kapazität', 'Saver mode and capacity'] },
   { app: '/apps', icon: 'check', label: ['Installierte Apps', 'Installed apps'], words: 'programme programs verwalten manage', view: 'installed' },
   { app: '/apps', icon: 'download', label: ['App-Updates', 'App updates'], words: 'aktualisieren aktualisierung', view: 'updates' },
+  { app: '/apps', icon: 'clock', label: ['Startreihenfolge der Apps', 'App start order'], words: 'autostart automatisch starten reihenfolge boot hochfahren sequence', view: 'installed&open=order' },
+  { app: '/apps', icon: 'storage', label: ['Speicher der Apps', 'App storage'], words: 'platz belegt daten images protokolle logs größe size disk usage', view: 'installed&open=storage' },
   { app: '/files', icon: 'trash', label: ['Papierkorb', 'Trash'], words: 'gelöscht deleted wiederherstellen restore', view: 'trash' },
 ]
 
@@ -101,7 +109,7 @@ export type QuickAction = { icon: IconName; label: Text; words: string; where: s
 const MAX_QUICK = 6
 
 // Nur Ziele in Programmen, die dieses Konto auch sieht (dock.all kennt nur diese).
-export function quickHits(needle: string, t: T, all: Map<string, DockEntry>, actions: QuickAction[], installed: boolean): QuickHit[] {
+export function quickHits(needle: string, t: T, all: Map<string, DockEntry>, actions: QuickAction[], installed: boolean, catalog: { name: string; id: string; installed: boolean }[] = []): QuickHit[] {
   if (needle.length < 2) return []
   const hits: QuickHit[] = []
   for (const x of targets) {
@@ -130,6 +138,17 @@ export function quickHits(needle: string, t: T, all: Map<string, DockEntry>, act
   // Ein Stichwort meint genau diese Funktion, die Beschreibung eines Programms
   // nur ungefähr: „Neustart“ zeigt deshalb zuerst den Neustart, dann System.
   for (const h of hits) if (h.score === 3) h.score = 2.5
+  if (needle.length >= 3 && all.has(sysKey('/apps'))) {
+    for (const app of catalog) {
+      if (app.installed) continue
+      const score = rank(needle, app.name, app.id, true)
+      if (score === Infinity) continue
+      hits.push({
+        id: 'catalog/' + app.id, icon: 'apps', label: app.name, where: t('App-Store', 'App store'),
+        score, to: '/apps?view=all&find=' + encodeURIComponent(app.name), run: () => {},
+      })
+    }
+  }
   return hits.sort((a, b) => a.score - b.score).slice(0, MAX_QUICK)
 }
 
@@ -234,7 +253,7 @@ export function LauncherBar({ input, value, onChange, onEnter, onClose }: { inpu
         )}
         <kbd className="mx-2.5 hidden rounded-sm bg-stone-900/5 px-1.5 py-0.5 font-mono text-xs text-stone-500 ring-1 ring-stone-900/10 md:inline pointer-coarse:hidden dark:bg-white/[0.04] dark:text-stone-400 dark:ring-ora-purple/30">Esc</kbd>
       </div>
-      <button type="button" onClick={onClose} className={cx(barBtn, 'glass-strong h-14 min-w-16 content-center gap-0.5 rounded-lg px-1.5 text-[11px] font-medium md:hidden md:pointer-coarse:grid')}>
+      <button type="button" onClick={onClose} className={cx(barBtn, 'glass-strong h-14 min-w-16 content-center gap-0.5 rounded-lg px-1.5 text-xs font-medium md:hidden md:pointer-coarse:grid')}>
         <Icon name="x" className="size-6" />
         {t('Schließen', 'Close')}
       </button>

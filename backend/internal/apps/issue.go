@@ -34,6 +34,10 @@ var issueTexts = map[string]issueText{
 		"Vorherige Version wiederhergestellt", "Previous version restored",
 		"Die neue Version ließ sich nicht starten. oraOS hat die Schutzsicherung eingespielt und automatische Updates für diese App ausgeschaltet.", "The new version failed to start. oraOS restored the pre-update backup and disabled automatic updates for this app.",
 		"Prüfe die App und ihre Daten vor dem nächsten Update.", "Check the app and its data before updating again."},
+	"version_reverted": {
+		"Vorherige Version läuft wieder", "Previous version is running again",
+		"Die neue Version ließ sich nicht starten. oraOS hat die vorherige Version gestartet und automatische Updates für diese App ausgeschaltet. App-Daten wurden nicht zurückgesetzt.", "The new version failed to start. oraOS started the previous version and disabled automatic updates for this app. App data was not rolled back.",
+		"Prüfe, ob die App ihre Daten noch richtig anzeigt. Hat die neue Version sie schon umgestellt, hilft nur eine Sicherung.", "Check that the app still shows its data correctly. If the new version already migrated it, only a backup helps."},
 	"rollback_failed": {
 		"Rückkehr zur vorherigen Version fehlgeschlagen", "Rollback failed",
 		"Die neue Version ließ sich nicht starten und die automatische Wiederherstellung ist fehlgeschlagen.", "The new version failed to start and the automated restore failed.",
@@ -287,7 +291,7 @@ func failureCode(err error) string {
 		return "start"
 	case errors.As(userErr(err), &se):
 		switch se.Code {
-		case "backup_required", "rollback_failed", "update_reverted":
+		case "backup_required", "rollback_failed", "update_reverted", "version_reverted":
 			return se.Code
 		case "restore_pending":
 			return "restore_pending"

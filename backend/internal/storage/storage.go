@@ -18,6 +18,7 @@ import (
 
 	"oraos/internal/disks"
 	"oraos/internal/plans"
+	"oraos/internal/smart"
 	"oraos/internal/store"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
@@ -50,8 +51,16 @@ type Service struct {
 	Now    func() time.Time
 	// ShareNames liefert je Dataset die Namen der Freigaben (optional).
 	ShareNames func(ctx context.Context) map[string][]string
+	// SMART ist der gemeinsame Zwischenspeicher der Gesundheitswerte (optional).
+	SMART *smart.Service
+	// Sysfs ist die Wurzel des Gerätebaums; leer heißt /sys.
+	Sysfs string
 
-	mu sync.Mutex // serialisiert den Zeitplan
+	mu        sync.Mutex // serialisiert den Zeitplan
+	smartOnce sync.Once
+	lookMu    sync.Mutex // serialisiert Änderungen der Darstellung
+	wearMu    sync.Mutex
+	wearNext  time.Time // nächster Blick auf den Verschleiß
 }
 
 func (s *Service) now() time.Time {

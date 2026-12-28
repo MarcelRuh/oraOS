@@ -1,0 +1,32 @@
+/* Schreibtisch-Karten mit fester Höhe: Der Rahmen bleibt stehen, der Inhalt scrollt darin. */
+.ora-fixed > .peer {
+  height: 100%;
+}
+.ora-fixed > .peer > * {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Das Horizontbild der Übersicht scrollt nicht mit. */
+.ora-fixed > .peer > .ora-overview {
+  overflow: hidden;
+}
+.ora-fixed > .peer > .ora-overview > .ora-stagger {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Listen nutzen die gewählte Höhe, statt in der Karte ein zweites Mal zu scrollen. */
+.ora-fixed .ora-card ul.max-h-72 {
+  max-height: none;
+}
+/* Ohne Inhalt belegt auch eine Karte mit fester Höhe keinen Platz. */
+.ora-fixed:not(.ora-editing):has(> .peer:empty) {
+  height: auto !important;
+}
+
+/* Ziehpunkt unten rechts zum Ändern der Größe */
+.ora-corner {
+  touch-action: none;
+  cursor: nwse-resize;
+}

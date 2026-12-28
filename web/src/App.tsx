@@ -275,7 +275,7 @@ function NotFound() {
   return (
     <div className="flex flex-col items-center gap-4 py-16 text-center">
       <Empty icon="info" title={t('Diese Seite gibt es nicht', 'This page does not exist')} />
-      <Link to="/" className="font-medium text-brand-700 underline dark:text-brand-400">
+      <Link to="/" className="inline-flex min-h-11 items-center font-medium text-brand-700 underline dark:text-brand-400">
         {t('Zum Schreibtisch', 'Back to desktop')}
       </Link>
     </div>

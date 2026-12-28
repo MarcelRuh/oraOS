@@ -89,6 +89,8 @@ type Service struct {
 	// LegacySystemDir ist der Ordner aus oraOS 0.3 (DataDir/appdata). Apps,
 	// deren Daten dort schon liegen, nutzen ihn weiter. Leer = keiner.
 	LegacySystemDir string
+	// DockerRoot ist der Datenordner von Docker (Standard /var/lib/docker).
+	DockerRoot string
 	// CertDir enthält cert.pem und key.pem von oraOS (für Apps mit HTTPS).
 	CertDir string
 	// HostPath wandelt einen Einhängepunkt in einen Ordner auf dem Rechner um
@@ -123,6 +125,9 @@ type Service struct {
 	FolderRoots func(ctx context.Context) []string
 	// Registry fragt die Image-Registries ab (nil = öffentliches Internet).
 	Registry *Registry
+	// SettleStep ist der Abstand der Prüfungen, ob eine App nach einem Update
+	// abstürzt (0 = keine Prüfung, dann zählt nur ein Fehler von Docker).
+	SettleStep time.Duration
 	// Notify meldet Neustarts der Gesundheitsprüfung (optional).
 	Notify Notifier
 	Now    func() time.Time
@@ -132,6 +137,8 @@ type Service struct {
 	resSet   bool
 	health   healthState
 	care     careMonitor
+	order    autostartState
+	mem      memWatch
 	issues   issueState
 	docker   dockerState
 
@@ -565,6 +572,7 @@ func (s *Service) Recover(ctx context.Context) error {
 			}
 		}
 	}
+	s.recoverMoves(ctx)
 	s.recoverRestores(ctx)
 	s.recoverBackupStops(ctx)
 	s.removeRestoreTests(ctx)
@@ -2104,6 +2112,7 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		return restore(err)
 	}
 	progress(0.15, "Einstellungen werden geschrieben …")
+	pins, failing := s.updatePins(ctx, app.ID, guard), s.failingNow(ctx, app)
 	snap := s.snapshot(app.ID)
 	revertProject := func() {
 		s.restore(app.ID, snap)
@@ -2114,7 +2123,12 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		revertProject()
 		return restore(err)
 	}
-	if err := s.deploy(ctx, app.ID, "app.update", progress); err != nil {
+	err = s.deploy(ctx, app.ID, "app.update", progress)
+	if err == nil && s.SettleStep > 0 {
+		progress(0.95, "Start der neuen Version wird beobachtet …")
+		err = s.settle(ctx, app.ID, failing)
+	}
+	if err != nil {
 		var pe *pullError
 		var start *upError
 		if errors.As(err, &pe) {
@@ -2122,6 +2136,10 @@ func (s *Service) runUpdate(ctx context.Context, a plans.Actor, app store.App, p
 		} else if care.Rollback && errors.As(err, &start) {
 			_ = restore(err)
 			return s.recoverUpdate(ctx, a, app, guard, progress)
+		} else if len(pins) > 0 && ctx.Err() == nil && errors.As(err, &start) {
+			// Nach einem Abbruch oder beim Herunterfahren nichts umbauen.
+			_ = restore(err)
+			return s.recoverVersion(ctx, a, app, pins, failing, revertProject, progress)
 		}
 		return restore(err)
 	}

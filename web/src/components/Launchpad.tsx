@@ -121,7 +121,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((k, 
 
 const tileCls =
   'group relative flex h-full w-full flex-col items-center gap-2 rounded-2xl px-0.5 pt-3 pb-2 text-center outline-none select-none [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-white/[0.04]'
-const labelCls = 'line-clamp-2 w-full text-[11px] leading-tight font-semibold hyphens-auto @md:text-xs @xl:text-sm'
+const labelCls = 'line-clamp-2 w-full text-xs leading-tight font-semibold hyphens-auto @xl:text-sm'
 const iconBox = 'size-16 @3xl:size-18'
 // Zeitstempel für das Verweilen am Kachelrand (nur in Ereignissen genutzt, nie beim Rendern).
 const nowMs = () => performance.now()
@@ -1046,7 +1046,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   // Der Balken wiederholt nur den Text daneben und bleibt deshalb für Vorleseprogramme stumm.
   const installBar = (s: InstallStep) => <progress aria-hidden="true" className="bar ora-install" value={s.waiting ? 0 : s.percent} max={100} />
   const installFace = (s: InstallStep) => (
-    <span className="-mt-1 flex w-full max-w-20 flex-col gap-1 text-[11px] text-stone-600 tabular-nums dark:text-stone-300">
+    <span className="-mt-1 flex w-full max-w-20 flex-col gap-1 text-xs text-stone-600 tabular-nums dark:text-stone-300">
       {installBar(s)}
       {s.waiting || s.percent === undefined ? (
         stepText(s)
@@ -1074,13 +1074,13 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
           >
             {kids.slice(0, 4).map((k) => (
               <span key={k.key} className="grid min-h-0 min-w-0 place-items-center overflow-hidden rounded-[28%] bg-white p-0.5 shadow-sm dark:bg-[#14141f]">
-                {mini(k, 'text-[11px]')}
+                {mini(k, 'text-xs')}
               </span>
             ))}
           </span>
         </span>
         <span className={labelCls}>{it.name}</span>
-        {step ? installFace(step) : <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{countText(kids.length)}</span>}
+        {step ? installFace(step) : <span className="-mt-1.5 text-xs text-stone-500 dark:text-stone-400">{countText(kids.length)}</span>}
       </>
     )
   }
@@ -1111,7 +1111,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
         )}
       </span>
       <span className={labelCls}>{it.name}</span>
-      <span className="-mt-1.5 w-full truncate text-[11px] text-stone-500 dark:text-stone-400">{hostOf(l.url)}</span>
+      <span className="-mt-1.5 w-full truncate text-xs text-stone-500 dark:text-stone-400">{hostOf(l.url)}</span>
     </>
   )
 
@@ -1124,7 +1124,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     const s = statsOf(a)
     return (
       s && (
-        <span data-stats className="-mt-1.5 flex w-full flex-col text-[11px] leading-snug whitespace-nowrap text-stone-600 tabular-nums dark:text-stone-300">
+        <span data-stats className="-mt-1.5 flex w-full flex-col text-xs leading-snug whitespace-nowrap text-stone-600 tabular-nums dark:text-stone-300">
           <span>{s.cpu} </span>
           <span>{s.ram}</span>
         </span>
@@ -1166,7 +1166,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
           )}
         </span>
         <span className={labelCls}>{it.name}</span>
-        {step ? installFace(step) : a.state !== 'running' && <span className="-mt-1.5 text-[11px] text-stone-500 dark:text-stone-400">{st.text}</span>}
+        {step ? installFace(step) : a.state !== 'running' && <span className="-mt-1.5 text-xs text-stone-500 dark:text-stone-400">{st.text}</span>}
         {statsFace(a)}
       </>
     )

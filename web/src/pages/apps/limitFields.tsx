@@ -26,7 +26,7 @@ export function priorityText(p: string | undefined, t: T): string {
 // Gesetzte Grenzen in einer Zeile; leer, wenn es keine gibt.
 export function limitsLine(l: { cpuLimit?: number; memoryMiB?: number; cpuPriority?: string } | undefined, t: T): string {
   if (!l) return ''
-  return [l.cpuLimit ? `${l.cpuLimit} % CPU` : '', l.memoryMiB ? `${l.memoryMiB} MiB RAM` : '', priorityText(l.cpuPriority, t)].filter(Boolean).join(' · ')
+  return [l.cpuLimit ? t(`${l.cpuLimit} % CPU`, `${l.cpuLimit}% CPU`) : '', l.memoryMiB ? `${l.memoryMiB} MiB RAM` : '', priorityText(l.cpuPriority, t)].filter(Boolean).join(' · ')
 }
 
 export function CpuFields({

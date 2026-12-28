@@ -147,7 +147,7 @@ export function Progress({ info, initial }: { info: Info; initial: Status }) {
       <div className="grid gap-6 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
         <div>
           <div className="flex items-baseline gap-2">
-            <span className={cx('font-display text-5xl font-bold tabular-nums', failed ? 'text-red-600 dark:text-red-400' : 'ora-gradient-text')}>{pct}</span>
+            <span className={cx('font-display text-5xl font-bold tabular-nums', failed ? 'text-red-700 dark:text-red-400' : 'text-brand-700 dark:text-brand-300')}>{pct}</span>
             <span className="font-display text-xl font-bold text-stone-500 dark:text-stone-400">%</span>
           </div>
           <progress className="bar mt-3 h-2 w-full" value={pct} max={100} aria-label={t('Fortschritt', 'Progress')} />
@@ -165,7 +165,7 @@ export function Progress({ info, initial }: { info: Info; initial: Status }) {
                 <li key={s} className="flex items-center gap-2.5 text-sm" aria-current={isNow && running ? 'step' : undefined}>
                   <span
                     className={cx(
-                      'grid size-6 shrink-0 place-items-center rounded-full text-[0.7rem] font-bold',
+                      'grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold',
                       isFail
                         ? 'bg-red-600 text-white'
                         : isDone

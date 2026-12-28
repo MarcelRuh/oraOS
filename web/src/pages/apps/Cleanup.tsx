@@ -4,6 +4,7 @@ import { api, errorText, type S } from '../../api/client'
 import { useApi } from '../../lib/useApi'
 import { usePrefs } from '../../lib/prefs'
 import { Button, ErrorText, Toggle } from '../../components/ui'
+import { UnusedView } from './Unused'
 
 export function CleanupCard() {
   const { t } = usePrefs()
@@ -46,6 +47,7 @@ export function CleanupCard() {
         </div>
       )}
       <ErrorText error={err} />
+      <UnusedView />
     </section>
   )
 }

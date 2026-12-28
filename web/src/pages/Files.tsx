@@ -9,7 +9,9 @@ import { isAutoEco } from '../lib/eco'
 import { useEnergy } from '../lib/liveStats'
 import { Transfers, UploadActivity } from '../lib/windowActive'
 import { transferStatus } from '../lib/activity'
-import { useApi } from '../lib/useApi'
+import { downloadText } from '../lib/download'
+import { speedMeter, uploadBytes, uploadPace } from '../lib/transfers'
+import { useApi, useInterval } from '../lib/useApi'
 import { playMotion, useMarkerMotion } from '../lib/motion'
 import { usePrefs, type Theme } from '../lib/prefs'
 import { Link, LocalNavigation, navigate, useQuery } from '../lib/router'
@@ -20,6 +22,7 @@ import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../compone
 import { baseName, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
 import { PreviewDialog } from './files/Preview'
 import { LinksDialog, ShareLinkDialog } from './files/ShareLinks'
+import { ToolsDialog } from './files/Tools'
 import { VersionsDialog } from './files/Versions'
 import './files-motion.css'
 
@@ -266,11 +269,20 @@ export function FilesPage() {
 
 // Fortschrittsmeldungen sollen keine großen Dateilisten neu zeichnen.
 function UploadQueue({ ref }: { ref: Ref<Uploads['add']> }) {
-  const { t } = usePrefs()
+  const { t, lang } = usePrefs()
   const uploads = useUploads(updatePanes)
   const report = useContext(UploadActivity)
   const channel = useContext(Transfers)
-  useLayoutEffect(() => { channel.publish(transferStatus(uploads.items)) }, [channel, uploads.items])
+  // Bytes und Tempo nur im Sekundentakt: So bleibt die Anzeige lesbar und sinkt auch bei Stillstand.
+  const [pace, setPace] = useState('')
+  useInterval(() => {
+    const live = uploads.items.some((it) => it.state === 'wait' || it.state === 'run')
+    setPace(live ? uploadBytes(uploads.items, uploads.speed()) : '')
+  }, 1000, uploads.items.length > 0)
+  const status = transferStatus(uploads.items)
+  const snapshot = status && pace ? `${status},${pace}` : status
+  const measured = uploadPace(snapshot)
+  useLayoutEffect(() => channel.publish(snapshot), [channel, snapshot])
   useLayoutEffect(() => () => channel.publish(''), [channel])
   useLayoutEffect(() => {
     if (!uploads.busy || !report) return
@@ -280,7 +292,7 @@ function UploadQueue({ ref }: { ref: Ref<Uploads['add']> }) {
   useImperativeHandle(ref, () => uploads.add)
   return (
     <>
-      <UploadList uploads={uploads} />
+      <UploadList uploads={uploads} pace={measured && downloadText(measured, lang).pace} />
       <p role="status" className="sr-only">
         {uploadSummary(uploads.items, t)}
       </p>
@@ -606,6 +618,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
                 />
               )}
               <IconButton icon="folderPlus" label={t('Neuer Ordner', 'New folder')} className="@max-2xl/bar:hidden" disabled={!canWrite} onClick={() => setDialog({ kind: 'mkdir' })} />
+              <IconButton icon="storage" label={t('Werkzeuge: Größen, Duplikate, Umbenennen', 'Tools: sizes, duplicates, rename')} className="@max-2xl/bar:hidden" disabled={!data} onClick={() => setDialog({ kind: 'tools' })} />
               <IconButton icon="refresh" label={t('Neu laden', 'Reload')} className="@max-2xl/bar:hidden" disabled={!cur} onClick={reloadAll} />
               <ViewOptions
                 view={view}
@@ -615,6 +628,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
                 tools={[
                   { icon: 'folderPlus', name: t('Neuer Ordner', 'New folder'), run: () => setDialog({ kind: 'mkdir' }), off: !canWrite },
                   { icon: 'star', name: fav ? t('Aus Favoriten entfernen', 'Remove from favorites') : t('Zu Favoriten hinzufügen', 'Add to favorites'), run: () => toggleFav(cur, !fav), off: !data || !!favBusy },
+                  { icon: 'storage', name: t('Werkzeuge', 'Tools'), run: () => setDialog({ kind: 'tools' }), off: !data },
                   { icon: 'refresh', name: t('Neu laden', 'Reload'), run: reloadAll, off: !cur },
                 ]}
                 t={t}
@@ -756,6 +770,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
       {dialog?.kind === 'share' && <ShareLinkDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onList={() => setDialog({ kind: 'links' })} onClose={closeDialog} />}
       {dialog?.kind === 'versions' && <VersionsDialog path={join(cur, dialog.entry.name)} name={dialog.entry.name} onRestored={() => updatePanes(cur)} onClose={closeDialog} />}
       {dialog?.kind === 'links' && <LinksDialog onClose={closeDialog} />}
+      {dialog?.kind === 'tools' && data && <ToolsDialog path={cur} entries={entries} canWrite={canWrite} onRenamed={() => updatePanes(cur)} onClose={closeDialog} />}
       {dialog?.kind === 'purge' && (
         <ConfirmDialog
           title={t(`„${dialog.item.name}“ endgültig löschen?`, `Delete “${dialog.item.name}” permanently?`)}
@@ -788,7 +803,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
   )
 }
 
-type Dialog = { kind: 'move'; entry: Entry; dest: string } | { kind: 'mkdir' | 'empty' | 'links' } | { kind: 'actions' | 'rename' | 'delete' | 'preview' | 'share' | 'versions'; entry: Entry } | { kind: 'purge'; item: TrashItem }
+type Dialog = { kind: 'move'; entry: Entry; dest: string } | { kind: 'mkdir' | 'empty' | 'links' | 'tools' } | { kind: 'actions' | 'rename' | 'delete' | 'preview' | 'share' | 'versions'; entry: Entry } | { kind: 'purge'; item: TrashItem }
 
 /* ---------------------------------------------------------------- Seitenleiste */
 
@@ -860,7 +875,7 @@ function Sidebar({
                   aria-label={t(`„${look.label}“ aus Favoriten entfernen`, `Remove “${look.label}” from favorites`)}
                   title={t('Aus Favoriten entfernen', 'Remove from favorites')}
                   onClick={() => onFav(f.path, false)}
-                  className="ora-press absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-stone-400 opacity-0 transition-opacity group-focus-within/fav:opacity-100 group-hover/fav:opacity-100 hover:bg-stone-200/80 hover:text-red-600 focus-visible:opacity-100 disabled:opacity-40 [@media(hover:none)]:opacity-100 dark:text-stone-500 dark:hover:bg-white/[0.08] dark:hover:text-red-400"
+                  className="ora-press absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-stone-500 opacity-0 transition-opacity group-focus-within/fav:opacity-100 group-hover/fav:opacity-100 hover:bg-stone-200/80 hover:text-red-700 focus-visible:opacity-100 disabled:opacity-40 pointer-coarse:right-0 pointer-coarse:size-11 [@media(hover:none)]:opacity-100 dark:text-stone-400 dark:hover:bg-white/[0.08] dark:hover:text-red-400"
                 >
                   <Icon name="x" className="size-4" />
                 </button>
@@ -868,7 +883,7 @@ function Sidebar({
             )
           })}
           {favs.length === 0 && (
-            <li className="flex items-start gap-2 px-2.5 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+            <li className="flex items-start gap-2 px-2.5 text-xs leading-relaxed text-stone-600 dark:text-stone-400">
               <Icon name="star" className="mt-0.5 size-3.5 shrink-0" />
               {t('Hefte Ordner mit dem Stern oben rechts hier an.', 'Pin folders here with the star in the top bar.')}
             </li>
@@ -906,13 +921,13 @@ function Sidebar({
             onClick={onNav}
             aria-label={t('Datenträger verwalten', 'Manage disks')}
             title={t('Datenträger verwalten', 'Manage disks')}
-            className="ora-press grid size-7 place-items-center rounded-md text-stone-500 hover:bg-stone-200/70 hover:text-brand-600 dark:text-stone-400 dark:hover:bg-ora-purple/15 dark:hover:text-brand-400"
+            className="ora-press grid size-7 place-items-center rounded-md text-stone-500 pointer-coarse:size-11 hover:bg-stone-200/70 hover:text-brand-600 dark:text-stone-400 dark:hover:bg-ora-purple/15 dark:hover:text-brand-400"
           >
             <Icon name="plus" className="size-4" />
           </Link>
         }
       >
-        <li className="px-2.5 text-xs leading-relaxed text-stone-500 dark:text-stone-400">{t('Weitere Datenträger bindest du unter „Datenträger“ ein.', 'Add more disks under “Disks”.')}</li>
+        <li className="px-2.5 text-xs leading-relaxed text-stone-600 dark:text-stone-400">{t('Weitere Datenträger bindest du unter „Datenträger“ ein.', 'Add more disks under “Disks”.')}</li>
       </NavGroup>
     </nav>
   )
@@ -1110,7 +1125,7 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
               const last = i === items.length - 1
               return (
                 <li key={it.to} className="flex shrink-0 items-center gap-0.5">
-                  <span aria-hidden="true" className="text-stone-400">
+                  <span aria-hidden="true" className="text-stone-600 dark:text-stone-400">
                     /
                   </span>
                   {last ? (
@@ -1154,7 +1169,7 @@ function UsageChip({ root }: { root: Root }) {
         <strong className="font-semibold">
           {bytes(root.availableBytes, lang)} {t('verfügbar', 'available')}
         </strong>
-        <span className="text-stone-500 dark:text-stone-400"> / {bytes(root.totalBytes, lang)}</span>
+        <span className="text-stone-600 dark:text-stone-400"> / {bytes(root.totalBytes, lang)}</span>
       </span>
     </div>
   )
@@ -1228,7 +1243,7 @@ function FileArt({ name }: { name: string }) {
         <path d="M10 28h22M10 34h28M10 40h18" strokeWidth="2.2" strokeLinecap="round" className="stroke-stone-200 dark:stroke-white/10" />
       </svg>
       {ext && (
-        <span aria-hidden="true" className={cx('absolute bottom-2 left-1/2 max-w-[92%] -translate-x-1/2 truncate rounded px-1.5 py-px font-mono text-[0.6rem] leading-4 font-bold uppercase', tone.pill)}>
+        <span aria-hidden="true" className={cx('absolute bottom-2 left-1/2 max-w-[92%] -translate-x-1/2 truncate rounded px-1.5 py-px font-mono text-[0.6875rem] leading-4 font-bold uppercase', tone.pill)}>
           {ext.slice(0, 5)}
         </span>
       )}
@@ -1394,7 +1409,7 @@ function DropHint({ onPick, t }: { onPick: () => void; t: T }) {
 const kindText = (e: Entry, t: T) => (e.kind === 'dir' ? t('Ordner', 'Folder') : e.kind === 'file' ? t('Datei', 'File') : t('Sonderdatei', 'Special file'))
 
 const smallBtn =
-  'ora-press grid size-8 place-items-center rounded-md bg-white/95 text-stone-600 shadow-sm ring-1 ring-stone-200 hover:text-brand-600 dark:bg-card/95 dark:text-stone-300 dark:ring-ora-purple/30 dark:hover:text-brand-400'
+  'ora-press relative grid size-8 place-items-center rounded-md bg-white/95 text-stone-600 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 shadow-sm ring-1 ring-stone-200 hover:text-brand-600 dark:bg-card/95 dark:text-stone-300 dark:ring-ora-purple/30 dark:hover:text-brand-400'
 
 type EntryProps = { dir: string; entries: Entry[]; favs: Map<string, Fav>; favBusy: string; onFav: FavToggle; onDialog: (d: Dialog) => void; picked: string; gone: string }
 
@@ -1412,7 +1427,7 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone 
           <>
             {e.kind === 'dir' ? <FolderArt glyph={fav?.key ? favLook[fav.key].icon : undefined} /> : pictures && canThumb(e) ? <Thumb path={p} entry={e} /> : <FileArt name={e.name} />}
             <span className="line-clamp-2 w-full text-sm leading-snug font-medium break-words">{e.name}</span>
-            <span className="text-xs text-stone-500 dark:text-stone-400">{meta}</span>
+            <span className="text-xs text-stone-600 dark:text-stone-400">{meta}</span>
           </>
         )
         const cls = cx(
@@ -1476,7 +1491,7 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone 
                   )}
                   <button
                     type="button"
-                    className={cx(smallBtn, 'hover:text-red-600! dark:hover:text-red-400!')}
+                    className={cx(smallBtn, 'hover:text-red-700! dark:hover:text-red-400!')}
                     aria-label={t(`„${e.name}“ löschen`, `Delete “${e.name}”`)}
                     title={t('Löschen', 'Delete')}
                     onClick={() => onDialog({ kind: 'delete', entry: e })}
@@ -1508,7 +1523,7 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone 
 }
 
 const iconLink =
-  'ora-press inline-flex size-10 items-center justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400'
+  'ora-press inline-flex size-10 items-center pointer-coarse:size-11 justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400'
 
 // StarButton heftet einen Ordner an „Favorisiert“ oder löst ihn wieder;
 // ein gefüllter Stern zeigt, dass er schon dort steht.
@@ -1627,7 +1642,7 @@ function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone
                       <IconButton
                         icon="trash"
                         label={t(`„${e.name}“ löschen`, `Delete “${e.name}”`)}
-                        className="hover:text-red-600! dark:hover:text-red-400!"
+                        className="hover:text-red-700! dark:hover:text-red-400!"
                         onClick={() => onDialog({ kind: 'delete', entry: e })}
                       />
                     </>
@@ -1707,7 +1722,7 @@ function TrashView({ trash, onChanged, onDialog }: { trash: ReturnType<typeof us
               <Icon name={it.kind === 'dir' ? 'folder' : 'file'} className={cx('size-6 shrink-0', it.kind === 'dir' ? 'text-ora-purple dark:text-[#a98bff]' : kindTone[kindOf(extOf(it.name))].icon)} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{it.name}</p>
-                <p className="truncate text-xs text-stone-500 dark:text-stone-400">
+                <p className="truncate text-xs text-stone-600 dark:text-stone-400">
                   {t('aus', 'from')} <span className="font-mono">{parentOf(it.path)}</span> · {dateTime(it.deletedAt, lang)}
                   {it.kind === 'file' || it.size > 0 ? ` · ${bytes(it.size, lang)}` : ''}
                 </p>
@@ -1716,7 +1731,7 @@ function TrashView({ trash, onChanged, onDialog }: { trash: ReturnType<typeof us
                 <span className="hidden sm:inline">{t('Wiederherstellen', 'Restore')}</span>
                 <span className="sr-only sm:hidden">{t(`„${it.name}“ wiederherstellen`, `Restore “${it.name}”`)}</span>
               </Button>
-              <IconButton icon="trash" label={t(`„${it.name}“ endgültig löschen`, `Delete “${it.name}” permanently`)} className="hover:text-red-600! dark:hover:text-red-400!" disabled={!!busy} onClick={() => onDialog({ kind: 'purge', item: it })} />
+              <IconButton icon="trash" label={t(`„${it.name}“ endgültig löschen`, `Delete “${it.name}” permanently`)} className="hover:text-red-700! dark:hover:text-red-400!" disabled={!!busy} onClick={() => onDialog({ kind: 'purge', item: it })} />
             </li>
           ))}
         </ul>
@@ -2109,6 +2124,8 @@ function useUploads(onUploaded: (dir: string) => void) {
   const pending = useRef<UploadItem[]>([])
   const running = useRef(false)
   const seq = useRef(0)
+  const [meter] = useState(() => speedMeter())
+  const sent = useRef(0)
   const done = useRef(onUploaded)
   useEffect(() => {
     done.current = onUploaded
@@ -2119,13 +2136,21 @@ function useUploads(onUploaded: (dir: string) => void) {
   const pump = async () => {
     if (running.current) return
     running.current = true
+    meter.reset()
     try {
       for (let it = pending.current.shift(); it; it = pending.current.shift()) {
         if (it.ctrl.signal.aborted) continue
         const id = it.id
         update(id, { state: 'run' })
         try {
-          const saved = await sendFile(it, (loaded) => update(id, { loaded }))
+          // Große Dateien melden zuerst, was der Server schon hat. Das wurde nicht jetzt übertragen.
+          let last = it.file.size > chunkSize ? undefined : 0
+          const saved = await sendFile(it, (loaded) => {
+            if (last !== undefined) sent.current += Math.max(0, loaded - last)
+            last = loaded
+            meter.add(sent.current)
+            update(id, { loaded })
+          })
           const savedName = saved.slice(saved.lastIndexOf('/') + 1)
           update(id, { state: 'done', loaded: it.file.size, savedAs: savedName && savedName !== it.file.name ? savedName : undefined })
           done.current(it.dir)
@@ -2167,6 +2192,17 @@ function useUploads(onUploaded: (dir: string) => void) {
     }
   }
 
+  const prioritize = (it: UploadItem) => {
+    const queue = pending.current
+    const index = queue.findIndex(q => q.ctrl === it.ctrl && !q.ctrl.signal.aborted)
+    if (index < 0) return
+    const [next] = queue.splice(index, 1)
+    queue.unshift(next)
+    const order = new Map(queue.map((q,i) => [q.ctrl,i]))
+    setItems(xs => [...xs.filter(x=>x.state!=='wait'), ...xs.filter(x=>x.state==='wait')
+      .sort((a,b)=>(order.get(a.ctrl) ?? Infinity) - (order.get(b.ctrl) ?? Infinity))])
+  }
+
   const resume = (it: UploadItem) => {
     const fresh: UploadItem = { ...it, state: 'wait', error: undefined, ctrl: uploadControl() }
     pending.current.push(fresh)
@@ -2187,13 +2223,14 @@ function useUploads(onUploaded: (dir: string) => void) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [busy])
 
-  return { items, add, cancel, resume, clear, busy }
+  return { items, add, cancel, resume, prioritize, clear, busy, speed: () => meter.rate() }
 }
 
 // UploadList schwebt unten rechts über dem Inhalt.
-function UploadList({ uploads }: { uploads: Uploads }) {
+function UploadList({ uploads, pace }: { uploads: Uploads; pace?: string }) {
   const { t, lang } = usePrefs()
   if (uploads.items.length === 0) return null
+  const firstWaiting = uploads.items.find(x=>x.state==='wait')
   const status = (it: UploadItem): ReactNode => {
     switch (it.state) {
       case 'paused':
@@ -2221,7 +2258,9 @@ function UploadList({ uploads }: { uploads: Uploads }) {
           <Icon name="upload" className="size-4 text-brand-600 dark:text-brand-400" />
           {t('Hochladen', 'Uploads')}
         </h2>
-        {!uploads.busy && <IconButton icon="x" label={t('Liste schließen', 'Close list')} onClick={uploads.clear} />}
+        {uploads.busy
+          ? pace && <span className="truncate text-xs text-stone-600 tabular-nums dark:text-stone-400">{pace}</span>
+          : <IconButton icon="x" label={t('Liste schließen', 'Close list')} onClick={uploads.clear} />}
       </div>
       <ul className="scroll-thin max-h-64 space-y-3 overflow-y-auto px-4 pb-4">
         {uploads.items.map((it) => (
@@ -2236,6 +2275,7 @@ function UploadList({ uploads }: { uploads: Uploads }) {
                 <progress className="bar mt-1.5" value={it.loaded} max={Math.max(it.file.size, 1)} aria-label={it.file.name} />
               )}
               <p data-files-place={it.dir} title={it.dir} className="truncate text-xs text-stone-600 dark:text-stone-400">{t(`nach ${it.dir}`, `to ${it.dir}`)}</p>
+              {it.state==='wait' && firstWaiting!==it && <Button size="sm" variant="ghost" aria-label={t('Als Nächstes','Upload next')+' · '+it.file.name} onClick={()=>uploads.prioritize(it)}>{t('Als Nächstes','Upload next')}</Button>}
               {it.savedAs && (
                 <p className="truncate text-xs text-stone-500">
                   {t(`Gespeichert als „${it.savedAs}“ (Name war schon vergeben)`, `Saved as “${it.savedAs}” (name was taken)`)}

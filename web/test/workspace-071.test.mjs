@@ -34,7 +34,7 @@ test('Raster: Karten rücken nach oben, und auf schmalen Seiten steht alles unte
 })
 
 test('Raster: In keiner Anordnung überlappen sich Karten', () => {
-  const ids = ['system', 'apps', 'storage', 'network', 'launchpad', 'shares', 'vms', 'lxc']
+  const ids = readLayout([]).map((item) => item.id)
   for (let seed = 1; seed <= 400; seed++) {
     let n = seed
     const roll = (max) => (n = (n * 48271) % 2147483647) % max
@@ -62,7 +62,7 @@ test('Anordnung: Speichern und Laden ergeben dasselbe', () => {
   const old = [{ id: 'apps', position: 'right' }, { id: 'system', position: 'full' }, { id: 'vms', position: 'hidden' }]
   const read = readLayout(old)
   assert.equal(read[0].id, 'system') // früher standen volle Breiten immer oben
-  assert.equal(read.length, 8) // fehlende Karten kommen an ihrem Standardplatz dazu
+  assert.equal(read.length, standard.length) // fehlende Karten kommen an ihrem Standardplatz dazu
   assert.deepEqual([read.find((i) => i.id === 'apps').column, read.find((i) => i.id === 'vms').span], [1, 0])
   assert.ok(writeLayout(read).every((w) => !('column' in w))) // auch ein älterer Server versteht das
 

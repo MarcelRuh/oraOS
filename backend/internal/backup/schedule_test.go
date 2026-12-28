@@ -345,7 +345,7 @@ func TestTickRunsOncePerDay(t *testing.T) {
 		t.Errorf("Discord = %+v %+v", fn.discord, fn.fields)
 	}
 
-	// Nur bei Fehlern: erfolgreicher Lauf am nächsten Tag schickt nichts.
+	// Discord meldet nur Fehler, für die übrigen Kanäle gilt deren eigene Schwelle.
 	if _, err := s.Save(ctx, admin, Update{Enabled: true, Folder: "/tank/sicherung", Time: "03:00", Keep: 3, Stop: true,
 		Discord: DiscordErrors}); err != nil {
 		t.Fatal(err)
@@ -356,8 +356,20 @@ func TestTickRunsOncePerDay(t *testing.T) {
 	if len(fa.backups) != 4 { // jellyfin + alle drei
 		t.Errorf("gesichert: %v", fa.backups)
 	}
-	if len(fn.discord) != 1 || len(fn.notes) != 1 {
+	if len(fn.discord) != 1 || len(fn.notes) != 2 || fn.notes[1].level != notify.Info || strings.Contains(fn.notes[1].text, "/tank") {
 		t.Errorf("bei Erfolg gemeldet: %d Discord, %d Meldungen", len(fn.discord), len(fn.notes))
+	}
+}
+
+func TestBackupSuccessNotice(t *testing.T) {
+	s, _, fn, now := setup(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	st := Settings{}
+	s.report(ctx, st, Status{OK: 1}, *now)
+	s.report(t.Context(), st, Status{}, *now)
+	if len(fn.notes) != 0 || len(fn.discord) != 0 {
+		t.Fatalf("Leerer oder abgebrochener Lauf meldet Erfolg: %+v", fn)
 	}
 }
 

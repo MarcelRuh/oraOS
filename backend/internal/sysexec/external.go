@@ -30,7 +30,7 @@ func externalOptions(id, fs, source string) string {
 	switch fs {
 	case "cifs":
 		if smbSource.MatchString(source) {
-			return opts + ",vers=3,credentials=" + ExternalConfig + id + "/smb"
+			return opts + ",vers=3,file_mode=0600,dir_mode=0700,serverino,credentials=" + ExternalConfig + id + "/smb"
 		}
 	case "nfs4":
 		if nfsSource.MatchString(source) {

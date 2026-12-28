@@ -30,6 +30,7 @@ import (
 	"oraos/internal/storage"
 	"oraos/internal/store"
 	"oraos/internal/svc"
+	"oraos/internal/sysexec"
 )
 
 // SystemPath ist der angezeigte Pfad des Datenordners auf der Systemplatte.
@@ -71,15 +72,18 @@ type Service struct {
 	// Elternordners (nur sinnvoll, wenn oraOS als root läuft).
 	Chown bool
 
-	Store *store.Store
-	Log   *slog.Logger
-	Now   func() time.Time // nil: time.Now
+	// PoolStatus supplies the read-only zpool status needed for physical media attribution.
+	PoolStatus sysexec.Runner
+	Store      *store.Store
+	Log        *slog.Logger
+	Now        func() time.Time // nil: time.Now
 
-	uploads  atomic.Int64 // inkl. Wiederherstellung aus einem Snapshot
-	trashMu  sync.Mutex   // Verschieben, Wiederherstellen und endgültiges Löschen ausschließen
-	favMu    sync.Mutex   // schützt das Lesen-Ändern-Schreiben der Favoriten
-	linkMu   sync.Mutex   // dasselbe für die Freigabelinks
-	linkHash sync.Mutex   // Link-Passwörter werden nur nacheinander geprüft
+	transfers transferGate
+	uploads   atomic.Int64 // inkl. Wiederherstellung aus einem Snapshot
+	trashMu   sync.Mutex   // Verschieben, Wiederherstellen und endgültiges Löschen ausschließen
+	favMu     sync.Mutex   // schützt das Lesen-Ändern-Schreiben der Favoriten
+	linkMu    sync.Mutex   // dasselbe für die Freigabelinks
+	linkHash  sync.Mutex   // Link-Passwörter werden nur nacheinander geprüft
 }
 
 // Root ist ein freigegebener Hauptordner.
@@ -166,7 +170,20 @@ func within(p, root string) bool {
 // Roots liefert die freigegebenen Hauptordner: /DATA, den alten
 // App-Datenordner (falls vorhanden) und die Einhängepunkte der Pools.
 func (s *Service) Roots(ctx context.Context) ([]Root, error) {
+	roots, _, err := s.RootInventory(ctx)
+	if err != nil {
+		// Ohne Pools bleibt die Systemplatte trotzdem erreichbar.
+		s.log().Warn("Datasets für das Dateien-Modul nicht lesbar", "err", err)
+	}
+	return roots, nil
+}
+
+// RootInventory liefert die zu den Hauptordnern gehörende Momentaufnahme
+// der Datasets. Der Bericht muss sie nicht ein zweites Mal abfragen.
+func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset, error) {
 	var out []Root
+	var ds []storage.Dataset
+	var err error
 	add := func(r Root) {
 		fi, err := os.Stat(r.host)
 		if err != nil || !fi.IsDir() {
@@ -191,11 +208,7 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 	}
 	mounts := map[string]bool{}
 	if s.Datasets != nil {
-		ds, err := s.Datasets(ctx)
-		if err != nil {
-			// Ohne Pools bleibt die Systemplatte trotzdem erreichbar.
-			s.log().Warn("Datasets für das Dateien-Modul nicht lesbar", "err", err)
-		}
+		ds, err = s.Datasets(ctx)
 		sort.Slice(ds, func(i, j int) bool {
 			if len(ds[i].Mountpoint) != len(ds[j].Mountpoint) {
 				return len(ds[i].Mountpoint) < len(ds[j].Mountpoint)
@@ -234,7 +247,7 @@ func (s *Service) Roots(ctx context.Context) ([]Root, error) {
 	for i := range out {
 		out[i].mounts, out[i].hostMounts = mounts, hostMounts
 	}
-	return out, nil
+	return out, ds, err
 }
 
 // offline meldet, ob der angezeigte Pfad p zu einem Speicherbereich gehört,

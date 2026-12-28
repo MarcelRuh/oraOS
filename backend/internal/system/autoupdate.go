@@ -254,7 +254,7 @@ func (a *AutoUpdater) Tick(ctx context.Context) {
 	if slot.Unix() < st.Since || !ok || now.Before(due) {
 		return
 	}
-	if st.Mode == AutoInstall && now.Sub(slot) < AutoInstallWindow && a.Busy != nil && a.Busy(ctx) != "" {
+	if st.Mode == AutoInstall && now.Sub(slot) < AutoInstallWindow && (BackgroundBusy() || a.Busy != nil && a.Busy(ctx) != "") {
 		return // später noch einmal versuchen
 	}
 	res := AutoStatus{LastRun: now.Unix(), LastSlot: slot.Unix()}

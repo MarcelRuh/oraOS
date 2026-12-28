@@ -15,19 +15,26 @@ import (
 )
 
 type FolderPlan struct {
-	Revision string   `json:"revision"`
-	Paths    []string `json:"paths"`
-	Folder   string   `json:"folder"`
-	Enabled  bool     `json:"enabled"`
-	Time     string   `json:"time"`
+	Until        string   `json:"until,omitempty"`
+	CheckRestore bool     `json:"checkRestore,omitempty"`
+	Revision     string   `json:"revision"`
+	Paths        []string `json:"paths"`
+	Folder       string   `json:"folder"`
+	Enabled      bool     `json:"enabled"`
+	Time         string   `json:"time"`
 }
 type FolderStatus struct {
-	Day    string `json:"day"`
-	Last   string `json:"last"`
-	Result string `json:"result"`
-	Error  string `json:"error"`
+	BackupRevision string `json:"backupRevision,omitempty"`
+	BackupAt       int64  `json:"backupAt,omitempty"`
+	BackupFailed   bool   `json:"backupFailed,omitempty"`
+	Checked        bool   `json:"checked,omitempty"`
+	Day            string `json:"day"`
+	Last           string `json:"last"`
+	Result         string `json:"result"`
+	Error          string `json:"error"`
 }
 type FolderJobs struct {
+	Busy     func() bool
 	Files    *Service
 	Crypt    *backupcrypt.Service
 	Location func(context.Context) *time.Location
@@ -69,7 +76,7 @@ func (j *FolderJobs) Save(ctx context.Context, a plans.Actor, p FolderPlan) erro
 		return folderBusy()
 	}
 	defer j.running.Store(false)
-	if _, err := time.Parse("15:04", p.Time); err != nil || len(p.Time) != 5 || len(p.Paths) > 32 || p.Enabled && (len(p.Paths) == 0 || p.Folder == "") {
+	if _, err := time.Parse("15:04", p.Time); err != nil || len(p.Time) != 5 || !validWindow(p.Time, p.Until) || len(p.Paths) > 32 || p.Enabled && (len(p.Paths) == 0 || p.Folder == "") {
 		return svc.Bad("folder_plan", "Bitte Quelle, Ziel und Uhrzeit prüfen.")
 	}
 	old := FolderPlan{Revision: svc.InitialPlanRevision}
@@ -138,7 +145,9 @@ func (j *FolderJobs) Start(ctx context.Context, a plans.Actor, restore *FolderAc
 	now := time.Now().In(j.Location(ctx))
 	day := now.Format("2006-01-02")
 	if scheduled {
-		if !plan.Enabled || now.Format("15:04") < plan.Time || day <= status.Day {
+		start, allowed := startWindow(now, plan.Time, plan.Until)
+		day = start.Format("2006-01-02")
+		if !plan.Enabled || !allowed || day <= status.Day || (j.Busy != nil && j.Busy()) {
 			return nil
 		}
 		status.Day = day
@@ -148,6 +157,9 @@ func (j *FolderJobs) Start(ctx context.Context, a plans.Actor, restore *FolderAc
 	}
 	status.Last = now.Format(time.RFC3339)
 	status.Result = ""
+	if restore == nil {
+		status.Checked = false
+	}
 	status.Error = "Auftrag unterbrochen"
 	if err = j.put(ctx, folderStatusKey, status); err != nil {
 		return err
@@ -160,6 +172,10 @@ func (j *FolderJobs) Start(ctx context.Context, a plans.Actor, restore *FolderAc
 		var e error
 		if restore == nil {
 			status.Result, e = j.writeArchive(ctx, plan)
+			if e == nil && plan.CheckRestore {
+				_, e = j.restoreInto(ctx, plan.Folder, status.Result, "", true)
+				status.Checked = e == nil
+			}
 		} else {
 			action = "files.recover"
 			status.Result, e = j.restore(ctx, restore.Folder, restore.Name, restore.Destination)
@@ -172,10 +188,22 @@ func (j *FolderJobs) Start(ctx context.Context, a plans.Actor, restore *FolderAc
 			if errors.As(e, &se) && se.Message != "" {
 				status.Error = se.Message
 			}
+			if restore == nil && plan.CheckRestore && status.Result != "" {
+				status.Error = "Archiv erstellt. Die Testwiederherstellung ist fehlgeschlagen. Prüfe das Archiv und den freien Platz auf der Systemplatte."
+			}
 			j.Files.log().Error("Ordnerauftrag", "err", e)
 			if j.Notify != nil {
 				j.Notify.Notify(ctx, notify.Warning, "Ordnersicherung", status.Error, "backup")
 			}
+		} else if restore == nil && j.Notify != nil && j.Context.Err() == nil && status.Result != "" {
+			j.Notify.Notify(ctx, notify.Info, "Ordnersicherung fertig", "Das Ordnerarchiv wurde erstellt.", "backup")
+		}
+		if restore == nil {
+			status.BackupRevision = plan.Revision
+			status.BackupAt = now.Unix()
+			status.BackupFailed = e != nil
+		} else if e == nil {
+			j.Files.Store.RecordBackup(ctx, "folder", restore.Folder, true)
 		}
 		j.Files.audit(ctx, a, action, e, map[string]any{"result": status.Result})
 		if err := j.put(ctx, folderStatusKey, status); err != nil {

@@ -168,7 +168,7 @@ func Check(sel string, create bool) (string, error) {
 // OpenSyncDisk returns a pinned mount directory. Sync never opens the
 // backup archive directory or falls back to the underlying host directory.
 func (t Target) OpenSyncDisk() (*os.File, error) {
-	if t.Kind != "disk" || t.mountID == 0 {
+	if (t.Kind != "disk" && t.Kind != "nas") || t.mountID == 0 {
 		return nil, unavailable()
 	}
 	return t.openMount()

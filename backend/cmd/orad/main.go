@@ -210,7 +210,8 @@ func run(args []string) int {
 		return sysSvc.Hostname(hctx)
 	}
 
-	storageSvc := &storage.Service{Store: st, Run: runner, Disks: scanner, Log: log, Events: hub}
+	smartSvc := smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel)
+	storageSvc := &storage.Service{SMART: smartSvc, Store: st, Run: runner, Disks: scanner, Log: log, Events: hub}
 	shareSvc := &shares.Service{Store: st, Run: runner, Storage: storageSvc, Log: log, Events: hub, Hostname: hostname}
 	if cfg.Dev {
 		shareSvc.ConfPath = filepath.Join(cfg.DataDir, "smb-oraos.conf")
@@ -240,12 +241,14 @@ func run(args []string) int {
 		appsSvc.DeviceExists = func(string) bool { return false }
 	} else {
 		appsSvc.Listening = apps.ListeningPorts
+		appsSvc.SettleStep = 5 * time.Second
 		appsSvc.Addresses = func() []string { return ipStrings(tlsutil.LocalIPs()) }
 		appsSvc.Prepare = shares.PrepareDir
 		appsSvc.ShareIDs = shareIDs
 	}
 	// Dateien-Modul: /DATA, alter App-Datenordner und die Speicherbereiche.
 	filesSvc := &files.Service{
+		PoolStatus: runner,
 		SystemRoot: filepath.Dir(appsSvc.SystemDir),
 		LegacyRoot: appsSvc.LegacySystemDir,
 		Datasets:   storageSvc.Datasets,
@@ -317,14 +320,14 @@ func run(args []string) int {
 	lxcSvc.Notify = notifySvc.Notify
 	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
 	vmSvc.Crypt = backupCrypt
-	folders := &files.FolderJobs{Files: filesSvc, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
+	folders := &files.FolderJobs{Files: filesSvc, Busy: system.BackgroundBusy, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
 	ext := external.New(runner, scanner, planSvc.MountUSB, cfg.Dev)
-	syncJobs := &files.SyncJobs{Folders: folders, Reconnect: ext.ReconnectSyncUSB}
+	syncJobs := &files.SyncJobs{Folders: folders, Busy: system.BackgroundBusy, Reconnect: ext.ReconnectSyncUSB, Eject: ext.EjectSyncUSB}
 
 	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}
 	backupChecks := &backup.Checker{Store: st, Protection: backupCrypt, Location: appsSvc.Location,
 		Sources: []backup.Source{backup.AppSource(appsSvc, backupSched), vmbackup.Source(vmSvc, vmBackupSched)},
-		Busy:    func() bool { return backupSched.Running() || vmBackupSched.Running() },
+		Busy:    func() bool { return backupSched.Running() || vmBackupSched.Running() || system.BackgroundBusy() },
 		Notify:  notifySvc, Log: log, Events: hub}
 	backupSched.Checks, vmBackupSched.Checks = backupChecks, backupChecks
 	appsSvc.FailedBackups = func(ctx context.Context, folder string) func(string) bool {
@@ -334,6 +337,9 @@ func run(args []string) int {
 		Busy: func(ctx context.Context) string {
 			if backupSched.Running() {
 				return "Es läuft gerade eine Sicherung."
+			}
+			if system.BackgroundBusy() {
+				return "Das Gerät ist stark ausgelastet (Sparmodus)."
 			}
 			return ""
 		}}
@@ -435,6 +441,7 @@ func run(args []string) int {
 	// Abschaltbar: ORAD_UPDATE_CHECK=off; im Entwicklungsmodus immer aus.
 	go autoUpdate.Run(ctx, 5*time.Minute)
 	go appUpdates.Run(ctx, 10*time.Minute)
+	go appsSvc.RunAutostart(ctx)
 	go appsSvc.RunHealth(ctx)
 	if !cfg.Dev {
 		go appsSvc.RunCare(ctx)
@@ -457,9 +464,12 @@ func run(args []string) int {
 		if why := powerBusy(ctx); why != "" {
 			return svc.Conflict("power_busy", why+" Warte vor dem Ausschalten oder Neustart, bis der Vorgang abgeschlossen ist.")
 		}
-		return vmSvc.PreparePower(ctx)
+		if err := vmSvc.PreparePower(ctx); err != nil {
+			return err
+		}
+		return appsSvc.PreparePower(ctx)
 	}
-	sysSvc.Energy = &system.Energy{S: sysSvc, Network: network, Notify: notifySvc, Identify: scanner.Identify, LockDisk: planSvc.MountUSB, Busy: powerBusy}
+	sysSvc.Energy = &system.Energy{SMART: smartSvc, S: sysSvc, Network: network, Notify: notifySvc, Identify: scanner.Identify, LockDisk: planSvc.MountUSB, Busy: powerBusy}
 	if history, err := system.OpenHistory(ctx, cfg.DataDir); err != nil {
 		log.Warn("Langzeitstatistik nicht verfügbar", "err", err)
 	} else {
@@ -483,7 +493,7 @@ func run(args []string) int {
 		Auth:           authMgr,
 		Plans:          planSvc,
 		Disks:          scanner,
-		SMART:          smart.NewService(runner, smart.DefaultTTL, smart.DefaultParallel),
+		SMART:          smartSvc,
 		Run:            runner,
 		Storage:        storageSvc,
 		Accounts:       accountSvc,
@@ -511,7 +521,9 @@ func run(args []string) int {
 	})
 	go sysSvc.Energy.Run(ctx)
 	go apiSrv.RunHistory(ctx)
+	go apiSrv.RunReports(ctx)
 	go sysSvc.WatchPi(ctx, notifySvc)
+	go sysSvc.RunSaver(ctx, notifySvc)
 	go sysSvc.WatchServices(ctx, notifySvc)
 	srv := &http.Server{
 		Addr:              cfg.Listen,

@@ -187,6 +187,9 @@ func (s *Service) measure(ctx context.Context) usageSnapshot {
 	for id, cs := range list {
 		snap[id] = sumUsage(cs, stats)
 	}
+	if stats != nil {
+		s.watchMemory(ctx, snap)
+	}
 	return snap
 }
 

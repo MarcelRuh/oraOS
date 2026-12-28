@@ -233,6 +233,11 @@ func (s *Service) Upload(ctx context.Context, a plans.Actor, p, name string, src
 	if r.offlineAt(d, dir, name) {
 		return "", 0, offlineErr()
 	}
+	release, err := s.Transfer(ctx, d)
+	if err != nil {
+		return "", 0, err
+	}
+	defer release()
 	final, n, err := s.upload(d, name, src)
 	var re *ReadError
 	if errors.As(err, &re) {

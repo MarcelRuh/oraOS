@@ -26,14 +26,14 @@ Bei `armhf` brauchst du ein 64-Bit-System. Der Installer ergänzt unter
 anderem Docker, Samba und ZFS. Prüfe bei einem bereits genutzten Pi, ob
 vorhandene Dienste die Ports 80 und 443 benötigen.
 
-Dieser Block lädt den Installer für **v0.75.0**, prüft vor der Ausführung
+Dieser Block lädt den Installer für **v0.76.0**, prüft vor der Ausführung
 seine SHA-256-Summe und wählt für die Paketinstallation dieselbe Version.
 Der Installer prüft die signierte Paketliste und die Paketprüfsumme.
 
 ```sh
 (
   set -eu
-  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.75.0
+  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.76.0
   work=$(mktemp -d)
   cd "$work"
   curl -fSL --proto '=https' --proto-redir '=https' "$base/install.sh" -o install.sh
@@ -137,6 +137,28 @@ für ifupdown nicht verfügbar sind.
   Kernel-Update, Wiederimport eines Testpools, Samba-Übertragung und
   der Betrieb unter Dauerlast mit Temperaturkontrolle offen.
 
+### Speicher auf Pi 4 und Pi 5 prüfen
+
+Führe die folgenden Schritte auf jedem Modell mit separaten Testmedien durch.
+Halte Modell, RAM, Systemversion, Kernel, USB-Adapter und Dateisystem fest.
+Verwende nur Testdaten. Nutze für das Wiederherstellen ein frisches System.
+
+1. Richte zwei USB-Platten für den [Abgleich im Wechsel](dateisynchronisation.md)
+   ein. Wirf beide nach Abschluss sicher aus. Ändere die Quelle und verbinde
+   jeweils nur eine Platte. Prüfe, dass nur der zugehörige Plan startet und
+   sich der Kopierzeitpunkt der anderen Platte nicht ändert.
+2. Aktiviere **Nach Neustart fortsetzen** und ein Tempolimit für eine neue,
+   große Testdatei. Starte den Pi während des Kopierens regulär neu. Vergleiche
+   anschließend die Prüfsummen von Quelle und Ziel. Prüfe, ob oraOS bei einem
+   geschützten Zielordner bereits geschriebene Blöcke wiederverwendet hat.
+3. Wiederhole die Übertragung unter Last und beobachte Temperatur, verfügbaren
+   Speicher und USB-Verbindungsabbrüche. Prüfe den Zugriff auf eine SMB- oder
+   NFS-Testfreigabe nach einem Neustart.
+4. Öffne auf der zweiten Systemkarte die [Notfallhilfe](backup-protection.md).
+   Vergleiche die Pool-ID mit der Testkopie. Nach der Wiederherstellung müssen
+   die Sync-Pläne pausiert bleiben, bis du sie erneut speicherst. Stelle eine
+   Testdatei an einem freien Ort wieder her und vergleiche ihren Inhalt.
+
 ## App-Store und Sparmodus
 
 Der Store zeigt alle 335 Einträge. In diesem Teststand haben 334 Apps
@@ -218,8 +240,8 @@ einem amd64-Rechner wird qemu-user verwendet.
 ```sh
 make test-platforms
 make test-arm64
-make deb-all VERSION=0.75.0
-make pi-image VERSION=0.75.0
+make deb-all VERSION=0.76.0
+make pi-image VERSION=0.76.0
 ```
 
 Der Abbildbau läuft ohne Root-Rechte. Mit `PI_BASE_XZ` kannst du eine lokale

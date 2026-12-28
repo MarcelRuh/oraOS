@@ -396,6 +396,7 @@ func (s *Service) scheduled(ctx context.Context, now time.Time) error {
 	// verarbeitet, deshalb genügt eine gemeinsame Bestandsaufnahme.
 	var history []manifest
 	var problems []error
+	saved := 0
 	for _, x := range all {
 		if !x.view().Daily {
 			continue
@@ -422,12 +423,16 @@ func (s *Service) scheduled(ctx context.Context, now time.Time) error {
 			problems = append(problems, err)
 			continue
 		}
+		saved++
 		_ = s.audit(ctx, svc.System, q, "done")
 		for _, id := range old {
 			if err = s.removeBackup(id); err != nil {
 				problems = append(problems, err)
 			}
 		}
+	}
+	if saved > 0 && len(problems) == 0 && ctx.Err() == nil && s.Notify != nil {
+		s.Notify(ctx, notify.Info, "LXC-Sicherung fertig", fmt.Sprintf("Gesicherte Container: %d.", saved), "backup")
 	}
 	return errors.Join(problems...)
 }

@@ -141,7 +141,8 @@ export function driveState(d: Drive, t: T): { tone: Tone; short: string; text: s
 
 // ---- Zeichnung (44 × 60) ----
 
-function kindOf(d: Disk | undefined): Kind {
+type DriveShape = Pick<Disk, 'rotational' | 'transport'>
+function kindOf(d: DriveShape | undefined): Kind {
   const bus = d?.transport?.toLowerCase()
   if (bus === 'nvme') return 'nvme'
   if (bus === 'usb') return 'usb'
@@ -158,7 +159,7 @@ const toneColor: Record<Tone, string> = {
   ok: 'text-emerald-600 dark:text-emerald-400',
   info: 'text-sky-600 dark:text-sky-400',
   warn: 'text-amber-600 dark:text-amber-400',
-  crit: 'text-red-600 dark:text-red-400',
+  crit: 'text-red-700 dark:text-red-400',
   neutral: 'text-stone-500 dark:text-stone-400',
 }
 const windows: Record<Kind, [x: number, y: number, w: number, h: number]> = {
@@ -169,7 +170,7 @@ const detail = 'fill-none stroke-stone-400 dark:stroke-stone-500'
 
 /** Gehäuse mit Füllstand: level 0–1 ist die Belegung des Speichers, zu dem das Laufwerk gehört. */
 export function DriveArt({ disk, level, tone = 'neutral', missing = false, className }: {
-  disk?: Disk
+  disk?: DriveShape
   level?: number
   tone?: Tone
   missing?: boolean
@@ -337,7 +338,7 @@ function Explain({ drive, level, pools, id, onClose, actions }: {
 }
 
 export function DriveMap({ disks, pools, system, ...actions }: { disks: Disk[]; pools: Pool[]; system?: { size: number; used: number } } & DriveActions) {
-  const { t } = usePrefs()
+  const { t, lang } = usePrefs()
   const id = useId()
   const listId = useId()
   const box = useRef<HTMLDivElement>(null)
@@ -376,7 +377,7 @@ export function DriveMap({ disks, pools, system, ...actions }: { disks: Disk[]; 
                 <span className="font-semibold wrap-anywhere">{title}</span>
                 <span className="text-xs text-stone-600 tabular-nums dark:text-stone-400">
                   {scan
-                    ? `${scan.function === 'scrub' ? t('Prüfung', 'Check') : t('Wiederherstellung', 'Rebuild')} ${Math.floor(scan.progress * 100)} %`
+                    ? `${scan.function === 'scrub' ? t('Prüfung', 'Check') : t('Wiederherstellung', 'Rebuild')} ${percent(Math.floor(scan.progress * 100), lang)}`
                     : g.pool && poolLayoutLabel(g.pool.vdevs, t)}
                 </span>
               </p>

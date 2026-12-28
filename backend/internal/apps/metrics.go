@@ -37,34 +37,13 @@ func (s *Service) Metrics(ctx context.Context, id string) (Metrics, error) {
 		return out, nil
 	}
 	defer s.disk.mu.Unlock()
-	now := s.now()
-	if hit, ok := s.disk.items[id]; ok && hit.created == app.CreatedAt && now.Before(hit.until) {
-		out.Disk = hit.size
-		return out, nil
-	}
-	if s.disk.items == nil {
-		s.disk.items = map[string]diskSample{}
-	}
-	for key, hit := range s.disk.items {
-		if !now.Before(hit.until) {
-			delete(s.disk.items, key)
-		}
-	}
-	scan, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if dir, exists, err := s.existingDataDir(scan, app); err == nil && exists {
-		if size, e := allocatedBytes(scan, dir); e == nil {
-			out.Disk = &size
-		}
-	}
-	if ctx.Err() == nil {
-		s.disk.items[id] = diskSample{app.CreatedAt, now.Add(5 * time.Minute), out.Disk}
-	}
+	out.Disk = s.dataSize(ctx, app)
 	return out, nil
 }
 
 type diskSample struct {
 	created int64
+	pool    string
 	until   time.Time
 	size    *int64
 }

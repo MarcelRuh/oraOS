@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/backupdest"
 	"oraos/internal/disks"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
@@ -539,6 +540,48 @@ func (s *Service) deviceStamp(node string) (string, error) {
 	}
 	st := fi.Sys().(*syscall.Stat_t)
 	return fmt.Sprintf("%s/%d/%d", strings.TrimSpace(string(boot)), st.Dev, st.Ino), nil
+}
+
+// EjectSyncUSB can only release a configured USB volume with the same
+// identity and mount instance as at the beginning of the transfer.
+func (s *Service) EjectSyncUSB(ctx context.Context, target string, mount uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reject := svc.Conflict("sync_eject", "Das USB-Ziel konnte nicht eindeutig zugeordnet werden. Bitte manuell auswerfen.")
+	if s.Disabled || mount == 0 {
+		return reject
+	}
+	entries, err := s.entries()
+	if err != nil {
+		return err
+	}
+	targets, err := backupdest.List()
+	if err != nil {
+		return err
+	}
+	for _, t := range targets {
+		if t.ID != target || t.Kind != "disk" {
+			continue
+		}
+		if strings.HasPrefix(t.Name, sysexec.ExternalRoot+"luks-") {
+			current, err := t.MountID()
+			if err != nil || current != mount {
+				return reject
+			}
+			return s.changeLUKS(ctx, strings.TrimPrefix(t.Name, sysexec.ExternalRoot), "lock", "", mount)
+		}
+		for _, e := range entries {
+			if e.Kind != "usb" || e.Path != t.Name {
+				continue
+			}
+			current, err := t.MountID()
+			if err != nil || current != mount {
+				return reject
+			}
+			return s.ejectUSB(ctx, e)
+		}
+	}
+	return reject
 }
 
 func (s *Service) ejectUSB(ctx context.Context, e Entry) error {

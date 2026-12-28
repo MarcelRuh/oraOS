@@ -53,6 +53,7 @@ var (
 // Settings sind die Vorgaben zum Schutz der Sicherungen. Key ist der
 // öffentliche Teil des Schlüssels, dessen Aufbewahrung bestätigt wurde.
 type Settings struct {
+	CheckBoot    bool   `json:"checkBoot,omitempty"`
 	Encrypt      bool   `json:"encrypt"`
 	Key          string `json:"key"`
 	CheckDays    int    `json:"checkDays"`
@@ -110,6 +111,9 @@ func (s *Service) SaveIfCurrent(ctx context.Context, in Settings, saved bool, ex
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if in.CheckBoot && !in.CheckRestore {
+		return svc.Bad("invalid_input", "Für den Starttest die Testwiederherstellung einschalten.")
+	}
 	if in.CheckDays < 0 || in.CheckDays > 90 {
 		return svc.Bad("invalid_interval", "Bitte einen Abstand zwischen 1 und 90 Tagen wählen.")
 	}

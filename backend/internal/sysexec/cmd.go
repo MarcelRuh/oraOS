@@ -48,6 +48,7 @@ const (
 	Timedatectl Program = "timedatectl"
 	Docker      Program = "docker"
 	Rclone      Program = "rclone"
+	ssStats     Program = "ss"
 	Ethtool     Program = "ethtool"
 	arpProbe    Program = "systemd-run"
 	Hdparm      Program = "hdparm"
@@ -59,6 +60,7 @@ const (
 	Sgdisk     Program = "sgdisk"
 	MkfsFat    Program = "mkfs.fat"
 	Mke2fs     Program = "mke2fs"
+	Cryptsetup Program = "cryptsetup"
 	Mount      Program = "mount"
 	Umount     Program = "umount"
 	Unsquashfs Program = "unsquashfs"
@@ -84,6 +86,7 @@ var programs = map[Program]string{
 	Timedatectl: "/usr/bin/timedatectl",
 	Docker:      "/usr/bin/docker",
 	Rclone:      "/usr/bin/rclone",
+	ssStats:     "/usr/bin/ss",
 	Ethtool:     "/usr/sbin/ethtool",
 	arpProbe:    "/usr/bin/systemd-run",
 	Hdparm:      "/usr/sbin/hdparm",
@@ -93,6 +96,7 @@ var programs = map[Program]string{
 	Sgdisk:     "/usr/sbin/sgdisk",
 	MkfsFat:    "/usr/sbin/mkfs.fat",
 	Mke2fs:     "/usr/sbin/mke2fs",
+	Cryptsetup: "/usr/sbin/cryptsetup",
 	Mount:      "/usr/bin/mount",
 	Umount:     "/usr/bin/umount",
 	Unsquashfs: "/usr/bin/unsquashfs",
@@ -129,7 +133,7 @@ type Cmd struct {
 	args    []string
 	timeout time.Duration
 	// stdin wird dem Prozess als Standardeingabe übergeben (nur für
-	// Passwörter an smbpasswd). Nie in String(), JSON oder Audit.
+	// vertrauliche Eingaben). Nie in String(), JSON oder Audit.
 	stdin []byte
 }
 
@@ -145,6 +149,9 @@ func (c Cmd) Timeout() time.Duration { return c.timeout }
 // Devices liefert alle Platten, die der Befehl anspricht. Partitionen
 // (nur beim Installer erlaubt) zählen als ihre Platte.
 func (c Cmd) Devices() []ByID {
+	if c.prog == Mount && luksMountArgs(c.args) {
+		return nil
+	}
 	var out []ByID
 	for _, a := range c.args {
 		if !strings.HasPrefix(a, "/dev/") {
@@ -191,6 +198,11 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+func tcpArgs() []string { return []string{"-H", "-n", "-t", "-i", "-O", "-e", "state", "established"} }
+
+// TCPStats liest die Zähler bestehender Verbindungen ohne DNS-Auflösung.
+func TCPStats() Cmd { return mustCmd(ssStats, 2*time.Second, tcpArgs()...) }
+
 func newCmd(p Program, timeout time.Duration, args ...string) (Cmd, error) {
 	c := Cmd{prog: p, args: args, timeout: timeout}
 	return c, c.validate()
@@ -210,6 +222,9 @@ func (c Cmd) validate() error {
 	if _, ok := programs[c.prog]; !ok {
 		return invalid("Programm %q steht nicht auf der Whitelist", c.prog)
 	}
+	if c.prog == Cryptsetup && !luksArgs(c.args) {
+		return invalid("Ungültiger LUKS-Befehl")
+	}
 	if len(c.args) > maxArgs {
 		return invalid("zu viele Argumente")
 	}
@@ -218,7 +233,10 @@ func (c Cmd) validate() error {
 			return invalid("unzulässiges Argument")
 		}
 		if strings.HasPrefix(a, "/dev/") {
-			if partitionPrograms[c.prog] {
+			if c.prog == Mount && luksMountArgs(c.args) && a == c.args[4] {
+				continue
+			}
+			if partitionPrograms[c.prog] || c.prog == Cryptsetup {
 				if _, err := ParsePart(a); err == nil {
 					continue
 				}
@@ -263,6 +281,9 @@ func (c *Cmd) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	n := Cmd{prog: j.Program, args: j.Args, timeout: time.Duration(j.TimeoutMS) * time.Millisecond}
+	if n.prog == Cryptsetup || n.prog == Mount && luksMountArgs(n.args) {
+		return invalid("Kein speicherbarer Befehl")
+	}
 	if n.args == nil {
 		n.args = []string{}
 	}
@@ -298,6 +319,8 @@ func LsblkJSON() Cmd {
 func FindmntJSON() Cmd {
 	return mustCmd(Findmnt, defaultTimout, "--json", "--list", "--output", "TARGET,SOURCE,FSTYPE,MAJ:MIN")
 }
+
+func ZpoolDiscover() Cmd { return mustCmd(Zpool, time.Minute, "import") }
 
 // ZpoolStatusJSON liefert den Status aller importierten Pools.
 func ZpoolStatusJSON() Cmd {

@@ -3,10 +3,12 @@ package system
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -14,7 +16,22 @@ import (
 
 // History ist eine getrennte, lokale Zeitreihe. Die Systemsicherung und
 // laufende Aufträge teilen mit ihr weder Sperren noch die Datenbankdatei.
-type History struct{ db *sql.DB }
+type History struct {
+	db *sql.DB
+
+	// Im Sparmodus werden Messungen gesammelt und zusammen geschrieben.
+	mu      sync.Mutex
+	pending []pendingSample
+}
+
+type pendingSample struct {
+	at     time.Time
+	values []Measurement
+}
+
+// historyBatch Messungen (30 Minuten) gehen im Sparmodus in einem Rutsch auf
+// den Datenträger. Bei einem Stromausfall fehlt höchstens diese Zeit im Verlauf.
+const historyBatch = 6
 
 type Measurement struct {
 	Source           string
@@ -61,9 +78,13 @@ func OpenHistory(ctx context.Context, dir string) (*History, error) {
 		db.Close()
 		return nil, err
 	}
-	return &History{db}, nil
+	return &History{db: db}, nil
 }
-func (h *History) Close() error { return h.db.Close() }
+func (h *History) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return errors.Join(h.flush(ctx), h.db.Close())
+}
 func HostMeasurement(st Stats) Measurement {
 	ram := float64(st.MemUsedBytes)
 	var rx, tx float64
@@ -74,20 +95,56 @@ func HostMeasurement(st Stats) Measurement {
 	return Measurement{Source: "host", Name: "oraOS", CPU: &st.CPUPercent, RAM: &ram, Rx: &rx, Tx: &tx}
 }
 func (h *History) Record(ctx context.Context, at time.Time, values []Measurement) error {
+	h.mu.Lock()
+	h.pending = append(h.pending, pendingSample{at, values})
+	wait := SaverEnabled() && len(h.pending) < historyBatch
+	h.mu.Unlock()
+	if wait {
+		return nil
+	}
+	return h.flush(ctx)
+}
+
+// flush schreibt gesammelte Messungen. Nach einem Fehler bleiben sie begrenzt
+// erhalten und werden mit der nächsten Messung erneut geschrieben.
+func (h *History) flush(ctx context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.pending) == 0 {
+		return nil
+	}
+	if err := h.write(ctx, h.pending); err != nil {
+		h.pending = h.pending[max(0, len(h.pending)-2*historyBatch):]
+		return err
+	}
+	h.pending = nil
+	return nil
+}
+
+func (h *History) write(ctx context.Context, samples []pendingSample) error {
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	for _, p := range samples {
+		if err := writeSample(ctx, tx, p.at, p.values); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func writeSample(ctx context.Context, tx *sql.Tx, at time.Time, values []Measurement) error {
 	slot := at.Truncate(5 * time.Minute).Unix()
 	// Erst nach zwei aufeinanderfolgenden Intervallen aufräumen. Ein
 	// einzelner falscher Zeitstempel beim Start darf den Verlauf nicht löschen.
 	var stable bool
-	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM samples WHERE at=?)", slot-300).Scan(&stable); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM samples WHERE at=?)", slot-300).Scan(&stable); err != nil {
 		return err
 	}
 	if stable {
-		if _, err = tx.ExecContext(ctx, "DELETE FROM samples WHERE at < ? OR at > ?", slot-30*86400, slot+30*86400); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM samples WHERE at < ? OR at > ?", slot-30*86400, slot+30*86400); err != nil {
 			return err
 		}
 	}
@@ -101,13 +158,16 @@ func (h *History) Record(ctx context.Context, at time.Time, values []Measurement
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 func (h *History) Series(ctx context.Context, at time.Time, days int, id string) (Series, error) {
 	step := map[int]int64{1: 900, 7: 3600, 30: 21600}[days]
 	out := Series{Sources: []Source{}, Points: []Point{}, Interval: step, Until: at.Unix(), From: at.Unix() - 86400*int64(days)}
 	if step == 0 {
 		return out, fmt.Errorf("ungültiger Zeitraum")
+	}
+	if err := h.flush(ctx); err != nil {
+		return out, err
 	}
 	// Im Index by_source direkt zur nächsten Quelle springen. So müssen wir
 	// für die Auswahl nicht alle 8640 Messungen je Quelle lesen.
@@ -161,6 +221,9 @@ type UsageSummary struct {
 
 func (h *History) Summary(ctx context.Context, at time.Time, source string) (UsageSummary, error) {
 	var v UsageSummary
+	if err := h.flush(ctx); err != nil {
+		return v, err
+	}
 	err := h.db.QueryRowContext(ctx, `SELECT COUNT(*), AVG(cpu), MAX(cpu), AVG(ram), MAX(ram)
  FROM samples WHERE source=? AND at>? AND at<=? AND (cpu IS NOT NULL OR ram IS NOT NULL)`, source, at.Unix()-86400, at.Unix()).Scan(&v.Samples, &v.CPUAvg, &v.CPUPeak, &v.RAMAvg, &v.RAMPeak)
 	return v, err

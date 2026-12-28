@@ -2,6 +2,7 @@
 import { useEffect, useId, useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { poolLayouts } from '../lib/poolLayouts'
+import { forgetSwap, isSwapping, loadSwaps, rememberSwap, saveSwaps, swapNews, swapRisk, type SwapNews } from '../lib/deviceGuide'
 import { useApi } from '../lib/useApi'
 import type { RootsResponse } from '../lib/fileRoots'
 import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
@@ -10,7 +11,7 @@ import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, bytesToGb, dateTime, duration, gbToBytes, percent, rate } from '../lib/format'
 import { poolHealth, poolSpace } from '../lib/labels'
-import { Alert, Badge, Bar, Button, Card, cx, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextField, Toggle } from '../components/ui'
+import { Alert, Badge, Bar, Button, Card, cx, Details, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextField, Toggle } from '../components/ui'
 import { ConfirmPlan, usePlan } from '../components/ConfirmPlan'
 import { DiskReview, PoolDiagram } from '../components/PoolWizard'
 import { RunningJobs } from '../components/JobProgress'
@@ -61,7 +62,7 @@ function availableDisks(inv: S['Inventory'] | undefined): S['Disk'][] {
 }
 
 function PoolsTab() {
-  const { t } = usePrefs()
+  const { t, lang } = usePrefs()
   const pools = useApi<{ pools: S['Pool'][]; zfsAvailable: boolean }>('/pools')
   const inv = useApi<S['Inventory']>('/disks')
   const roots = useApi<RootsResponse>('/files/roots')
@@ -80,14 +81,18 @@ function PoolsTab() {
   const [expandPool, setExpandPool] = useState<S['Pool'] | null>(null)
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const [replacement, setReplacement] = useState<{ name: string; key: string } | null>(null)
+  // Nach dem Tausch kennt ZFS die alte Platte nicht mehr. Damit klar bleibt, welche ausgebaut werden darf, merkt sie sich der Browser.
+  const [swaps, setSwaps] = useState(loadSwaps)
   const list = pools.data?.pools ?? []
   const replacePool = list.find((pool) => pool.name === replacement?.name)
   const free = inv.error ? [] : availableDisks(inv.data)
+  const allDisks = inv.data?.disks ?? []
+  const news = swapNews(list, swaps, (v, byId) => diskOf(v, allDisks)?.byId === byId)
   // Auch ohne neue Ereignisse den Fortschritt sehen. Erst nach der Antwort
   // erneut abfragen, damit langsame ZFS-Abfragen nicht abgebrochen werden.
   const { data, reload: reloadPools } = pools
   useEffect(() => {
-    if (!data?.pools?.some((pool) => pool.scan?.state === 'scanning')) return
+    if (!data?.pools?.some((pool) => pool.scan?.state === 'scanning' || isSwapping(pool))) return
     let active = true
     let id = window.setTimeout(refresh, 10000)
     async function refresh() {
@@ -181,7 +186,9 @@ function PoolsTab() {
               onChanged={reload}
               onExpand={() => startExpand(p)}
               onReplace={() => startReplace(p)}
-              disks={inv.data?.disks ?? []}
+              disks={allDisks}
+              swaps={news.filter((n) => n.pool === p.name)}
+              onSwapSeen={(m) => setSwaps(saveSwaps(forgetSwap(swaps, m)))}
               onDestroy={() => void plan.start(t(`Speicher „${p.name}“ löschen`, `Delete storage “${p.name}”`), { action: 'pool.destroy', poolDestroy: { pool: p.name } })}
             />
           ))}
@@ -223,11 +230,23 @@ function PoolsTab() {
           diskError={inv.error}
           pool={replacePool}
           disks={free}
+          allDisks={allDisks}
           busy={plan.busy}
           error={plan.error}
           onClose={() => setReplacement(null)}
           onPick={async (old, nu) => {
-            if (await plan.start(t('Festplatte tauschen', 'Replace disk'), { action: 'pool.replace', poolReplace: { pool: replacePool.name, old, new: nu } })) setReplacement(null)
+            const pool = replacePool.name
+            const source = leaves(replacePool.vdevs).find((v) => v.guid === old)
+            const disk = source && diskOf(source, allDisks)
+            const target = free.find((d) => d.byId === nu)
+            if (!(await plan.start(t('Festplatte tauschen', 'Replace disk'), { action: 'pool.replace', poolReplace: { pool, old, new: nu } }))) return
+            setSwaps(saveSwaps(rememberSwap(swaps, {
+              pool, old, next: nu, at: Date.now(),
+              oldName: disk ? diskLabel(disk, lang) : source ? vdevTitle(source, t) : old,
+              oldSerial: disk?.serial ?? '',
+              nextName: target ? diskLabel(target, lang) : nu,
+            })))
+            setReplacement(null)
           }}
         />
       )}
@@ -263,6 +282,8 @@ function PoolRow({
   onExpand,
   onReplace,
   onDestroy,
+  swaps,
+  onSwapSeen,
 }: {
   pool: S['Pool']
   disks: S['Disk'][]
@@ -272,6 +293,8 @@ function PoolRow({
   onExpand: () => void
   onReplace: () => void
   onDestroy: () => void
+  swaps: SwapNews[]
+  onSwapSeen: (m: NonNullable<SwapNews['memory']>) => void
 }) {
   const { t, lang } = usePrefs()
   const h = poolHealth(pool.health, t)
@@ -361,6 +384,7 @@ function PoolRow({
           {pool.scan.state === 'scanning' && <progress className="bar" value={pool.scan.progress} max={1} aria-label={t('Fortschritt', 'Progress')} />}
         </div>
       )}
+      {swaps.map((n) => <SwapStatus key={n.memory?.old ?? n.state} news={n} onSeen={onSwapSeen} />)}
       <ErrorText error={err} />
       <div id={detailsId} hidden={!open}>
         {open && <div className="space-y-3 border-t border-stone-200 pt-3 dark:border-ora-purple/20">
@@ -696,9 +720,111 @@ function leaves(vs: S['Vdev'][]): S['Vdev'][] {
   return (vs ?? []).flatMap((v) => (v.children && v.children.length > 0 ? leaves(v.children) : v.guid ? [v] : []))
 }
 
+function SwapBackupStatus() {
+  const { t, lang } = usePrefs()
+  const check = useApi<S['BackupChecks']>('/backup-checks')
+  const last = check.data?.last
+  if (check.loading) return <Loading />
+  return (
+    <Alert tone={last?.checked && !last.error && !last.failed && !last.skipped ? 'info' : 'warn'} title={t('Sicherungen vor dem Plattentausch', 'Backups before disk replacement')}>
+      {last ? [
+        dateTime(new Date(last.at * 1000).toISOString(), lang),
+        last.checked + t(' geprüft', ' checked'), last.restored + t(' testweise wiederhergestellt', ' test restores'),
+        last.failed + t(' fehlgeschlagen', ' failed'), (last.skipped ?? 0) + t(' ausgelassen', ' skipped'),
+        last.error,
+      ].filter(Boolean).join(' · ') : t('Kein Ergebnis verfügbar.', 'No result available.')}
+      <p>{t('Diese Prüfung umfasst App- und VM-Sicherungen. Prüfe zusätzlich, ob alle wichtigen Daten dieses Pools getrennt gesichert sind.', 'This check covers app and VM backups. Also verify that important pool data has a separate backup.')}</p>
+      <a className="underline" href="/backup?tab=protection" target="_blank" rel="noopener noreferrer">{t('Schutz in neuem Tab öffnen', 'Open protection in a new tab')}</a>
+    </Alert>
+  )
+}
+
+/** Der ganze Weg auf einen Blick, im Assistenten und danach beim Speicher. */
+function SwapSteps({ now }: { now: number }) {
+  const { t } = usePrefs()
+  const steps = [
+    t('Platten wählen', 'Choose disks'),
+    t('Prüfen und bestätigen', 'Check and confirm'),
+    t('Wiederherstellung abwarten', 'Wait for the rebuild'),
+    t('Alte Platte entfernen', 'Remove the old disk'),
+  ]
+  return (
+    <ol aria-label={t('Ablauf des Plattentauschs', 'Disk replacement steps')} className="grid gap-x-3 gap-y-2 text-xs sm:grid-cols-4">
+      {steps.map((text, i) => (
+        <li key={i} aria-current={i === now ? 'step' : undefined} className={cx(
+          'flex items-start gap-1.5 border-l-2 pl-2 sm:border-t-2 sm:border-l-0 sm:pt-2 sm:pl-0',
+          i <= now ? 'border-brand-500' : 'border-stone-300 dark:border-stone-700',
+          i === now ? 'font-semibold' : 'text-stone-600 dark:text-stone-400',
+        )}>
+          {i < now && <Icon name="check" className="size-4 shrink-0" />}
+          <span>{text}{i < now && <span className="sr-only"> ({t('erledigt', 'done')})</span>}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function SwapStatus({ news: { state, memory }, onSeen }: { news: SwapNews; onSeen: (m: NonNullable<SwapNews['memory']>) => void }) {
+  const { t } = usePrefs()
+  const id = useId()
+  const title = {
+    running: t('Plattentausch läuft', 'Disk replacement in progress'),
+    open: t('Plattentausch noch nicht abgeschlossen', 'Disk replacement not finished yet'),
+    check: t('Plattentausch mit Problemen beendet', 'Disk replacement finished with problems'),
+    done: t('Plattentausch abgeschlossen', 'Disk replacement finished'),
+  }[state]
+  return (
+    <section aria-labelledby={id} data-swap={state} className="space-y-3 rounded-lg p-3 text-sm ring-1 ring-stone-200 dark:ring-ora-purple/20">
+      <h4 id={id} className="font-semibold">{title}</h4>
+      <SwapSteps now={state === 'done' ? 3 : 2} />
+      {memory && (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+          <dt className="text-stone-600 dark:text-stone-400">{t('Alte Platte', 'Old disk')}</dt>
+          <dd>{memory.oldName}{memory.oldSerial && <> · {t('Seriennr.', 'Serial')} <span className="font-mono text-xs">{memory.oldSerial}</span></>}</dd>
+          <dt className="text-stone-600 dark:text-stone-400">{t('Neue Platte', 'New disk')}</dt>
+          <dd>{memory.nextName}</dd>
+        </dl>
+      )}
+      {state === 'running' && <p>{t('Lass alle Platten angeschlossen, auch die alte, falls sie noch eingebaut ist. Du kannst den Speicher weiter benutzen.', 'Leave all disks connected, including the old one if it is still installed. You can keep using the storage.')}</p>}
+      {state === 'open' && <p>{t('Die Wiederherstellung läuft gerade nicht, und die alte Platte gehört noch zum Speicher. Entferne keine Platte und prüfe die Verbindung der neuen.', 'The rebuild is not running and the old disk is still part of the storage. Do not remove any disk, and check the connection of the new one.')}</p>}
+      {state === 'check' && <p>{t('Die neue Platte oder die Wiederherstellung meldet Fehler. Bewahre die alte Platte unverändert auf und prüfe zuerst den Zustand dieses Speichers und deine Sicherungen.', 'The new disk or the rebuild reports errors. Keep the old disk unchanged and first check the status of this storage and your backups.')}</p>}
+      {state === 'done' && memory && (
+        <>
+          <p>{memory.oldSerial
+            ? t('Die neue Platte ist fertig eingebunden. Du kannst die alte jetzt ausbauen. Vergleiche vorher die Seriennummer auf dem Aufkleber.', 'The new disk is fully in use. You can remove the old one now. Compare the serial number on its label first.')
+            : t('Die neue Platte ist fertig eingebunden. Die Seriennummer der alten war nicht lesbar: Baue nur eine Platte aus, die in der Übersicht keinem Speicher zugeordnet ist.', 'The new disk is fully in use. The serial number of the old one could not be read: only remove a disk that the overview does not assign to any storage.')}</p>
+          <p className="text-stone-600 dark:text-stone-400">{t('Schalte das Gerät vorher aus, wenn es keinen Wechsel im Betrieb unterstützt. Auf der alten Platte können noch deine Daten liegen.', 'Shut the device down first if it does not support hot swapping. The old disk may still contain your data.')}</p>
+          <Button size="sm" icon="check" onClick={() => onSeen(memory)}>{t('Hinweis schließen', 'Dismiss')}</Button>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Einbau der neuen Platte. Ohne freien Anschluss darf nur die sicher erkannte alte Platte weichen. */
+function ConnectSteps({ serial, stay, redundant }: { serial?: string; stay: string[]; redundant: boolean }) {
+  const { t } = usePrefs()
+  return (
+    <ol className="list-decimal space-y-1 pl-5 text-sm [overflow-wrap:anywhere]">
+      <li>{t('Schalte das Gerät aus, wenn es keinen Wechsel im Betrieb unterstützt.', 'Shut the device down if it does not support hot swapping.')}</li>
+      <li>{t('Am sichersten: Lass die alte Platte eingebaut und stecke die neue an einen freien Anschluss.', 'Safest option: leave the old disk installed and connect the new one to a free port.')}</li>
+      <li>
+        {!redundant
+          ? t('Baue die alte Platte nicht vorher aus. Dieser Speicher hat keine zweite Kopie, aus der oraOS die Daten holen könnte.', 'Do not remove the old disk beforehand. This storage has no second copy to rebuild the data from.')
+          : serial
+            ? <>{t('Ist kein Anschluss frei, ersetze nur die Platte mit der Seriennummer', 'If no port is free, replace only the disk with serial number')} <strong className="font-mono text-xs">{serial}</strong>.</>
+            : t('Die alte Platte wird gerade nicht erkannt. Ist kein Anschluss frei, vergleiche die Seriennummern auf den Aufklebern.', 'The old disk is currently not detected. If no port is free, compare the serial numbers on the labels.')}
+        {redundant && !serial && stay.length > 0 && <> {t('Diese Platten müssen eingebaut bleiben:', 'These disks must stay installed:')} <span className="font-mono text-xs">{stay.join(', ')}</span></>}
+      </li>
+      <li>{t('Wähle danach hier „Platten neu einlesen“.', 'Then choose “Refresh disks” here.')}</li>
+    </ol>
+  )
+}
+
 function ReplaceModal({
   pool,
   disks,
+  allDisks,
   changed,
   diskError,
   busy,
@@ -709,6 +835,7 @@ function ReplaceModal({
 }: {
   pool: S['Pool']
   disks: S['Disk'][]
+  allDisks: S['Disk'][]
   changed: boolean
   diskError: string
   busy: boolean
@@ -717,7 +844,7 @@ function ReplaceModal({
   onClose: () => void
   onPick: (old: string, nu: string) => Promise<void>
 }) {
-  const { t } = usePrefs()
+  const { t, lang } = usePrefs()
   const [step, setStep] = useState(1)
   const [old, setOld] = useState('')
   const [nu, setNu] = useState('')
@@ -728,11 +855,17 @@ function ReplaceModal({
   const target = disks.find((d) => d.byId === nu)
   const rebuilding = pool.scan?.state === 'scanning' && pool.scan.function === 'resilver'
   const original = source && `${vdevTitle(source, t)} · GUID ${old}`
+  const sourceDisk = source && diskOf(source, allDisks)
+  const risk = source && swapRisk(pool.vdevs, old)
+  const healthy = source && online(source) && source.readErrors + source.writeErrors + source.checksumErrors === 0
   if (step === 3 && original && target && !rebuilding) {
     return (
       <DiskReview
         title={title}
-        summary={t(`Ersatz für ${original}`, `Replacement for ${original}`)}
+        summary={t(
+          `Ersatz für ${original}. Danach bestätigst du die Änderungen. Entferne die alte Platte erst, wenn oraOS den Tausch als abgeschlossen meldet.`,
+          `Replacement for ${original}. Next you confirm the changes. Only remove the old disk once oraOS reports the replacement as finished.`,
+        )}
         disks={[target]}
         onBack={() => setStep(2)}
         onClose={onClose}
@@ -742,6 +875,13 @@ function ReplaceModal({
       />
     )
   }
+  const connect = (
+    <ConnectSteps
+      serial={sourceDisk?.serial}
+      stay={devices.filter((d) => d !== source).flatMap((d) => diskOf(d, allDisks)?.serial || [])}
+      redundant={risk?.redundant ?? false}
+    />
+  )
   return (
     <Modal
       key={step}
@@ -755,10 +895,18 @@ function ReplaceModal({
         </>
       }
     >
+      <SwapSteps now={rebuilding ? 2 : 0} />
       {rebuilding && <Alert tone="info">{t('Die Wiederherstellung läuft bereits.', 'A rebuild is already running.')}</Alert>}
+      {rebuilding && pool.scan && (
+        <div className="space-y-1">
+          <p className="text-sm">{scanText(pool.scan, t, lang)}</p>
+          <progress className="bar" value={pool.scan.progress} max={1} aria-label={t('Fortschritt', 'Progress')} />
+        </div>
+      )}
       {step === 1 ? (
         <>
           <h3 tabIndex={-1} data-autofocus className="font-semibold">{t('Schritt 1 von 3 · Welche Platte soll ersetzt werden?', 'Step 1 of 3 · Which disk needs replacing?')}</h3>
+          <SwapBackupStatus />
           <p className="text-sm">{t('Prüfe zuerst deine Sicherung und gleiche die Kennung der betroffenen Platte ab. Entferne keine intakte Platte aus dem Verbund.', 'Check your backup first and verify the affected disk’s identifier. Do not remove a working disk from the array.')}</p>
           {changed && <Alert tone="warn">{t('Die Platten oder ihr Zustand haben sich geändert. Bitte wähle erneut.', 'The disks or their status have changed. Please select again.')}</Alert>}
           {!devices.length && <Alert tone="warn">{t('Keine Platte mit eindeutiger Kennung gefunden.', 'No disk with a unique ID found.')}</Alert>}
@@ -766,6 +914,7 @@ function ReplaceModal({
             {devices.map((d) => {
               const health = poolHealth(d.state, t)
               const errors = d.readErrors + d.writeErrors + d.checksumErrors
+              const disk = diskOf(d, allDisks)
               return (
                 <label key={d.guid} className={cx(
                   'flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm ring-1',
@@ -778,12 +927,18 @@ function ReplaceModal({
                       <Badge tone={health.tone}>{health.text}</Badge>
                       {errors > 0 && <Badge tone="crit">{t(`${errors} Fehler`, `${errors} errors`)}</Badge>}
                     </span>
+                    {disk
+                      ? <span className="block">{diskLabel(disk, lang)} · {t('Seriennr.', 'Serial')} <span className="font-mono text-xs">{disk.serial || '–'}</span></span>
+                      : <span className="block text-stone-600 dark:text-stone-400">{t('Wird vom Gerät gerade nicht erkannt.', 'Currently not detected by the device.')}</span>}
                     <span className="font-mono text-xs">GUID {d.guid}</span>
                   </span>
                 </label>
               )
             })}
           </div>
+          {healthy && <Alert tone="info">{t('Diese Platte meldet keinen Fehler. Tausche sie nur, wenn du das bewusst möchtest, etwa gegen eine größere.', 'This disk reports no errors. Only replace it if you mean to, for example with a larger one.')}</Alert>}
+          {risk && !risk.redundant && <Alert tone="warn">{t('Dieser Speicher hat keine Ausfallsicherheit. Die alte Platte muss bis zum Ende angeschlossen und lesbar bleiben. Sichere vorher alle wichtigen Daten.', 'This storage has no redundancy. The old disk must stay connected and readable until the end. Back up all important data first.')}</Alert>}
+          {!!risk?.others.length && <Alert tone="warn">{t('Im selben Verbund ist noch eine andere Platte gestört:', 'Another disk in the same array has a problem:')} {risk.others.map((v) => vdevTitle(v, t)).join(', ')}. {t('Sichere zuerst alle wichtigen Daten und prüfe die Kabel.', 'Back up all important data and check the cables first.')}</Alert>}
         </>
       ) : (
         <>
@@ -793,6 +948,8 @@ function ReplaceModal({
           {diskError ? <Alert tone="crit">{diskError}</Alert> : (
             <DiskCheckList disks={disks} selected={[nu]} onToggle={setNu} multi={false} />
           )}
+          {target && sourceDisk && target.sizeBytes < sourceDisk.sizeBytes && <Alert tone="warn">{t('Diese Platte ist kleiner als die bisherige und passt vielleicht nicht.', 'This disk is smaller than the current one and may not fit.')}</Alert>}
+          {disks.length ? <Details summary={t('Neue Platte noch nicht dabei? So schließt du sie an', 'New disk not listed? How to connect it')}>{connect}</Details> : connect}
         </>
       )}
       <Button size="sm" icon="refresh" onClick={onRefresh}>{t('Platten neu einlesen', 'Refresh disks')}</Button>

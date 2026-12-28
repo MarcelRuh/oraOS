@@ -25,6 +25,7 @@ const (
 
 // Disk ist eine erkannte ganze Platte.
 type Disk struct {
+	Encrypted  []USBVolume `json:"-"`
 	USB        []USBVolume `json:"-"`
 	ByID       string      `json:"byId"`    // gewählter /dev/disk/by-id/…-Pfad, leer wenn keiner
 	DevPath    string      `json:"devPath"` // Kernel-Pfad, nur zur Anzeige (/dev/sda)

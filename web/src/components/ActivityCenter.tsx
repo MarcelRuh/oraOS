@@ -2,10 +2,12 @@ import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } 
 import type { S } from '../api/client'
 import { grouped, jobAppId, jobIssue, recentJobs, seenKey, targetFor } from '../lib/activity'
 import { useEvents } from '../lib/events'
+import { isActive, percentDone, phaseText, type SyncView } from '../lib/fileSync'
 import { dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
 import { useSession } from '../lib/session'
+import { jobPace, paceText, syncPace, uploadPace, useJobRates, useSyncRate } from '../lib/transfers'
 import { useApi, useInterval } from '../lib/useApi'
 import { wasCancelled } from '../lib/jobActions'
 import { Transfers } from '../lib/windowActive'
@@ -35,6 +37,12 @@ export function ActivityCenter({ className }: { className: string }) {
   const jobs = useApi<{ jobs: S['Job'][] }>('/jobs?limit=20&includeActive=true')
   const update = useApi<S['UpdateStatus']>('/system/update')
   const checks = useApi<S['BackupChecks']>('/backup-checks')
+  const sync = useApi<SyncView>('/file-sync')
+  const syncing = isActive(sync.data?.status.phase)
+  // Der Abgleich meldet keine Ereignisse. Schnell gefragt wird nur, solange jemand hinsieht.
+  useInterval(() => void sync.reload(), !syncing ? 60_000 : open ? 2000 : 15_000)
+  const syncRate = useSyncRate(sync.data)
+  const rates = useJobRates(jobs.data)
   const list = log.data?.notifications ?? []
   const unseen = list.filter(n => n.id > seen).length
   const mark = () => {
@@ -54,6 +62,7 @@ export function ActivityCenter({ className }: { className: string }) {
     void update.reload()
     void checks.reload()
     void log.reload()
+    void sync.reload()
   }
   useEvents(['notification'], () => void log.reload())
   useEvents(['update'], () => void update.reload())
@@ -73,7 +82,13 @@ export function ActivityCenter({ className }: { className: string }) {
     const [done, total, percent, errors, paused] = transfer.split(',').map(Number)
     const live = done + errors + paused < total
     rows.push({ id: 'upload', to: '/files', label: t('Dateiimport', 'File upload'), live, percent, paused: paused > 0, failed: errors > 0,
-      detail: [t(`${done} von ${total} gespeichert`, `${done} of ${total} saved`), errors && t(`${errors} Fehler`, `${errors} failed`), paused && t(`${paused} pausiert`, `${paused} paused`)].filter(Boolean).join(' · ') })
+      detail: [t(`${done} von ${total} gespeichert`, `${done} of ${total} saved`), live && paceText(uploadPace(transfer), lang), errors && t(`${errors} Fehler`, `${errors} failed`), paused && t(`${paused} pausiert`, `${paused} paused`)].filter(Boolean).join(' · ') })
+  }
+  const copy = sync.data?.status
+  if (copy && syncing) {
+    rows.push({ id: 'sync', to: '/backup?tab=sync', label: t('Dateiabgleich', 'File sync'), live: true, paused: copy.phase === 'paused',
+      percent: copy.phase === 'scanning' ? undefined : percentDone(copy),
+      detail: [phaseText(copy.phase, t), paceText(syncPace(copy, syncRate), lang)].filter(Boolean).join(' · ') })
   }
   const up = update.data
   if (up && up.state !== 'idle') {
@@ -99,12 +114,12 @@ export function ActivityCenter({ className }: { className: string }) {
     const step = j.message || j.kind
     const name = app && !step.toLowerCase().includes(app.toLowerCase()) ? `${app} · ${step}` : step
     rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: name, live, failed: j.state === 'failed' && !cancelled, issue, job: j,
-      detail: j.state === 'queued' ? t('Wartet', 'Queued') : live ? j.kind : (cancelled ? t('Abgebrochen', 'Cancelled') : j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
+      detail: j.state === 'queued' ? t('Wartet', 'Queued') : live ? [j.kind, jobPace(j, rates[j.id], lang)].filter(Boolean).join(' · ') : (cancelled ? t('Abgebrochen', 'Cancelled') : j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
       percent: j.state === 'running' ? Math.floor(j.progress * 100) : undefined })
   }
   const active = rows.filter(r => r.live)
   const finished = rows.filter(r => !r.live)
-  useInterval(refresh, 6000, open && active.some(r => r.id !== 'upload'))
+  useInterval(refresh, 6000, open && active.some(r => r.id !== 'upload' && r.id !== 'sync'))
   const error = jobs.error || checks.error || update.error || log.error
   const hide = () => panel.current?.hidePopover()
   const title = t('Aktivitätszentrum', 'Activity centre')
@@ -149,7 +164,7 @@ export function ActivityCenter({ className }: { className: string }) {
     <button type="button" className={cx(className, 'relative w-9 px-0')} popoverTarget={id} title={label} aria-label={label}>
       <Icon name="bell" className="size-[18px]" />
       {!!active.length && <span className="absolute bottom-1 h-0.5 w-4 rounded-full bg-teal-700 dark:bg-teal-300" />}
-      {!!unseen && <span aria-hidden="true" className="absolute top-0 right-0 min-w-4 rounded-full bg-brand-700 px-1 text-[11px] font-bold text-white">{unseen > 9 ? '9+' : unseen}</span>}
+      {!!unseen && <span aria-hidden="true" className="absolute top-0 right-0 min-w-4.5 pointer-coarse:top-1 rounded-full bg-brand-700 px-1 text-xs font-bold text-white">{unseen > 9 ? '9+' : unseen}</span>}
     </button>
     <div id={id} ref={panel} popover="auto" className="menu-panel glass-strong scroll-thin activity" aria-labelledby={id+'-title'}
       onToggle={e => {

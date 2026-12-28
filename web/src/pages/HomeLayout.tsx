@@ -63,6 +63,9 @@ function Editor({
     network: t('Netzwerk', 'Network'),
     launchpad: t('Apps und Links', 'Apps and links'),
     shares: t('Freigaben', 'Shares'),
+    transfers: t('Übertragungen', 'Transfers'),
+    backup: t('Sicherungen', 'Backups'),
+    capacity: t('Platz für weitere Apps', 'Room for more apps'),
   }
   const labels = {
     full: t('Oben · volle Breite', 'Top · full width'),

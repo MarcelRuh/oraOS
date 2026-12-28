@@ -50,6 +50,11 @@ export function WelcomePage({ info, onDone }: { info: S['SystemInfo']; onDone: (
 
   const next: { title: string; text: string; to: string }[] = [
     {
+      title: t('Geführte Einrichtung', 'Guided setup'),
+      text: t('NAS, Medienserver oder Smart Home auswählen.', 'Choose NAS, media server or smart home.'),
+      to: '/system?tab=setup',
+    },
+    {
       title: t('Speicher anlegen', 'Create storage'),
       text: t('Festplatten zu einem sicheren Speicher zusammenfassen.', 'Combine disks into safe storage.'),
       to: '/storage',
@@ -133,7 +138,7 @@ export function WelcomePage({ info, onDone }: { info: S['SystemInfo']; onDone: (
           <>
             <ul className="auth-next">
               {next.map((n) => {
-                const app = appForPath(n.to, true)
+                const app = appForPath(n.to.split('?')[0], true)
                 return (
                   <li key={n.to}>
                     <button type="button" onClick={() => void finish(n.to)} className="auth-row ora-press">

@@ -1795,6 +1795,7 @@ paths:
                 key: { type: string, description: Öffentlicher Teil des Schlüssels für neue Sicherungen }
                 checkDays: { type: integer, minimum: 0, maximum: 90, description: "Abstand der Prüfungen in Tagen, 0 = aus" }
                 checkTime: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+                checkBoot: { type: boolean }
                 checkRestore: { type: boolean, description: Bei der regelmäßigen Prüfung die neueste Sicherung jeder App und VM testweise wiederherstellen }
                 expected:
                   type: object
@@ -1806,6 +1807,7 @@ paths:
                     key: { type: string }
                     checkDays: { type: integer }
                     checkTime: { type: string }
+                    checkBoot: { type: boolean }
                     checkRestore: { type: boolean }
                 keySaved: { type: boolean, description: Der Schlüssel liegt außerhalb des Servers }
       responses:
@@ -1889,6 +1891,7 @@ paths:
                 folder: { type: string }
                 file: { type: string }
                 mode: { type: string, enum: [check, restore] }
+                boot: { type: boolean }
       responses:
         "202": { description: Gestartet }
         default: { $ref: "#/components/responses/Error" }
@@ -2903,6 +2906,396 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FileSyncView" }
+  /shares/usage:
+    get:
+      operationId: getShareUsage
+      summary: Belegter Platz je Freigabe und Sichtbereich aktiver Konten (Admin)
+      responses:
+        "200":
+          description: Gemeinsame Daten ohne Zuschreibung an einzelne Ersteller
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShareUsage" }
+  /storage/drive-map:
+    get:
+      tags: [system]
+      operationId: getDriveMap
+      summary: Laufwerkskarte mit Temperatur, Zustand, Verschleiß, USB-Verbindung, eigener Darstellung und Speicherprognose
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DriveMap" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /storage/drive-map/{id}:
+    put:
+      tags: [system]
+      operationId: setDriveLook
+      summary: Anzeigename, Farbe und Symbol eines Laufwerks speichern (alles leer entfernt sie)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: Name unter /dev/disk/by-id }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DriveLook" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/DriveLook" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /home/workspaces:
+    get:
+      tags: [system]
+      operationId: getWorkspaces
+      summary: Eigene Schreibtischprofile (leere Liste, solange keines angelegt ist)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Workspaces" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [system]
+      operationId: createWorkspace
+      summary: Profil als Kopie der aktuellen Anordnung anlegen und aktivieren
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceName" } } }
+      responses:
+        "200": { description: Angelegt, content: { application/json: { schema: { $ref: "#/components/schemas/Workspaces" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /home/workspaces/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [system]
+      operationId: renameWorkspace
+      summary: Profil umbenennen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceName" } } }
+      responses:
+        "200": { description: Umbenannt, content: { application/json: { schema: { $ref: "#/components/schemas/Workspaces" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [system]
+      operationId: deleteWorkspace
+      summary: Profil löschen (das Standardprofil bleibt immer erhalten)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Gelöscht, content: { application/json: { schema: { $ref: "#/components/schemas/Workspaces" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /home/workspaces/{id}/activate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [system]
+      operationId: activateWorkspace
+      summary: Zu diesem Profil wechseln
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        "200": { description: Gewechselt, content: { application/json: { schema: { $ref: "#/components/schemas/Workspaces" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /file-sync/rescue-log:
+    get:
+      operationId: exportRescueLog
+      parameters:
+        - { in: query, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Vollständiges Rettungsprotokoll, content: { application/x-ndjson: { schema: { type: string } } } }
+  /file-sync/luks:
+    get:
+      operationId: listBackupDisks
+      responses:
+        "200":
+          description: LUKS2 USB
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, disks]
+                properties:
+                  available: { type: boolean }
+                  disks:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, open]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        open: { type: boolean }
+    post:
+      operationId: openBackupDisk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, action]
+              properties:
+                id: { type: string }
+                action: { type: string, enum: [unlock, lock] }
+                key: { type: string, format: password, writeOnly: true, maxLength: 1024 }
+      responses:
+        "204": { description: Plattenzustand geändert }
+  /file-sync/rescue:
+    get:
+      operationId: getRescuePage
+      summary: Fehlende Dateien und abweichende Fassungen der letzten Rettungsvorschau (Admin)
+      parameters:
+        - { name: token, in: query, required: true, schema: { type: string } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Bis zu 100 Einträge
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RescuePage" }
+  /file-sync/catalog:
+    get:
+      operationId: searchSyncCatalog
+      summary: Zielstatus und lokale Suche nach relativen Dateipfaden (Admin)
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 512 } }
+      responses:
+        "200":
+          description: Letzter erfasster Stand je Ziel, höchstens 100 Treffer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncInventory" }
+  /file-sync/protection:
+    get:
+      operationId: syncFileProtection
+      summary: 'Lokaler Quellkatalog und inhaltsgleiche Kopien (Admin)'
+      parameters:
+        - { name: revision, in: query, required: true, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string, maxLength: 512 } }
+        - { name: after, in: query, schema: { type: string, maxLength: 4096 } }
+        - { name: failed, in: query, schema: { type: string } }
+        - { name: riskOnly, in: query, schema: { type: boolean } }
+        - { name: analysis, in: query, schema: { type: string, enum: [space, largest, duplicates, duplicateFiles] } }
+      responses:
+        "200":
+          description: Bis zu 100 Dateien ab dem angegebenen Pfad
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectionPage" }
+  /file-sync/recover:
+    post:
+      operationId: recoverFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SyncRecovery" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/enqueue:
+    post:
+      operationId: enqueueFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/dequeue:
+    post:
+      operationId: dequeueFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/dispatch:
+    post:
+      operationId: dispatchFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/promote:
+    post:
+      operationId: promoteFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/demote:
+    post:
+      operationId: demoteFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/hold:
+    post:
+      operationId: holdFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/verify:
+    post:
+      operationId: verifyFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/replace:
+    post:
+      operationId: replaceFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/adopt:
+    post:
+      operationId: adoptFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/new:
+    post:
+      operationId: newFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/select:
+    post:
+      operationId: selectFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/remove:
+    post:
+      operationId: removeFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/restore:
+    post:
+      operationId: restoreFileSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileSyncAction" }
+      responses:
+        "200":
+          description: Gespeicherter Abgleich und aktueller Fortschritt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncView" }
+  /file-sync/history:
+    get:
+      operationId: historyFileSync
+      parameters:
+        - { name: before, in: query, schema: { type: string, maxLength: 128 } }
+      responses:
+        "200":
+          description: Bis zu 100 Einträge, neueste zuerst
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncPage" }
+  /file-sync/trash:
+    get:
+      operationId: trashFileSync
+      parameters:
+        - { name: versions, in: query, schema: { type: integer, enum: [1] } }
+        - { name: q, in: query, schema: { type: string, maxLength: 512 } }
+        - { name: before, in: query, schema: { type: string, maxLength: 128 } }
+      responses:
+        "200":
+          description: Bis zu 100 Einträge, neueste zuerst
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileSyncPage" }
   /file-sync/preview:
     post:
       operationId: previewFileSync
@@ -3164,6 +3557,314 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VM" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /resources/saver:
+    get:
+      tags: [system]
+      operationId: getResourceSaver
+      summary: Sparmodus samt aktueller Lage (Verwalter)
+      responses:
+        "200": { description: Einstellung und Lage, content: { application/json: { schema: { $ref: "#/components/schemas/ResourceSaver" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [system]
+      operationId: setResourceSaver
+      summary: Sparmodus einstellen (Verwalter)
+      description: >-
+        Bei hoher Auslastung, Temperatur oder knappem Arbeitsspeicher wartet
+        Hintergrundarbeit. Verlaufswerte werden seltener auf den
+        Systemdatenträger geschrieben. Alle Felder sind Pflicht.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ResourceSaverRequest" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/ResourceSaver" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/capacity:
+    get:
+      tags: [system]
+      operationId: getResourceCapacity
+      summary: Wie viel für weitere Apps frei ist (Verwalter)
+      responses:
+        "200": { description: Schätzung aus freiem Arbeitsspeicher, Last und Temperatur, content: { application/json: { schema: { $ref: "#/components/schemas/ResourceCapacity" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/autostart:
+    get:
+      tags: [apps]
+      operationId: getAppAutostart
+      summary: Startreihenfolge der Apps (Verwalter)
+      responses:
+        "200": { description: Reihenfolge und Abstand, content: { application/json: { schema: { $ref: "#/components/schemas/AppAutostart" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [apps]
+      operationId: setAppAutostart
+      summary: Startreihenfolge der Apps festlegen (Verwalter)
+      description: >-
+        Gilt nach dem Herunterfahren, Neustarten und nach einem Stromausfall.
+        Dann startet Docker zunächst alles, oraOS hält spätere Apps kurz an und
+        startet sie der Reihe nach. Nur dependencies darf fehlen. Fehlercodes:
+        invalid_delay, invalid_order, missing_field, invalid_dependencies,
+        dependency_cycle.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AppAutostartRequest" } } }
+      responses:
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/AppAutostart" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/recovery:
+    get:
+      operationId: recoveryScan
+      tags: [system]
+      summary: Erkennbare ZFS-Pools ohne Import auflisten (Verwalter)
+      responses:
+        "200": { description: Erkennung, content: { application/json: { schema: { $ref: "#/components/schemas/RecoveryScan" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/protection:
+    get:
+      operationId: getProtectionQuota
+      tags: [system]
+      summary: Schutzquote des ausgewählten Sync-Plans (Verwalter)
+      description: |
+        Zählt serverseitig, wie viele Dateien genug unabhängige Kopien haben, und merkt sich das Ergebnis zehn Minuten.
+        Dauert die Zählung länger, kommt state=running; später erneut abfragen. Unklare Dateien zählen nie als geschützt.
+      responses:
+        "200":
+          description: Schutzquote; percent fehlt, solange kein vollständiges Ergebnis vorliegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectionQuota" }
+        default: { $ref: "#/components/responses/Error" }
+  /system/reports:
+    get:
+      operationId: getSystemReport
+      tags: [system]
+      summary: Plattenzustand, Platzprognose und Sicherungspläne (Verwalter)
+      responses:
+        "200": { description: Aktueller Bericht, content: { application/json: { schema: { $ref: "#/components/schemas/SystemReport" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: saveReportPreferences
+      tags: [system]
+      summary: Warnungen, Wochenbericht, Einbaupositionen und Serverliste ändern (Verwalter)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportPreferences" }
+      responses:
+        "200": { description: Gespeicherte Einstellungen, content: { application/json: { schema: { $ref: "#/components/schemas/ReportPreferences" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /system/fleet:
+    get:
+      tags: [system]
+      operationId: checkManagedServers
+      summary: Mit bestätigtem TLS-Fingerabdruck die gespeicherten Server im privaten Netz prüfen (Verwalter)
+      responses:
+        "200":
+          description: Status je Adresse
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ServerState" }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/peers:
+    get:
+      tags: [system]
+      operationId: getPeerRates
+      summary: TCP-Durchsatz je lokaler Gegenstelle (Verwalter)
+      description: Zwei Messungen im Abstand von fünf Sekunden benötigt. Nur bestehende TCP-Verbindungen des Hosts mit privaten oder linklokalen IP-Adressen.
+      responses:
+        "200": { description: Durchsatz aus Sicht des Servers, content: { application/json: { schema: { $ref: "#/components/schemas/PeerRates" } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/storage:
+    get:
+      tags: [apps]
+      operationId: getAppStorage
+      summary: Speicher der Apps nach Daten, Images und Protokollen (Verwalter)
+      description: >-
+        Misst bei jedem Aufruf neu und ist entsprechend aufwendig – nicht
+        regelmäßig abfragen. Läuft schon eine Messung: 409 storage_busy.
+      responses:
+        "200": { description: Verbrauch je App, content: { application/json: { schema: { $ref: "#/components/schemas/AppStorageUsage" } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/search:
+    get:
+      tags: [files]
+      operationId: searchFiles
+      summary: Dateien und Ordner nach Namen finden (Verwalter)
+      description: >-
+        Sucht ohne Index und deshalb begrenzt nach Treffern, Ordnern und Zeit.
+        `truncated` sagt, dass es mehr geben kann. Links werden nicht verfolgt.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+      responses:
+        "200": { description: Treffer, content: { application/json: { schema: { $ref: "#/components/schemas/FileSearchResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/move:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getAppMovePlan
+      summary: Mögliche Ziele zum Verschieben einer App (Verwalter)
+      responses:
+        "200": { description: Jetziger Ort und Ziele, content: { application/json: { schema: { $ref: "#/components/schemas/AppMovePlan" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [apps]
+      operationId: moveApp
+      summary: App samt Einstellungen und Daten auf anderen Speicher verschieben (Verwalter)
+      description: >-
+        Die App ist während des Kopierens aus. Die alten Daten bleiben liegen.
+        Auftragsart app.move, Ergebnis { appId, pool, oldPool, oldPath }.
+        Fehlercodes: same_pool, missing_field (400); app_files_missing,
+        move_own_folder, move_target_not_empty, move_data_missing, move_pending,
+        pool_offline, no_space (409).
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AppMoveRequest" } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/unused:
+    get:
+      tags: [apps]
+      operationId: getUnusedResources
+      summary: Ungenutzte Images, Volumes und Datenordner anzeigen (Verwalter)
+      description: >-
+        Zeigt nur an und löscht nichts. Ist Docker nicht erreichbar, steht
+        dockerAvailable auf false; die Datenordner kommen trotzdem.
+      responses:
+        "200": { description: Was keine App mehr nutzt, content: { application/json: { schema: { $ref: "#/components/schemas/UnusedResources" } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /resources/compare:
+    get:
+      tags: [apps]
+      operationId: compareUsage
+      summary: Verbrauch über 24 Stunden, 7 und 30 Tage vergleichen (Verwalter)
+      description: >-
+        Mittel- und Spitzenwerte des Geräts, der Apps und der virtuellen Maschinen
+        aus dem vorhandenen Verlauf. Das Ergebnis gilt bis zu fünf Minuten.
+      responses:
+        "200": { description: Verbrauch je Quelle, content: { application/json: { schema: { $ref: "#/components/schemas/UsageComparison" } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/tools/sizes:
+    get:
+      tags: [files]
+      operationId: getFolderSizes
+      summary: Größe der Einträge eines Ordners (Verwalter)
+      description: >-
+        Zählt Dateigrößen, folgt keinen Links und verlässt das Dateisystem nicht.
+        limited heißt, dass Zeit- oder Mengengrenzen erreicht wurden. Fehlercodes:
+        busy, not_a_folder.
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string }, description: Ordner }
+      responses:
+        "200": { description: Größte Einträge zuerst, content: { application/json: { schema: { $ref: "#/components/schemas/FolderSizes" } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/tools/large:
+    get:
+      tags: [files]
+      operationId: getLargeFiles
+      summary: Große oder lange ungenutzte Dateien finden (Verwalter)
+      description: >-
+        accessTimes ist false, wenn das Dateisystem keine Zugriffszeiten führt; dann
+        zählt die letzte Änderung. Fehlercodes: busy, invalid_filter.
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string }, description: Ordner }
+        - { name: minBytes, in: query, schema: { type: integer, format: int64, minimum: 0 }, description: Mindestgröße }
+        - { name: days, in: query, schema: { type: integer, minimum: 0 }, description: So viele Tage ungenutzt; 0 = egal }
+      responses:
+        "200": { description: Größte Dateien zuerst, content: { application/json: { schema: { $ref: "#/components/schemas/LargeFiles" } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/tools/duplicates:
+    post:
+      tags: [files]
+      operationId: findDuplicateFiles
+      summary: Inhaltsgleiche Dateien finden (Verwalter)
+      description: >-
+        Vergleicht den vollständigen Inhalt. Harte Links auf dieselbe Datei zählen
+        nicht als Duplikat. Ändert nichts. Fehlercodes: busy, invalid_filter.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DuplicateFilesRequest" } } }
+      responses:
+        "200": { description: Gruppen gleicher Dateien, content: { application/json: { schema: { $ref: "#/components/schemas/DuplicateFiles" } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/tools/compare:
+    post:
+      tags: [files]
+      operationId: compareFiles
+      summary: Zwei Dateien vergleichen (Verwalter)
+      description: >-
+        Vergleicht Byte für Byte; bei Textdateien kommt die erste abweichende Zeile
+        dazu. Fehlercodes: busy, not_a_file, file_changed, compare_timeout.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FileComparisonRequest" } } }
+      responses:
+        "200": { description: Ergebnis des Vergleichs, content: { application/json: { schema: { $ref: "#/components/schemas/FileComparison" } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/tools/rename/preview:
+    post:
+      tags: [files]
+      operationId: previewRename
+      summary: Umbenennen mehrerer Einträge vorab zeigen (Verwalter)
+      description: >-
+        Ändert nichts. token gehört zu genau dieser Vorschau und muss beim
+        Umbenennen mitkommen. Fehlercodes: invalid_rule, too_many_items, bad_path,
+        different_folders, duplicate_item.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RenamePreviewRequest" } } }
+      responses:
+        "200": { description: Alte und neue Namen, content: { application/json: { schema: { $ref: "#/components/schemas/RenamePreview" } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/tools/rename:
+    post:
+      tags: [files]
+      operationId: renameFiles
+      summary: Mehrere Einträge eines Ordners umbenennen (Verwalter)
+      description: >-
+        Überschreibt nie etwas. Passt der Ordner nicht mehr zur Vorschau, bleibt
+        alles, wie es ist. Fehlercodes: preview_outdated, rename_problems,
+        rename_partial, file_changed, name_taken sowie die der Vorschau.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RenameFilesRequest" } } }
+      responses:
+        "200": { description: Umbenannte Einträge, content: { application/json: { schema: { $ref: "#/components/schemas/RenamedFiles" } } } }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     sessionCookie:
@@ -3238,6 +3939,332 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    ManagedServer:
+      type: object
+      required: [name, address, fingerprint]
+      properties:
+        name: { type: string, maxLength: 48 }
+        address: { type: string, description: "Private IP-Adresse mit Port, z. B. 192.168.1.20:443 oder [fd00::2]:8443" }
+        fingerprint: { type: string, description: "SHA-256 des TLS-Zertifikats, 32 Hex-Paare in Großbuchstaben mit Doppelpunkten" }
+    ServerState:
+      type: object
+      required: [address, state, uptime]
+      properties:
+        address: { type: string }
+        state: { type: string, enum: [online, offline, certificate] }
+        version: { type: string }
+        uptime: { type: integer, format: int64 }
+    ReportPreferences:
+      type: object
+      required: [revision, weekly, alerts, slots, servers]
+      properties:
+        revision: { type: string }
+        weekly: { type: boolean }
+        alerts: { type: boolean }
+        backups: { type: string, enum: ["off", problems, weekly], description: "Wöchentliche Sicherungsübersicht: aus, nur bei offenen Problemen, immer; weggelassen = unverändert" }
+        slots:
+          type: object
+          additionalProperties: { type: string, maxLength: 48 }
+        servers:
+          type: array
+          maxItems: 12
+          items: { $ref: "#/components/schemas/ManagedServer" }
+    ReportDisk:
+      type: object
+      required: [id, device, model, serial, pool, size, health, standby, rotational, transport]
+      properties:
+        id: { type: string }
+        device: { type: string }
+        model: { type: string }
+        serial: { type: string }
+        size: { type: integer, format: int64 }
+        pool: { type: string }
+        health: { type: string }
+        temperature: { type: number }
+        standby: { type: boolean }
+        rotational: { type: boolean }
+        transport: { type: string }
+    RecoveryScan:
+      type: object
+      required: [available, candidates]
+      properties:
+        available: { type: boolean }
+        candidates:
+          type: array
+          items:
+            type: object
+            required: [name, id, state]
+            properties:
+              name: { type: string }
+              id: { type: string }
+              state: { type: string }
+    ProtectionQuota:
+      type: object
+      required: [state, otherPlans, files, protected, short, unprotected, unknown, bytes, protectedBytes, stamp, at]
+      properties:
+        state: { type: string, enum: [none, unscanned, running, partial, ready, error] }
+        plan: { type: string, description: Name oder Quelle des ausgewählten Plans }
+        otherPlans: { type: integer, description: "Weitere Pläne, die hier nicht mitzählen" }
+        files: { type: integer, format: int64 }
+        protected: { type: integer, format: int64, description: Genug nachgewiesene unabhängige Kopien }
+        short: { type: integer, format: int64, description: "Kopie vorhanden, aber weniger als gewünscht" }
+        unprotected: { type: integer, format: int64 }
+        unknown: { type: integer, format: int64, description: "Nicht beurteilbar; zählt nie als geschützt" }
+        bytes: { type: integer, format: int64 }
+        protectedBytes: { type: integer, format: int64 }
+        percent: { type: integer, minimum: 0, maximum: 100, description: "Abgerundet; nur bei vollständiger Zählung" }
+        stamp: { type: integer, format: int64, description: Stand des Dateiverzeichnisses in Unix-Sekunden }
+        stale: { type: boolean, description: Dateiverzeichnis ist älter als sieben Tage }
+        at: { type: integer, format: int64, description: Zeitpunkt der Zählung in Unix-Sekunden }
+    BackupOverview:
+      type: object
+      required: [kinds, issues, open, last]
+      properties:
+        kinds:
+          type: array
+          items:
+            type: object
+            required: [kind, total, current, pending, problems, unplanned, unknown, last]
+            properties:
+              kind: { type: string, enum: [app, vm, lxc, folder, sync] }
+              total: { type: integer }
+              current: { type: integer }
+              pending: { type: integer }
+              problems: { type: integer }
+              unplanned: { type: integer }
+              unknown: { type: integer }
+              unavailable: { type: boolean, description: "Art ließ sich gerade nicht prüfen" }
+              last: { type: integer, format: int64, description: Letzte erfolgreiche Sicherung in Unix-Sekunden }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [code, kind, count]
+            properties:
+              code: { type: string, enum: [failed, late, missing, partial, unknown, unavailable, target, space] }
+              kind: { type: string, enum: [app, vm, lxc, folder, sync, target] }
+              count: { type: integer }
+        open: { type: integer, description: Anzahl offener Punkte }
+        last: { type: integer, format: int64, description: "Zuletzt verschickt (Unix-Sekunden, 0 = nie)" }
+        next: { type: integer, format: int64, description: Nächste Auswertung (Unix-Sekunden) }
+    BackupForecast:
+      type: object
+      required: [id, name, kind, online, at, totalBytes, freeBytes, samples, spanDays, state, reliable, points]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        online: { type: boolean }
+        at: { type: integer, format: int64, description: "Letzte Messung in Unix-Sekunden (0 = nie); days gilt ab diesem Zeitpunkt" }
+        totalBytes: { type: integer, format: int64 }
+        freeBytes: { type: integer, format: int64 }
+        samples: { type: integer }
+        spanDays: { type: integer }
+        state: { type: string, enum: [unknown, collecting, stable, growing, full] }
+        days: { type: integer }
+        reliable: { type: boolean }
+        points:
+          type: array
+          items:
+            type: object
+            required: [at, usedBytes]
+            properties:
+              at: { type: integer, format: int64 }
+              usedBytes: { type: integer, format: int64 }
+    SystemReport:
+      type: object
+      required: [at, lastWeekly, weeklyDisks, preferences, fingerprint, coverage, limits, missing, disks, space, backupDisks, overview]
+      properties:
+        at: { type: integer, format: int64 }
+        lastWeekly: { type: integer, format: int64 }
+        preferences: { $ref: "#/components/schemas/ReportPreferences" }
+        fingerprint: { type: string }
+        missing: { type: array, items: { type: string } }
+        limits: { type: array, items: { type: string } }
+        destinations:
+          type: array
+          items:
+            type: object
+            required: [name, target, source, copied, verified, restored, seen, missing]
+            properties:
+              name: { type: string }
+              target: { type: string }
+              source: { type: string }
+              copied: { type: integer, format: int64 }
+              verified: { type: integer, format: int64 }
+              restored: { type: integer, format: int64 }
+              seen: { type: integer, format: int64 }
+              missing: { type: boolean }
+        backupDisks: { type: array, items: { $ref: "#/components/schemas/BackupForecast" } }
+        overview: { $ref: "#/components/schemas/BackupOverview" }
+        coverage:
+          type: array
+          items:
+            type: object
+            required: [kind, name, state, last]
+            properties:
+              verified: { type: integer, format: int64 }
+              name: { type: string }
+              kind: { type: string, enum: [folder, vm, app, lxc] }
+              state: { type: string, enum: [missing, partial, pending, late, failed, done, unknown] }
+              last: { type: integer, format: int64 }
+        disks: { type: array, items: { $ref: "#/components/schemas/ReportDisk" } }
+        weeklyDisks: { type: array, items: { $ref: "#/components/schemas/ReportDisk" } }
+        space:
+          type: array
+          items:
+            type: object
+            required: [name, total, free, samples]
+            properties:
+              name: { type: string }
+              total: { type: integer, format: int64 }
+              free: { type: integer, format: int64 }
+              samples: { type: integer }
+              days: { type: integer }
+    PeerRates:
+      type: object
+      required: [ready, peers]
+      properties:
+        ready: { type: boolean }
+        peers:
+          type: array
+          items:
+            type: object
+            required: [address, rxBytesPerSec, txBytesPerSec]
+            properties:
+              address: { type: string }
+              rxBytesPerSec: { type: number }
+              txBytesPerSec: { type: number }
+    ResourceSaver:
+      type: object
+      required: [enabled, loadPercent, temperature, memoryMiB, active, reasons, since, recommended, load, celsius, freeMiB, limitMiB]
+      properties:
+        enabled: { type: boolean }
+        loadPercent: { type: integer, minimum: 50, maximum: 200, description: "Auslastung, ab der gewartet wird (100 = alle Kerne belegt)" }
+        temperature: { type: integer, minimum: 50, maximum: 95, description: "°C, ab denen gewartet wird" }
+        memoryMiB: { type: integer, minimum: 0, maximum: 512, description: "Freier Arbeitsspeicher, unter dem gewartet wird (0 = automatisch)" }
+        active: { type: boolean, description: Hintergrundarbeit wartet gerade }
+        reasons: { type: array, items: { type: string, enum: [load, heat, memory] } }
+        since: { type: [string, "null"], format: date-time }
+        recommended: { type: boolean, description: Das Gerät hat wenig Arbeitsspeicher oder läuft von SD-Karte }
+        load: { type: number, description: Aktuelle Auslastung in Prozent }
+        celsius: { type: [number, "null"] }
+        freeMiB: { type: [integer, "null"] }
+        limitMiB: { type: integer, description: Tatsächlich geltende Speichergrenze }
+    ResourceSaverRequest:
+      type: object
+      required: [enabled, loadPercent, temperature, memoryMiB]
+      properties:
+        enabled: { type: boolean }
+        loadPercent: { type: integer, minimum: 50, maximum: 200 }
+        temperature: { type: integer, minimum: 50, maximum: 95 }
+        memoryMiB: { type: integer, minimum: 0, maximum: 512 }
+    ResourceCapacity:
+      type: object
+      required: [totalBytes, freeBytes, reserveBytes, usableBytes, cores, loadPercent, celsius, small, medium, large, level, limits]
+      properties:
+        totalBytes: { type: integer, format: int64 }
+        freeBytes: { type: integer, format: int64 }
+        reserveBytes: { type: integer, format: int64, description: Bleibt für das System frei }
+        usableBytes: { type: integer, format: int64, description: Für weitere Apps nutzbar }
+        cores: { type: integer }
+        loadPercent: { type: number }
+        celsius: { type: [number, "null"] }
+        small: { type: integer, minimum: 0, maximum: 20, description: Weitere Apps mit etwa 256 MiB }
+        medium: { type: integer, minimum: 0, maximum: 20, description: Weitere Apps mit etwa 768 MiB }
+        large: { type: integer, minimum: 0, maximum: 20, description: Weitere Apps mit etwa 2 GiB }
+        level: { type: string, enum: [good, tight, full, unknown] }
+        limits: { type: array, items: { type: string, enum: [memory, load, heat] }, description: Was gerade begrenzt }
+    AppAutostart:
+      type: object
+      required: [enabled, delaySeconds, apps, starting]
+      properties:
+        enabled: { type: boolean }
+        delaySeconds: { type: integer, minimum: 0, maximum: 300, description: Abstand zwischen zwei Apps }
+        apps:
+          type: array
+          description: Alle Apps in Startreihenfolge
+          items:
+            type: object
+            required: [id, name, dependencies]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              dependencies: { type: array, items: { type: string }, description: "Apps, die vorher laufen sollen" }
+        starting: { type: array, items: { type: string }, description: "Apps, deren Start noch aussteht" }
+    AppAutostartRequest:
+      type: object
+      required: [enabled, delaySeconds, order]
+      properties:
+        enabled: { type: boolean }
+        delaySeconds: { type: integer, minimum: 0, maximum: 300 }
+        order: { type: array, items: { type: string }, description: App-Kennungen in Startreihenfolge }
+        dependencies: { type: object, additionalProperties: { type: array, maxItems: 20, items: { type: string } }, description: "Voraussetzungen je App; fehlt das Feld, bleiben sie unverändert" }
+    AppMemoryGrowth:
+      type: object
+      description: Auffällig steigender Arbeitsspeicher
+      required: [fromBytes, toBytes, since]
+      properties:
+        fromBytes: { type: integer, format: int64 }
+        toBytes: { type: integer, format: int64 }
+        since: { type: integer, format: int64, description: Unix-Sekunden }
+    AppStorageUsage:
+      type: object
+      required: [at, apps]
+      properties:
+        at: { type: integer, format: int64, description: Unix-Sekunden der Messung }
+        apps:
+          type: array
+          items:
+            type: object
+            description: Fehlt eine Größe, war sie nicht messbar.
+            required: [id, name, pool, imagesShared]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              pool: { type: string, description: Leer = Systemdatenträger }
+              dataBytes: { type: integer, format: int64 }
+              imageBytes: { type: integer, format: int64 }
+              logBytes: { type: integer, format: int64 }
+              imagesShared: { type: boolean, description: Images werden auch von anderen Apps genutzt }
+              memoryGrowth: { $ref: "#/components/schemas/AppMemoryGrowth" }
+        imageBytes: { type: integer, format: int64, description: Alle Images zusammen }
+        unusedImageBytes: { type: integer, format: int64, description: Images ohne Container }
+    FileSearchResult:
+      type: object
+      required: [items, truncated]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/FileEntry" }
+              - type: object
+                required: [path]
+                properties:
+                  path: { type: string }
+        truncated: { type: boolean, description: Suche wurde vorzeitig beendet }
+    AppMovePlan:
+      type: object
+      required: [pool, targets]
+      properties:
+        pool: { type: string, description: Leer = Systemdatenträger }
+        dataBytes: { type: integer, format: int64 }
+        blocked: { type: string, enum: [own_folder, data_missing, app_files_missing], description: Warum die App gerade nicht verschoben werden kann }
+        targets:
+          type: array
+          items:
+            type: object
+            required: [pool]
+            properties:
+              pool: { type: string, description: Leer = Systemdatenträger }
+              freeBytes: { type: integer, format: int64 }
+              problem: { type: string, enum: [offline, space, occupied] }
+    AppMoveRequest:
+      type: object
+      required: [pool]
+      properties:
+        pool: { type: string, description: "Name des Pools; @system oder leer = Systemdatenträger" }
     LXCUsage:
       allOf:
         - $ref: "#/components/schemas/ResourceUsage"
@@ -3391,11 +4418,334 @@ components:
             properties:
               paths: { type: array, items: { type: string } }
               bytes: { type: integer, format: int64 }
+    ShareUsage:
+      type: object
+      required: [shares, users]
+      properties:
+        shares:
+          type: array
+          items:
+            type: object
+            required: [name, dataset, used, free, known]
+            properties:
+              name: { type: string }
+              dataset: { type: string }
+              used: { type: integer, format: int64 }
+              free: { type: integer, format: int64 }
+              known: { type: boolean }
+        users:
+          type: array
+          items:
+            type: object
+            required: [name, shares, used, unknown]
+            properties:
+              name: { type: string }
+              shares: { type: array, items: { type: string } }
+              used: { type: integer, format: int64 }
+              unknown: { type: boolean }
+    RescuePage:
+      type: object
+      required: [rows, more]
+      properties:
+        more: { type: boolean }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [path, kind]
+            properties:
+              path: { type: string }
+              kind: { type: string, enum: [missing, conflict] }
+              variants:
+                type: array
+                items:
+                  type: object
+                  required: [source, bytes, digest, mtime]
+                  properties:
+                    source: { type: string }
+                    bytes: { type: integer, format: int64 }
+                    digest: { type: string }
+                    mtime: { type: integer, format: int64 }
+    SyncRescue:
+      type: object
+      required: [token, files, bytes, free, seconds, missing, conflicts, offline, stamp, verified, spaceOK]
+      properties:
+        token: { type: string }
+        files: { type: integer }
+        bytes: { type: integer, format: int64 }
+        free: { type: integer, format: int64 }
+        seconds: { type: integer, format: int64 }
+        missing: { type: integer }
+        conflicts: { type: integer }
+        offline: { type: array, items: { type: string } }
+        stamp: { type: integer, format: int64 }
+        verified: { type: boolean }
+        spaceOK: { type: boolean }
+        already: { type: integer }
+        damaged: { type: integer }
+        portableHash: { type: string }
+    SyncRecovery:
+      type: object
+      required: [revision, target, path, stamp, digest, mode, confirm]
+      properties:
+        revision: { type: string }
+        target: { type: string }
+        path: { type: string }
+        stamp: { type: integer, format: int64 }
+        digest: { type: string }
+        resume: { type: string }
+        priority: { type: array, maxItems: 16, items: { type: string, maxLength: 512 } }
+        mode: { type: string, enum: [recover, repair, folder, merge, heal, emergency, inspect, salvage] }
+        at: { type: integer, format: int64 }
+        strategy: { type: string, enum: [both, first] }
+        portableHash: { type: string }
+        token: { type: string }
+        disks: { type: array, maxItems: 8, items: { type: string } }
+        prefix: { type: string }
+        folder: { type: string }
+        confirm: { type: boolean }
+    ProtectionPage:
+      type: object
+      required: [source, stamp, rows, more]
+      properties:
+        source: { type: string }
+        stamp: { type: integer, format: int64 }
+        more: { type: boolean }
+        unverified: { type: boolean }
+        analysis:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [name, count, bytes]
+            properties:
+              name: { type: string }
+              other: { type: string }
+              count: { type: integer }
+              bytes: { type: integer, format: int64 }
+        loss:
+          type: object
+          required: [total, risk, below, bytes, unknown]
+          properties:
+            total: { type: integer }
+            risk: { type: integer }
+            below: { type: integer }
+            bytes: { type: integer, format: int64 }
+            unknown: { type: boolean }
+        rows:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [path, bytes, copies, independent, targets, required]
+            properties:
+              path: { type: string }
+              bytes: { type: integer, format: int64 }
+              copies: { type: integer }
+              independent: { type: integer }
+              missing: { type: array, items: { type: string } }
+              required: { type: integer }
+              unknown: { type: boolean }
+              targets: { type: array, items: { type: string } }
+    DriveLook:
+      type: object
+      required: [name, color, icon]
+      properties:
+        name: { type: string, maxLength: 40 }
+        color: { type: string, enum: ["", violet, blue, teal, rose, sand, slate] }
+        icon: { type: string, enum: ["", disk, media, backup, star, camera, folder, image, server, vm, lock] }
+    DriveMap:
+      type: object
+      required: [disks, pools, backups]
+      properties:
+        disks:
+          type: array
+          items:
+            type: object
+            required: [byId, standby]
+            properties:
+              byId: { type: string }
+              standby: { type: boolean, description: "Laufwerk schläft; die Werte sind die zuletzt gelesenen." }
+              temperatureC: { type: integer }
+              health: { type: string, enum: [ok, warning, failing, unknown] }
+              summary: { type: string }
+              checkedAt: { type: string, format: date-time }
+              wearPercent: { type: integer, description: "Verbrauchte Lebensdauer; NVMe darf über 100 melden." }
+              badSectors: { type: integer }
+              usb:
+                type: object
+                required: [mbps, slow, usb3, hub]
+                properties:
+                  mbps: { type: number }
+                  slow: { type: boolean, description: "Höchstens 480 Mbit/s (USB 2)" }
+                  usb3: { type: boolean, description: "Laufwerk kann vermutlich USB 3" }
+                  hub: { type: boolean }
+              look: { $ref: "#/components/schemas/DriveLook" }
+        backups: { type: array, items: { $ref: "#/components/schemas/BackupForecast" } }
+        pools:
+          type: array
+          items:
+            type: object
+            required: [name, totalBytes, freeBytes, samples, spanDays, state, reliable, points]
+            properties:
+              name: { type: string }
+              totalBytes: { type: integer, format: int64 }
+              freeBytes: { type: integer, format: int64 }
+              samples: { type: integer }
+              spanDays: { type: integer }
+              state: { type: string, enum: [collecting, stable, growing, full] }
+              days: { type: integer, description: "Geschätzte Tage bis voll; nur bei growing und full" }
+              reliable: { type: boolean, description: "Messreihe umfasst mindestens 14 Tage" }
+              points:
+                type: array
+                items:
+                  type: object
+                  required: [at, usedBytes]
+                  properties:
+                    at: { type: integer, description: Unix-Sekunden }
+                    usedBytes: { type: integer, format: int64 }
+    WorkspaceName:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        source: { type: string, description: "ID des angezeigten Profils beim Anlegen. Ohne Angabe gilt das aktive Profil." }
+    Workspaces:
+      type: object
+      required: [active, items]
+      properties:
+        active: { type: string, description: "Leer, solange kein Profil angelegt ist" }
+        items:
+          type: array
+          maxItems: 12
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string, description: "default ist das Standardprofil" }
+              name: { type: string, description: "Leer beim nicht umbenannten Standardprofil" }
+    SleepPlan:
+      type: object
+      required: [id, name, days, from, to, minutes, disks, enabled]
+      properties:
+        id: { type: string, description: "Leer beim Anlegen" }
+        name: { type: string, minLength: 1, maxLength: 40 }
+        days: { type: array, minItems: 1, maxItems: 7, items: { type: integer, minimum: 0, maximum: 6 }, description: "Starttage, 0 = Sonntag" }
+        from: { type: string, description: "HH:MM in der Zeitzone des Servers" }
+        to: { type: string, description: "HH:MM; früher als from heißt bis zum Folgetag, gleich heißt 24 Stunden" }
+        minutes: { type: integer, enum: [0, 10, 20, 30, 60], description: "0 = in dieser Zeit wach lassen" }
+        disks: { type: array, minItems: 1, items: { type: string } }
+        enabled: { type: boolean }
+    SyncInventory:
+      type: object
+      required: [routes, matches, limited]
+      properties:
+        activeRevision: { type: string }
+        sessions:
+          type: array
+          items:
+            type: object
+            required: [id, recovered, created, complete, request]
+            properties:
+              id: { type: string }
+              recovered: { type: string }
+              created: { type: integer, format: int64 }
+              complete: { type: boolean }
+              request: { $ref: "#/components/schemas/SyncRecovery" }
+        rescue:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        routes:
+          type: array
+          items:
+            type: object
+            required: [revision, name, plan, target, source, kind, online, catalog, stamp, files, bytes, copied, verified, restored, seen, missing]
+            properties:
+              name: { type: string }
+              revision: { type: string }
+              plan: { type: string }
+              target: { type: string }
+              source: { type: string }
+              kind: { type: string }
+              online: { type: boolean }
+              catalog: { type: boolean }
+              stamp: { type: integer, format: int64 }
+              files: { type: integer }
+              bytes: { type: integer, format: int64 }
+              copied: { type: integer, format: int64 }
+              verified: { type: integer, format: int64 }
+              restored: { type: integer, format: int64 }
+              seen: { type: integer, format: int64 }
+              missing: { type: boolean }
+              drillAt: { type: integer, format: int64 }
+              drillFiles: { type: integer }
+              portableHash: { type: string }
+              remind: { type: boolean }
+              mode: {type: string, enum: [copy, mirror, both]}
+              failed: {type: boolean}
+              held: {type: boolean}
+              overdue: { type: boolean }
+              since: { type: integer, format: int64 }
+              success: { type: integer, format: int64 }
+        matches:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [path, target, bytes, revision, digest, stamp]
+            properties:
+              revision: { type: string }
+              digest: { type: string }
+              stamp: { type: integer, format: int64 }
+              path: { type: string }
+              target: { type: string }
+              bytes: { type: integer, format: int64 }
+        limited: { type: boolean }
     FileSyncPlan:
       type: object
       required: [revision, source, targets, mode, spread, daily, time, onConnect]
       properties:
+        reportFolder: { type: string }
+        requireEncrypted: { type: boolean }
+        drill: { type: boolean }
+        portable: { type: boolean }
+        remind: { type: boolean }
+        fixedSpeed: { type: boolean }
+        independent: { type: boolean }
+        powerSave: { type: boolean }
+        fillOnly: { type: boolean }
+        rules:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [folder, copies]
+            properties:
+              folder: { type: string, maxLength: 512 }
+              copies: { type: integer, minimum: 2, maximum: 9 }
+        held: { type: boolean, readOnly: true }
+        replaces: { type: string, readOnly: true }
+        catalog: { type: boolean }
+        eject: { type: boolean }
+        streamMiB: { type: integer, minimum: 0, maximum: 4096 }
+        checkDays: { type: integer, minimum: 0, maximum: 365 }
+        until: { type: string }
+        rotate: { type: boolean }
+        warnDays: { type: integer, minimum: 0, maximum: 365 }
         revision: { type: string }
+        name: { type: string }
+        frequency: { type: string, enum: [daily, weekly, monthly] }
+        day: { type: integer, minimum: 1, maximum: 31 }
+        exclude: { type: array, maxItems: 64, items: { type: string } }
+        limitMiB: { type: integer, minimum: 0, maximum: 4096 }
+        trashDays: { type: integer, minimum: 0, maximum: 365, description: "0 oder fehlend bedeutet 30 Tage." }
+        quick: { type: boolean }
+        resume: { type: boolean }
         source: { type: string }
         targets: { type: array, maxItems: 8, items: { type: string } }
         mode: { type: string, enum: [copy, mirror, both] }
@@ -3408,11 +4758,15 @@ components:
       required: [revision]
       properties:
         revision: { type: string }
-        token: { type: string, description: "Für run ist das Einmaltoken der letzten Vorschau erforderlich." }
+        token: { type: string, description: "run und enqueue erfordern ein Vorschautoken, promote, demote, dequeue und dispatch die Auftrags-ID, select die Revision des anderen Plans , restore die Papierkorb-ID, replace eine neue Ziel-ID und adopt die bisherige Planrevision." }
     FileSyncItem:
       type: object
       required: [action, path, to]
       properties:
+        before: { type: integer, format: int64 }
+        after: { type: integer, format: int64 }
+        leftKind: { type: string }
+        rightKind: { type: string }
         action: { type: string, enum: [copy, delete, conflict, mkdir] }
         path: { type: string }
         from: { type: string }
@@ -3421,6 +4775,31 @@ components:
       type: object
       required: [phase, done, total, bytes, transferred, copies, deletes, conflicts, items, truncated]
       properties:
+        rescue: { $ref: "#/components/schemas/SyncRescue" }
+        recovered: { type: string }
+        loadReason: { type: string }
+        autoSuspend: { type: boolean }
+        skipped: { type: array, items: { type: string } }
+        suspicious: { type: integer }
+        suspiciousPaths: { type: array, maxItems: 8, items: { type: string } }
+        usbWarnings:
+          type: array
+          items:
+            type: object
+            required: [target, slow, errors]
+            properties:
+              target: { type: string }
+              slow: { type: boolean }
+              errors: { type: integer, format: int64 }
+        autoMiB: { type: integer }
+        speed: { type: integer, format: int64 }
+        checking: { type: boolean }
+        throttled: { type: boolean }
+        ejected: { type: boolean }
+        sameDevice: { type: boolean }
+        guarded: { type: boolean }
+        continued: { type: integer, format: int64 }
+        reused: { type: integer }
         phase: { type: string, enum: [idle, scanning, ready, copying, paused, done, error, cancelled] }
         token: { type: string }
         message: { type: string }
@@ -3441,13 +4820,52 @@ components:
       type: object
       required: [plan, status]
       properties:
+        driveNames: { type: object, additionalProperties: { type: string }, description: Zuletzt bekannte Namen externer Ziele des aktiven Plans }
+        review: { type: boolean }
+        dispatching: { type: boolean }
+        queueError: { type: string }
+        queue:
+          type: array
+          items:
+            type: object
+            required: [id, revision, name, bytes, deletes]
+            properties:
+              id: { type: string }
+              revision: { type: string }
+              name: { type: string }
+              bytes: { type: integer, format: int64 }
+              deletes: { type: integer }
+        plans: { type: array, items: { $ref: "#/components/schemas/FileSyncPlan" } }
         plan: { $ref: "#/components/schemas/FileSyncPlan" }
         status: { $ref: "#/components/schemas/FileSyncStatus" }
+    FileSyncPage:
+      type: object
+      required: [rows]
+      properties:
+        next: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [id, at, plan, run, action, path]
+            properties:
+              id: { type: string }
+              at: { type: string }
+              plan: { type: string }
+              run: { type: string }
+              action: { type: string }
+              path: { type: string }
+              from: { type: string }
+              to: { type: string }
+              expires: { type: string }
+              message: { type: string }
     FolderPlan:
       type: object
       required: [paths, folder, time, enabled]
       properties:
         revision: { type: string, description: "Stand beim Lesen. Beim Speichern mitsenden. Ein veralteter Stand ergibt HTTP 409 (backup_plan_changed)." }
+        until: { type: string }
+        checkRestore: { type: boolean }
         paths: { type: array, maxItems: 32, items: { type: string } }
         folder: { type: string }
         time: { type: string }
@@ -3466,6 +4884,10 @@ components:
             last: { type: string }
             error: { type: string }
             result: { type: string }
+            checked: { type: boolean }
+            backupAt: { type: integer, format: int64 }
+            backupRevision: { type: string }
+            backupFailed: { type: boolean }
     VMBackupResult:
       type: object
       required: [file, size]
@@ -3493,6 +4915,18 @@ components:
         hostname: { type: string }
         version: { type: string }
         apps: { type: array, items: { type: string } }
+        pools:
+          type: [array, "null"]
+          description: Gesicherte ZFS-Kennungen. Vergleich mit aktiven Pools nur beim Probelauf.
+          items:
+            type: object
+            required: [name, id, match]
+            properties:
+              name: { type: string }
+              id: { type: string }
+              match: { type: string, enum: [same, different, offline, renamed, unknown] }
+        syncEntries: { type: integer, description: Indexeinträge aus Versionen und Papierkorb }
+        syncTruncated: { type: boolean, description: Nur die neuesten Indexeinträge sind enthalten }
         backupKey: { type: boolean, description: Enthält den Schlüssel für App-, VM- und Ordnersicherungen }
     BackupProtection:
       type: object
@@ -3502,6 +4936,7 @@ components:
         key: { type: string }
         checkDays: { type: integer }
         checkTime: { type: string }
+        checkBoot: { type: boolean }
         checkRestore: { type: boolean }
         keys:
           type: array
@@ -3523,6 +4958,8 @@ components:
       type: object
       required: [kind, folder, file, checkedAt, mode, ok]
       properties:
+        restoredAt: { type: integer, format: int64 }
+        boot: { type: string, enum: [passed, failed, skipped] }
         kind: { type: string, enum: [app, vm] }
         folder: { type: string }
         file: { type: string }
@@ -3836,17 +5273,20 @@ components:
       type: object
       required: [widgets]
       properties:
+        workspace: { type: string, description: "Profil, zu dem die Anordnung gehört. Beim Speichern optional; ohne Angabe gilt das aktive Profil." }
         widgets:
           type: array
-          maxItems: 8
-          description: Jede Karte höchstens einmal. Karten rücken in dieser Reihenfolge nach oben.
+          maxItems: 11
+          description: Jede Karte höchstens einmal. Ohne freie Zeilenangabe rücken Karten in dieser Reihenfolge nach oben.
           items:
             type: object
             required: [id, position]
             properties:
-              id: { type: string, enum: [system, apps, vms, lxc, storage, network, launchpad, shares] }
+              id: { type: string, enum: [system, apps, vms, lxc, storage, network, launchpad, shares, transfers, backup, capacity] }
               position: { type: string, enum: [full, left, right, hidden], description: "Breite im Raster aus drei Spalten: left 1, right 2, full 3." }
               column: { type: integer, minimum: 0, maximum: 2, description: "Frei gewählte erste Spalte. Fehlt sie, gilt der Standardplatz der Breite." }
+              row: { type: integer, minimum: 0, maximum: 9999, description: "Startzeile im Raster mit 10 Pixeln pro Zeile." }
+              height: { type: integer, minimum: 12, maximum: 200, description: "Höhe in Rasterzeilen inklusive Abstand. Ohne Angabe bestimmt der Inhalt die Höhe." }
     HomeDock:
       type: object
       required: [custom, keys]
@@ -4377,6 +5817,7 @@ components:
           nullable: true
           type: object
           properties:
+            planRevision: { type: string }
             lastRun: { type: integer, format: int64 }
             scheduled: { type: boolean }
             ok: { type: integer }
@@ -4506,8 +5947,10 @@ components:
         failed: { type: boolean }
     EnergyView:
       type: object
-      required: [time, zone, ups, shutdown, status, dev, cards, disks, scanError, wake, sleep]
+      required: [time, zone, ups, shutdown, status, dev, cards, disks, scanError, wake, sleep, plans, activePlans]
       properties:
+        plans: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/SleepPlan" } }
+        activePlans: { type: array, items: { type: string } }
         time: { type: string }
         zone: { type: string }
         ups: { type: string }
@@ -4524,7 +5967,8 @@ components:
       type: object
       required: [action, confirm]
       properties:
-        action: { type: string, enum: [schedule, ups, wake, standby] }
+        plan: { $ref: "#/components/schemas/SleepPlan" }
+        action: { type: string, enum: [schedule, ups, wake, standby, plan, plan-delete] }
         confirm: { type: boolean, const: true }
         time: { type: string }
         id: { type: string }
@@ -4943,6 +6387,11 @@ components:
             email: host, port, security (starttls|tls|none), username, from, to;
             ntfy: server, topic; telegram: chatId
           additionalProperties: { type: string }
+        categories:
+          type: array
+          maxItems: 5
+          description: "Themen dieses Kanals; leer = alle, weggelassen = unverändert"
+          items: { type: string, enum: [backup, storage, apps, update, system] }
         secret: { type: string, description: "Passwort bzw. Token (wird verschlüsselt gespeichert, nie zurückgegeben)" }
     Channel:
       type: object
@@ -4955,6 +6404,10 @@ components:
         enabled: { type: boolean }
         config: { type: object, additionalProperties: { type: string } }
         hasSecret: { type: boolean }
+        categories:
+          type: array
+          description: "Themen, über die dieser Kanal informiert (alle = kein Filter)"
+          items: { type: string, enum: [backup, storage, apps, update, system] }
         lastError: { type: string }
     Notification:
       type: object
@@ -5078,6 +6531,11 @@ components:
       properties:
         advice: { type: array, items: { type: string, enum: [power, heat, memory, swap, sd, sdBusy] } }
         pi: { type: boolean }
+        powerHistory: { type: boolean }
+        peakC: { type: number }
+        usbDisconnects: { type: integer }
+        usbLast: { type: integer, format: int64 }
+        observedSince: { type: integer, format: int64 }
         undervoltage: { type: boolean }
         throttled: { type: boolean }
         hot: { type: boolean }
@@ -5321,3 +6779,201 @@ components:
       properties:
         id: { type: string }
         deleteData: { type: boolean }
+    UnusedImage:
+      type: object
+      required: [id, name, tags, bytes, created]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        tags: { type: array, items: { type: string } }
+        bytes: { type: [integer, "null"], format: int64 }
+        created: { type: integer, format: int64, description: Unix-Sekunden; 0 = unbekannt }
+    UnusedVolume:
+      type: object
+      description: Kein Container nutzt dieses Volume; eine Größe nennt Docker dafür nicht.
+      required: [name, driver, project, app, appName]
+      properties:
+        name: { type: string }
+        driver: { type: string }
+        project: { type: string }
+        app: { type: string }
+        appName: { type: string }
+    UnusedData:
+      type: object
+      description: App-Ordner, zu dem keine App mehr gehört
+      required: [id, path, pool, bytes, changed]
+      properties:
+        id: { type: string }
+        path: { type: string }
+        pool: { type: string }
+        bytes: { type: [integer, "null"], format: int64 }
+        changed: { type: integer, format: int64, description: Unix-Sekunden; 0 = unbekannt }
+    UnusedResources:
+      type: object
+      required: [dockerAvailable, images, volumes, data, imageBytes, dataBytes, limited]
+      properties:
+        dockerAvailable: { type: boolean }
+        images: { type: array, items: { $ref: "#/components/schemas/UnusedImage" } }
+        volumes: { type: array, items: { $ref: "#/components/schemas/UnusedVolume" } }
+        data: { type: array, items: { $ref: "#/components/schemas/UnusedData" } }
+        imageBytes: { type: integer, format: int64, description: Obergrenze; geteilte Schichten zählen mehrfach }
+        dataBytes: { type: integer, format: int64, minimum: 0 }
+        limited: { type: boolean, description: "Unvollständig, weil eine Grenze erreicht wurde" }
+    UsageWindow:
+      type: object
+      description: Fehlende Messwerte sind null.
+      required: [days, samples, cpuAvg, cpuPeak, ramAvg, ramPeak]
+      properties:
+        days: { type: integer, enum: [1, 7, 30] }
+        samples: { type: integer, minimum: 0 }
+        cpuAvg: { type: [number, "null"] }
+        cpuPeak: { type: [number, "null"] }
+        ramAvg: { type: [number, "null"] }
+        ramPeak: { type: [number, "null"] }
+    UsageCompared:
+      type: object
+      required: [id, name, windows]
+      properties:
+        id: { type: string, description: "host, app:… oder Kennung der Maschine" }
+        name: { type: string }
+        windows: { type: array, items: { $ref: "#/components/schemas/UsageWindow" } }
+    UsageComparison:
+      type: object
+      required: [at, limited, items]
+      properties:
+        at: { type: integer, format: int64, description: Unix-Sekunden }
+        limited: { type: boolean, description: "Unvollständig, weil eine Grenze erreicht wurde" }
+        items: { type: array, items: { $ref: "#/components/schemas/UsageCompared" } }
+    ToolFile:
+      type: object
+      required: [path, bytes, modified, used]
+      properties:
+        path: { type: string }
+        bytes: { type: integer, format: int64, minimum: 0 }
+        modified: { type: string, format: date-time }
+        used: { type: string, format: date-time }
+    FolderSize:
+      type: object
+      required: [name, path, folder, bytes, files]
+      properties:
+        name: { type: string }
+        path: { type: string }
+        folder: { type: boolean }
+        bytes: { type: integer, format: int64, minimum: 0 }
+        files: { type: integer, minimum: 0 }
+    FolderSizes:
+      type: object
+      description: restCount und restBytes fassen die nicht einzeln genannten Einträge zusammen.
+      required: [path, bytes, files, items, restCount, restBytes, skipped, limited]
+      properties:
+        path: { type: string }
+        bytes: { type: integer, format: int64, minimum: 0 }
+        files: { type: integer, minimum: 0 }
+        items: { type: array, items: { $ref: "#/components/schemas/FolderSize" } }
+        restCount: { type: integer, minimum: 0 }
+        restBytes: { type: integer, format: int64, minimum: 0 }
+        skipped: { type: integer, minimum: 0, description: Nicht lesbare oder ausgelassene Einträge }
+        limited: { type: boolean, description: "Unvollständig, weil eine Grenze erreicht wurde" }
+    LargeFiles:
+      type: object
+      required: [items, count, bytes, accessTimes, skipped, limited]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ToolFile" } }
+        count: { type: integer, minimum: 0 }
+        bytes: { type: integer, format: int64, minimum: 0 }
+        accessTimes: { type: boolean }
+        skipped: { type: integer, minimum: 0, description: Nicht lesbare oder ausgelassene Einträge }
+        limited: { type: boolean, description: "Unvollständig, weil eine Grenze erreicht wurde" }
+    DuplicateGroup:
+      type: object
+      description: Älteste Datei zuerst
+      required: [bytes, count, files]
+      properties:
+        bytes: { type: integer, format: int64, minimum: 0, description: Größe je Datei }
+        count: { type: integer, minimum: 0 }
+        files: { type: array, items: { $ref: "#/components/schemas/ToolFile" } }
+    DuplicateFiles:
+      type: object
+      required: [groups, wasted, files, skipped, limited]
+      properties:
+        groups: { type: array, items: { $ref: "#/components/schemas/DuplicateGroup" } }
+        wasted: { type: integer, format: int64, minimum: 0 }
+        files: { type: integer, minimum: 0 }
+        skipped: { type: integer, minimum: 0, description: Nicht lesbare oder ausgelassene Einträge }
+        limited: { type: boolean, description: "Unvollständig, weil eine Grenze erreicht wurde" }
+    DuplicateFilesRequest:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string }
+        minBytes: { type: integer, format: int64, minimum: 0 }
+    FileComparison:
+      type: object
+      required: [a, b, equal, sameFile, firstDifference]
+      properties:
+        a: { $ref: "#/components/schemas/ToolFile" }
+        b: { $ref: "#/components/schemas/ToolFile" }
+        equal: { type: boolean }
+        sameFile: { type: boolean, description: Beide Namen gehören zur selben Datei }
+        firstDifference: { type: [integer, "null"], format: int64 }
+        line: { type: integer, minimum: 1 }
+        textA: { type: string }
+        textB: { type: string }
+    FileComparisonRequest:
+      type: object
+      required: [a, b]
+      properties:
+        a: { type: string }
+        b: { type: string }
+    RenameRule:
+      type: object
+      properties:
+        name: { type: string, description: Neuer Grundname; leer = bisheriger Name }
+        find: { type: string }
+        replace: { type: string }
+        ignoreCase: { type: boolean }
+        case: { type: string, enum: ["", lower, upper] }
+        prefix: { type: string }
+        suffix: { type: string }
+        number: { type: boolean }
+        start: { type: integer, minimum: 0 }
+        digits: { type: integer, minimum: 0 }
+        extension: { type: boolean, description: Regel gilt auch für die Dateiendung }
+    RenameItem:
+      type: object
+      required: [path, from, to, folder, status]
+      properties:
+        path: { type: string }
+        from: { type: string }
+        to: { type: string }
+        folder: { type: boolean }
+        status: { type: string, enum: [ok, same, invalid, conflict, protected, missing] }
+        reason: { type: string }
+    RenamePreview:
+      type: object
+      required: [items, changes, problems, token]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/RenameItem" } }
+        changes: { type: integer, minimum: 0 }
+        problems: { type: integer, minimum: 0 }
+        token: { type: string }
+    RenamePreviewRequest:
+      type: object
+      required: [folder, names, rule]
+      properties:
+        folder: { type: string }
+        names: { type: array, minItems: 1, maxItems: 500, items: { type: string }, description: Namen im Ordner; die Reihenfolge bestimmt die Nummern }
+        rule: { $ref: "#/components/schemas/RenameRule" }
+    RenameFilesRequest:
+      type: object
+      required: [folder, names, rule, token]
+      properties:
+        folder: { type: string }
+        names: { type: array, minItems: 1, maxItems: 500, items: { type: string }, description: Namen im Ordner; die Reihenfolge bestimmt die Nummern }
+        rule: { $ref: "#/components/schemas/RenameRule" }
+        token: { type: string }
+    RenamedFiles:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { type: object, required: [from, to], properties: { from: { type: string }, to: { type: string } } } }

@@ -383,3 +383,28 @@ func TestFailedIsConservative(t *testing.T) {
 		t.Fatal("ohne lesbare Ergebnisse darf nichts gelöscht werden")
 	}
 }
+
+func TestTrialReportBoot(t *testing.T) {
+	e := checker(t)
+	req := CheckRequest{Kind: KindApp, Folder: e.app.folder, File: "a/neu", Mode: ModeRestore, Boot: true}
+	for _, expected := range []string{"passed", "failed", "skipped"} {
+		e.Sources[0].Boot = func(context.Context, string, string) error {
+			switch expected {
+			case "failed":
+				return svc.Conflict("trial_failed", "HTTP")
+			case "skipped":
+				return svc.Conflict("trial_unsupported", "unknown")
+			}
+			return nil
+		}
+		if err := e.Start(t.Context(), checkAdmin, req); err != nil {
+			t.Fatal(err)
+		}
+		result := e.find(t, e.wait(t), KindApp, "a/neu")
+		if result.Boot != expected || !result.OK || result.RestoredAt == 0 {
+			t.Fatal(result)
+		}
+	}
+	req.Mode = ModeCheck
+	wantErr(t, e.Start(t.Context(), checkAdmin, req), "invalid_input")
+}

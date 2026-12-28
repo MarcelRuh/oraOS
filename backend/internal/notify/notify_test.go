@@ -390,3 +390,20 @@ func TestSendDiscord(t *testing.T) {
 		t.Errorf("404: %v", err)
 	}
 }
+
+func TestManualBackupNotice(t *testing.T) {
+	var notes []Message
+	send := func(_ context.Context, level, title, text, source string) {
+		notes = append(notes, Message{Level: level, Title: title, Text: text, Source: source})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	ManualBackup(ctx, send, "VM-Sicherung", nil)
+	ManualBackup(t.Context(), nil, "App-Sicherung", nil)
+	ManualBackup(t.Context(), send, "LXC-Sicherung", errors.New("/privat/secret"))
+	ManualBackup(t.Context(), send, "App-Sicherung", nil)
+	if len(notes) != 2 || notes[0].Level != Warning || notes[0].Source != "backup" ||
+		strings.Contains(notes[0].Text, "privat") || notes[1].Level != Info || notes[1].Title != "App-Sicherung fertig" {
+		t.Fatal(notes)
+	}
+}

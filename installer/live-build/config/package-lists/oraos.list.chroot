@@ -73,6 +73,7 @@ cifs-utils
 nfs-common
 rclone
 hdparm
+cryptsetup-bin
 ethtool
 fuse3
 login

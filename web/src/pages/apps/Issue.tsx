@@ -85,7 +85,7 @@ function IssueText({ issue, severe }: { issue: Issue; severe: boolean }) {
   const { t } = usePrefs()
   return (
     <div className="flex gap-3 wrap-anywhere">
-      <Icon name="alert" className={cx('mt-0.5 size-5 shrink-0', severe ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400')} />
+      <Icon name="alert" className={cx('mt-0.5 size-5 shrink-0', severe ? 'text-red-700 dark:text-red-400' : 'text-amber-600 dark:text-amber-400')} />
       <div className="min-w-0 space-y-1 text-stone-700 dark:text-stone-300">
         <h3 className="font-semibold text-stone-900 dark:text-stone-100">{t(issue.title, issue.titleEn)}</h3>
         <IssueDetails issue={issue} />

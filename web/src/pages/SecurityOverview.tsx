@@ -57,12 +57,12 @@ export function SecurityOverview({ passkeys, sessions }: {
             {passkeys.data && !passkeys.error && <p>{passkeys.data.passkeys.length
               ? t(`Eingerichtete Passkeys · ${passkeys.data.passkeys.length}`, `Registered passkeys · ${passkeys.data.passkeys.length}`)
               : t('Richte unten einen Passkey ein.', 'Set up a passkey below.')}</p>}
-            {u && !update.error && <Link className="block py-1 underline underline-offset-4" to="/system?tab=update">
+            {u && !update.error && <Link className="block py-1 underline underline-offset-4 pointer-coarse:py-3" to="/system?tab=update">
               {u.state === 'failed' ? t('Updatefehler prüfen', 'Review update failure') :
                 u.available ? t('Update ansehen', 'Review update') :
                 t('Nach Updates suchen', 'Check for updates')} · {u.current}
             </Link>}
-            {p && !protection.error && !checks.error && <Link className="block py-1 underline underline-offset-4" to="/backup?tab=protection">
+            {p && !protection.error && !checks.error && <Link className="block py-1 underline underline-offset-4 pointer-coarse:py-3" to="/backup?tab=protection">
               {p.keyError ? t('Sicherungsschlüssel prüfen', 'Check backup key') :
                 last && (last.failed || last.error || last.skipped) ? t('Prüfbericht durchsehen', 'Review check report') :
                 !p.checkDays || !p.checkRestore ? t('Testwiederherstellungen planen', 'Schedule trial restores') :
@@ -84,7 +84,7 @@ export function SecurityOverview({ passkeys, sessions }: {
                 <p className="font-semibold">{device.ip || '–'}</p>
                 <p>{t('Letzte Aktivität', 'Last active')} · {dateTime(device.lastSeen, lang)}</p>
                 <details className="mt-1 text-xs">
-                  <summary className="cursor-pointer py-2">{t('Browser und Anmeldung', 'Browser and sign-in')}</summary>
+                  <summary className="cursor-pointer py-2 pointer-coarse:py-3.5">{t('Browser und Anmeldung', 'Browser and sign-in')}</summary>
                   {device.agent || '–'} · {dateTime(device.createdAt, lang)}
                 </details>
               </div>

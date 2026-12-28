@@ -23,6 +23,8 @@ import { Transfers, UploadActivity, WindowActive } from '../lib/windowActive'
 import { DashboardPage } from '../pages/Dashboard'
 import { AppTile } from './AppIcon'
 import { Icon, type IconName } from './icons'
+import { FileHits, useFileSearch } from './FileHits'
+import { hitLink } from '../lib/resources'
 import { Horizon } from './Horizon'
 import { EnterHint, LauncherBar, QuickList, ResultHeading, fold, quickHits, rank, resultClass, type QuickAction } from './LauncherSearch'
 import { PowerHost, openPower } from './Power'
@@ -179,11 +181,11 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
           role="alert"
           className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-md animate-fade-in items-start gap-3 rounded-lg bg-white/95 p-3 text-sm shadow-xl ring-1 ring-red-500/40 backdrop-blur-xl md:bottom-24 dark:bg-ink/95"
         >
-          <Icon name="alert" className="mt-0.5 size-5 shrink-0 text-red-600 dark:text-red-400" />
+          <Icon name="alert" className="mt-0.5 size-5 shrink-0 text-red-700 dark:text-red-400" />
           <p className="min-w-0 flex-1 wrap-break-word">
             {t('Dock konnte nicht gespeichert werden:', 'Could not save the Dock:')} {dock.err}
           </p>
-          <button type="button" onClick={dock.clearErr} aria-label={t('Schließen', 'Close')} className="ora-press -m-1 grid size-9 shrink-0 place-items-center rounded-md">
+          <button type="button" onClick={dock.clearErr} aria-label={t('Schließen', 'Close')} className="ora-press -m-1 grid size-9 shrink-0 place-items-center rounded-md pointer-coarse:-m-2.5 pointer-coarse:size-11">
             <Icon name="x" className="size-4" />
           </button>
         </div>
@@ -305,7 +307,7 @@ function Window({
         <button
           type="button"
           onClick={onMin}
-          className="ora-press flex h-10 items-center gap-0.5 rounded-md pr-3 pl-1 text-sm font-semibold text-brand-700 hover:bg-stone-900/5 md:hidden dark:text-brand-300 dark:hover:bg-ora-purple/15"
+          className="ora-press flex h-11 items-center gap-0.5 rounded-md pr-3 pl-1 text-sm font-semibold text-brand-700 hover:bg-stone-900/5 md:hidden dark:text-brand-300 dark:hover:bg-ora-purple/15"
         >
           <Icon name="back" />
           {t('Start', 'Home')}
@@ -501,11 +503,11 @@ function ControlCenter() {
 
         <div className="space-y-4 px-5 pb-4">
           <div className="space-y-1.5">
-            <p className="ora-kicker text-[0.65rem]">{t('Darstellung', 'Appearance')}</p>
+            <p className="ora-kicker">{t('Darstellung', 'Appearance')}</p>
             <Segmented label={t('Darstellung', 'Appearance')} value={theme} options={themes} onChange={setTheme} />
           </div>
           <div className="space-y-1.5">
-            <p className="ora-kicker text-[0.65rem]">{t('Sprache', 'Language')}</p>
+            <p className="ora-kicker">{t('Sprache', 'Language')}</p>
             <Segmented
               label={t('Sprache', 'Language')}
               value={lang}
@@ -711,7 +713,7 @@ function MobileDock({ dock, current, open, onLauncher, onMenu }: { dock: DockMod
   })
   const pick = isAdmin ? ['/files', '/apps', '/storage'] : ['/shares', '/me']
   const entries = dock.custom ? dock.pinned.slice(0, 3) : pick.flatMap((p) => dock.all.get(sysKey(p)) ?? [])
-  const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium select-none [-webkit-touch-callout:none]'
+  const item = 'ora-press relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-xs font-medium select-none [-webkit-touch-callout:none]'
   const on = 'text-brand-600 dark:text-brand-300'
   const off = 'text-stone-600 dark:text-stone-400'
   // Ist eine Seite offen, die hier keinen Platz hat, gehört sie zu „Mehr“ – sonst wäre nichts markiert.
@@ -895,7 +897,10 @@ function LauncherBody({
   const ext = ranked.filter((x) => !x.e.app)
   const actions: QuickAction[] = [{ icon: 'logout', label: ['Abmelden', 'Sign out'], words: 'ausloggen logout log out', where: t('Dein Konto', 'Your account'), run: signOut }]
   if (isAdmin) actions.push({ icon: 'power', label: ['Neu starten oder herunterfahren', 'Restart or shut down'], words: 'neustart neustarten reboot ausschalten power off', where: t('Ein/Aus', 'Power'), run: power })
-  const quick = quickHits(needle, t, dock.all, actions, webApp === 'installed')
+  const catalog = useApi<{ apps: S['CatalogApp'][] }>(isAdmin && needle.length >= 3 ? '/apps/catalog' : null)
+  const quick = quickHits(needle, t, dock.all, actions, webApp === 'installed', catalog.data?.apps)
+  const files = useFileSearch(q, isAdmin)
+  const fileHits = files?.found?.items ?? []
 
   // Oben steht, was am besten passt. Genau diesen Treffer öffnet die Eingabetaste.
   const sections = [
@@ -905,16 +910,23 @@ function LauncherBody({
   ].flatMap(({ id, score }) => (score === undefined ? [] : { id, score }))
   sections.sort((a, b) => a.score - b.score)
   const top = needle ? sections[0]?.id : undefined
-  const count = sys.length + ext.length + quick.length
+  const count = sys.length + ext.length + quick.length + fileHits.length
   const hit = top === 'quick' ? quick[0] : undefined
   const first = top === 'ext' ? ext[0]?.e : top === 'sys' ? sys[0]?.e : undefined
-  const enterLabel = hit?.label ?? first?.label
+  // Dateien kommen später dazu: Sie öffnen sich nur, wenn sonst nichts passt.
+  const file = needle && !top ? fileHits[0] : undefined
+  const enterLabel = hit?.label ?? first?.label ?? file?.name
 
   const onEnter = () => {
     if (hit) {
       done()
       hit.run()
       if (hit.to) navigate(hit.to)
+      return true
+    }
+    if (file) {
+      done()
+      navigate(hitLink(file))
       return true
     }
     if (!first) return false
@@ -994,7 +1006,8 @@ function LauncherBody({
               />
             ),
           )}
-          {count === 0 && (
+          {files && <FileHits search={files} best={!!file} onPick={done} />}
+          {count === 0 && (!files || !!files.found) && (
             <div className="px-3 py-5 text-center">
               <p className="font-semibold">{t('Nichts gefunden', 'Nothing found')}</p>
               <p className="mt-1 text-sm text-stone-600 dark:text-stone-300">{t('Versuch es mit einem anderen Wort.', 'Try another word.')}</p>

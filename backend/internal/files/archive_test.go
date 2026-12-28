@@ -12,12 +12,15 @@ import (
 
 	"golang.org/x/sys/unix"
 	"oraos/internal/backupcrypt"
+	"oraos/internal/notify"
 )
 
 func TestFolderRoundTrip(t *testing.T) {
 	e, a := newLinkEnv(t)
 	ctx := t.Context()
 	j := &FolderJobs{Files: e.s, Context: ctx, Location: func(context.Context) *time.Location { return time.UTC }, Crypt: &backupcrypt.Service{Store: e.s.Store, Path: filepath.Join(e.base, "backup.key")}}
+	j.Notify = &notify.Service{Store: e.s.Store}
+	t.Cleanup(j.Notify.Wait)
 	key, err := j.Crypt.Create()
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +38,7 @@ func TestFolderRoundTrip(t *testing.T) {
 	if err = os.Chmod(e.data, 0770); err != nil {
 		t.Fatal(err)
 	}
+	p.CheckRestore = true
 	p.Folder = "/DATA"
 	if err = j.Save(ctx, a, p); err != nil {
 		t.Fatal(err)
@@ -51,15 +55,25 @@ func TestFolderRoundTrip(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	_, status, err := j.View(ctx)
-	if err != nil || !strings.HasSuffix(status.Result, ".age") || status.Day == "" {
+	if err != nil || !status.Checked || !strings.HasSuffix(status.Result, ".age") || status.Day == "" {
 		t.Fatalf("%+v %v", status, err)
 	}
 	if err = j.Start(ctx, a, nil, true); err != nil || j.Running() {
 		t.Fatalf("doppelter Start: %v", err)
 	}
+	notes, err := e.s.Store.ListNotifications(ctx, 10)
+	if err != nil || len(notes) != 1 || notes[0].Source != "backup" || notes[0].Level != notify.Info || notes[0].Title != "Ordnersicherung fertig" {
+		t.Fatalf("Meldungen: %+v %v", notes, err)
+	}
 	list, err := j.Archives(ctx, p.Folder)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("Liste: %v %v", list, err)
+	}
+	if matches, _ := filepath.Glob(filepath.Join(e.base, ".oraos-test-*")); len(matches) > 0 {
+		t.Fatal(matches)
+	}
+	if _, err = j.restoreInto(ctx, p.Folder, status.Result, "", true); err != nil {
+		t.Fatal(err)
 	}
 	for range 2 {
 		out, err := j.restore(ctx, p.Folder, status.Result, p.Folder)

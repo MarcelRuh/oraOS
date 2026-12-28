@@ -1,6 +1,9 @@
 package sysexec
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestExternalCommands(t *testing.T) {
 	const id = "usb-a3456789abcd"
@@ -15,6 +18,9 @@ func TestExternalCommands(t *testing.T) {
 			t.Fatal("Ohne Freigabe")
 		}
 		args := c.Args()
+		if tc.fs == "cifs" && !strings.Contains(args[3], ",file_mode=0600,dir_mode=0700,serverino,") {
+			t.Fatal("SMB: private staging and stable file IDs required")
+		}
 		args[3] += ",exec"
 		if classify(Mount, args) != Destroy {
 			t.Fatal("Freie Optionen")

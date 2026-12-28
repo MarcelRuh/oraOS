@@ -7,6 +7,7 @@ import (
 	"oraos/internal/apps"
 	"oraos/internal/backup"
 	"oraos/internal/backupdest"
+	"oraos/internal/notify"
 	"oraos/internal/svc"
 )
 
@@ -98,8 +99,13 @@ func (s *Server) handleBackupApp(w http.ResponseWriter, r *http.Request) {
 		if dir, err = s.Apps.BackupFolder(r.Context(), folder, true); err == nil {
 			// Ein geschlossenes Browserfenster bricht die Sicherung nicht ab.
 			var res apps.BackupResult
-			res, err = s.Apps.BackupApp(context.WithoutCancel(r.Context()), actorOf(r), r.PathValue("id"), dir, in.Stop)
+			ctx := context.WithoutCancel(r.Context())
+			res, err = s.Apps.BackupApp(ctx, actorOf(r), r.PathValue("id"), dir, in.Stop)
+			if s.Notify != nil {
+				notify.ManualBackup(ctx, s.Notify.Notify, "App-Sicherung", err)
+			}
 			if err == nil {
+				s.Store.RecordBackup(ctx, "app", folder, false)
 				writeJSON(w, http.StatusOK, res)
 				return
 			}
@@ -124,7 +130,7 @@ func (s *Server) handleRestoreAppBackup(w http.ResponseWriter, r *http.Request) 
 		s.writeErr(w, r, err)
 		return
 	}
-	s.jobAccepted(w, r)(s.Apps.RestoreApp(r.Context(), actorOf(r), dir, in.File))
+	s.jobAccepted(w, r)(s.Apps.RestoreAppFrom(r.Context(), actorOf(r), dir, in.File, folder))
 }
 
 // DELETE /app-backups?folder=&file=

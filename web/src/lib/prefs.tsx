@@ -50,6 +50,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     const apply = () => {
       const dark = theme === 'dark' || (theme === 'system' && mq.matches)
       document.documentElement.classList.toggle('dark', dark)
+      // Die Leiste des Browsers folgt der gewählten Darstellung, nicht der des Geräts.
+      for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#090e1b' : '#edf2fb')
     }
     apply()
     mq.addEventListener('change', apply)

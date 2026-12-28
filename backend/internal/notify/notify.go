@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +60,8 @@ type Channel struct {
 	Config    map[string]string `json:"config"`
 	HasSecret bool              `json:"hasSecret"`
 	LastError string            `json:"lastError,omitempty"`
+	// Categories nennt immer die wirksamen Themen, ohne Filter also alle.
+	Categories []string `json:"categories"`
 }
 
 // Input beschreibt einen neuen oder geänderten Weg. Leeres Secret beim
@@ -70,6 +73,8 @@ type Input struct {
 	Enabled  bool              `json:"enabled"`
 	Config   map[string]string `json:"config"`
 	Secret   string            `json:"secret"`
+	// Categories fehlt = unverändert, beim Anlegen alle Themen.
+	Categories []string `json:"categories,omitempty"`
 }
 
 // Notification ist eine gespeicherte Meldung.
@@ -241,7 +246,7 @@ func toChannel(c store.Channel) Channel {
 		cfg = map[string]string{}
 	}
 	return Channel{ID: c.ID, Kind: c.Kind, Name: c.Name, MinLevel: c.MinLevel, Enabled: c.Enabled,
-		Config: cfg, HasSecret: c.Secret != "", LastError: c.LastError}
+		Config: cfg, HasSecret: c.Secret != "", LastError: c.LastError, Categories: effective(c.Categories)}
 }
 
 // Channels liefert alle Wege (ohne Geheimnisse).
@@ -281,6 +286,10 @@ func (s *Service) Save(ctx context.Context, a plans.Actor, id int64, in Input) (
 	if err != nil {
 		return Channel{}, err
 	}
+	topics, err := chosen(in.Categories, cur.Categories)
+	if err != nil {
+		return Channel{}, err
+	}
 	secret := cur.Secret
 	if in.Secret != "" {
 		if secret, err = s.seal(in.Secret); err != nil {
@@ -288,7 +297,7 @@ func (s *Service) Save(ctx context.Context, a plans.Actor, id int64, in Input) (
 		}
 	}
 	c, err := s.Store.SaveChannel(ctx, store.Channel{ID: id, Kind: in.Kind, Name: strings.TrimSpace(in.Name),
-		MinLevel: in.MinLevel, Enabled: in.Enabled, Config: cfg, Secret: secret})
+		MinLevel: in.MinLevel, Enabled: in.Enabled, Config: cfg, Secret: secret, Categories: topics})
 	if err != nil {
 		return Channel{}, notFound(err)
 	}
@@ -299,7 +308,7 @@ func (s *Service) Save(ctx context.Context, a plans.Actor, id int64, in Input) (
 	// Konfiguration ohne Geheimnis ins Audit.
 	_ = svc.Audit(ctx, s.Store, s.log(), a, action, "done", map[string]any{
 		"id": c.ID, "kind": c.Kind, "name": c.Name, "minLevel": c.MinLevel, "enabled": c.Enabled, "config": c.Config,
-		"secretChanged": in.Secret != ""})
+		"categories": effective(c.Categories), "secretChanged": in.Secret != ""})
 	return toChannel(c), nil
 }
 
@@ -363,6 +372,18 @@ type Message struct {
 	Level, Title, Text, Source string
 }
 
+// ManualBackup meldet den Abschluss ohne Namen, Pfade oder rohe Fehlermeldungen.
+func ManualBackup(ctx context.Context, send func(context.Context, string, string, string, string), title string, err error) {
+	if send == nil || ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		send(ctx, Warning, title+" fehlgeschlagen", "Prüfe die Sicherung in oraOS.", "backup")
+		return
+	}
+	send(ctx, Info, title+" fertig", "Die manuelle Sicherung wurde erstellt.", "backup")
+}
+
 // Notify speichert eine Meldung und verschickt sie im Hintergrund an alle
 // passenden Wege. Wiederholungen innerhalb von Repeat werden verworfen.
 func (s *Service) Notify(ctx context.Context, level, title, msg, source string) {
@@ -414,7 +435,7 @@ func (s *Service) fanOut(ctx context.Context, m Message) {
 		return
 	}
 	for _, c := range list {
-		if !c.Enabled || rank(m.Level) < rank(c.MinLevel) {
+		if !c.Enabled || rank(m.Level) < rank(c.MinLevel) || !slices.Contains(effective(c.Categories), Category(m.Source)) {
 			continue
 		}
 		err := s.deliver(ctx, c, m)

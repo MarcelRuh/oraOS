@@ -70,7 +70,10 @@ type Manifest struct {
 	Hostname  string    `json:"hostname"`
 	Apps      []string  `json:"apps,omitempty"`
 	// BackupKey: Die Schlüssel der App- und VM-Sicherungen sind enthalten.
-	BackupKey bool `json:"backupKey,omitempty"`
+	BackupKey     bool              `json:"backupKey,omitempty"`
+	Pools         map[string]string `json:"pools,omitempty"`
+	SyncEntries   int               `json:"syncEntries,omitempty"`
+	SyncTruncated bool              `json:"syncTruncated,omitempty"`
 }
 
 // Backups erzeugt und prüft Sicherungen der oraOS-Einstellungen.
@@ -117,8 +120,12 @@ func (b *Backups) Create(ctx context.Context, a plans.Actor, passphrase string) 
 		return nil, "", svc.Internal("Die Datenbank konnte nicht gesichert werden.", err)
 	}
 	now := time.Now().UTC()
-	man := Manifest{Format: backupFormat, Version: b.S.Version, CreatedAt: now, Hostname: b.S.Hostname(ctx)}
+	man := Manifest{Format: backupFormat, Version: b.S.Version, CreatedAt: now, Hostname: b.S.Hostname(ctx), Pools: PoolIDs(ctx, b.S.Run)}
 
+	man.SyncEntries, man.SyncTruncated, err = b.S.Store.AddSyncIndex(ctx, dbCopy, maxEntrySize)
+	if err != nil {
+		return nil, "", svc.Internal("Der Index der Dateiversionen konnte nicht gesichert werden.", err)
+	}
 	var raw bytes.Buffer
 	gz := gzip.NewWriter(&raw)
 	tw := tar.NewWriter(gz)
@@ -351,6 +358,14 @@ func unpack(plain []byte) (Manifest, map[string][]byte, error) {
 	if !ok || json.Unmarshal(mj, &man) != nil || man.Format != backupFormat {
 		return man, nil, ErrBadBackup
 	}
+	if len(man.Pools) > 128 {
+		return man, nil, ErrBadBackup
+	}
+	for name, id := range man.Pools {
+		if len(name) > 255 || !validPoolID(id) {
+			return man, nil, ErrBadBackup
+		}
+	}
 	if _, ok := files[store.FileName]; !ok {
 		return man, nil, ErrBadBackup
 	}
@@ -525,6 +540,12 @@ func prepareRestoreDB(ctx context.Context, p string) error {
 	// Ein wiederhergestelltes System kann auf anderer Hardware laufen.
 	// Keine alten Abschaltzeiten oder Gerätebefehle ohne erneute Bestätigung.
 	if _, err = db.ExecContext(ctx, "DELETE FROM settings WHERE key IN (?,?)", energyKey, "power.lastDate"); err != nil {
+		return err
+	}
+	// Retain the requested schedules, but require a new binding to this host.
+	if _, err = db.ExecContext(ctx, `UPDATE settings SET value=json_set(value, '$.Plan.held', json('true'), '$.Others',
+ (SELECT json_group_array(json_set(j.value,'$.Plan.held',json('true'))) FROM json_each(settings.value,'$.Others') j WHERE j.type='object'))
+ WHERE key='files.sync'`); err != nil {
 		return err
 	}
 	// Eine alte Sicherung darf widerrufene Passkeys und abgemeldete
