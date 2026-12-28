@@ -6010,6 +6010,8 @@ export interface components {
                     id: "database" | "storage" | "docker" | "pi" | "web";
                     /** @enum {string} */
                     state: "ok" | "warning" | "unknown";
+                    /** @description Gründe zum Prüfzeitpunkt, ohne Gerätenamen oder Befehlsausgaben. Bei älteren Berichten nicht vorhanden. */
+                    reasons?: ("inventory" | "system_disk" | "drive_lock" | "mounts" | "swap_status" | "container" | "zfs_missing" | "zfs_module" | "zfs_status" | "pool" | "disk_ids" | "no_disks" | "power" | "heat" | "throttle" | "memory" | "swap" | "sdBusy")[];
                 }[];
             };
             current: string;

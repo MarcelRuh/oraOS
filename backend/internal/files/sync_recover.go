@@ -205,7 +205,7 @@ func (x *syncRun) readOne(r *syncRoot, name string, missingOK bool) (syncEntry, 
 		return e, syncChanged()
 	}
 	h := sha256.New()
-	if err = ref(path.Base(name), st).copyTo(x.ctx, d, syncWriter{x, h, false}); err != nil {
+	if err = ref(path.Base(name), st).copyBuffered(x.ctx, d, syncWriter{x, h, false}, x.buffer()); err != nil {
 		return e, err
 	}
 	e = syncEntry{fileRef: ref(name, st), kind: "file", hash: fmt.Sprintf("%x", h.Sum(nil)), ctime: st.Ctim}

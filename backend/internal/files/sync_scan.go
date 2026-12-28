@@ -17,6 +17,8 @@ import (
 )
 
 type syncRun struct {
+	transferBuf         []byte
+	trialBuf            []byte
 	checkpoint          *rescueCheckpoint
 	inspectedBytes      int64
 	power               *os.File
@@ -44,6 +46,17 @@ type syncRun struct {
 	ejectMount          uint64
 	streamUntil         time.Time
 	streaming           bool
+}
+
+const syncBufferSize = 128 << 10
+
+// Transfers within a run are sequential. Keep scratch space per job, never
+// across jobs. A trial may read back while the source block is still in use.
+func (x *syncRun) buffer() []byte {
+	if x.transferBuf == nil {
+		x.transferBuf = make([]byte, syncBufferSize)
+	}
+	return x.transferBuf
 }
 
 func syncChanged() error {
@@ -193,7 +206,7 @@ func (x *syncRun) walk(root *syncRoot, d *os.File, rel string, t syncTree) error
 				}
 				h := sha256.New()
 				sample := &syncSample{Writer: h}
-				if err = ref(name, st).copyTo(x.ctx, d, syncWriter{x, sample, false}); err != nil {
+				if err = ref(name, st).copyBuffered(x.ctx, d, syncWriter{x, sample, false}, x.buffer()); err != nil {
 					return err
 				}
 				e.hash = fmt.Sprintf("%x", h.Sum(nil))

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"oraos/internal/disks"
 	"oraos/internal/sysexec"
-	"oraos/internal/zfs"
 )
 
 // Report only outcomes, never raw hardware identifiers or command output.
@@ -22,8 +22,9 @@ type PostCheck struct {
 	Items   []CheckItem `json:"items"`
 }
 type CheckItem struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
+	ID      string   `json:"id"`
+	State   string   `json:"state"`
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 const checkFile = "post-check.json"
@@ -78,9 +79,29 @@ func checkWeb(web fs.FS) string {
 	return "ok"
 }
 
+// Identify already reads the pool status. Use that same snapshot for health
+// and safety decisions instead of running zpool a second time.
+func storageCheck(inv *disks.Inventory, err error) CheckItem {
+	item := CheckItem{ID: "storage", State: "warning"}
+	if err != nil || inv == nil {
+		item.Reasons = []string{"inventory"}
+		return item
+	}
+	item.Reasons = inv.CheckReasons()
+	switch {
+	case len(item.Reasons) > 0 || len(inv.Warnings) > 0:
+		// Keep new, unclassified warnings visible without exposing raw output.
+	case len(inv.Disks) == 0:
+		item.State, item.Reasons = "unknown", []string{"no_disks"}
+	default:
+		item.State = "ok"
+	}
+	return item
+}
+
 // Check the installed version once after the listener started. A pending
 // marker survives interruption. A warning never triggers a repair or reboot.
-func (u *Updater) RunPostCheck(ctx context.Context, storage func(context.Context) string, web fs.FS) {
+func (u *Updater) RunPostCheck(ctx context.Context, identify func(context.Context) (*disks.Inventory, error), web fs.FS) {
 	u.mu.Lock()
 	pending := u.postPending
 	u.postPending = false
@@ -90,7 +111,9 @@ func (u *Updater) RunPostCheck(ctx context.Context, storage func(context.Context
 	}
 	s := u.S
 	report := &PostCheck{Version: s.Version}
-	add := func(id, state string) { report.Items = append(report.Items, CheckItem{id, state}) }
+	add := func(id, state string, reasons ...string) {
+		report.Items = append(report.Items, CheckItem{ID: id, State: state, Reasons: reasons})
+	}
 	result := func(ok bool) string {
 		if ok {
 			return "ok"
@@ -103,25 +126,13 @@ func (u *Updater) RunPostCheck(ctx context.Context, storage func(context.Context
 	} else {
 		add("database", "unknown")
 	}
-	health := "unknown"
-	if storage != nil {
+	if identify != nil {
 		sub, cancel := context.WithTimeout(ctx, 25*time.Second)
-		health = storage(sub)
-		if health == "ok" && s.Run != nil {
-			res, err := s.Run.Run(sub, sysexec.ZpoolStatusJSON())
-			pools, parseErr := zfs.ParseStatus(res.Stdout)
-			if err != nil || parseErr != nil {
-				health = "warning"
-			}
-			for _, pool := range pools {
-				if pool.State != "ONLINE" || pool.ErrorCount != 0 {
-					health = "warning"
-				}
-			}
-		}
+		report.Items = append(report.Items, storageCheck(identify(sub)))
 		cancel()
+	} else {
+		add("storage", "unknown")
 	}
-	add("storage", health)
 	if s.Run != nil {
 		sub, cancel := context.WithTimeout(ctx, 12*time.Second)
 		r, err := s.Run.Run(sub, sysexec.DockerVersion())
@@ -133,12 +144,24 @@ func (u *Updater) RunPostCheck(ctx context.Context, storage func(context.Context
 	if p := s.PiStatus(); p.Pi {
 		state := "ok"
 		// An idle SD card is a recommendation, not a failed check.
-		if slices.ContainsFunc(p.Advice, func(a string) bool { return a != "sd" }) || isSet(p.PowerHistory) || isSet(p.ThrottleHistory) {
+		var reasons []string
+		for _, code := range p.Advice {
+			if code != "sd" {
+				reasons = append(reasons, code)
+			}
+		}
+		if isSet(p.PowerHistory) && !slices.Contains(reasons, "power") {
+			reasons = append(reasons, "power")
+		}
+		if isSet(p.ThrottleHistory) && !slices.Contains(reasons, "heat") {
+			reasons = append(reasons, "throttle")
+		}
+		if len(reasons) > 0 {
 			state = "warning"
 		} else if p.Temperature == nil || p.Undervoltage == nil || p.Throttled == nil {
 			state = "unknown"
 		}
-		add("pi", state)
+		add("pi", state, reasons...)
 	}
 	add("web", checkWeb(web))
 	if ctx.Err() != nil {

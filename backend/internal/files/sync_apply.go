@@ -152,7 +152,7 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 	if partial != nil {
 		writer = &continuingWriter{x: x, f: f}
 	}
-	if err = src.copyTo(x.ctx, x.roots[op.from].dir, writer); err != nil {
+	if err = src.copyBuffered(x.ctx, x.roots[op.from].dir, writer, x.buffer()); err != nil {
 		return err
 	}
 	if partial != nil {
@@ -167,7 +167,7 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 		return err
 	}
 	hash := sha256.New()
-	if _, err = io.Copy(syncWriter{x, hash, false}, f); err != nil {
+	if _, err = io.CopyBuffer(syncWriter{x, hash, false}, cancelReader{x.ctx, f}, x.buffer()); err != nil {
 		return err
 	}
 	if fmt.Sprintf("%x", hash.Sum(nil)) != src.hash {

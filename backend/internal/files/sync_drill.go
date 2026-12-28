@@ -128,8 +128,11 @@ func (x *syncRun) trial(r *syncRoot, name string, want syncEntry) error {
 		return err
 	}
 	h := sha256.New()
-	w := &trialWriter{ctx: x.ctx, tmp: f, digest: h}
-	if err = ref(base, st).copyTo(x.ctx, dir, syncWriter{x, w, false}); err != nil {
+	if x.trialBuf == nil {
+		x.trialBuf = make([]byte, syncBufferSize)
+	}
+	w := &trialWriter{ctx: x.ctx, tmp: f, digest: h, buf: x.trialBuf}
+	if err = ref(base, st).copyBuffered(x.ctx, dir, syncWriter{x, w, false}, x.buffer()); err != nil {
 		return err
 	}
 	if err = w.verify(); err != nil {
@@ -142,6 +145,7 @@ func (x *syncRun) trial(r *syncRoot, name string, want syncEntry) error {
 }
 
 type trialWriter struct {
+	buf    []byte
 	ctx    context.Context
 	tmp    *os.File
 	digest io.Writer
@@ -162,7 +166,7 @@ func (w *trialWriter) verify() error {
 	if err := w.tmp.Sync(); err != nil {
 		return err
 	}
-	_, err := io.CopyN(w.digest, cancelReader{w.ctx, io.NewSectionReader(w.tmp, 0, w.used)}, w.used)
+	err := copyExact(w.digest, cancelReader{w.ctx, io.NewSectionReader(w.tmp, 0, w.used)}, w.used, w.buf)
 	w.used = 0
 	return err
 }

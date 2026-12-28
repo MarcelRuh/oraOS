@@ -579,19 +579,7 @@ func run(args []string) int {
 		return 1
 	}
 
-	go updater.RunPostCheck(ctx, func(ctx context.Context) string {
-		inv, err := scanner.Identify(ctx)
-		if err != nil || inv == nil || inv.FailClosed {
-			return "warning"
-		}
-		if len(inv.Disks) == 0 {
-			return "unknown"
-		}
-		if len(inv.Warnings) > 0 {
-			return "warning"
-		}
-		return "ok"
-	}, webui.FS())
+	go updater.RunPostCheck(ctx, scanner.Identify, webui.FS())
 	if err := gatewaySvc.Start(srv.Handler); err != nil {
 		log.Warn("Domain-Proxy konnte nicht starten", "err", err)
 	}

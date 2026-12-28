@@ -322,6 +322,42 @@ func failBase() env {
 	}
 }
 
+func TestIdentifyCheckReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mod  func(*env)
+		want []string
+	}{
+		{"healthy", func(e *env) {}, nil},
+		{"not installed", func(e *env) { e.statusErr = sysexec.ErrProgramMissing }, []string{"zfs_missing"}},
+		{"module", func(e *env) { e.statusErr = sysexec.ErrZFSUnavailable }, []string{"zfs_module"}},
+		{"unsafe and module", func(e *env) {
+			e.statusErr = sysexec.ErrZFSUnavailable
+			e.mounts = []mountEntry{{Target: "/", Source: "overlay", FSType: "overlay", MajMin: "0:50"}}
+		}, []string{"system_disk", "drive_lock", "zfs_module"}},
+		{"unreadable", func(e *env) { e.status = "private stderr" }, []string{"zfs_status", "drive_lock"}},
+		{"swap only", func(e *env) { e.swapErr = errors.New("private") }, []string{"swap_status", "drive_lock"}},
+		{"mounts", func(e *env) { e.findmntErr = errors.New("private") }, []string{"mounts", "drive_lock"}},
+		{"pool", func(e *env) {
+			e.status = strings.ReplaceAll(zpoolStatus(map[string][]string{"private": {by + "ata-DATA1"}}), "ONLINE", "DEGRADED")
+		}, []string{"pool"}},
+		{"container", func(e *env) { e.container = "lxc" }, []string{"container"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := failBase()
+			tc.mod(&e)
+			s, _ := e.build(t)
+			inv, err := s.Identify(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := inv.CheckReasons(); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestScanFailClosed(t *testing.T) {
 	cases := []struct {
 		name   string

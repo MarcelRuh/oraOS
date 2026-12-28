@@ -172,6 +172,27 @@ test('Prüfung nach dem Update: Stand je Bereich, Hinweis nur bei Auffälligem',
   assert.match(html(PostCheck, { check: { ...check, items: [{ id: 'neu', state: 'komisch' }] }, current: '0.77.0' }), /neu.*Nicht geprüft/)
 })
 
+test('Updateprüfung nennt Ursachen ohne Rohdaten und erklärt Sperren in beiden Sprachen', () => {
+  function show(reasons, lang = 'de', state = 'warning', id = 'storage') {
+    const check = { version: '0.77.0', at: 1766800000, items: [{ id, state, reasons }] }
+    return html(PostCheck, { check, current: check.version }, lang)
+  }
+  const both = show(['system_disk', 'drive_lock', 'zfs_module'])
+  assert.match(both, /Systemplatte.*gesperrt.*ZFS-Kernelmodul/)
+  assert.match(show(['system_disk', 'drive_lock', 'zfs_module'], 'en'), /system disk.*blocked.*ZFS kernel module/i)
+  assert.match(show(['zfs_missing']), /ZFS ist nicht installiert/)
+  assert.doesNotMatch(show(['zfs_missing']), /gesperrt/)
+  assert.match(show(['pool'], 'en'), /ZFS pool/)
+  const swap = show(['swap_status', 'drive_lock'])
+  assert.match(swap, /Auslagerungsspeicher.*gesperrt/)
+  assert.doesNotMatch(swap, /Systemplatte/)
+  assert.match(show(['no_disks'], 'de', 'unknown'), /Keine Laufwerke/)
+  assert.match(show(['power'], 'de', 'warning', 'pi'), /Netzteil/)
+  assert.doesNotMatch(show(['zfs_missing'], 'de', 'ok'), /ZFS/)
+  assert.doesNotMatch(show(['private-error', 'toString', '__proto__']), /private-error|toString|__proto__|ZFS|gesperrt/)
+  assert.doesNotMatch(show(undefined), /ZFS|gesperrt/)
+})
+
 test('Speichertrend: Zahlen, wenn vorhanden, und nie die Behauptung eines Lecks', () => {
   const growth = { since: 1766800000, fromBytes: 200e6, toBytes: 900e6 }
   const german = html(GrowthNote, { growth: { ...growth, samples: 1440, bytesPerHour: 25e6, peakBytes: 950e6 } })

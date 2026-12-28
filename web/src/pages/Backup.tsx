@@ -61,28 +61,33 @@ export function BackupPage() {
   }
   return (
     <>
-      <PageHeader actions={<Button onClick={() => navigate('/system?tab=reports&section=coverage')}>{t('Sicherungsübersicht', 'Backup coverage')}</Button>} title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen, Ordner und Einstellungen sichern.', 'Back up apps, virtual machines, folders and settings.')} />
-      <Tabs<Area> value={area.id} onChange={setArea} tabs={areas} />
-      {area.pages.length > 1 && (
-        <div role="group" aria-label={area.label} className="-mt-3 mb-6 flex flex-wrap gap-1.5">
-          {area.pages.map((p) => (
-            <button
-              key={p.tab}
-              type="button"
-              aria-pressed={p.tab === tab}
-              onClick={() => { if (p.tab !== tab) setTab(p.tab) }}
-              className={cx(
-                'ora-press min-h-9 rounded-md px-3 text-sm font-medium ring-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 pointer-coarse:min-h-11',
-                p.tab === tab
-                  ? 'bg-brand-50 text-brand-700 ring-brand-500/50 dark:bg-ora-purple/20 dark:text-white dark:ring-ora-purple/60'
-                  : 'text-stone-600 ring-stone-300/70 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-300 dark:ring-ora-purple/20 dark:hover:bg-white/[0.06] dark:hover:text-white',
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
+      {/* Auf schmaler Fläche ohne Untertitel: Er zählt nur auf, was die Reiter direkt darunter zeigen, und schiebt die Seite nach unten. */}
+      <div className="@container">
+        <div className="@max-lg:[&_p]:hidden">
+          <PageHeader actions={<Button onClick={() => navigate('/system?tab=reports&section=coverage')}>{t('Sicherungsübersicht', 'Backup coverage')}</Button>} title={t('Sicherung', 'Backup')} subtitle={t('Apps, virtuelle Maschinen, Ordner und Einstellungen sichern.', 'Back up apps, virtual machines, folders and settings.')} />
         </div>
-      )}
+        <Tabs<Area> grid value={area.id} onChange={setArea} tabs={areas} />
+        {area.pages.length > 1 && (
+          <div role="group" aria-label={area.label} className="-mt-3 mb-4 flex flex-wrap gap-1.5 @lg:mb-6">
+            {area.pages.map((p) => (
+              <button
+                key={p.tab}
+                type="button"
+                aria-pressed={p.tab === tab}
+                onClick={() => { if (p.tab !== tab) setTab(p.tab) }}
+                className={cx(
+                  'ora-press min-h-9 rounded-md px-2 text-sm font-medium ring-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 pointer-coarse:min-h-11 @sm:px-3',
+                  p.tab === tab
+                    ? 'bg-brand-50 text-brand-700 ring-brand-500/50 dark:bg-ora-purple/20 dark:text-white dark:ring-ora-purple/60'
+                    : 'text-stone-600 ring-stone-300/70 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-300 dark:ring-ora-purple/20 dark:hover:bg-white/[0.06] dark:hover:text-white',
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <div className="@container">{tab === 'atlas' ? <DriveAtlas onSetup={() => setTab('sync')} /> : tab === 'recovery' ? <Recovery /> : tab === 'move' ? <Migration settings={<SettingsBackup />} apps={<AppData />} /> : tab === 'folders' ? <FolderBackups /> : tab === 'devices' ? <DeviceSync /> : tab === 'sync' ? <FileSync /> : tab === 'apps' ? <AppData /> : tab === 'vms' ? <VmBackups /> : tab === 'protection' ? <BackupProtection /> : <SettingsBackup />}</div>
     </>
   )

@@ -2,10 +2,13 @@ package system
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"oraos/internal/disks"
 	"oraos/internal/sysexec"
 	"oraos/internal/sysexec/sysexectest"
 )
@@ -17,7 +20,10 @@ func TestPostUpdateChecks(t *testing.T) {
 	fake.On(sysexec.DockerVersion(), sysexectest.Response{Stdout: []byte("28.0")})
 	web := fstest.MapFS{"index.html": {Data: []byte(`<script type="module" src="/assets/app.js"></script>`)}, "assets/app.js": {Data: []byte("test")}}
 	calls := 0
-	storage := func(context.Context) string { calls++; return "warning" }
+	storage := func(context.Context) (*disks.Inventory, error) {
+		calls++
+		return &disks.Inventory{FailClosed: true, Warnings: []string{"/dev/private"}}, nil
+	}
 	run := func() *PostCheck {
 		u := NewUpdater(s, dir)
 		u.RunPostCheck(t.Context(), storage, web)
@@ -40,7 +46,7 @@ func TestPostUpdateChecks(t *testing.T) {
 			t.Fatal(p)
 		}
 	}
-	if run() == nil || calls != 1 {
+	if saved := run(); saved == nil || calls != 1 || !slices.Equal(saved.Items[1].Reasons, []string{"drive_lock"}) {
 		t.Fatal("report missing after restart or repeated test")
 	}
 	s.Version = "0.2.0"
@@ -52,6 +58,26 @@ func TestPostUpdateChecks(t *testing.T) {
 	p = run()
 	if p == nil || p.Items[len(p.Items)-1].State != "warning" {
 		t.Fatal(p)
+	}
+}
+
+func TestStorageCheck(t *testing.T) {
+	for _, tc := range []struct {
+		inv     *disks.Inventory
+		err     error
+		state   string
+		reasons []string
+	}{
+		{nil, errors.New("private output"), "warning", []string{"inventory"}},
+		{nil, nil, "warning", []string{"inventory"}},
+		{&disks.Inventory{}, nil, "unknown", []string{"no_disks"}},
+		{&disks.Inventory{Warnings: []string{"private path"}}, nil, "warning", nil},
+		{&disks.Inventory{Disks: []*disks.Disk{{}}}, nil, "ok", nil},
+	} {
+		got := storageCheck(tc.inv, tc.err)
+		if got.ID != "storage" || got.State != tc.state || !slices.Equal(got.Reasons, tc.reasons) {
+			t.Errorf("unexpected result %+v", got)
+		}
 	}
 }
 
@@ -86,7 +112,7 @@ func TestPostUpdatePiCard(t *testing.T) {
 		u := NewUpdater(s, dir)
 		u.RunPostCheck(t.Context(), nil, nil)
 		p := u.Status().PostCheck
-		if p == nil || len(p.Items) != 5 || p.Items[3] != (CheckItem{"pi", tc.want}) {
+		if p == nil || len(p.Items) != 5 || p.Items[3].ID != "pi" || p.Items[3].State != tc.want || slices.Contains(p.Items[3].Reasons, tc.advice) != (tc.want == "warning") {
 			t.Fatalf("%s: %+v", tc.advice, p)
 		}
 	}

@@ -435,6 +435,19 @@ async function elsewhere(changes) {
   mock.restoreAll()
 }
 
+test('App-Plan – Sofortstart am Speicherort, Update-Schutz und Discord eingeklappt', async () => {
+  appPlan()
+  await open('apps')
+  const extra = find('details', '', 'Update-Schutz und Discord')
+  assert.ok(!extra.open)
+  assert.equal(find('Button', 'Speicherort', 'Jetzt sichern').disabled, false)
+  await click('Speicherort', 'Jetzt sichern')
+  find('Alert', 'Speicherort', 'Sicherung läuft')
+  assert.equal(calls.filter((c) => c === 'POST /app-backups/run').length, 1)
+  await setTime('04:00')
+  assert.equal(find('Button', 'Speicherort', 'Jetzt sichern').disabled, true)
+})
+
 test('App-Plan – ohne eigene Eingabe folgt das Formular der Änderung eines anderen Geräts', async () => {
   appPlan()
   await open('apps')

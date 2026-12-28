@@ -96,23 +96,27 @@ var hiddenRe = regexp.MustCompile(`^/dev/(zram|zd|nbd|ram|loop)[0-9]`)
 var supportedRe = regexp.MustCompile(`^/dev/(sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|nvme[0-9]+n[0-9]+)$`)
 
 type scanState struct {
-	inv      *Inventory
-	tops     []*node
-	byKName  map[string][]*node  // alle Vorkommen eines Geräts im Baum
-	topsOf   map[string][]*node  // kname → oberste Platte(n)
-	sysWhy   map[string][]string // kname → Gründe „Systemplatte“
-	poolOf   map[string]string   // kname → importierter Pool
-	failWhy  []string
-	quiet    bool   // im Container: Sperrgründe nur ins Debug-Protokoll
-	live     string // Einhängepunkt des Installationsmediums (nur Installer)
-	mounts   []mountEntry
-	pools    map[string]*zfs.Pool
-	resolve  func(string) (string, error)
-	log      *slog.Logger
-	sysPools map[string]bool
+	inv         *Inventory
+	tops        []*node
+	byKName     map[string][]*node  // alle Vorkommen eines Geräts im Baum
+	topsOf      map[string][]*node  // kname → oberste Platte(n)
+	sysWhy      map[string][]string // kname → Gründe „Systemplatte“
+	poolOf      map[string]string   // kname → importierter Pool
+	failWhy     []string
+	lockReasons []string
+	quiet       bool   // im Container: Sperrgründe nur ins Debug-Protokoll
+	live        string // Einhängepunkt des Installationsmediums (nur Installer)
+	mounts      []mountEntry
+	pools       map[string]*zfs.Pool
+	resolve     func(string) (string, error)
+	log         *slog.Logger
+	sysPools    map[string]bool
 }
 
-func (st *scanState) failClosed(format string, a ...any) {
+func (st *scanState) failClosed(code, format string, a ...any) {
+	if !contains(st.lockReasons, code) {
+		st.lockReasons = append(st.lockReasons, code)
+	}
 	msg := fmt.Sprintf(format, a...)
 	st.failWhy = append(st.failWhy, msg)
 	if st.quiet {
@@ -178,23 +182,31 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	res, err = s.Run.Run(ctx, sysexec.ZpoolStatusJSON())
 	switch {
 	case errors.Is(err, sysexec.ErrProgramMissing):
+		inv.checkReasons = append(inv.checkReasons, "zfs_missing")
 		inv.Warnings = append(inv.Warnings, "ZFS ist nicht installiert.")
 	case errors.Is(err, sysexec.ErrZFSUnavailable):
 		// Ohne /dev/zfs kann kein Pool eingehängt sein – also auch keine
 		// Systemplatte auf ZFS. Kein Grund, alles zu sperren.
 		// Im Installer (Live-System) fehlt das Modul absichtlich.
 		if inv.Container == "" && s.LiveMedium == "" {
+			inv.checkReasons = append(inv.checkReasons, "zfs_module")
 			inv.Warnings = append(inv.Warnings, "ZFS ist installiert, aber das ZFS-Kernelmodul ist nicht geladen.")
 		}
 	case err != nil:
-		st.failClosed("ZFS antwortet nicht: %v", err)
+		st.failClosed("zfs_status", "ZFS antwortet nicht: %v", err)
 	default:
 		pools, perr := zfs.ParseStatus(res.Stdout)
 		if perr != nil {
-			st.failClosed("ZFS-Status nicht lesbar: %v", perr)
+			st.failClosed("zfs_status", "ZFS-Status nicht lesbar: %v", perr)
 		} else {
 			st.pools = pools
 			inv.ZFSAvailable = true
+			for _, pool := range pools {
+				if pool.State != "ONLINE" || pool.ErrorCount != 0 {
+					inv.checkReasons = append(inv.checkReasons, "pool")
+					break
+				}
+			}
 		}
 	}
 
@@ -204,16 +216,16 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 		st.mounts, err = parseFindmnt(res.Stdout)
 	}
 	if err != nil {
-		st.failClosed("Die eingehängten Dateisysteme konnten nicht gelesen werden: %v", err)
+		st.failClosed("mounts", "Die eingehängten Dateisysteme konnten nicht gelesen werden: %v", err)
 	} else {
 		st.markSystemMounts()
 	}
 
 	// Auslagerungsspeicher.
 	if b, err := readFile("/proc/swaps"); err != nil {
-		st.failClosed("Der Auslagerungsspeicher (Swap) konnte nicht geprüft werden: %v", err)
+		st.failClosed("swap_status", "Der Auslagerungsspeicher (Swap) konnte nicht geprüft werden: %v", err)
 	} else if swaps, err := parseSwaps(b); err != nil {
-		st.failClosed("Der Auslagerungsspeicher (Swap) konnte nicht geprüft werden: %v", err)
+		st.failClosed("swap_status", "Der Auslagerungsspeicher (Swap) konnte nicht geprüft werden: %v", err)
 	} else if st.mounts != nil {
 		st.markSwaps(swaps)
 	}
@@ -234,6 +246,7 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	if s.ByIDLinks != nil {
 		l, err := s.ByIDLinks()
 		if err != nil {
+			inv.checkReasons = append(inv.checkReasons, "disk_ids")
 			inv.Warnings = append(inv.Warnings, "/dev/disk/by-id konnte nicht gelesen werden.")
 			log.Warn("by-id nicht lesbar", "fehler", err)
 		} else {
@@ -264,6 +277,7 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	case len(st.failWhy) > 0:
 		inv.FailClosed = true
 		inv.Warnings = append(inv.Warnings, st.failWhy...)
+		inv.checkReasons = append(append(st.lockReasons, "drive_lock"), inv.checkReasons...)
 		for _, d := range inv.Disks {
 			if d.Role == RoleAvailable {
 				d.Role = RoleBlocked
@@ -339,12 +353,12 @@ func (st *scanState) markSystemMounts() {
 			}
 			if !st.markSource(m, t.reason) {
 				if t.target == "/" || strings.HasPrefix(m.Source, "/dev/") || m.FSType == "zfs" {
-					st.failClosed("Herkunft von %s nicht bestimmbar (%s, %s)", t.target, m.Source, m.FSType)
+					st.failClosed("system_disk", "Herkunft von %s nicht bestimmbar (%s, %s)", t.target, m.Source, m.FSType)
 				}
 			}
 		}
 		if !found && t.target == "/" {
-			st.failClosed("Das Wurzeldateisystem / ist nicht eingehängt")
+			st.failClosed("system_disk", "Das Wurzeldateisystem / ist nicht eingehängt")
 		}
 	}
 }
@@ -357,7 +371,7 @@ func (st *scanState) markLiveMedium() {
 			return
 		}
 	}
-	st.failClosed("Das Installationsmedium (%s) wurde nicht gefunden", st.live)
+	st.failClosed("system_disk", "Das Installationsmedium (%s) wurde nicht gefunden", st.live)
 }
 
 // markSource markiert die Geräte hinter einem Einhängepunkt als System.
@@ -416,7 +430,7 @@ func (st *scanState) markSwaps(swaps []swapEntry) {
 		case "partition":
 			k, ok := st.kname(sw.File)
 			if !ok {
-				st.failClosed("Swap-Gerät %s nicht im Gerätebaum", sw.File)
+				st.failClosed("swap_status", "Swap-Gerät %s nicht im Gerätebaum", sw.File)
 				continue
 			}
 			st.markSys(k, reason)
@@ -426,14 +440,14 @@ func (st *scanState) markSwaps(swaps []swapEntry) {
 				if ok && !strings.HasPrefix(m.Source, "/dev/") && m.FSType != "zfs" {
 					continue // Swap-Datei auf tmpfs o. Ä.
 				}
-				st.failClosed("Herkunft der Swap-Datei %s nicht bestimmbar", sw.File)
+				st.failClosed("swap_status", "Herkunft der Swap-Datei %s nicht bestimmbar", sw.File)
 			}
 		case "virtual":
 			// lxcfs zeigt im Container den Swap des Hosts als „virtual“ –
 			// dahinter steht kein Gerät in diesem System.
 			continue
 		default:
-			st.failClosed("Unbekannte Swap-Art %q (%s)", sw.Type, sw.File)
+			st.failClosed("swap_status", "Unbekannte Swap-Art %q (%s)", sw.Type, sw.File)
 		}
 	}
 }

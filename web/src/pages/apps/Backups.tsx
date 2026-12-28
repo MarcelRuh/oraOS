@@ -108,6 +108,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
   const [busy, setBusy] = useState<'' | 'save' | 'test' | 'run'>('')
   const [err, setErr] = useState<unknown>()
   const [msg, setMsg] = useState('')
+  const [runFeedback, setRunFeedback] = useState(false)
   const ids = { time: useId(), keep: useId(), discord: useId(), hook: useId() }
   const set = (p: Partial<Form>) => {
     setF((o) => ({ ...o, ...p }))
@@ -133,6 +134,7 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
 
   const run = async (kind: 'save' | 'test' | 'run', fn: () => Promise<void>) => {
     setBusy(kind)
+    setRunFeedback(kind === 'run')
     setErr('')
     setMsg('')
     try {
@@ -174,12 +176,18 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
   const runNow = () =>
     run('run', async () => {
       await api.post('/app-backups/run')
-      setMsg(t('Sicherung läuft – den Fortschritt siehst du rechts.', 'Backup running – see the status for progress.'))
+      setMsg(t('Sicherung läuft – den Fortschritt siehst du unter „Status“.', 'Backup running – see the status for progress.'))
     })
 
   const toggleApp = (id: string) => set({ apps: f.apps.includes(id) ? f.apps.filter((a) => a !== id) : [...f.apps, id] })
   const known = new Set(apps.map((a) => a.id))
   const gone = f.apps.filter((id) => !known.has(id))
+  const feedback = (
+    <>
+      <BackupPlanError error={err} reload={() => void reload()} />
+      {msg && <Alert tone="ok">{msg}</Alert>}
+    </>
+  )
 
   return (
     <form
@@ -189,7 +197,24 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
         if (!busy && valid && dirty) void save()
       }}
     >
-      <Card title={t('Speicherort', 'Storage location')} icon="storage">
+      <Card
+        title={t('Speicherort', 'Storage location')}
+        icon="storage"
+        actions={
+          <Button icon="backup" busy={busy === 'run'} disabled={!!busy || initial.running || !initial.folder || dirty} onClick={() => void runNow()} title={dirty ? t('Erst speichern', 'Save first') : undefined}>
+            {t('Jetzt sichern', 'Back up now')}
+          </Button>
+        }
+      >
+        {runFeedback && feedback}
+        {dirty ? (
+          <p className="mb-3 text-sm">{t('Speichere deine Änderungen vor dem Start.', 'Save your changes before starting.')}</p>
+        ) : initial.folder && (
+          <p className="mb-3 text-sm">
+            {f.apps.length ? t(`${f.apps.length} ausgewählt`, `${f.apps.length} selected`) : t('Alle installierten Apps', 'All installed apps')}
+            {f.stop && t(' · Apps werden kurz angehalten', ' · Apps will pause briefly')}
+          </p>
+        )}
         <TargetField
           value={f.folder}
           onChange={(folder) => set({ folder })}
@@ -255,83 +280,86 @@ function ScheduleForm({ initial, apps, targets, onSaved, t }: { initial: Setting
         </div>
       </Card>
 
-      <Card title={t('Update-Schutz', 'Update protection')} icon="shield">
-        <div className="space-y-3">
-          <Toggle
-            checked={f.protectUpdates}
-            onChange={(v) => set({ protectUpdates: v })}
-            label={t('Vor jedem App-Update sichern', 'Back up before every app update')}
-            hint={t(
-              'Gilt für manuelle und automatische Updates, auch ohne Zeitplan. Laufende Apps werden dafür kurz angehalten. Klappt die Sicherung nicht, wird nicht aktualisiert.',
-              'Applies to manual and automatic updates, even without a schedule. Running apps are paused briefly. If the backup fails, the app is not updated.',
-            )}
-          />
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            {t('Nach erfolgreichem Update bleiben je App 3 Schutzsicherungen, unabhängig von „Aufbewahren“. Zurück geht es über „Vorhandene Sicherungen“.', 'After a successful update, 3 protection backups per app are kept, regardless of “Keep”. Use “Existing backups” to go back.')}
-          </p>
-          {f.protectUpdates && folderErr && <p className="text-xs font-medium text-red-700 dark:text-red-400">{t('Wähle dafür oben einen Speicherort.', 'Choose a storage location above first.')}</p>}
-        </div>
-      </Card>
+      <details className="space-y-3">
+        <summary className="cursor-pointer rounded-md py-3 text-sm font-medium">
+          {t('Update-Schutz und Discord', 'Update protection and Discord')}
+          {f.protectUpdates && <span className="ml-2 text-xs">{t('Update-Schutz aktiv', 'Update protection on')}</span>}
+          {!hookOk && <span className="ml-2 text-xs text-red-700 dark:text-red-400">{t('Webhook prüfen', 'Check webhook')}</span>}
+        </summary>
+        <Card title={t('Update-Schutz', 'Update protection')} icon="shield">
+          <div className="space-y-3">
+            <Toggle
+              checked={f.protectUpdates}
+              onChange={(v) => set({ protectUpdates: v })}
+              label={t('Vor jedem App-Update sichern', 'Back up before every app update')}
+              hint={t(
+                'Gilt für manuelle und automatische Updates, auch ohne Zeitplan. Laufende Apps werden dafür kurz angehalten. Klappt die Sicherung nicht, wird nicht aktualisiert.',
+                'Applies to manual and automatic updates, even without a schedule. Running apps are paused briefly. If the backup fails, the app is not updated.',
+              )}
+            />
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              {t('Nach erfolgreichem Update bleiben je App 3 Schutzsicherungen, unabhängig von „Aufbewahren“. Zurück geht es über „Vorhandene Sicherungen“.', 'After a successful update, 3 protection backups per app are kept, regardless of “Keep”. Use “Existing backups” to go back.')}
+            </p>
+            {f.protectUpdates && folderErr && <p className="text-xs font-medium text-red-700 dark:text-red-400">{t('Wähle dafür oben einen Speicherort.', 'Choose a storage location above first.')}</p>}
+          </div>
+        </Card>
 
-      <Card title={t('Discord-Benachrichtigung', 'Discord notification')} icon="bell">
-        <div className="space-y-4">
-          <div className="grid gap-4 @md:grid-cols-2">
-            <Field label={t('Nachricht schicken', 'Send message')} htmlFor={ids.discord}>
-              <Select id={ids.discord} value={f.discord} onChange={(e) => set({ discord: e.target.value as Discord })}>
-                <option value="always">{t('Nach jeder Sicherung', 'After every backup')}</option>
-                <option value="errors">{t('Nur bei Fehlern', 'Only on errors')}</option>
-                <option value="off">{t('Nie', 'Never')}</option>
-              </Select>
+        <Card title={t('Discord-Benachrichtigung', 'Discord notification')} icon="bell">
+          <div className="space-y-4">
+            <div className="grid gap-4 @md:grid-cols-2">
+              <Field label={t('Nachricht schicken', 'Send message')} htmlFor={ids.discord}>
+                <Select id={ids.discord} value={f.discord} onChange={(e) => set({ discord: e.target.value as Discord })}>
+                  <option value="always">{t('Nach jeder Sicherung', 'After every backup')}</option>
+                  <option value="errors">{t('Nur bei Fehlern', 'Only on errors')}</option>
+                  <option value="off">{t('Nie', 'Never')}</option>
+                </Select>
+              </Field>
+              <div className="flex items-end">
+                {initial.hasWebhook && !f.dropWebhook ? (
+                  <Badge tone="ok">
+                    <Icon name="check" className="size-3.5" />
+                    {t('Webhook gespeichert', 'Webhook saved')}
+                  </Badge>
+                ) : f.dropWebhook ? (
+                  <Badge tone="warn">{t('Wird beim Speichern entfernt', 'Removed on save')}</Badge>
+                ) : (
+                  <Badge>{t('Kein Webhook', 'No webhook')}</Badge>
+                )}
+              </div>
+            </div>
+            <Field
+              label={t('Webhook-Adresse', 'Webhook URL')}
+              htmlFor={ids.hook}
+              error={hookOk ? '' : t('Das ist keine Discord-Webhook-Adresse (https://discord.com/api/webhooks/…).', 'This is not a Discord webhook URL (https://discord.com/api/webhooks/…).')}
+              hint={t('In Discord: Kanal bearbeiten → Integrationen → Webhooks → Webhook-URL kopieren. Die Adresse wird verschlüsselt gespeichert und nicht mehr angezeigt.', 'In Discord: Edit channel → Integrations → Webhooks → Copy webhook URL. It is stored encrypted and never shown again.')}
+            >
+              <Input
+                id={ids.hook}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={initial.hasWebhook && !f.dropWebhook ? t('Gespeichert – leer lassen zum Behalten', 'Saved – leave empty to keep') : 'https://discord.com/api/webhooks/…'}
+                value={f.webhook}
+                onChange={(e) => set({ webhook: e.target.value, dropWebhook: false })}
+              />
             </Field>
-            <div className="flex items-end">
-              {initial.hasWebhook && !f.dropWebhook ? (
-                <Badge tone="ok">
-                  <Icon name="check" className="size-3.5" />
-                  {t('Webhook gespeichert', 'Webhook saved')}
-                </Badge>
-              ) : f.dropWebhook ? (
-                <Badge tone="warn">{t('Wird beim Speichern entfernt', 'Removed on save')}</Badge>
-              ) : (
-                <Badge>{t('Kein Webhook', 'No webhook')}</Badge>
+            <div className="flex flex-wrap gap-2">
+              <Button icon="bell" busy={busy === 'test'} disabled={!!busy || !hookOk || (!hookTyped && (!initial.hasWebhook || f.dropWebhook))} onClick={() => void test()}>
+                {t('Test senden', 'Send test')}
+              </Button>
+              {initial.hasWebhook && !f.dropWebhook && (
+                <Button variant="ghost" icon="trash" onClick={() => set({ dropWebhook: true, webhook: '' })}>
+                  {t('Webhook entfernen', 'Remove webhook')}
+                </Button>
               )}
             </div>
           </div>
-          <Field
-            label={t('Webhook-Adresse', 'Webhook URL')}
-            htmlFor={ids.hook}
-            error={hookOk ? '' : t('Das ist keine Discord-Webhook-Adresse (https://discord.com/api/webhooks/…).', 'This is not a Discord webhook URL (https://discord.com/api/webhooks/…).')}
-            hint={t('In Discord: Kanal bearbeiten → Integrationen → Webhooks → Webhook-URL kopieren. Die Adresse wird verschlüsselt gespeichert und nicht mehr angezeigt.', 'In Discord: Edit channel → Integrations → Webhooks → Copy webhook URL. It is stored encrypted and never shown again.')}
-          >
-            <Input
-              id={ids.hook}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={initial.hasWebhook && !f.dropWebhook ? t('Gespeichert – leer lassen zum Behalten', 'Saved – leave empty to keep') : 'https://discord.com/api/webhooks/…'}
-              value={f.webhook}
-              onChange={(e) => set({ webhook: e.target.value, dropWebhook: false })}
-            />
-          </Field>
-          <div className="flex flex-wrap gap-2">
-            <Button icon="bell" busy={busy === 'test'} disabled={!!busy || !hookOk || (!hookTyped && (!initial.hasWebhook || f.dropWebhook))} onClick={() => void test()}>
-              {t('Test senden', 'Send test')}
-            </Button>
-            {initial.hasWebhook && !f.dropWebhook && (
-              <Button variant="ghost" icon="trash" onClick={() => set({ dropWebhook: true, webhook: '' })}>
-                {t('Webhook entfernen', 'Remove webhook')}
-              </Button>
-            )}
-          </div>
-        </div>
-      </Card>
+        </Card>
+      </details>
 
       <div className="space-y-3">
-        <BackupPlanError error={err} reload={() => void reload()} />
-        {msg && <Alert tone="ok">{msg}</Alert>}
-        <div className="flex flex-col-reverse gap-2 @md:flex-row @md:justify-end">
-          <Button icon="backup" busy={busy === 'run'} disabled={!!busy || initial.running || !initial.folder || dirty} onClick={() => void runNow()} title={dirty ? t('Erst speichern', 'Save first') : undefined}>
-            {t('Jetzt sichern', 'Back up now')}
-          </Button>
+        {!runFeedback && feedback}
+        <div className="flex flex-col @md:flex-row @md:justify-end">
           <Button type="submit" variant="primary" icon="check" busy={busy === 'save'} disabled={!!busy || !valid || !dirty}>
             {t('Speichern', 'Save')}
           </Button>

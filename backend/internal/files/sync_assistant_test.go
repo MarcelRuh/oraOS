@@ -3,6 +3,7 @@ package files
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -283,6 +284,34 @@ func TestNASRescueRetention(t *testing.T) {
 	}
 	if err = tx.QueryRow("SELECT count(*) FROM sync_snapshots WHERE plan='plan-b'").Scan(&n); err != nil || n != 1 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestSyncBufferedTrial(t *testing.T) {
+	s := newSync(t, "copy")
+	s.p.Catalog, s.p.Drill, s.p.FullDrill = true, true, true
+	s.save()
+	// Crossing the scratch-file boundary triggers a nested read while
+	// the next input block is still in use. Its bytes must survive.
+	large := strings.Repeat("a", 16<<20) + strings.Repeat("b", syncBufferSize) + "tail"
+	write(t, filepath.Join(s.tank, "large"), large)
+	write(t, filepath.Join(s.tank, "empty"), "")
+	st := s.run()
+	if st.proofs[s.p.Targets[0]].count != 3 {
+		t.Fatal(st.proofs)
+	}
+	s.check(filepath.Join(s.dest, "large"), large)
+	s.check(filepath.Join(s.dest, "empty"), "")
+}
+
+func TestSyncBufferedLength(t *testing.T) {
+	buf := make([]byte, 3)
+	var dst strings.Builder
+	if err := copyExact(&dst, strings.NewReader("123456"), 4, buf); err != nil || dst.String() != "1234" {
+		t.Fatal(dst.String(), err)
+	}
+	if err := copyExact(io.Discard, strings.NewReader("abc"), 4, buf); err != io.ErrUnexpectedEOF {
+		t.Fatalf("short input: %v", err)
 	}
 }
 

@@ -111,6 +111,20 @@ type Inventory struct {
 	// Container ist die Container-Art (z. B. "lxc"), wenn oraOS in einem
 	// Container läuft. Dann verwaltet der Host die Platten: alle gesperrt.
 	Container string `json:"container,omitempty"`
+	// Stable codes for the update report. Warnings can include device paths
+	// and command errors and must never be copied into that report.
+	checkReasons []string
+}
+
+// CheckReasons puts safety locks first, even if an optional tool is missing.
+func (inv *Inventory) CheckReasons() []string {
+	if inv.Container != "" {
+		return []string{"container"}
+	}
+	if inv.FailClosed && len(inv.checkReasons) == 0 {
+		return []string{"drive_lock"}
+	}
+	return inv.checkReasons
 }
 
 // ContainerReason steht an jeder Platte, wenn oraOS im Container läuft.

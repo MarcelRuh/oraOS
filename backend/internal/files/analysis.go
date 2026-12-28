@@ -123,6 +123,23 @@ func ref(rel string, st unix.Stat_t) fileRef { return fileRef{rel, st.Dev, st.In
 // Beim erneuten Öffnen auch die Eltern ohne Links durchlaufen und vor
 // sowie nach dem Lesen prüfen, ob sich die Datei verändert hat.
 func (f fileRef) copyTo(ctx context.Context, d *os.File, w io.Writer) error {
+	return f.copyBuffered(ctx, d, w, nil)
+}
+
+// Like io.CopyN, a short read is an error even if the source ended cleanly.
+func copyExact(w io.Writer, r io.Reader, size int64, buf []byte) error {
+	if buf == nil {
+		_, err := io.CopyN(w, r, size)
+		return err
+	}
+	n, err := io.CopyBuffer(w, io.LimitReader(r, size), buf)
+	if err == nil && n != size {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+func (f fileRef) copyBuffered(ctx context.Context, d *os.File, w io.Writer, buf []byte) error {
 	fd, err := safeopen.Open(int(d.Fd()), f.rel, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS})
 	if err != nil {
 		return err
@@ -142,7 +159,7 @@ func (f fileRef) copyTo(ctx context.Context, d *os.File, w io.Writer) error {
 	if err = check(); err != nil {
 		return err
 	}
-	if _, err = io.CopyN(w, cancelReader{ctx, src}, f.size); err != nil {
+	if err = copyExact(w, cancelReader{ctx, src}, f.size, buf); err != nil {
 		return err
 	}
 	return check()
