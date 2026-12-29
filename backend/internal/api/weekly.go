@@ -483,13 +483,14 @@ type quotaRun struct {
 }
 
 type quotaCache struct {
-	mu    sync.Mutex
-	key   string
-	until time.Time
-	value *protectionQuota
-	run   *quotaRun
-	wait  time.Duration
-	page  func(ctx context.Context, revision, after string) (files.ProtectionPage, error)
+	generation uint64
+	mu         sync.Mutex
+	key        string
+	until      time.Time
+	value      *protectionQuota
+	run        *quotaRun
+	wait       time.Duration
+	page       func(ctx context.Context, revision, after string) (files.ProtectionPage, error)
 }
 
 // quotaPlan nimmt den ausgewählten Plan, sonst den ersten mit Dateiliste.
@@ -525,7 +526,7 @@ func (s *Server) handleProtection(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, protectionQuota{State: "none"})
 		return
 	}
-	out := s.quota(r.Context(), plan.Revision)
+	out := s.quota(r.Context(), plan.Revision, v.ProtectionGeneration)
 	out.Plan, out.OtherPlans = plan.Name, others
 	if out.Plan == "" {
 		out.Plan = plan.Source
@@ -537,10 +538,16 @@ func (s *Server) handleProtection(w http.ResponseWriter, r *http.Request) {
 
 // quota zählt höchstens einmal gleichzeitig im Hintergrund. Dauert es länger,
 // kommt der letzte Stand desselben Plans mit dem Zustand running zurück.
-func (s *Server) quota(ctx context.Context, revision string) protectionQuota {
+func (s *Server) quota(ctx context.Context, revision string, generation uint64) protectionQuota {
 	q := &s.reports.quota
 	q.mu.Lock()
-	if q.key != revision {
+	if generation < q.generation {
+		// Diese Anfrage hat ihren Plan schon vor einem neueren Abgleich gelesen.
+		q.mu.Unlock()
+		return protectionQuota{State: "running"}
+	}
+	if q.key != revision || generation != q.generation {
+		q.generation = generation
 		if q.run != nil {
 			q.run.cancel()
 			q.run = nil
@@ -592,7 +599,7 @@ func (s *Server) quota(ctx context.Context, revision string) protectionQuota {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.key != revision || q.value == nil {
+	if q.key != revision || q.generation != generation || q.value == nil {
 		return protectionQuota{State: "running"}
 	}
 	out := *q.value

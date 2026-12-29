@@ -76,6 +76,53 @@ func TestRecoveryDirectories(t *testing.T) {
 	checkMode(empty, 0751)
 }
 
+func TestPartialFile(t *testing.T) {
+	root := t.TempDir()
+	d, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	fd := int(d.Fd())
+	const name = "part-test"
+	f, err := openPartialFile(fd, name, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("saved"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := os.Symlink(name, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"link", "sub/part", "../part", "..", ".", name} {
+		for _, fresh := range []bool{false, true} {
+			if path == name && !fresh {
+				continue
+			}
+			if got, err := openPartialFile(fd, path, fresh, true); err == nil {
+				got.Close()
+				t.Fatalf("unexpected open %q fresh=%v", path, fresh)
+			}
+		}
+	}
+	f, err = openPartialFile(fd, name, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteAt([]byte("!"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(b) != "saved!" {
+		t.Fatal(string(b), err)
+	}
+}
+
 func TestPartialAfterHistoryLoss(t *testing.T) {
 	s := newSync(t, "copy")
 	s.p.Resume = true

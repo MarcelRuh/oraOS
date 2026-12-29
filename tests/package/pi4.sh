@@ -10,8 +10,10 @@ image=$(realpath "$1")
 busybox=$(realpath "${BUSYBOX_ARM64:?Pfad zu busybox-static für arm64 angeben}")
 file "$busybox" | grep -E 'ARM aarch64.*statically linked' >/dev/null || die "busybox-static für arm64 benötigt"
 qemu-system-aarch64 -machine help | grep -E '^raspi4b ' >/dev/null || die "QEMU mit raspi4b benötigt"
+# shellcheck source=scripts/dev/test-process.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/dev/test-process.sh"
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+trap 'stop_test_process; rm -rf -- "$work"' EXIT
 cd "$work"
 # Derselbe festgelegte Partitionsaufbau wie in build-image.sh. Kein Mount.
 xz -dc "$image" | {
@@ -52,9 +54,10 @@ done
 poweroff -f
 EOF
 (cd rd && chmod +x init && find . | cpio -o -H newc --quiet | gzip -1 > ../initrd)
-timeout 180 qemu-system-aarch64 -machine raspi4b -display none -serial stdio \
+start_test_process 180 qemu-system-aarch64 -machine raspi4b -display none -serial stdio \
 	-net none -no-reboot -dtb bcm2711-rpi-4-b.dtb -kernel Image -initrd initrd \
 	-append 'earlycon=pl011,mmio32,0xfe201000 console=ttyAMA0,115200 rdinit=/init panic=1 loglevel=8 keep_bootcon' \
-	>console.log || { tail -30 console.log; die "QEMU-Fehler"; }
+	>console.log
+wait_test_process || { tail -30 console.log; die "QEMU-Fehler"; }
 grep -aE 'Machine model:|Linux version |orad [0-9]|ORAOS-PI4-OK' console.log
 grep -aq 'ORAOS-PI4-OK' console.log || { tail -30 console.log; die "Dienst antwortet nicht"; }

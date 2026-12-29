@@ -1,7 +1,7 @@
 // System: Gerät, Netzwerk (Network.tsx), Updates, Energie (Energy.tsx), Diagnose
 // (Diagnostics.tsx), Protokoll, Über oraOS – erst einrichten, dann nachsehen.
 // Die Sicherung ist ein eigenes Programm (Backup.tsx).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { navigate, useQuery } from '../lib/router'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
@@ -30,28 +30,42 @@ export function SystemPage() {
   const linked = requested === 'reports' || requested === 'setup' || requested === 'energy' || requested === 'diagnostics' ||
     requested === 'network' || requested === 'update' || requested === 'device' ? requested : undefined
   const tab = linked ?? chosen
+  const sections = useRef<HTMLDivElement>(null)
+  const previous = useRef(tab)
+  useEffect(() => {
+    // „Diagnose öffnen“ entfernt den auslösenden Knopf samt bisherigem Fokus.
+    if (previous.current !== tab && linked && document.activeElement === document.body) {
+      sections.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
+    }
+    previous.current = tab
+  }, [tab, linked])
   const setTab = (next: Tab) => {
     choose(next)
     if (linked) navigate('/system', true)
   }
   return (
     <>
-      <PageHeader title={t('System', 'System')} subtitle={t('Gerät, Netzwerk, Updates, Energie und Diagnose.', 'Device, network, updates, energy and diagnostics.')} />
-      <Tabs<Tab>
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'device', label: t('Gerät', 'Device') },
-          { id: 'reports', label: t('Berichte', 'Reports') },
-          { id: 'setup', label: t('Einrichten', 'Set up') },
-          { id: 'network', label: t('Netzwerk', 'Network') },
-          { id: 'update', label: t('Updates', 'Updates') },
-          { id: 'energy', label: t('Energie', 'Energy') },
-          { id: 'diagnostics', label: t('Diagnose', 'Diagnostics') },
-          { id: 'audit', label: t('Protokoll', 'Log') },
-          { id: 'about', label: t('Über', 'About') },
-        ]}
-      />
+      <div ref={sections} className="@container">
+        <div className="@max-lg:[&_p]:hidden">
+          <PageHeader title={t('System', 'System')} subtitle={t('Gerät, Netzwerk, Updates, Energie und Diagnose.', 'Device, network, updates, energy and diagnostics.')} />
+        </div>
+        <Tabs<Tab>
+          grid={3}
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'device', label: t('Gerät', 'Device') },
+            { id: 'reports', label: t('Berichte', 'Reports') },
+            { id: 'setup', label: t('Einrichten', 'Set up') },
+            { id: 'network', label: t('Netzwerk', 'Network') },
+            { id: 'update', label: t('Updates', 'Updates') },
+            { id: 'energy', label: t('Energie', 'Energy') },
+            { id: 'diagnostics', label: t('Diagnose', 'Diagnostics') },
+            { id: 'audit', label: t('Protokoll', 'Log') },
+            { id: 'about', label: t('Über', 'About') },
+          ]}
+        />
+      </div>
       {tab === 'device' && <Device />}
       {tab === 'reports' && <Reports />}
       {tab === 'setup' && <SetupGuide />}

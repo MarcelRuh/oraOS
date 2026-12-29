@@ -133,7 +133,9 @@ func classify(p Program, args []string) Class {
 		case "start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "enable", "disable":
 			unit := args[len(args)-1]
 			plain := len(args) == 2
-			noBlock := len(args) == 3 && first == "start" && args[1] == "--no-block"
+			// Nach einer Wiederherstellung startet orad sich selbst asynchron neu.
+			noBlock := len(args) == 3 && args[1] == "--no-block" &&
+				(first == "start" || first == "restart" && unit == "orad")
 			// Sofortiges Abschalten einer VM bleibt Destroy (bestätigter Plan).
 			if plain && (first == "start" || first == "stop") && cloudUnit.MatchString(unit) {
 				return Change

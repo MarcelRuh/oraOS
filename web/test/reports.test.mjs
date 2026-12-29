@@ -28,6 +28,15 @@ beforeEach(() => {
   }
 })
 
+test('Alle vier Berichtsbereiche stehen schmal in zwei Reihen und breit nebeneinander', () => {
+  const html = view('overview')
+  assert.match(html, /^<div class="[^"]*@container/)
+  const [bar] = html.match(/<div[^>]*role="tablist".*?<\/div>/)
+  assert.match(bar, /grid-cols-2/)
+  assert.match(bar, /@lg:flex/)
+  assert.equal(bar.match(/role="tab"/g).length, 4)
+})
+
 test('Bericht trennt fehlenden Messwert, knappen Platz und überfällige Sicherung', () => {
   report.space.push({ name: 'pool', free: 500, total: 1000, samples: 1 })
   report.missing.push('smart')
@@ -63,4 +72,17 @@ test('Einrichtung führt in den richtigen Bereich und verwirft ungültige Schrit
     store.guide = { profile,index }
     assert.ok(renderToStaticMarkup(h(SetupGuide)).includes(target))
   }
+})
+
+test('Eine Warnung öffnet genau die gemeldete Platte, mehrere die Liste der Befunde', () => {
+  const d = { id: 'ata-Disk+1&2', device: '/dev/sda', health: 'warning', size: 1024 }
+  report.disks = [d]
+  assert.ok(view('overview').includes('href="/disks?drive=ata-Disk%2B1%262"'))
+  report.disks.push({ ...d, id:'ssd2', device:'/dev/sdb', health:'failing' })
+  assert.ok(view('overview').includes('href="/system?tab=reports&amp;section=drives"'))
+  const drives = view('drives')
+  assert.ok(drives.includes('href="/disks?drive=ata-Disk%2B1%262"'))
+  assert.ok(drives.includes('href="/disks?drive=ssd2"'))
+  report.disks = [{ ...d, id:'' }]
+  assert.ok(view('overview').includes('href="/disks"'))
 })

@@ -1,5 +1,6 @@
 // Sicherung auf dem Smartphone: Alle vier Bereiche stehen auf schmaler Fläche als 2x2-Raster,
 // ab @lg wieder in einer Reihe – die Reiter anderer Seiten bleiben eine scrollbare Leiste.
+// Die Unterseiten eines Bereichs stecken in einer beschrifteten nativen Auswahl.
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -39,8 +40,13 @@ function read(html) {
   const tabs = [...body.matchAll(/(<button[^>]*role="tab"[^>]*>)(.*?)<\/button>/gs)].map(([, tag, inner]) => ({
     label: plain(inner), on: tag.includes('aria-selected="true"'), stop: tag.includes('tabindex="0"'), classes: classes(tag),
   }))
-  const pages = [...html.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>(.*?)<\/button>/gs)].map(([, on, inner]) => ({ label: plain(inner), on: on === 'true' }))
-  return { bar: classes(bar), tabs, pages, shown: html.match(/data-page="(\w+)"/)?.[1] }
+  // Nur der Kopf: Die Seite darunter darf eigene Auswahlfelder haben.
+  const head = html.slice(html.indexOf(body) + body.length).split('<div class="@container">')[0]
+  const [, select, options] = head.match(/(<select[^>]*>)(.*?)<\/select>/s) ?? []
+  const pages = [...(options ?? '').matchAll(/(<option[^>]*>)(.*?)<\/option>/gs)].map(([, tag, inner]) => ({ label: plain(inner), on: tag.includes('selected') }))
+  const [, label, name] = head.match(/(<label[^>]*>)(.*?)<\/label>/s) ?? []
+  const choice = select && { name: label.match(/for="([^"]+)"/)[1] === select.match(/id="([^"]+)"/)[1] ? plain(name) : '', label: classes(label), classes: classes(select) }
+  return { bar: classes(bar), tabs, head, choice, pages, shown: html.match(/data-page="(\w+)"/)?.[1] }
 }
 const open = (search = '') => {
   location.search = search
@@ -58,10 +64,10 @@ test('Reiter anderer Seiten bleiben eine scrollbare Leiste in einer Zeile', () =
   }
 })
 
-test('Nur die Sicherung nutzt das Raster', () => {
+test('Nur Sicherung, System und dessen Berichte nutzen das Raster', () => {
   const src = new URL('../src/', import.meta.url)
   const users = readdirSync(src, { recursive: true }).filter((file) => file.endsWith('.tsx') && /<Tabs(<[^>]*>)?\s[^>]*?\bgrid\b/.test(readFileSync(new URL(file.replaceAll('\\', '/'), src), 'utf8')))
-  assert.deepEqual(users.map((file) => file.replaceAll('\\', '/')), ['pages/Backup.tsx'])
+  assert.deepEqual(users.map((file) => file.replaceAll('\\', '/')).sort(), ['pages/Backup.tsx', 'pages/Reports.tsx', 'pages/System.tsx'])
 })
 
 test('Sicherung: schmal zwei Spalten ohne Scrollen, breit eine Reihe', () => {
@@ -98,6 +104,23 @@ test('Jeder bisherige Link öffnet Bereich und Unterseite, genau ein Reiter ist 
     assert.deepEqual(view.tabs.filter((entry) => entry.stop).map((entry) => entry.label), [area], tab)
     assert.deepEqual(view.pages.filter((entry) => entry.on).map((entry) => entry.label), sub ? [sub] : [], tab)
     assert.equal(view.shown, shown, tab)
+  }
+})
+
+test('Unterseiten: eine beschriftete Auswahl in einer Zeile, groß genug zum Tippen und ohne Knopfreihe', () => {
+  for (const lang of ['de', 'en']) {
+    store.lang = lang
+    for (const [index, tab] of ['folders', 'devices', 'protection', 'move'].entries()) {
+      const { head, choice } = read(open('?tab=' + tab))
+      assert.equal([...head.matchAll(/<select/g)].length, tab === 'protection' ? 0 : 1, tab)
+      assert.doesNotMatch(head, /<button|<label[^>]*sr-only/, tab)
+      if (tab === 'protection') continue
+      assert.equal(choice.name, areas[lang][index], tab)
+      has(choice.label, 'shrink-0', 'Beschriftung')
+      // min-w-0: neben der Beschriftung darf die Auswahl auf 320 px schrumpfen, text-base verhindert das Heranzoomen in iOS.
+      // @max-sm:pr-2: Neben „Wiederherstellen“ schnitt der breite Rand vor dem Pfeil sonst „Serverumzug“ ab.
+      has(choice.classes, 'min-w-0 w-full min-h-11 text-base @max-sm:pr-2 @lg:max-w-xs', tab)
+    }
   }
 })
 

@@ -1,14 +1,14 @@
 // Programm „Sicherung“: App-Daten, virtuelle Maschinen, Schutz der Sicherungen
 // und Einstellungen (verschlüsselte .oraosbak-Datei herunterladen/einspielen).
 // Früher lag das eine im App-Store, das andere unter System.
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { navigate, useQuery } from '../lib/router'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
-import { Alert, Button, Card, cx, ErrorText, Field, Input, Loading, Modal, PageHeader, Tabs, TextField } from '../components/ui'
+import { Alert, Button, Card, ErrorText, Field, Input, Loading, Modal, PageHeader, Select, Tabs, TextField } from '../components/ui'
 import { Backups } from './apps/Backups'
 import { VmBackups } from './vms/Backups'
 import { BackupProtection } from './BackupProtection'
@@ -25,6 +25,7 @@ type Tab = 'atlas' | 'recovery' | 'apps' | 'vms' | 'folders' | 'sync' | 'devices
 
 export function BackupPage() {
   const { t } = usePrefs()
+  const pageId = useId()
   const requested = useQuery('tab')
   const [chosen, choose] = useState<Tab>('apps')
   const areas: { id: Area; label: string; pages: { tab: Tab; label: string }[] }[] = [
@@ -68,23 +69,11 @@ export function BackupPage() {
         </div>
         <Tabs<Area> grid value={area.id} onChange={setArea} tabs={areas} />
         {area.pages.length > 1 && (
-          <div role="group" aria-label={area.label} className="-mt-3 mb-4 flex flex-wrap gap-1.5 @lg:mb-6">
-            {area.pages.map((p) => (
-              <button
-                key={p.tab}
-                type="button"
-                aria-pressed={p.tab === tab}
-                onClick={() => { if (p.tab !== tab) setTab(p.tab) }}
-                className={cx(
-                  'ora-press min-h-9 rounded-md px-2 text-sm font-medium ring-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 pointer-coarse:min-h-11 @sm:px-3',
-                  p.tab === tab
-                    ? 'bg-brand-50 text-brand-700 ring-brand-500/50 dark:bg-ora-purple/20 dark:text-white dark:ring-ora-purple/60'
-                    : 'text-stone-600 ring-stone-300/70 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-300 dark:ring-ora-purple/20 dark:hover:bg-white/[0.06] dark:hover:text-white',
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
+          <div className="-mt-3 mb-4 flex items-center gap-3 @lg:mb-6">
+            <label htmlFor={pageId} className="shrink-0 text-sm font-medium">{area.label}</label>
+            <Select id={pageId} className="min-w-0 @max-sm:pr-2 @lg:max-w-xs" value={tab} onChange={(e) => setTab(e.target.value as Tab)}>
+              {area.pages.map((p) => <option key={p.tab} value={p.tab}>{p.label}</option>)}
+            </Select>
           </div>
         )}
       </div>

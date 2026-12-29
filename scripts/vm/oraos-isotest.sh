@@ -57,24 +57,15 @@ SLOW=4 # Zeitfaktor ohne KVM
 if [ -w /dev/kvm ]; then ACCEL=kvm; SLOW=1; fi
 say "Beschleunigung: $ACCEL, Arbeitsordner: $WORK"
 
-PIDFILE="$WORK/qemu.pid"
-stop_vm() {
-	local pid
-	[ -f "$PIDFILE" ] || return 0
-	pid="$(cat "$PIDFILE" 2>/dev/null || true)"
-	if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-		kill "$pid" 2>/dev/null || true
-		for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-		kill -9 "$pid" 2>/dev/null || true
-	fi
-	rm -f "$PIDFILE"
-}
-trap stop_vm EXIT
+# shellcheck source=scripts/dev/test-process.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../dev/test-process.sh"
+scratch=$(mktemp -d "$WORK/isotest.XXXXXXXX")
+trap 'stop_test_process; rm -rf -- "$scratch"' EXIT
 
 # jget DATEI AUSDRUCK – liest einen Wert aus einer JSON-Datei (Python-Ausdruck über d).
 jget() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); v=eval(sys.argv[2]); print("" if v is None else v)' "$1" "$2"; }
 
-COOKIES="$WORK/cookies.txt"
+COOKIES="$scratch/cookies.txt"
 # api METHODE PFAD [JSON] – Anfrage an den Installer, Antwort nach $WORK/resp.json, gibt den HTTP-Status aus.
 api() {
 	local args=(-sk --max-time 20 -o "$WORK/resp.json" -w '%{http_code}' -b "$COOKIES" -c "$COOKIES" -X "$1")
@@ -90,27 +81,26 @@ files="$(xorriso -indev "$ISO" -find /live -type f 2>/dev/null)"
 kernel="$(grep -m1 -E "^'?/live/vmlinuz" <<<"$files" | tr -d "'" || true)"
 initrd="$(grep -m1 -E "^'?/live/initrd" <<<"$files" | tr -d "'" || true)"
 if [ -z "$kernel" ] || [ -z "$initrd" ]; then die "Kernel/initrd nicht in der ISO"; fi
-rm -f "$WORK/vmlinuz" "$WORK/initrd.img"
-xorriso -osirrox on -indev "$ISO" -extract "$kernel" "$WORK/vmlinuz" -extract "$initrd" "$WORK/initrd.img" 2>/dev/null
-if [ ! -s "$WORK/vmlinuz" ] || [ ! -s "$WORK/initrd.img" ]; then die "Kernel/initrd ließen sich nicht entpacken"; fi
+xorriso -osirrox on -indev "$ISO" -extract "$kernel" "$scratch/vmlinuz" -extract "$initrd" "$scratch/initrd.img" 2>/dev/null
+if [ ! -s "$scratch/vmlinuz" ] || [ ! -s "$scratch/initrd.img" ]; then die "Kernel/initrd ließen sich nicht entpacken"; fi
 
-TARGET="$WORK/target.qcow2"
-rm -f "$TARGET"
+TARGET="$scratch/target.qcow2"
 qemu-img create -q -f qcow2 "$TARGET" 12G
 
 say "Installer starten (Zugangscode $CODE, Zielplatte $SERIAL)"
-qemu-system-x86_64 -machine "q35,accel=$ACCEL" -cpu max -smp 2 -m "$MEM" \
-	-kernel "$WORK/vmlinuz" -initrd "$WORK/initrd.img" \
+start_test_process "$((55 * SLOW))m" qemu-system-x86_64 -machine "q35,accel=$ACCEL" -cpu max -smp 2 -m "$MEM" \
+	-kernel "$scratch/vmlinuz" -initrd "$scratch/initrd.img" \
 	-append "boot=live components hostname=oraos username=oraos oraos.install oraos.code=$CODE console=ttyS0" \
 	-drive "file=$ISO,media=cdrom,readonly=on" \
 	-drive "file=$TARGET,if=none,id=target,format=qcow2" \
 	-device "virtio-blk-pci,drive=target,serial=$SERIAL" \
 	-nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${PORT}-:443" \
-	-display none -serial "file:$WORK/installer-serial.log" -daemonize -pidfile "$PIDFILE"
+	-display none -serial "file:$WORK/installer-serial.log"
 
 say "Warten auf den Installer"
 ok=
 for _ in $(seq 1 $((60 * SLOW))); do
+	test_process_running || break
 	if [ "$(api GET /api/install/info)" = 200 ]; then ok=1; break; fi
 	sleep 5
 done
@@ -163,6 +153,7 @@ for e in d.get("entries") or []:
 	seq="$(jget "$WORK/resp.json" 'd.get("seq",0)')"
 }
 while :; do
+	test_process_running || die "Installer vorzeitig beendet"
 	fetch_log
 	if [ "$(api GET /api/install/status)" = 200 ]; then
 		cp "$WORK/resp.json" "$WORK/status.json"
@@ -183,12 +174,11 @@ warn="$(jget "$WORK/status.json" '"; ".join(d.get("warnings") or [])')"
 
 # Ausschalten über die API, sonst hart beenden.
 api POST /api/install/power '{"action":"poweroff"}' >/dev/null || true
-pid="$(cat "$PIDFILE" 2>/dev/null || true)"
 for _ in $(seq 1 $((24 * SLOW))); do
-	if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then break; fi
+	test_process_running || break
 	sleep 5
 done
-stop_vm
+stop_test_process
 
 # ---------------------------------------------------------------------------
 # 3. Installiertes System starten
@@ -198,26 +188,27 @@ boot_disk() {
 	case "$fw" in
 	bios) ;;
 	uefi)
-		cp "$OVMF_VARS" "$WORK/ovmf-vars.fd"
+		cp "$OVMF_VARS" "$scratch/ovmf-vars.fd"
 		fwargs=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$OVMF_CODE"
-			-drive "if=pflash,format=raw,unit=1,file=$WORK/ovmf-vars.fd")
+			-drive "if=pflash,format=raw,unit=1,file=$scratch/ovmf-vars.fd")
 		;;
 	*) die "unbekannte Firmware: $fw" ;;
 	esac
 	say "Installiertes System starten ($fw)"
-	qemu-img create -q -f qcow2 -b "$TARGET" -F qcow2 "$WORK/boot-$fw.qcow2"
-	qemu-system-x86_64 -machine "q35,accel=$ACCEL" -cpu max -smp 2 -m "$MEM" "${fwargs[@]}" \
-		-drive "file=$WORK/boot-$fw.qcow2,if=none,id=target,format=qcow2" \
+	qemu-img create -q -f qcow2 -b "$TARGET" -F qcow2 "$scratch/boot-$fw.qcow2"
+	start_test_process "$((12 * SLOW))m" qemu-system-x86_64 -machine "q35,accel=$ACCEL" -cpu max -smp 2 -m "$MEM" "${fwargs[@]}" \
+		-drive "file=$scratch/boot-$fw.qcow2,if=none,id=target,format=qcow2" \
 		-device "virtio-blk-pci,drive=target,serial=$SERIAL,bootindex=0" \
 		-nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${PORT}-:443" \
-		-display none -serial "file:$WORK/boot-$fw-serial.log" -daemonize -pidfile "$PIDFILE"
+		-display none -serial "file:$WORK/boot-$fw-serial.log"
 	for _ in $(seq 1 $((60 * SLOW))); do
+		test_process_running || break
 		if health="$(curl -fsSk --max-time 5 "$BASE/api/v1/health")"; then break; fi
 		health=
 		sleep 5
 	done
-	stop_vm
-	rm -f "$WORK/boot-$fw.qcow2"
+	stop_test_process
+	rm -f "$scratch/boot-$fw.qcow2"
 	[ -n "$health" ] || { tail -n 60 "$WORK/boot-$fw-serial.log" >&2 || true; die "Installiertes System ($fw) antwortet nicht"; }
 	grep -q '"status":"ok"' <<<"$health" || die "Installiertes System ($fw) meldet: $health"
 	say "Installiertes System ($fw): orad antwortet ($health)"

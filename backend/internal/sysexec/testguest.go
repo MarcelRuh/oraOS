@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"syscall"
 	"testing"
 )
 
@@ -41,6 +42,7 @@ func StartTestGuest(t testing.TB, dir, run string, windows bool) {
 			"-drive", "if=pflash,unit=1,format=raw,file="+link("uefi.fd"))
 	}
 	cmd := exec.CommandContext(t.Context(), "/usr/bin/qemu-system-x86_64", argv...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

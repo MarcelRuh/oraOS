@@ -317,7 +317,7 @@ func TestProtectionAPI(t *testing.T) {
 	if q.State != "none" {
 		t.Fatal(q)
 	}
-	e.srv.FileSync = &files.SyncJobs{Folders: &files.FolderJobs{Files: &files.Service{SystemRoot: dir, Store: e.st}, Context: t.Context()}}
+	e.srv.FileSync = &files.SyncJobs{Events: e.hub, Folders: &files.FolderJobs{Files: &files.Service{SystemRoot: dir, Store: e.st}, Context: t.Context()}}
 	e.call("GET", url, nil, 200, &q)
 	if q.State != "none" {
 		t.Fatal(q)
@@ -332,6 +332,8 @@ func TestProtectionAPI(t *testing.T) {
 	if q.State != "unscanned" || q.Plan != "/DATA/src" || q.Percent != nil {
 		t.Fatal(q)
 	}
+	changes, stop := e.hub.Subscribe(true)
+	defer stop()
 	req := map[string]string{"revision": v.Plan.Revision}
 	for _, phase := range []string{"preview", "run"} {
 		e.call("POST", base+"/"+phase, req, 200, nil)
@@ -340,6 +342,16 @@ func TestProtectionAPI(t *testing.T) {
 		}
 		e.call("GET", base, nil, 200, &v)
 		req["token"] = v.Status.Token
+		select {
+		case event := <-changes:
+			if phase != "run" || event.Type != "file-sync.changed" || len(event.Data) != 0 {
+				t.Fatal(phase, event)
+			}
+		default:
+			if phase == "run" {
+				t.Fatal("Ereignis nach Abgleich fehlt")
+			}
+		}
 	}
 	cache := &e.srv.reports.quota
 	expire := func() {
@@ -347,7 +359,7 @@ func TestProtectionAPI(t *testing.T) {
 		cache.until = time.Time{}
 		cache.mu.Unlock()
 	}
-	expire()
+	// Der Abgleich ändert die Dateiliste auch bei unveränderter Planrevision.
 	q = protectionQuota{}
 	e.call("GET", url, nil, 200, &q)
 	// Quelle und Kopie liegen auf demselben Gerät: niemals geschützt.

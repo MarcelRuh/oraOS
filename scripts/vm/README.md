@@ -130,6 +130,8 @@ make itest-clean        # Image und Protokolle löschen
 
 Einzelheiten zum Prüfumfang stehen in [`tests/integration/README.md`](../../tests/integration/README.md).
 
+Die automatisierten Tests für Integration, ISO und Pi 4 starten QEMU zeitlich begrenzt mit `timeout` und `setpriv` (util-linux). Beim Beenden oder Abbrechen mit Strg+C stoppen sie ihren eigenen Gast und entfernen die temporären Testplatten. Protokolle und das wiederverwendbare Basisabbild bleiben erhalten. Bei einem harten Abbruch mit SIGKILL können Dateien zurückbleiben. Die manuell verwaltete Test-VM bleibt unabhängig davon.
+
 ## Installations-ISO testen (`oraos-isotest.sh`)
 
 `oraos-isotest.sh ISO [ARBEITSORDNER]` prüft die fertige ISO von Anfang bis Ende. Die CI führt den Test nach jedem ISO-Bau aus (`.github/workflows/iso.yml`).

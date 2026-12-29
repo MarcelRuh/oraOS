@@ -16,9 +16,9 @@ registerComponents({
     export const sessionEnd = () => new AbortController().signal`,
   '/lib/useApi.ts': `
     const net = globalThis.netWeekly
-    export const useApi = (path) => { net.asked.push(path); return { data: net.data[path], error: path && !(path in net.data) ? net.error : '', loading: false, reload: async () => {}, set() {} } }
+    export const useApi = (path) => { net.asked.push(path); return { data: net.data[path], error: path && !(path in net.data) ? net.error : '', loading: false, reload: async () => { net.asked.push(path) }, set() {} } }
     export const useInterval = (_, ms) => { net.every.push(ms) }`,
-  '/lib/events.ts': 'export function useEvents() {}; export const onEvent = () => () => {}',
+  '/lib/events.ts': 'export function useEvents(types, fn) { if (types.includes("file-sync.changed")) globalThis.netWeekly.syncChanged = fn }; export const onEvent = () => () => {}',
   '/lib/useFileSync.ts': 'export const useFileSync = () => ({ data: undefined })',
   '/lib/prefs.tsx': `
     export const usePrefs = () => ({ lang: globalThis.netWeekly.lang, t: (de, en) => (globalThis.netWeekly.lang === 'de' ? de : en) })
@@ -144,6 +144,18 @@ test('Schutzquote: Zahl nur bei vollständiger Zählung', () => {
     assert.doesNotMatch(html, /\d %|<progress/)
     clean(html)
   }
+})
+
+test('Home aktualisiert beide Schutzangaben nach einem Abgleich und klappt die Details zunächst ein', () => {
+  const full = card(quota())
+  assert.match(full, /<details(?![^>]* open)[^>]*><summary[^>]*>[^<]+<\/summary>[\s\S]*200 von 200 Dateien[\s\S]*Plan: Familie[\s\S]*<\/details>/)
+  net.asked = []
+  net.syncChanged()
+  assert.deepEqual(net.asked, ['/system/protection', '/file-sync/catalog'])
+  show(BackupBody, { active: false })
+  net.asked = []
+  net.syncChanged()
+  assert.deepEqual(net.asked, [])
 })
 
 test('Schutzquote: Fehler ist kein guter Stand, ohne Verwaltungsrecht keine Abfrage', () => {

@@ -33,7 +33,14 @@ export function transferStatus(items: readonly Transfer[]) {
   return [done, transfers.length, total ? Math.floor(bytes * 100 / total) : 0, errors, paused].join(',')
 }
 
-export function targetFor(kind: string) {
+export function targetFor(kind: string, title?: string) {
+  // Ältere Meldungen kennen nur Quelle und Titel. Ziele bleiben feste, interne Routen.
+  if (kind === 'backup' && title === 'Dateisynchronisation') return '/backup?tab=sync'
+  if (kind === 'system') {
+    if (title === 'Unterbrechungsfreie Stromversorgung' || title === 'Automatisches Ausschalten fehlgeschlagen') return '/system?tab=energy'
+    if (title === 'Systemdienst ausgefallen' || title === 'Raspberry Pi') return '/system?tab=diagnostics'
+    if (title === 'Hintergrundaufgaben warten') return '/tasks'
+  }
   const key = kind.toLowerCase().split(/[.:-]/)[0]
   if (kind.toLowerCase().includes('backup')) return '/backup'
   switch (key) {

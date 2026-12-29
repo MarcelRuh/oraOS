@@ -86,7 +86,7 @@ func syncDisk(sel string) (*syncRoot, error) {
 		}
 		return r, nil
 	}
-	return nil, svc.Conflict("sync_offline", "Die gewählte Zielplatte ist nicht eingehängt.")
+	return nil, svc.Conflict("sync_offline", "Die gewählte Zielplatte ist nicht eingehängt. Bitte erneut verbinden und die Vorschau prüfen.")
 }
 
 func (r *syncRoot) materialize() error {

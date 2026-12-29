@@ -159,14 +159,16 @@ jobs:
           xorriso -osirrox on -indev "$iso" -extract "$kernel" /tmp/vmlinuz -extract "$initrd" /tmp/initrd.img 2>/dev/null
           accel=tcg; tries=240
           if [ -w /dev/kvm ]; then accel=kvm; tries=90; fi
-          qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m 3072 \
+          source scripts/dev/test-process.sh
+          start_test_process 45m qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m 3072 \
             -kernel /tmp/vmlinuz -initrd /tmp/initrd.img \
             -append "boot=live components hostname=oraos username=oraos oraos.live=1 console=ttyS0" \
             -drive file="$iso",media=cdrom,readonly=on \
             -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:8443-:443 \
-            -display none -serial file:serial.log -daemonize -pidfile qemu.pid
+            -display none -serial file:serial.log
           health=
           for _ in $(seq 1 "$tries"); do
+            test_process_running || break
             if health=$(curl -fsSk --max-time 5 https://127.0.0.1:8443/api/v1/health); then break; fi
             health=
             sleep 5
@@ -214,11 +216,6 @@ jobs:
             echo "::error::Debian-Installer-Menü in der ISO"; exit 1
           fi
           echo "Startmenü in Ordnung."
-
-      - name: QEMU beenden
-        if: always()
-        run: |
-          if [ -f qemu.pid ]; then kill "$(cat qemu.pid)" 2>/dev/null || true; fi
 
       - name: Test – oraOS installieren, danach mit BIOS und UEFI starten
         timeout-minutes: 75

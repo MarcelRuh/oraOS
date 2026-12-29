@@ -26,14 +26,14 @@ Bei `armhf` brauchst du ein 64-Bit-System. Der Installer ergänzt unter
 anderem Docker, Samba und ZFS. Prüfe bei einem bereits genutzten Pi, ob
 vorhandene Dienste die Ports 80 und 443 benötigen.
 
-Dieser Block lädt den Installer für **v0.77.1**, prüft vor der Ausführung
+Dieser Block lädt den Installer für **v0.77.2**, prüft vor der Ausführung
 seine SHA-256-Summe und wählt für die Paketinstallation dieselbe Version.
 Der Installer prüft die signierte Paketliste und die Paketprüfsumme.
 
 ```sh
 (
   set -eu
-  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.77.1
+  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.77.2
   work=$(mktemp -d)
   cd "$work"
   curl -fSL --proto '=https' --proto-redir '=https' "$base/install.sh" -o install.sh
@@ -162,6 +162,19 @@ Verwende nur Testdaten. Nutze für das Wiederherstellen ein frisches System.
    Vergleiche die Pool-ID mit der Testkopie. Nach der Wiederherstellung müssen
    die Sync-Pläne pausiert bleiben, bis du sie erneut speicherst. Stelle eine
    Testdatei an einem freien Ort wieder her und vergleiche ihren Inhalt.
+5. Lasse Home während eines Abgleichs mit aktivierter Dateiliste geöffnet.
+   Starte den Abgleich in einem zweiten Fenster. Prüfe, dass sich der
+   Schutzstatus ohne Neuladen aktualisiert. Öffne **Sicherungsdetails** und
+   vergleiche Zeitpunkt und Anzahl mit der Dateiliste.
+6. Installiere eine native ARM64-Test-App mit den Standardwerten und beobachte
+   Fortschritt, CPU und RAM auf Home. Vergleiche die Werte unter Last mit
+   Docker. Halte auch fest, ob eine Schätzung angezeigt wird.
+7. Prüfe die neun Systemreiter vom Smartphone aus. Folge einer vorliegenden
+   Plattenwarnung aus dem Bericht und vergleiche die Seriennummer mit dem
+   Gerät. Ein abgezogenes Testlaufwerk darf nie ein anderes Laufwerk auswählen.
+
+Protokolliere jedes Modell getrennt. Notiere bei ausgelassenen Prüfungen
+den Grund, etwa wenn keine SMART-Warnung vorliegt.
 
 ## App-Store und Sparmodus
 
@@ -244,8 +257,8 @@ einem amd64-Rechner wird qemu-user verwendet.
 ```sh
 make test-platforms
 make test-arm64
-make deb-all VERSION=0.77.1
-make pi-image VERSION=0.77.1
+make deb-all VERSION=0.77.2
+make pi-image VERSION=0.77.2
 ```
 
 Der Abbildbau läuft ohne Root-Rechte. Mit `PI_BASE_XZ` kannst du eine lokale

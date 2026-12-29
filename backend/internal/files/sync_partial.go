@@ -100,10 +100,6 @@ func (x *syncRun) partialFor(o syncOp, src syncEntry, create bool) (*partialCopy
 	var inode string
 	e = db.QueryRowContext(x.ctx, "SELECT name,inode FROM partials WHERE id=?", key).Scan(&p.name, &inode)
 	fd := int(bin.Fd())
-	flags := unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_RDWR
-	if !create {
-		flags = unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_RDONLY
-	}
 	stable := x.diskPartial(o, src)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return nil, e
@@ -122,7 +118,6 @@ func (x *syncRun) partialFor(o syncOp, src syncEntry, create bool) (*partialCopy
 		p.name = stable
 		e = unix.Fstatat(fd, p.name, &st, unix.AT_SYMLINK_NOFOLLOW)
 	}
-	var mode uint64
 	fresh := errors.Is(e, unix.ENOENT)
 	if fresh {
 		if !create {
@@ -131,8 +126,6 @@ func (x *syncRun) partialFor(o syncOp, src syncEntry, create bool) (*partialCopy
 		// Only rename after the marker is durable. A filesystem without user
 		// xattrs retains the original database-only, random-name mechanism.
 		p.name = "part-" + rand.Text()
-		flags |= unix.O_CREAT | unix.O_EXCL
-		mode = 0600
 	} else {
 		if e != nil {
 			return nil, e
@@ -144,11 +137,11 @@ func (x *syncRun) partialFor(o syncOp, src syncEntry, create bool) (*partialCopy
 			return nil, syncChanged()
 		}
 	}
-	out, e := safeopen.Open(fd, p.name, &unix.OpenHow{Flags: uint64(flags), Mode: mode, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV})
+	p.file, e = openPartialFile(fd, p.name, fresh, create)
 	if e != nil {
 		return nil, e
 	}
-	p.file = os.NewFile(uintptr(out), p.name)
+	out := int(p.file.Fd())
 	defer func() {
 		if !ok {
 			p.file.Close()
@@ -204,6 +197,46 @@ func (x *syncRun) partialFor(o syncOp, src syncEntry, create bool) (*partialCopy
 	ok = true
 	return p, nil
 }
+
+// RestrictSUIDSGID can disable openat2. Keep safeopen's fallback read-only:
+// create a single new name exclusively in the pinned private directory, or
+// reopen an existing regular file through its checked descriptor.
+func openPartialFile(dir int, name string, fresh, writable bool) (*os.File, error) {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || (fresh && !writable) {
+		return nil, unix.EINVAL
+	}
+	const flags = unix.O_CLOEXEC | unix.O_NONBLOCK
+	if fresh {
+		fd, err := unix.Openat(dir, name, flags|unix.O_NOFOLLOW|unix.O_RDWR|unix.O_CREAT|unix.O_EXCL, 0600)
+		if err != nil {
+			return nil, err
+		}
+		return os.NewFile(uintptr(fd), name), nil
+	}
+	const resolve = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV
+	fd, err := safeopen.Open(dir, name, &unix.OpenHow{Flags: unix.O_PATH | unix.O_CLOEXEC, Resolve: resolve})
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(fd)
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return nil, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, syncChanged()
+	}
+	mode := unix.O_RDONLY
+	if writable {
+		mode = unix.O_RDWR
+	}
+	out, err := unix.Open(fmt.Sprintf("/proc/self/fd/%d", fd), flags|mode, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(out), name), nil
+}
+
 func ownedPartial(st unix.Stat_t, inode string) bool {
 	return st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink == 1 && st.Mode&07777 == 0600 && st.Uid == uint32(os.Geteuid()) && fmt.Sprint(st.Ino) == inode
 }

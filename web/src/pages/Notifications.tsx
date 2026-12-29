@@ -5,7 +5,8 @@ import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
-import { navigate, useQuery } from '../lib/router'
+import { targetFor } from '../lib/activity'
+import { Link, navigate, useQuery } from '../lib/router'
 import { phoneErrors, phoneInput, phoneReach, randomTopic, type PhoneForm } from '../lib/deviceGuide'
 import { levelText, levelTone } from '../lib/labels'
 import { Alert, Badge, Button, Card, CopyText, cx, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, Tabs, TextField, Toggle } from '../components/ui'
@@ -459,18 +460,23 @@ function Log() {
   return (
     <Card>
       <ul className="divide-y divide-stone-200 dark:divide-stone-800">
-        {list.map((n) => (
-          <li key={n.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:gap-4">
+        {list.map((n) => {
+          const to = targetFor(n.source ?? '', n.title)
+          return <li key={n.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:gap-4">
             <span className="w-40 shrink-0 text-sm text-stone-500">{dateTime(n.at, lang)}</span>
             <span className="shrink-0">
               <Badge tone={levelTone(n.level)}>{levelText(n.level, t)}</Badge>
             </span>
             <span className="min-w-0">
-              <span className="block font-medium">{n.title}</span>
+              <span className="block font-medium">
+                {n.level !== 'info' && to !== '/notifications'
+                  ? <Link className="inline-flex min-h-9 items-center underline underline-offset-2 pointer-coarse:min-h-11" to={to}>{n.title}</Link>
+                  : n.title}
+              </span>
               <span className="block text-sm text-stone-600 dark:text-stone-400">{n.message}</span>
             </span>
           </li>
-        ))}
+        })}
       </ul>
     </Card>
   )

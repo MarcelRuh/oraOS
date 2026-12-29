@@ -36,6 +36,33 @@ geöffneter Tab soll nach einmaligem Neuladen keinen weiteren Hinweis anzeigen.
 Prüfe bei einer Veröffentlichung auch die Signatur der Prüfsummen mit dem
 bisher ausgelieferten Schlüssel sowie die Prüfsummen der Downloads.
 
+### Automatischer Release-Test
+
+Bei jedem Release-Tag prüft [upgrade.sh](../tests/package/upgrade.sh) das bereits
+gebaute AMD64-Paket in einem temporären Debian-13-Container. Als Ausgangspunkt
+dient die höchste veröffentlichte stabile Version unterhalb der Zielversion.
+Fehlen das Paket oder gültige signierte Prüfsummen, stoppt der Release.
+Zum lokalen Wiederholen brauchst du Docker, die angemeldete GitHub CLI,
+OpenSSL und das neue Paket in `dist/`.
+
+```sh
+GITHUB_REPOSITORY=MarcelRuh/oraOS bash tests/package/upgrade.sh "$VERSION"
+```
+
+Die Vorversion legt einen Spiegel mit Testdateien und eine verschlüsselte
+Systemsicherung an. Danach ändert der Test einen Plannamen. Eine Kopie des
+bisherigen Updaters prüft das neue Paket mit einem flüchtigen Testschlüssel
+und installiert es über APT. Der Test vergleicht die Einstellungen von
+Netzwerk, Samba und oraOS byteweise und prüft Version, Anmeldung und Plan.
+Nach dem Einspielen der Sicherung muss der alte Name zurück sein und der
+Plan pausieren. Erst nach erneutem Speichern wird eine Datei aus dem Spiegel
+in einen leeren Ordner zurückgeholt. Auch eine archivierte Datei muss sich
+wiederherstellen lassen. Beide Inhalte werden verglichen.
+
+Im Container läuft kein systemd. Der Test startet den installierten Dienst
+selbst mit `-dev` und separaten Testdaten. Dienstrechte, Boot, ARM64 und die
+Signatur des veröffentlichten Downloads prüfst du weiterhin separat.
+
 ## Abläufe und Fehlerfälle
 
 | Bereich | Was im Test funktionieren muss |

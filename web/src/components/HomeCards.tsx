@@ -1,5 +1,5 @@
 // Inhalte der Home-Karten „Übertragungen“ und „Sicherungen“. Den Rahmen setzt das Dashboard.
-import { useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { S } from '../api/client'
 import { targetFor } from '../lib/activity'
 import { useEvents } from '../lib/events'
@@ -127,7 +127,24 @@ function ProtectionQuota({ active }: { active: boolean }) {
   const counting = q?.state === 'running'
   useInterval(() => void quota.reload(), counting ? 10_000 : 10 * 60_000, active)
   useInterval(() => void inventory.reload(), 10 * 60_000, active)
-  useEvents(['ws.reconnected'], () => { if (active) { void quota.reload(); void inventory.reload() } })
+  const pending = useRef(false)
+  const { reload: reloadQuota } = quota
+  const { reload: reloadInventory } = inventory
+  useEvents(['file-sync.changed', 'ws.reconnected'], () => {
+    pending.current = !active
+    if (active) {
+      void reloadQuota()
+      void reloadInventory()
+    }
+  })
+  // Auch bei geschlossenem Fenster kommen Ereignisse an. Beim Zurückkehren
+  // genügt ein Abruf für alle verpassten Änderungen.
+  useEffect(() => {
+    if (!active || !pending.current) return
+    pending.current = false
+    void reloadQuota()
+    void reloadInventory()
+  }, [active, reloadQuota, reloadInventory])
   if (!q?.state && !quota.error) return null
   // Bis beide Antworten da sind, zeigt die Ampel nichts. Ein Fehler ist nie grün.
   const light = (quota.error || inventory.error || inventory.data) && trafficLight(quota.error ? undefined : q, inventory.error ? undefined : inventory.data?.routes, t)
@@ -149,32 +166,36 @@ function ProtectionQuota({ active }: { active: boolean }) {
         {known && !quota.error && <Badge tone={open || q.stale ? 'warn' : 'ok'}>{q.percent} %</Badge>}
       </div>
       {light && <div role="status" className="space-y-1 text-sm wrap-anywhere">
-        <Badge tone={light.tone}>{{ crit: t('Rot', 'Red'), warn: t('Gelb', 'Yellow'), ok: t('Grün', 'Green'), neutral: t('Unbekannt', 'Unknown') }[light.tone]}</Badge>
-        <p>{light.text}</p>
-        <p><strong>{t('Nächster Schritt:', 'Next step:')}</strong> {light.action}</p>
-        {light.more > 0 && <p className={muted}>{t(`Danach ${light.more === 1 ? 'ist 1 weiterer Punkt' : `sind ${light.more} weitere Punkte`} offen.`, `${light.more} more ${light.more === 1 ? 'item' : 'items'} after that.`)}</p>}
+        <p><Badge tone={light.tone}>{{ crit: t('Rot', 'Red'), warn: t('Gelb', 'Yellow'), ok: t('Grün', 'Green'), neutral: t('Unbekannt', 'Unknown') }[light.tone]}</Badge> {light.text}</p>
+        {light.tone !== 'ok' && <p><strong>{t('Nächster Schritt:', 'Next step:')}</strong> {light.action}</p>}
+        {light.more > 0 && <p className={muted}>{t(`Noch ${light.more} ${light.more === 1 ? 'weiterer Punkt' : 'weitere Punkte'} offen.`, `${light.more} more ${light.more === 1 ? 'item' : 'items'} pending.`)}</p>}
       </div>}
-      {text ? <p className={muted}>{text}</p> : q && (
-        <>
-          <progress className="bar h-1.5 w-full" aria-label={t('Geschützte Dateien', 'Protected files')} value={q.percent} max={100} />
-          <p className={muted}>
-            {t(`${count(q.protected)} von ${count(q.files)} Dateien haben genügend unabhängige Kopien`, `${count(q.protected)} of ${count(q.files)} files have enough independent copies`)} ({bytes(q.protectedBytes, lang)} {t('von', 'of')} {bytes(q.bytes, lang)}).
-          </p>
-          {open && <p className={muted}>{[
-            q.unprotected > 0 && `${count(q.unprotected)} ${t('ohne unabhängige Kopie', 'without an independent copy')}`,
-            q.short > 0 && `${count(q.short)} ${t('mit zu wenigen unabhängigen Kopien', 'with too few independent copies')}`,
-            q.unknown > 0 && `${count(q.unknown)} ${t('unklar', 'unclear')}`,
-          ].filter(Boolean).join(' · ')}</p>}
-        </>
-      )}
-      {!!q?.plan && <p className={`${muted} wrap-anywhere`}>
-        {t('Plan: ', 'Plan: ')}{q.plan}
-        {q.otherPlans > 0 && t(` (${q.otherPlans} ${q.otherPlans === 1 ? 'weiterer Plan zählt' : 'weitere Pläne zählen'} hier nicht mit)`, ` (${q.otherPlans} more ${q.otherPlans === 1 ? 'plan is' : 'plans are'} not counted here)`)}
-        {q.stamp > 0 && ` · ${t('Dateiliste vom', 'File list from')} ${dateTime(new Date(q.stamp * 1000).toISOString(), lang)}`}
-      </p>}
-      {q?.stale && <p className="text-xs font-medium text-amber-800 dark:text-amber-300">{t('Die Dateiliste ist älter als sieben Tage. Neue Dateien fehlen darin.', 'The file list is more than seven days old. New files are missing.')}</p>}
+      {(!light || quota.error) && text && <p className={muted}>{text}</p>}
       <Link to="/backup?tab=sync" className={link}>{q?.state === 'none' ? t('Sicherung einrichten', 'Set up a backup') : t('Dateiabgleich öffnen', 'Open file sync')}</Link>
-      {light && q?.state !== 'none' && <Link to="/backup?tab=atlas" className={`${link} ml-4`}>{t('Datenwege ansehen', 'View data routes')}</Link>}
+      {q && !quota.error && q.state !== 'none' && <details className="space-y-2">
+        <summary className="min-h-9 cursor-pointer rounded py-2 text-sm font-medium pointer-coarse:min-h-11">{t('Sicherungsdetails', 'Backup details')}</summary>
+        {light && light.tone === 'ok' && <p className={muted}>{light.action}</p>}
+        {text ? (light && <p className={muted}>{text}</p>) : (
+          <>
+            <progress className="bar h-1.5 w-full" aria-label={t('Geschützte Dateien', 'Protected files')} value={q.percent} max={100} />
+            <p className={muted}>
+              {t(`${count(q.protected)} von ${count(q.files)} Dateien haben genügend unabhängige Kopien`, `${count(q.protected)} of ${count(q.files)} files have enough independent copies`)} ({bytes(q.protectedBytes, lang)} {t('von', 'of')} {bytes(q.bytes, lang)}).
+            </p>
+            {open && <p className={muted}>{[
+              q.unprotected > 0 && `${count(q.unprotected)} ${t('ohne unabhängige Kopie', 'without an independent copy')}`,
+              q.short > 0 && `${count(q.short)} ${t('mit zu wenigen unabhängigen Kopien', 'with too few independent copies')}`,
+              q.unknown > 0 && `${count(q.unknown)} ${t('unklar', 'unclear')}`,
+            ].filter(Boolean).join(' · ')}</p>}
+          </>
+        )}
+        {!!q?.plan && <p className={`${muted} wrap-anywhere`}>
+          {t('Plan: ', 'Plan: ')}{q.plan}
+          {q.otherPlans > 0 && t(` (${q.otherPlans} ${q.otherPlans === 1 ? 'weiterer Plan zählt' : 'weitere Pläne zählen'} hier nicht mit)`, ` (${q.otherPlans} more ${q.otherPlans === 1 ? 'plan is' : 'plans are'} not counted here)`)}
+          {q.stamp > 0 && ` · ${t('Dateiliste vom', 'File list from')} ${dateTime(new Date(q.stamp * 1000).toISOString(), lang)}`}
+        </p>}
+        {q?.stale && <p className="text-xs font-medium text-amber-800 dark:text-amber-300">{t('Die Dateiliste ist älter als sieben Tage. Neue Dateien fehlen darin.', 'The file list is more than seven days old. New files are missing.')}</p>}
+        {light && <Link to="/backup?tab=atlas" className={link}>{t('Datenwege ansehen', 'View data routes')}</Link>}
+      </details>}
     </section>
   )
 }
@@ -231,10 +252,7 @@ function CheckStatus({ active }: { active: boolean }) {
         <p className={muted}>{t('Zuletzt geprüft: ', 'Last checked: ')}{dateTime(new Date(light.newest * 1000).toISOString(), lang)}</p>
       )}
       {channels.data && !channels.data.channels.some((c) => c.enabled) && (
-        <p className={muted}>
-          {t('Bei Problemen meldet sich oraOS auch auf dem Smartphone. ', 'oraOS can also alert your smartphone when something is wrong. ')}
-          <Link to="/notifications?tab=channels" className={link}>{t('Jetzt einrichten', 'Set it up')}</Link>
-        </p>
+        <Link to="/notifications?tab=channels" className={link}>{t('Handy-Meldungen einrichten', 'Set up phone alerts')}</Link>
       )}
     </div>
   )

@@ -400,7 +400,8 @@ export function CopyText({ text, mono = true }: { text: string; mono?: boolean }
 
 // grid: Statt seitlich zu scrollen, stehen die Reiter auf schmaler Fläche zu
 // zweit nebeneinander, alle gleichzeitig sichtbar. Maß ist der @container darum.
-export function Tabs<T extends string>({ tabs, value, onChange, grid = false }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void; grid?: boolean }) {
+// grid={3}: zu dritt, für viele kurze Reiter – eine Reihe erst, wenn alle hineinpassen.
+export function Tabs<T extends string>({ tabs, value, onChange, grid = false }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void; grid?: boolean | 3 }) {
   const t = useT()
   const list = useRef<HTMLDivElement>(null)
   // Auf dem Handy passen nicht alle Reiter nebeneinander: den gewählten in den
@@ -421,7 +422,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, grid = false }: 
       aria-label={t('Bereiche', 'Sections')}
       className={cx(
         'mb-6 gap-1 rounded-md bg-stone-200/70 p-1 ring-1 ring-stone-300/60 dark:bg-white/[0.03] dark:ring-ora-purple/20',
-        grid ? 'grid grid-cols-2 @lg:flex @lg:overflow-x-auto' : 'flex overflow-x-auto',
+        grid === 3 ? 'grid grid-cols-3 @3xl:flex @3xl:overflow-x-auto' : grid ? 'grid grid-cols-2 @lg:flex @lg:overflow-x-auto' : 'flex overflow-x-auto',
       )}
     >
       {tabs.map((tab, index) => (
@@ -448,7 +449,8 @@ export function Tabs<T extends string>({ tabs, value, onChange, grid = false }: 
           onClick={() => onChange(tab.id)}
           className={cx(
             'ora-press relative min-h-10 pointer-coarse:min-h-11 shrink-0 rounded-sm text-sm font-medium',
-            grid ? 'min-w-0 px-2 wrap-break-word @lg:px-4 @lg:whitespace-nowrap' : 'px-4 whitespace-nowrap',
+            grid === 3 ? 'min-w-0 px-1 wrap-break-word @3xl:px-3 @3xl:whitespace-nowrap @4xl:px-4'
+              : grid ? 'min-w-0 px-2 wrap-break-word @lg:px-4 @lg:whitespace-nowrap' : 'px-4 whitespace-nowrap',
             value === tab.id
               ? 'bg-white text-stone-900 dark:bg-brand-500/10 dark:text-white'
               : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-white/[0.04] dark:hover:text-white',

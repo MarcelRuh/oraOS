@@ -62,9 +62,13 @@ func (j *FolderJobs) put(ctx context.Context, key string, value any) error {
 	return j.Files.Store.SetSetting(ctx, key, string(raw))
 }
 func (j *FolderJobs) View(ctx context.Context) (FolderPlan, FolderStatus, error) {
+	return j.view(ctx, false)
+}
+
+func (j *FolderJobs) view(ctx context.Context, scheduled bool) (FolderPlan, FolderStatus, error) {
 	plan := FolderPlan{Revision: svc.InitialPlanRevision, Time: "02:30", Paths: []string{}}
 	var status FolderStatus
-	if err := j.get(ctx, folderKey, &plan); err != nil {
+	if err := j.get(ctx, folderKey, &plan); err != nil || scheduled && !plan.Enabled {
 		return plan, status, err
 	}
 	err := j.get(ctx, folderStatusKey, &status)
@@ -138,8 +142,8 @@ func (j *FolderJobs) Start(ctx context.Context, a plans.Actor, restore *FolderAc
 			j.running.Store(false)
 		}
 	}()
-	plan, status, err := j.View(ctx)
-	if err != nil {
+	plan, status, err := j.view(ctx, scheduled)
+	if err != nil || scheduled && !plan.Enabled {
 		return err
 	}
 	now := time.Now().In(j.Location(ctx))
@@ -147,7 +151,7 @@ func (j *FolderJobs) Start(ctx context.Context, a plans.Actor, restore *FolderAc
 	if scheduled {
 		start, allowed := startWindow(now, plan.Time, plan.Until)
 		day = start.Format("2006-01-02")
-		if !plan.Enabled || !allowed || day <= status.Day || (j.Busy != nil && j.Busy()) {
+		if !allowed || day <= status.Day || (j.Busy != nil && j.Busy()) {
 			return nil
 		}
 		status.Day = day

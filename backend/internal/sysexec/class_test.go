@@ -88,6 +88,11 @@ func TestClassOfEveryBuilder(t *testing.T) {
 	add("is-active", ReadOnly, c, err)
 	c, err = SystemctlUnit("restart", "smbd")
 	add("restart", Change, c, err)
+	c, err = SystemctlUnit("restart", "orad")
+	add("orad restart after restore", Change, c, err)
+	if !slices.Equal(c.args, []string{"restart", "--no-block", "orad"}) {
+		t.Fatalf("orad muss seinen Neustart asynchron anfordern: %v", c.args)
+	}
 	c, err = SystemctlPower("reboot")
 	add("reboot", Change, c, err)
 	c, err = HostnameSet("oraos")
@@ -288,6 +293,9 @@ func TestClassifyFailsClosed(t *testing.T) {
 		{Hostnamectl, []string{"set-icon-name", "x"}},
 		{Timedatectl, []string{"set-time", "2020-01-01"}},
 		{Systemctl, []string{"start", "getty@tty1"}},
+		{Systemctl, []string{"restart", "--no-block", "smbd"}},
+		{Systemctl, []string{"stop", "--no-block", "orad"}},
+		{Systemctl, []string{"restart", "--no-block", "smbd", "orad"}},
 		{Mount, []string{"-t", "ext4", "/dev/disk/by-id/ata-x-part3", "/"}},
 		{Mount, []string{"-t", "ext4", "/dev/disk/by-id/ata-x-part3", TargetRoot + "/../etc"}},
 		{Mount, []string{"-o", "remount,rw", "/"}},

@@ -60,15 +60,15 @@ export function Reports() {
     } finally { setBusy(false) }
   }
   return (
-    <div className="space-y-4 [overflow-wrap:anywhere]">
-      <Tabs<Area> value={section} onChange={(v) => {
+    <div className="@container space-y-4 [overflow-wrap:anywhere]">
+      <Tabs<Area> grid value={section} onChange={(v) => {
         setSaved(false)
         setError('')
         navigate('/system?tab=reports&section=' + v)
       }} tabs={[
         { id: 'overview', label: t('Übersicht', 'Overview') },
         { id: 'coverage', label: t('Sicherungen', 'Backups'), count: report.coverage.filter(late).length || undefined },
-        { id: 'drives', label: t('Einbaupositionen', 'Drive bays') },
+        { id: 'drives', label: t('Einbauorte', 'Drive bays') },
         { id: 'servers', label: t('Server', 'Servers') },
       ]} />
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -114,12 +114,16 @@ export function Reports() {
   )
 }
 
+const diskRoute = (id?: string) => id ? '/disks?drive=' + encodeURIComponent(id) : '/disks'
+const diskWarning = (d: Report['disks'][number]) => d.health === 'warning' || d.health === 'failing'
+
 function Guidance({ data }: { data: Report }) {
   const { t } = usePrefs()
   const tasks: { text: string; to: string }[] = []
   const section = '/system?tab=reports&section='
-  if (data.disks.some((d) => ['warning', 'failing'].includes(d.health))) {
-    tasks.push({ text: t('Auffällige Platte. Sichere wichtige Daten und prüfe vor dem Austausch Seriennummer und SMART-Werte.', 'Disk warning. Back up important files and check the serial number and SMART before replacement.'), to: '/disks' })
+  const alerts = data.disks.filter(diskWarning)
+  if (alerts.length) {
+    tasks.push({ text: t('Auffällige Platte. Sichere wichtige Daten und prüfe vor dem Austausch Seriennummer und SMART-Werte.', 'Disk warning. Back up important files and check the serial number and SMART before replacement.'), to: alerts.length === 1 ? diskRoute(alerts[0].id) : section + 'drives' })
   }
   if (data.coverage.some(late)) tasks.push({ text: t('Prüfe, ob das Sicherungsziel erreichbar ist und Platz hat. Wiederhole die betroffene Sicherung.', 'Check the destination and free space, then rerun the affected backup.'), to: section + 'coverage' })
   if (data.space.some(low)) tasks.push({ text: t('Der Platz wird knapp. Prüfe große Dateien und die Aufbewahrung alter Sicherungen.', 'Space is running low. Review large files and backup retention.'), to: '/files' })
@@ -298,6 +302,7 @@ function Bays({ data, busy, save }: { data: Report; busy: boolean; save: (v: Par
                     {v.temperature !== undefined && ' ' + v.temperature + ' °C'} {v.standby && t('Ruhezustand', 'Standby')}
                   </div>
                 </div>
+                {v.id && diskWarning(v) && <Link className={link} to={diskRoute(v.id)}>{t('Festplatte öffnen', 'Open disk')} · {v.device}</Link>}
                 {v.id ? <TextField label={t('Einbauposition', 'Drive bay') + ' · ' + v.device} value={slots[v.id] ?? ''} maxLength={48}
                   onChange={(e) => setSlots({ ...slots, [v.id]: e.target.value })} /> :
                   <p className={muted}>{t('Keine dauerhafte Kennung', 'No persistent ID')}</p>}

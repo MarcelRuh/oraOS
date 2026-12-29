@@ -85,6 +85,16 @@ jobs:
           set -euo pipefail
           make deb-all VERSION="$VERSION"
           make install-script REPO="$REPO"
+
+      - name: Update von der Vorversion und Wiederherstellung testen
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/package/upgrade.sh "$VERSION"
+
+      - name: Raspberry-Pi-Abbild bauen und Prüfsummen abgleichen
+        run: |
+          set -euo pipefail
           make pi-image VERSION="$VERSION"
           (cd dist && cat "oraos-$VERSION-raspberrypi-arm64.img.xz.sha256" >>SHA256SUMS && sha256sum -c SHA256SUMS)
           ls -l dist

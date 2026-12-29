@@ -126,10 +126,11 @@ cmd_image() {
 
 # Gast-Skript und -Dienst aus diesem Skript ins Image übernehmen – per
 # debugfs direkt im ext4-Abbild, ohne Neubau und ohne Einhängen.
-sync_guest_files() {
+sync_guest_files() (
 	local dbg tmp
 	dbg=$(PATH="$PATH:/usr/sbin:/sbin" command -v debugfs) || die "debugfs fehlt – apt install e2fsprogs"
 	tmp=$(mktemp -d)
+	trap 'rm -rf -- "$tmp"' EXIT
 	guest_runner > "$tmp/run"
 	guest_unit > "$tmp/unit"
 	"$dbg" -w -f - "$WORK/guest.raw" > /dev/null 2>&1 <<EOF
@@ -146,11 +147,9 @@ sif /etc/systemd/system/oraos-itest.service gid 0
 EOF
 	if ! "$dbg" -R "cat /usr/local/sbin/oraos-itest-run" "$WORK/guest.raw" 2> /dev/null | cmp -s - "$tmp/run" ||
 		! "$dbg" -R "cat /etc/systemd/system/oraos-itest.service" "$WORK/guest.raw" 2> /dev/null | cmp -s - "$tmp/unit"; then
-		rm -rf "$tmp"
 		die "Gast-Image ließ sich nicht aktualisieren"
 	fi
-	rm -rf "$tmp"
-}
+)
 
 cmd_run() {
 	need qemu-system-x86_64 "apt install qemu-system-x86"
@@ -161,6 +160,9 @@ cmd_run() {
 	local run="$WORK/last-run"
 	rm -rf "$run"
 	mkdir -p "$run/share"
+	# shellcheck source=scripts/dev/test-process.sh
+	source "$REPO/scripts/dev/test-process.sh"
+	trap 'stop_test_process; rm -f -- "$WORK/last-run/"{system,data[1-5]}.qcow2 "$WORK/last-run/share/"{itest.test,orad}' EXIT
 
 	echo "==> Test und orad bauen (statisch)"
 	(cd "$REPO/backend" &&
@@ -197,7 +199,7 @@ EOF
 	fi
 	echo "==> VM starten (accel=${accel%%,*}, $SMP CPUs, $MEM MiB, Zeitlimit $TIMEOUT)"
 	local qrc=0
-	timeout "$TIMEOUT" qemu-system-x86_64 \
+	start_test_process "$TIMEOUT" qemu-system-x86_64 \
 		-machine q35 -accel "$accel" -cpu "$cpu" -smp "$SMP" -m "$MEM" \
 		-display none -monitor none -serial "file:$run/console.log" \
 		-nic none -no-reboot \
@@ -207,10 +209,10 @@ EOF
 		-device virtio-blk-pci,drive=sys,serial=ORA-SYSTEM \
 		-device virtio-scsi-pci,id=scsi0 "${args[@]}" \
 		-fsdev "local,id=fs0,path=$run/share,security_model=none" \
-		-device virtio-9p-pci,fsdev=fs0,mount_tag=host0 || qrc=$?
+		-device virtio-9p-pci,fsdev=fs0,mount_tag=host0
+	wait_test_process || qrc=$?
 
 	cp -f "$run/share/itest.log" "$run/itest.log" 2>/dev/null || true
-	rm -f "$run"/*.qcow2 "$run/share/itest.test" "$run/share/orad"
 	if [ "$qrc" = 124 ]; then
 		tail -n 30 "$run/console.log" >&2 || true
 		die "Zeitlimit überschritten (Protokolle: $run)"

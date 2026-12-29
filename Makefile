@@ -81,6 +81,7 @@ test-build-cleanup: ## Bereinigung in isolierten Testordnern prüfen
 	bash tests/package/build-cleanup.sh
 	bash tests/package/clean.sh
 	bash tests/package/iso-cleanup.sh
+	bash tests/package/test-process.sh
 
 .PHONY: test-go
 test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -21,14 +22,15 @@ const syncKey = "files.sync"
 const agreedKey = "files.sync.agreed"
 
 type SyncView struct {
-	DriveNames  map[string]string `json:"driveNames,omitempty"`
-	Queue       []QueueEntry      `json:"queue,omitempty"`
-	Dispatching bool              `json:"dispatching,omitempty"`
-	QueueError  string            `json:"queueError,omitempty"`
-	Review      bool              `json:"review,omitempty"`
-	Plans       []SyncPlan        `json:"plans"`
-	Plan        SyncPlan          `json:"plan"`
-	Status      SyncStatus        `json:"status"`
+	ProtectionGeneration uint64            `json:"-"`
+	DriveNames           map[string]string `json:"driveNames,omitempty"`
+	Queue                []QueueEntry      `json:"queue,omitempty"`
+	Dispatching          bool              `json:"dispatching,omitempty"`
+	QueueError           string            `json:"queueError,omitempty"`
+	Review               bool              `json:"review,omitempty"`
+	Plans                []SyncPlan        `json:"plans"`
+	Plan                 SyncPlan          `json:"plan"`
+	Status               SyncStatus        `json:"status"`
 }
 
 type syncSettings struct {
@@ -54,30 +56,39 @@ type agreement struct {
 }
 
 type SyncJobs struct {
-	queue        []QueueEntry
-	fromQueue    bool
-	dispatching  bool
-	queueError   string
-	Busy         func() bool
-	Eject        func(context.Context, string, uint64) error
-	others       []syncSettings
-	cache        map[string]cachedSync
-	full         time.Time
-	cleanupAfter time.Time
-	cursor       string
-	nextWatch    time.Time
-	Folders      *FolderJobs
-	Reconnect    func(context.Context, []string)
-	mu           sync.Mutex
-	initialized  bool
-	cfg          syncSettings
-	status       SyncStatus
-	cancel       context.CancelFunc
-	pause        chan struct{}
-	phase        string
-	digest       string
-	copying      time.Time
-	pausedAt     time.Time
+	Events               svc.Publisher
+	protectionGeneration uint64
+	queue                []QueueEntry
+	fromQueue            bool
+	dispatching          bool
+	queueError           string
+	Busy                 func() bool
+	Eject                func(context.Context, string, uint64) error
+	others               []syncSettings
+	cache                map[string]cachedSync
+	full                 time.Time
+	cleanupAfter         time.Time
+	cursor               string
+	nextWatch            time.Time
+	Folders              *FolderJobs
+	Reconnect            func(context.Context, []string)
+	mu                   sync.Mutex
+	initialized          bool
+	cfg                  syncSettings
+	status               SyncStatus
+	cancel               context.CancelFunc
+	pause                chan struct{}
+	phase                string
+	digest               string
+	copying              time.Time
+	pausedAt             time.Time
+}
+
+// Nur unter j.mu aufrufen. Auch zwei Läufe innerhalb einer Sekunde mit
+// derselben Planrevision müssen den Zwischenspeicher getrennt entwerten.
+func (j *SyncJobs) protectionChanged() {
+	j.protectionGeneration++
+	svc.Publish(j.Events, "file-sync.changed", nil)
 }
 
 func (j *SyncJobs) Running() bool {
@@ -130,7 +141,7 @@ func (j *SyncJobs) View(ctx context.Context) (SyncView, error) {
 			names[d.Target] = d.Name
 		}
 	}
-	return SyncView{DriveNames: names, Queue: slices.Clone(j.queue), Dispatching: j.dispatching, QueueError: j.queueError, Review: j.cfg.Review, Plan: j.cfg.Plan, Status: j.status, Plans: list}, nil
+	return SyncView{ProtectionGeneration: j.protectionGeneration, DriveNames: names, Queue: slices.Clone(j.queue), Dispatching: j.dispatching, QueueError: j.queueError, Review: j.cfg.Review, Plan: j.cfg.Plan, Status: j.status, Plans: list}, nil
 }
 
 func syncBusy() error { return svc.Conflict("sync_busy", "Es läuft bereits eine Synchronisation.") }
@@ -259,6 +270,7 @@ func (j *SyncJobs) Save(ctx context.Context, actor plans.Actor, p SyncPlan) erro
 	j.cfg = cfg
 	j.status = cfg.Last
 	j.digest = ""
+	j.protectionChanged()
 	j.Folders.Files.audit(ctx, actor, "files.sync_plan", nil, map[string]any{"mode": p.Mode, "daily": p.Daily, "onConnect": p.OnConnect})
 	return nil
 }
@@ -277,6 +289,9 @@ func (j *SyncJobs) Action(ctx context.Context, a plans.Actor, action, revision, 
 		err := j.order(ctx, a, action, token)
 		if err == nil {
 			j.queueError = ""
+			if action == "hold" {
+				j.protectionChanged()
+			}
 		}
 		j.Folders.Files.audit(ctx, a, "files.sync_"+action, err, map[string]any{})
 		return err
@@ -298,6 +313,9 @@ func (j *SyncJobs) Action(ctx context.Context, a plans.Actor, action, revision, 
 			err = j.restore(ctx, token)
 		} else {
 			err = j.change(ctx, action, token)
+		}
+		if err == nil {
+			j.protectionChanged()
 		}
 		j.Folders.Files.audit(ctx, a, "files.sync_"+action, err, map[string]any{})
 		return err
@@ -647,7 +665,23 @@ func syncError(err error) string {
 		return se.Message
 	case errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
 		return "Am Ziel fehlt freier Speicherplatz."
-	case errors.Is(err, unix.EACCES), errors.Is(err, unix.EPERM), errors.Is(err, unix.EROFS):
+	case errors.Is(err, unix.ENODEV), errors.Is(err, unix.ENXIO), errors.Is(err, unix.ENOMEDIUM), errors.Is(err, unix.ESTALE):
+		return "Ein Datenträger oder eine Freigabe ist nicht mehr erreichbar. Bitte erneut verbinden und die Vorschau prüfen."
+	case errors.Is(err, unix.EIO), errors.Is(err, unix.EREMOTEIO):
+		// Auch ein defektes Medium kann EIO auslösen. Keine Trennung unterstellen.
+		var pe *os.PathError
+		if errors.As(err, &pe) {
+			switch pe.Op {
+			case "write", "writeat", "sync", "truncate":
+				return "Schreibfehler am Ziel. Bitte Zieldatenträger und Verbindung prüfen, dann die Vorschau erneut öffnen."
+			case "read", "readat", "readdir":
+				return "Lesefehler. Bitte Datenträger und Verbindung prüfen, dann die Vorschau erneut öffnen."
+			}
+		}
+		return "Ein-/Ausgabefehler. Bitte beide Datenträger und ihre Verbindungen prüfen, dann die Vorschau erneut öffnen."
+	case errors.Is(err, unix.EROFS):
+		return "Das Dateisystem ist schreibgeschützt. Bitte den Zustand des Datenträgers und den Schreibschutz prüfen."
+	case errors.Is(err, unix.EACCES), errors.Is(err, unix.EPERM):
 		return "Der Zugriff wurde verweigert. Bitte Lese- und Schreibrechte prüfen."
 	case errors.Is(err, unix.EXDEV), errors.Is(err, unix.ELOOP):
 		return "Unerwarteter Einhängepunkt oder Link im Ordner. Bitte die Auswahl prüfen."
@@ -789,6 +823,9 @@ func (j *SyncJobs) finish(ctx context.Context, a plans.Actor, action, digest str
 		j.Folders.Notify.Notify(ctx, level, "Dateisynchronisation", msg, "backup")
 	}
 	j.status = st
+	if action != "inspect" && (action != "preview" || st.Phase == "error") {
+		j.protectionChanged()
+	}
 	j.cancel = nil
 	j.fromQueue = false
 	j.pause = nil

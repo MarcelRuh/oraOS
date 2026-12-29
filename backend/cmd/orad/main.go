@@ -322,7 +322,7 @@ func run(args []string) int {
 	vmSvc.Crypt = backupCrypt
 	folders := &files.FolderJobs{Files: filesSvc, Busy: system.BackgroundBusy, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
 	ext := external.New(runner, scanner, planSvc.MountUSB, cfg.Dev)
-	syncJobs := &files.SyncJobs{Folders: folders, Busy: system.BackgroundBusy, Reconnect: ext.ReconnectSyncUSB, Eject: ext.EjectSyncUSB}
+	syncJobs := &files.SyncJobs{Events: hub, Folders: folders, Busy: system.BackgroundBusy, Reconnect: ext.ReconnectSyncUSB, Eject: ext.EjectSyncUSB}
 
 	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}
 	backupChecks := &backup.Checker{Store: st, Protection: backupCrypt, Location: appsSvc.Location,
@@ -646,6 +646,13 @@ func restartSelf(run sysexec.Runner, log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := svc.Do(ctx, run, "orad.restart", c); err != nil {
+		// Beim Stoppen der Unit kann systemd auch systemctl beenden, bevor
+		// es den bereits angeforderten Neustart bestätigt.
+		var exit *sysexec.ExitError
+		if errors.As(err, &exit) && exit.Code == -1 {
+			log.Warn("Rückmeldung zum Neustart von orad unterbrochen", "err", err)
+			return
+		}
 		log.Error("Neustart von orad fehlgeschlagen", "err", err)
 	}
 }

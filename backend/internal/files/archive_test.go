@@ -15,6 +15,17 @@ import (
 	"oraos/internal/notify"
 )
 
+func TestDisabledFolderScheduleSkipsClock(t *testing.T) {
+	e, a := newLinkEnv(t)
+	j := &FolderJobs{Files: e.s, Location: func(context.Context) *time.Location {
+		t.Fatal("looked up time zone for disabled schedule")
+		return time.UTC
+	}}
+	if err := j.Start(t.Context(), a, nil, true); err != nil || j.Running() {
+		t.Fatalf("disabled schedule: %v, running=%v", err, j.Running())
+	}
+}
+
 func TestFolderRoundTrip(t *testing.T) {
 	e, a := newLinkEnv(t)
 	ctx := t.Context()

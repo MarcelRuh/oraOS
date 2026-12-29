@@ -70,6 +70,11 @@ func syncConnection(p SyncPlan) (string, error) {
 	return id, nil
 }
 
+func (c *syncSettings) needsTick() bool {
+	p := &c.Plan
+	return !p.Held && !c.Review && (p.Daily || p.OnConnect || c.Interrupted || p.CheckDays > 0)
+}
+
 func (j *SyncJobs) tick(ctx context.Context, now time.Time) error {
 	if j.Busy != nil && j.Busy() {
 		return nil
@@ -82,12 +87,34 @@ func (j *SyncJobs) tick(ctx context.Context, now time.Time) error {
 		j.mu.Unlock()
 		return err
 	}
-	cfgs := append([]syncSettings{j.cfg}, j.others...)
+	if j.cancel != nil {
+		j.mu.Unlock()
+		return nil
+	}
+	// Manuelle Pläne benötigen keine Zeitberechnung, können aber
+	// weiterhin an fehlende Sicherungsplatten erinnern.
+	var cfgs []syncSettings
+	watch := false
+	collect := func(c *syncSettings) {
+		watch = watch || c.Plan.WarnDays > 0
+		if c.needsTick() {
+			cfgs = append(cfgs, *c)
+		}
+	}
+	collect(&j.cfg)
+	for i := range j.others {
+		collect(&j.others[i])
+	}
 	j.mu.Unlock()
+	if watch {
+		j.watch(ctx, now)
+	}
+	if len(cfgs) == 0 {
+		return nil
+	}
 	if j.Folders.Location != nil {
 		now = now.In(j.Folders.Location(ctx))
 	}
-	j.watch(ctx, now, cfgs)
 	var first error
 	for _, c := range cfgs {
 		if j.Running() {
@@ -124,10 +151,10 @@ func validWindow(start, end string) bool {
 }
 
 func (j *SyncJobs) tickPlan(ctx context.Context, now time.Time, c syncSettings) error {
-	p := c.Plan
-	if p.Held || c.Review || (!p.Daily && !p.OnConnect && !c.Interrupted && p.CheckDays == 0) {
+	if !c.needsTick() {
 		return nil
 	}
+	p := c.Plan
 	var err error
 	connection := ""
 	if p.OnConnect {

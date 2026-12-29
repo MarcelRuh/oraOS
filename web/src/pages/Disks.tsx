@@ -1,5 +1,5 @@
 // Festplatten: Rolle, Gründe, Gesundheit (SMART) und Selbsttest.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
@@ -7,7 +7,7 @@ import { usePrefs } from '../lib/prefs'
 import { cardState, type DriveMapData } from '../lib/diskMap'
 import { bytes, dateTime, percent } from '../lib/format'
 import { smartHealth } from '../lib/labels'
-import { Link, navigate } from '../lib/router'
+import { Link, navigate, useQuery } from '../lib/router'
 import { DriveArt, driveGroups, driveLevel, needsAttention } from '../components/DriveMap'
 import { Alert, Badge, Button, Card, Details, Empty, KV, Loading, Modal, PageHeader } from '../components/ui'
 import { Icon } from '../components/icons'
@@ -156,6 +156,17 @@ export function DisksPage() {
   useEvents(['disks.changed', 'pool.changed'], reload)
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const list = inv.data?.disks ?? []
+  const requested = useQuery('drive')
+  const heading = useRef<HTMLHeadingElement>(null)
+  // Nur eine eindeutige, dauerhafte Kennung verwenden. Keine automatische SMART-Abfrage.
+  const matches = requested ? list.filter((d) => d.byId === requested) : []
+  const selected = matches.length === 1 ? matches[0].byId : ''
+  useEffect(() => {
+    if (selected && heading.current) {
+      heading.current.focus({ preventScroll: true })
+      heading.current.scrollIntoView({ block: 'center' })
+    }
+  }, [selected])
   const drives = driveGroups(list, inv.data ? pools.data?.pools ?? [] : []).flatMap((g) => g.drives)
   drives.sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)))
 
@@ -193,6 +204,9 @@ export function DisksPage() {
           {w}
         </Alert>
       ))}
+      {requested && inv.data && !selected && (
+        <Alert tone="warn" className="mb-4">{t('Die gemeldete Festplatte ist nicht eindeutig auffindbar. Prüfe Anschluss und Seriennummer.', 'Cannot identify the reported disk. Check the connection and serial number.')}</Alert>
+      )}
       {inv.data && list.length === 0 && <Empty icon="disk" title={t('Keine Festplatten gefunden', 'No disks found')} />}
       <DiskMap disks={list} pools={inv.data ? pools.data?.pools ?? [] : []} data={map.data} error={map.error} onHealth={setSmartDisk} onSaved={map.reload} />
       <div className="grid gap-4 md:grid-cols-2">
@@ -200,6 +214,7 @@ export function DisksPage() {
           const { disk, pool } = drive
           const status = disk?.byId ? map.data?.disks.find((d) => d.byId === disk.byId) : undefined
           const ownName = status?.look?.name
+          const focused = !!selected && disk?.byId === selected
           const state = cardState({ drive, status }, t, lang)
           const level = driveLevel(drive)
           return (
@@ -208,7 +223,11 @@ export function DisksPage() {
                 <DriveArt disk={disk} level={level} tone={state.tone} missing={drive.condition === 'missing'} className="h-20 w-auto" />
                 <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-semibold">{disk ? bytes(disk.sizeBytes, lang) : t('Fehlendes Laufwerk', 'Missing drive')}</h2>
+                    <h2 ref={focused ? heading : undefined} tabIndex={focused ? -1 : undefined} className="text-lg font-semibold">
+                      {focused && <span className="sr-only">{disk?.model} {disk?.serial} </span>}
+                      {disk ? bytes(disk.sizeBytes, lang) : t('Fehlendes Laufwerk', 'Missing drive')}
+                    </h2>
+                    {focused && <Badge tone="warn">{t('Aus dem Bericht', 'From report')}</Badge>}
                     <Badge tone={state.tone}>{state.short}</Badge>
                     {disk && <Badge>{disk.rotational ? 'HDD' : 'SSD'}</Badge>}
                   </div>

@@ -33,3 +33,12 @@ test('Meldungen nur nach Quelle, Stufe und Titel bündeln, Links bleiben intern'
   assert.equal(targetFor('https://example.invalid'), '/notifications')
   assert.equal(targetFor('pool.create'), '/storage')
 })
+
+test('Bekannte Warnungen führen zur passenden Einstellung, fremde Texte bleiben Daten', () => {
+  assert.equal(targetFor('backup', 'Dateisynchronisation'), '/backup?tab=sync')
+  assert.equal(targetFor('system', 'Raspberry Pi'), '/system?tab=diagnostics')
+  assert.equal(targetFor('system', 'Unterbrechungsfreie Stromversorgung'), '/system?tab=energy')
+  assert.equal(targetFor('system', 'Systemdienst ausgefallen'), '/system?tab=diagnostics')
+  assert.equal(targetFor('system', 'https://example.invalid'), '/system')
+  assert.equal(targetFor('unbekannt', 'Dateisynchronisation'), '/notifications')
+})

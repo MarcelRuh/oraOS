@@ -16,8 +16,9 @@ type Message struct {
 
 // Hub verteilt Nachrichten an Abonnenten.
 type Hub struct {
-	mu   sync.Mutex
-	subs map[chan Message]bool // Kanal → ist Administrator
+	mu     sync.Mutex
+	subs   map[chan Message]bool // Kanal → ist Administrator
+	admins int
 }
 
 // New erzeugt einen leeren Hub.
@@ -38,15 +39,22 @@ func (h *Hub) Publish(kind string, data any) {
 	if h == nil {
 		return
 	}
-	var raw json.RawMessage
+	m := Message{Type: kind}
 	if data != nil {
+		// Nur für mögliche Empfänger kodieren. MarshalJSON darf selbst
+		// den Hub aufrufen, daher außerhalb der Sperre ausführen.
+		h.mu.Lock()
+		wanted := len(h.subs) > 0 && (!m.AdminOnly() || h.admins > 0)
+		h.mu.Unlock()
+		if !wanted {
+			return
+		}
 		b, err := json.Marshal(data)
 		if err != nil {
 			return
 		}
-		raw = b
+		m.Data = b
 	}
-	m := Message{Type: kind, Data: raw}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c, admin := range h.subs {
@@ -65,12 +73,18 @@ func (h *Hub) Subscribe(admin bool) (<-chan Message, func()) {
 	c := make(chan Message, 64)
 	h.mu.Lock()
 	h.subs[c] = admin
+	if admin {
+		h.admins++
+	}
 	h.mu.Unlock()
 	var once sync.Once
 	return c, func() {
 		once.Do(func() {
 			h.mu.Lock()
 			delete(h.subs, c)
+			if admin {
+				h.admins--
+			}
 			h.mu.Unlock()
 		})
 	}

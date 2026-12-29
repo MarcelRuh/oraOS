@@ -152,10 +152,7 @@ func checkReminder(d *Destination, p SyncPlan, online bool, now int64) (bool, bo
 	return changed, false
 }
 
-func (j *SyncJobs) watch(ctx context.Context, now time.Time, plans []syncSettings) {
-	if !slices.ContainsFunc(plans, func(c syncSettings) bool { return c.Plan.WarnDays > 0 }) {
-		return
-	}
+func (j *SyncJobs) watch(ctx context.Context, now time.Time) {
 	j.mu.Lock()
 	if j.cancel != nil || now.Before(j.nextWatch) {
 		j.mu.Unlock()

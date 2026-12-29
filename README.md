@@ -587,8 +587,9 @@ pro Änderung. Diese Liste erscheint auf GitHub und unter **System → Updates**
 Nach einer Leerzeile können im Dokument weitere Details folgen.
 
 Setze den Tag und pushe ihn (`git tag v0.1.0 && git push origin v0.1.0`).
-Der Workflow `release.yml` testet, baut Paket und Installationsskript und legt
-das GitHub-Release an. Danach baut `iso.yml` die ISO, startet sie in QEMU,
+Der Workflow `release.yml` baut die Pakete und das Installationsskript.
+Vor dem Signieren müssen auch [Update und Wiederherstellung](docs/produktionspruefung.md#automatischer-release-test)
+mit dem Vorgängerpaket gelingen. Danach baut `iso.yml` die ISO, startet sie in QEMU,
 prüft die Weboberfläche und hängt sie an das Release. Mit `[ohne ISO]` in
 der Commit-Nachricht entfällt dieser Schritt.
 

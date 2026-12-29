@@ -2,14 +2,49 @@ package files
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"oraos/internal/plans"
 	"oraos/internal/storage"
 )
+
+func TestSyncDiskErrors(t *testing.T) {
+	if _, err := syncDisk("@backup:offline"); code(err) != "sync_offline" || !strings.Contains(syncError(err), "erneut verbinden") {
+		t.Fatalf("offline disk: %v", err)
+	}
+	for _, tc := range []struct {
+		op   string
+		err  error
+		want string
+	}{
+		{"write", unix.EIO, "Schreibfehler am Ziel"},
+		{"sync", unix.EIO, "Schreibfehler am Ziel"},
+		{"read", unix.EREMOTEIO, "Lesefehler"},
+		{"read", unix.EIO, "Lesefehler"},
+		{"open", unix.EIO, "Ein-/Ausgabefehler"},
+		{"open", unix.ENODEV, "erneut verbinden"},
+		{"open", unix.ENXIO, "erneut verbinden"},
+		{"stat", unix.ESTALE, "erneut verbinden"},
+		{"open", unix.ENOMEDIUM, "erneut verbinden"},
+		{"write", unix.EROFS, "schreibgeschützt"},
+		{"write", unix.ENOSPC, "freier Speicherplatz"},
+		{"open", unix.EACCES, "Zugriff wurde verweigert"},
+	} {
+		t.Run(tc.op+"/"+tc.err.Error(), func(t *testing.T) {
+			err := fmt.Errorf("private: %w", &os.PathError{Op: tc.op, Path: "secret", Err: tc.err})
+			got := syncError(err)
+			if !strings.Contains(got, tc.want) || strings.Contains(got, "private") || strings.Contains(got, "secret") {
+				t.Errorf("syncError = %q, want %q without internal details", got, tc.want)
+			}
+		})
+	}
+}
 
 type syncTest struct {
 	*env
@@ -243,6 +278,59 @@ func TestSyncDistribution(t *testing.T) {
 	}
 	if _, err = planSync(p, trees, []int64{0, 5, 5}, nil); code(err) != "sync_full" {
 		t.Fatal(err)
+	}
+}
+
+func TestSyncHeldPlanDoesNotReconnect(t *testing.T) {
+	s := newSync(t, "copy")
+	s.j.Reconnect = func(context.Context, []string) {
+		t.Fatal("reconnecting a suspended plan")
+	}
+	c := s.j.cfg
+	c.Plan.Held = true
+	c.Plan.OnConnect = true
+	c.Plan.Targets = []string{"@backup:offline"}
+	if err := s.j.tickPlan(s.ctx, time.Now(), c); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSyncIdleTick(t *testing.T) {
+	s := newSync(t, "copy")
+	j := s.j
+	calls := 0
+	j.Folders.Location = func(context.Context) *time.Location {
+		calls++
+		return time.UTC
+	}
+	now := time.Date(time.Now().Year()+1, 1, 1, 2, 59, 0, 0, time.UTC)
+	tick := func(want int) {
+		t.Helper()
+		if err := j.tick(s.ctx, now); err != nil {
+			t.Fatal(err)
+		}
+		if calls != want {
+			t.Fatalf("time zone lookups = %d, want %d", calls, want)
+		}
+	}
+	tick(0)
+	if j.cleanupAfter.IsZero() {
+		t.Fatal("idle tick skipped trash cleanup")
+	}
+	second := j.cfg
+	second.Plan.Revision = "second"
+	second.Plan.Daily = true
+	second.Plan.Held = true
+	j.others = []syncSettings{second}
+	tick(0)
+	j.others[0].Plan.Held = false
+	tick(1)
+	j.others[0].Review = true
+	tick(1)
+	j.cfg.Plan.WarnDays = 1
+	tick(1)
+	if !j.nextWatch.After(now) {
+		t.Fatal("idle tick skipped disk reminder")
 	}
 }
 

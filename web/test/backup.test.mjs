@@ -150,11 +150,22 @@ afterEach(async () => {
 // Bereich, gewählte Unterseite und die Auswahl darunter
 const menu = () => {
   const { tabs, value } = find('Tabs')
-  const buttons = all('button').filter((b) => b['aria-pressed'] !== undefined)
-  return { areas: tabs.map((x) => x.label), area: tabs.find((x) => x.id === value)?.label, pages: buttons.map((b) => text(b.children)), page: buttons.filter((b) => b['aria-pressed']).map((b) => text(b.children)).join() }
+  const open = tabs.find((x) => x.id === value)?.label
+  const options = choice(open)?.children.map((o) => o.props) ?? []
+  return { areas: tabs.map((x) => x.label), area: open, pages: options.map((o) => text(o.children)), page: options.filter((o) => o.value === choice(open).value).map((o) => text(o.children)).join() }
+}
+// Die Auswahl der Unterseite trägt sichtbar den Namen ihres Bereichs.
+const choice = (name) => {
+  const ids = all('label').filter((l) => text(l.children) === name).map((l) => l.htmlFor)
+  const found = all('Select').filter((s) => s.id && ids.includes(s.id))
+  assert.ok(found.length < 2, `${found.length} Auswahlen heißen „${name}“`)
+  return found[0]
 }
 const area = (label) => use(() => { const { tabs, onChange } = find('Tabs'); onChange(tabs.find((x) => x.label === label).id) })
-const page = (label) => use(all('button').find((b) => b['aria-pressed'] !== undefined && text(b.children) === label).onClick)
+const page = (label) => use(() => {
+  const { children, onChange } = choice(menu().area)
+  onChange({ target: { value: children.find((o) => text(o.props.children) === label).props.value } })
+})
 const AREAS = {
   Sichern: { apps: 'App-Daten', vms: 'VMs', folders: 'Ordner', settings: 'Einstellungen' },
   Synchronisation: { sync: 'Dateien', devices: 'Geräte' },
@@ -170,8 +181,9 @@ test('Vier Bereiche zeigen nur ihre eigenen Unterseiten, die erste ist gleich of
     await area(name)
     const names = Object.values(pages).filter(Boolean)
     assert.deepEqual(menu(), { areas: Object.keys(AREAS), area: name, pages: names, page: names[0] ?? '' })
-    // Die Auswahl heißt wie ihr Bereich. Ein Bereich mit nur einer Seite braucht keine.
-    assert.equal(all('div').filter((d) => d.role === 'group' && d['aria-label'] === name).length, names.length ? 1 : 0)
+    // Ein Bereich mit nur einer Seite braucht keine Auswahl, und eine zweite Knopfreihe gibt es nirgends.
+    assert.equal(Boolean(choice(name)), names.length > 0)
+    assert.equal(all('button').filter((b) => b['aria-pressed'] !== undefined).length, 0)
     for (const next of names) {
       await page(next)
       assert.deepEqual([menu().area, menu().page], [name, next])

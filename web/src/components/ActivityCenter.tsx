@@ -185,7 +185,7 @@ export function ActivityCenter({ className }: { className: string }) {
       {log.data && !list.length && <p className="activity-note px-3 py-2">{t('Keine Mitteilungen.', 'No notifications.')}</p>}
       {grouped(list).map(group => {
         const n = group[0]
-        const to = targetFor(n.source ?? '')
+        const to = targetFor(n.source ?? '', n.title)
         return <details key={JSON.stringify([n.source,n.level,n.title])} className="activity-group">
           <summary className="activity-row cursor-pointer">
             <Icon name={n.level === 'info' ? 'info' : 'alert'} className={cx('mt-0.5 size-5', n.level === 'critical' ? 'text-red-700 dark:text-red-300' : n.level === 'warning' ? 'text-amber-800 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300')} />
