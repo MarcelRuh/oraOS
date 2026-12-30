@@ -1,7 +1,8 @@
 // Einzellaufwerk: eine einzelne ext4-Platte ohne ZFS und RAID. Sie dient als
-// eigene Ablage in „Dateien“ und kann zusätzlich ganz /DATA übernehmen.
+// eigene Ablage in „Dateien“ und kann zusätzlich ganz /DATA übernehmen und
+// wieder an die Systemplatte zurückgeben.
 import type { S } from '../api/client'
-import { rootLabel } from './fileRoots'
+import { dataDriveName, rootLabel } from './fileRoots'
 import { poolSpace } from './labels'
 
 export type SingleView = S['SingleStorageView']
@@ -43,16 +44,38 @@ export function nameProblem(name: string, taken: string[], t: T): string {
 /** Das Laufwerk, auf dem /DATA inzwischen liegt. */
 export const dataDrive = (view: SingleView | undefined) => view?.disks.find((d) => d.state === 'active')
 
+export type SingleStage = SingleDisk['state'] | 'offline' | 'returning' | 'return-failed' | 'returned'
+
+/** Stand für die Anzeige. Bis zum geprüften Rückumzug bleibt das Laufwerk „active“, /DATA liegt also weiter dort. */
+export function singleStage(d: SingleDisk): SingleStage {
+  if (!d.online) return 'offline'
+  if (d.state === 'active') return d.returnPending ? 'returning' : d.error ? 'return-failed' : 'active'
+  return d.state === 'ready' && d.returned ? 'returned' : d.state
+}
+
+/** Wohin /DATA zieht: auf das Laufwerk oder zurück auf die Systemplatte. */
+export type Move = 'here' | 'back'
+
+/** Welcher Umzug gerade möglich ist. Ohne Verbindung oder bei einem vorgemerkten Umzug keiner. */
+export function moveOffer(d: SingleDisk): Move | undefined {
+  const stage = singleStage(d)
+  if (stage === 'active' || stage === 'return-failed') return 'back'
+  return stage === 'ready' || stage === 'returned' || stage === 'failed' ? 'here' : undefined
+}
+
+export const moveRequest = (d: SingleDisk, move: Move): [path: string, body: { byId: string; confirm: string }] =>
+  [move === 'back' ? '/storage/single/return' : '/storage/single/migrate', { byId: d.byId, confirm: d.name }]
+
 /** Platz der Systemplatte. /DATA zählt nur, solange es noch dort liegt. */
 export function systemRoom(view: SingleView | undefined, root: Root | undefined): Room | undefined {
   if (view?.system.totalBytes) return view.system
-  return dataDrive(view) ? undefined : root
+  return dataDrive(view) || dataDriveName(root) ? undefined : root
 }
 
 /** Name des Speichers „@system“: nach dem Umzug der des Laufwerks. */
 export function systemStorage(roots: Root[] | undefined, t: T): string {
   const root = roots?.find((r) => r.kind === 'system')
-  return root ? rootLabel(root, t).replace(/ · \/DATA$/, '') : t('Systemplatte', 'System disk')
+  return dataDriveName(root) ?? t('Systemplatte', 'System disk')
 }
 
 export type HomeDrive = Room & { key: string; name: string; offline: boolean }
@@ -64,7 +87,7 @@ export type HomeDrive = Room & { key: string; name: string; offline: boolean }
  */
 export function homeDrives(view: SingleView | undefined, roots: Root[] | undefined, t: T): HomeDrive[] {
   if (!view) return (roots ?? []).filter((r) => r.kind === 'system' && r.totalBytes > 0)
-    .map((r) => ({ key: 'system', name: rootLabel(r, t), offline: false, totalBytes: r.totalBytes, availableBytes: r.availableBytes }))
+    .map((r) => ({ key: 'system', name: dataDriveName(r) ?? rootLabel(r, t), offline: false, totalBytes: r.totalBytes, availableBytes: r.availableBytes }))
   const system = view.system.totalBytes > 0 ? [{ key: 'system', name: t('Systemplatte', 'System disk'), offline: false, ...view.system }] : []
   return [...system, ...view.disks.map((d) => ({
     key: d.byId, name: d.name, offline: !d.online,

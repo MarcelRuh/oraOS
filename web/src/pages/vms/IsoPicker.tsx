@@ -4,7 +4,7 @@ import { enc, type S } from '../../api/client'
 import { useApi } from '../../lib/useApi'
 import { usePrefs } from '../../lib/prefs'
 import { bytes } from '../../lib/format'
-import { favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type RootsResponse } from '../../lib/fileRoots'
+import { dataLocation, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type RootsResponse } from '../../lib/fileRoots'
 import { Alert, Button, cx, IconButton, Loading, Modal } from '../../components/ui'
 import { Icon, type IconName } from '../../components/icons'
 import { FOLDER_TONE } from '../../components/FolderPicker'
@@ -139,7 +139,7 @@ export function IsoPicker({ start, onPick, onClose }: { start: string; onPick: (
               <Heading>{t('Speicher', 'Storage')}</Heading>
               <ul>
                 {storageRoots(rootList).map((r) => (
-                  <Row key={r.path} icon={rootIcon[r.kind].icon} tone={rootIcon[r.kind].tone} label={rootLabel(r, t)} sub={r.path} chevron onClick={() => setCur(r.path)} />
+                  <Row key={r.path} icon={rootIcon[r.kind].icon} tone={rootIcon[r.kind].tone} label={rootLabel(r, t)} sub={dataLocation(r, t) ?? r.path} chevron onClick={() => setCur(r.path)} />
                 ))}
               </ul>
             </>

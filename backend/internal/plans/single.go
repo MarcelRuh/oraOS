@@ -142,12 +142,16 @@ func (s *Service) attachSingle(p store.Plan) *Error {
 	return nil
 }
 
-func (s *Service) ScheduleSingle(ctx context.Context, a Actor, id, confirm string) error {
+func (s *Service) ScheduleSingle(ctx context.Context, a Actor, id, confirm string, back bool) error {
 	if !a.Admin {
 		return errForbidden()
 	}
-	err := s.Single.Schedule(id, confirm, func() error {
-		return s.audit(ctx, a, "disk.migrate", "confirmed", "", map[string]string{"byId": id, "source": "/DATA"})
+	schedule, action := s.Single.Schedule, "disk.migrate"
+	if back {
+		schedule, action = s.Single.ScheduleReturn, "disk.return"
+	}
+	err := schedule(id, confirm, func() error {
+		return s.audit(ctx, a, action, "confirmed", "", map[string]string{"byId": id, "source": "/DATA"})
 	})
 	if err != nil {
 		return newErr(CodeDiskNotAvailable, 409, err.Error(), err)

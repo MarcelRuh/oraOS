@@ -70,10 +70,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(tmp, "db"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := openTestStore(t, filepath.Join(tmp, "db"))
 	t.Cleanup(func() { _ = st.Close() })
 	if _, err := st.CreateUser(ctx, "anna", "x", store.RoleAdmin); err != nil {
 		t.Fatal(err)
@@ -111,6 +108,7 @@ func newEnv(t *testing.T) *env {
 		DeviceExists: func(string) bool { return false },
 		Reserved:     []PortUse{{443, "tcp"}},
 		Registry:     offlineRegistry("amd64"),
+		Cat:          testCatalog(t),
 	}
 	t.Cleanup(func() {
 		_ = s.Wait(context.Background())
@@ -189,6 +187,7 @@ var settingsFor = map[string]map[string]string{
 
 func TestInstallAllCatalogApps(t *testing.T) {
 	e := newEnv(t)
+	e.s.Cat = nil // hier liest der Dienst den eingebauten Katalog selbst, wie im Betrieb
 	ctx := context.Background()
 	cat, err := e.s.Catalog(ctx)
 	if err != nil {

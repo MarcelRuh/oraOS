@@ -589,11 +589,18 @@ pro Änderung. Diese Liste erscheint auf GitHub und unter **System → Updates**
 Nach einer Leerzeile können im Dokument weitere Details folgen.
 
 Setze den Tag und pushe ihn (`git tag v0.1.0 && git push origin v0.1.0`).
-Der Workflow `release.yml` baut die Pakete und das Installationsskript.
-Vor dem Signieren müssen auch [Update und Wiederherstellung](docs/produktionspruefung.md#automatischer-release-test)
-mit dem Vorgängerpaket gelingen. Danach baut `iso.yml` die ISO, startet sie in QEMU,
+Der Workflow `release.yml` baut Pakete, Installationsskript und Pi-Abbild.
+Parallel führt er über `ci.yml` die Go-Tests mit Lint sowie die ARM64- und
+Webprüfungen aus. Der Signierjob wartet auf alle Prüfungen einschließlich
+[Update und Wiederherstellung](docs/produktionspruefung.md#automatischer-release-test)
+mit dem Vorgängerpaket. Danach baut `iso.yml` die ISO, startet sie in QEMU,
 prüft die Weboberfläche und hängt sie an das Release. Mit `[ohne ISO]` in
 der Commit-Nachricht entfällt dieser Schritt.
+
+Bei Pushes auf `main` und Pull-Requests nutzt die CI getrennte Go-Caches
+für die beiden Testjobs und einen npm-Cache. Sie prüft beide Pakete mit
+`make check-build` und entfernt sie anschließend. Bei Versions-Tags laufen
+die Jobs ohne diese Caches und prüfen die frisch gebauten Release-Pakete.
 
 ### Test-VM
 

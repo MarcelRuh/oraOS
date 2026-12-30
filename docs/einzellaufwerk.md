@@ -48,6 +48,26 @@ Sicherung auf einem anderen Datenträger auf.
   und belegt dort weiterhin Platz. Änderungen werden nicht zurückgespiegelt.
   Der Umzug ist keine laufende Synchronisation.
 
+## /DATA auf die Systemplatte zurückverschieben
+
+1. Sichere deine Daten und prüfe den freien Platz auf der Systemplatte. Auch
+   wenn dort noch eine ältere Kopie liegt, braucht oraOS Platz für eine
+   **vollständige neue Kopie**. Für das System bleiben zusätzlich 5 % der
+   Kapazität, höchstens 1 GiB, als Reserve eingeplant.
+2. Öffne als Administrator **Speicher → Übersicht**. Wähle beim aktiven
+   Einzellaufwerk **Zurück auf die Systemplatte …**. Gib den Laufwerksnamen
+   ein und wähle **Rückumzug vormerken**. Lass das Laufwerk angeschlossen.
+   Bis zum manuellen Neustart bleibt es der aktive Speicherort.
+3. Starte oraOS neu. Vor dem Start der Apps kopiert oraOS den aktuellen
+   Inhalt von `/DATA` einschließlich AppData. Erst nach dem Vergleich
+   von Prüfsummen und Metadaten schaltet es auf die Systemplatte um.
+   Dateien, die du auf dem Einzellaufwerk gelöscht hast, bleiben gelöscht.
+4. Prüfe den Status unter **Speicher** und die Dateien auf der Systemplatte.
+   Der separate Dateibereich des Einzellaufwerks bleibt dort verfügbar.
+   Die Kopie auf dem Einzellaufwerk und der vorherige Stand auf der
+   Systemplatte bleiben erhalten. Sie belegen weiterhin Platz und werden
+   nicht synchronisiert. Auch ein erneuter Wechsel ist möglich.
+
 ## Wenn etwas schiefgeht
 
 Schlägt die Kopie oder der Vergleich fehl, bleiben die Quelldaten aktiv.
@@ -61,4 +81,6 @@ Zur Diagnose dienen `systemctl status oraos-data.service` und
 `journalctl -b -u oraos-data.service`. Die Zuordnung in
 `/var/lib/oraos-disk/single.json` verwendet Gerätekennung und Dateisystem-UUID.
 Sie gehört zur jeweiligen Installation. Der Dateibereich liegt unter
-`/srv/oraos-disk/Files`, die aktive Kopie unter `/srv/oraos-disk/.oraos/Data`.
+`/srv/oraos-disk/Files`, die Laufwerkskopie unter
+`/srv/oraos-disk/.oraos/Data`. Nach der Rückkehr liegt der vorherige
+Systemstand im geschützten Ordner `/.oraos-return`.

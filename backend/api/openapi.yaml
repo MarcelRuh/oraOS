@@ -866,6 +866,18 @@ paths:
       responses:
         "200": { description: Vorgemerkt, content: { application/json: { schema: { $ref: "#/components/schemas/SingleStorageView" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /storage/single/return:
+    post:
+      tags: [storage]
+      operationId: returnSingleStorage
+      summary: Aktuelles /DATA beim nächsten Systemstart auf die Systemplatte zurückverschieben (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SingleMigration" } } }
+      responses:
+        "200": { description: Vorgemerkt, content: { application/json: { schema: { $ref: "#/components/schemas/SingleStorageView" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /storage/external:
     get:
       tags: [storage]
@@ -5774,6 +5786,8 @@ components:
         totalBytes: { type: integer, format: int64 }
         availableBytes: { type: integer, format: int64 }
         state: { type: string, enum: [ready, pending, active, failed] }
+        returnPending: { type: boolean, description: Rückkehr zur Systemplatte ist vorgemerkt. Bis dahin bleibt das Einzellaufwerk aktiv. }
+        returned: { type: boolean, description: /DATA liegt nach erfolgreicher Rückkehr wieder auf der Systemplatte. }
         error: { type: string }
     SingleStorageView:
       type: object

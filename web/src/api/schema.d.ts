@@ -783,6 +783,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/single/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aktuelles /DATA beim nächsten Systemstart auf die Systemplatte zurückverschieben (nur Admin) */
+        post: operations["returnSingleStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/external": {
         parameters: {
             query?: never;
@@ -5749,6 +5766,10 @@ export interface components {
             availableBytes: number;
             /** @enum {string} */
             state: "ready" | "pending" | "active" | "failed";
+            /** @description Rückkehr zur Systemplatte ist vorgemerkt. Bis dahin bleibt das Einzellaufwerk aktiv. */
+            returnPending?: boolean;
+            /** @description /DATA liegt nach erfolgreicher Rückkehr wieder auf der Systemplatte. */
+            returned?: boolean;
             error?: string;
         };
         SingleStorageView: {
@@ -8317,6 +8338,31 @@ export interface operations {
         };
     };
     migrateSingleStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SingleMigration"];
+            };
+        };
+        responses: {
+            /** @description Vorgemerkt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleStorageView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    returnSingleStorage: {
         parameters: {
             query?: never;
             header?: never;

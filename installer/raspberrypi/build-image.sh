@@ -70,7 +70,10 @@ done
 debugfs -R "stat /etc/systemd/system/multi-user.target.wants/oraos-firstboot.service" root.ext4 | grep -F "\"$unit\"" >/dev/null
 e2fsck -fn root.ext4
 # Eine temporäre Datei erst nach erfolgreicher Kompression veröffentlichen.
-cat disk.img root.ext4 | xz -T2 -3 -c >"$name"
+# Bis zu vier Kerne für die Kompression nutzen und den Speicherbedarf begrenzen.
+threads=$(nproc)
+if (( threads > 4 )); then threads=4; fi
+cat disk.img root.ext4 | xz -T"$threads" -3 -c >"$name"
 xz -t "$name"
 sha256sum "$name" >"$name.sha256"
 mv "$name" "$name.sha256" "$out/"

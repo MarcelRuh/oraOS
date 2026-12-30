@@ -34,30 +34,32 @@ func missingField(w http.ResponseWriter, field string) {
 	writeError(w, http.StatusBadRequest, codeBadRequest, "Angaben zur Aktion fehlen (Feld „"+field+"“).")
 }
 
-func (s *Server) handleSingle(w http.ResponseWriter, r *http.Request) {
-	if s.Plans == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable", "Speicherverwaltung nicht verfügbar.")
-		return
-	}
-	if r.Method == http.MethodPost {
-		var req struct {
-			ByID    string `json:"byId"`
-			Confirm string `json:"confirm"`
-		}
-		if !decodeJSON(w, r, &req) {
+func (s *Server) handleSingle(back bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Plans == nil {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "Speicherverwaltung nicht verfügbar.")
 			return
 		}
-		if err := s.Plans.ScheduleSingle(r.Context(), actorOf(r), req.ByID, req.Confirm); err != nil {
+		if r.Method == http.MethodPost {
+			var req struct {
+				ByID    string `json:"byId"`
+				Confirm string `json:"confirm"`
+			}
+			if !decodeJSON(w, r, &req) {
+				return
+			}
+			if err := s.Plans.ScheduleSingle(r.Context(), actorOf(r), req.ByID, req.Confirm, back); err != nil {
+				s.writeErr(w, r, err)
+				return
+			}
+		}
+		view, err := s.Plans.Single.Status()
+		if err != nil {
 			s.writeErr(w, r, err)
 			return
 		}
+		writeJSON(w, http.StatusOK, view)
 	}
-	view, err := s.Plans.Single.Status()
-	if err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, view)
 }
 
 // POST /plans

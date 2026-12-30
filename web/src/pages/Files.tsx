@@ -19,7 +19,7 @@ import { bytes, dateTime } from '../lib/format'
 import { Alert, Badge, Button, cx, Empty, ErrorText, IconButton, Input, Loading, Modal, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
-import { baseName, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
+import { baseName, dataDriveName, dataLocation, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
 import { PreviewDialog } from './files/Preview'
 import { LinksDialog, ShareLinkDialog } from './files/ShareLinks'
 import { ToolsDialog } from './files/Tools'
@@ -903,7 +903,7 @@ function Sidebar({
                   icon={look.icon}
                   tone={look.tone}
                   label={rootLabel(r, t)}
-                  sub={r.totalBytes > 0 ? t(`${bytes(r.availableBytes, lang)} frei`, `${bytes(r.availableBytes, lang)} free`) : undefined}
+                  sub={dataLocation(r, t) ?? (r.totalBytes > 0 ? t(`${bytes(r.availableBytes, lang)} frei`, `${bytes(r.availableBytes, lang)} free`) : undefined)}
                   active={on}
                   onNav={onNav}
                 />
@@ -1151,6 +1151,7 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
 function UsageChip({ root }: { root: Root }) {
   const { t, lang } = usePrefs()
   if (!root.totalBytes) return null
+  const drive = dataDriveName(root)
   const used = Math.max(0, root.totalBytes - root.availableBytes)
   const share = used / root.totalBytes
   const lit = Math.min(10, Math.max(used > 0 ? 1 : 0, Math.round(share * 10)))
@@ -1160,11 +1161,15 @@ function UsageChip({ root }: { root: Root }) {
       className="ml-auto flex shrink-0 items-center gap-2.5 rounded-full bg-white/80 px-3 py-1.5 text-xs ring-1 ring-stone-200 dark:bg-white/[0.05] dark:ring-ora-purple/20"
       title={t(`${Math.round(share * 100)} % belegt`, `${Math.round(share * 100)}% used`)}
     >
-      <span className="hidden gap-[3px] sm:flex" aria-hidden="true">
-        {Array.from({ length: 10 }, (_, i) => (
-          <span key={i} className={cx('size-1.5 rounded-full', i < lit ? tone : 'bg-stone-300 dark:bg-white/15')} />
-        ))}
-      </span>
+      {drive ? (
+        <span className="max-w-16 truncate sm:max-w-24" title={drive}>{drive}</span>
+      ) : (
+        <span className="hidden gap-[3px] sm:flex" aria-hidden="true">
+          {Array.from({ length: 10 }, (_, i) => (
+            <span key={i} className={cx('size-1.5 rounded-full', i < lit ? tone : 'bg-stone-300 dark:bg-white/15')} />
+          ))}
+        </span>
+      )}
       <span className="whitespace-nowrap tabular-nums">
         <strong className="font-semibold">
           {bytes(root.availableBytes, lang)} {t('verfügbar', 'available')}

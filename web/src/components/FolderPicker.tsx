@@ -6,7 +6,7 @@ import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { bytes } from '../lib/format'
-import { favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type RootsResponse } from '../lib/fileRoots'
+import { dataLocation, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type RootsResponse } from '../lib/fileRoots'
 import { Button, cx, ErrorText, IconButton, Input, Loading, Modal } from './ui'
 import { Icon, type IconName } from './icons'
 
@@ -179,7 +179,7 @@ export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpo
                     icon={rootIcon[r.kind].icon}
                     tone={rootIcon[r.kind].tone}
                     label={rootLabel(r, t)}
-                    sub={r.totalBytes > 0 ? t(`${bytes(r.availableBytes, lang)} frei von ${bytes(r.totalBytes, lang)}`, `${bytes(r.availableBytes, lang)} free of ${bytes(r.totalBytes, lang)}`) : r.path}
+                    sub={dataLocation(r, t) ?? (r.totalBytes > 0 ? t(`${bytes(r.availableBytes, lang)} frei von ${bytes(r.totalBytes, lang)}`, `${bytes(r.availableBytes, lang)} free of ${bytes(r.totalBytes, lang)}`) : r.path)}
                     onClick={() => go(r.path)}
                   />
                 ))}

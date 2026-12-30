@@ -70,24 +70,33 @@ func TestSingleState(t *testing.T) {
 }
 
 func TestSingleMounts(t *testing.T) {
+	bind := "1 2 3:4 / /DATA rw - ext4 /dev/test rw"
+	if checkMounts(system, bind, true) != nil || checkMounts(system, bind+"\n1 2 3:4 / /DATA/nested rw - ext4 /dev/test rw", true) == nil {
+		t.Fatal("expected only the active root bind")
+	}
 	for _, p := range []string{"/DATA", "/DATA/a", "/DATA/b/c", "/DATA/b\\040c"} {
-		if checkMounts(system, "1 2 3:4 / "+p+" rw - ext4 /dev/test rw") == nil {
+		if checkMounts(system, "1 2 3:4 / "+p+" rw - ext4 /dev/test rw", false) == nil {
 			t.Fatal(p)
 		}
 	}
-	if err := checkMounts(system, "1 2 3:4 / /DATA2 rw - ext4 /dev/test rw"); err != nil {
+	if err := checkMounts(system, "1 2 3:4 / /DATA2 rw - ext4 /dev/test rw", false); err != nil {
 		t.Fatal(err)
 	}
 }
 
 type copier struct {
 	n, fail int
+	back    bool
 	delta   string
 }
 
 func (r *copier) Run(_ context.Context, c sysexec.Cmd) (sysexec.Result, error) {
 	r.n++
-	if !c.Equal(sysexec.CopySystemData(r.n == 2)) || r.n == r.fail {
+	command := sysexec.CopySystemData
+	if r.back {
+		command = sysexec.ReturnSystemData
+	}
+	if !c.Equal(command(r.n == 2)) || r.n == r.fail {
 		return sysexec.Result{}, errors.New("copy failed")
 	}
 	if r.n == 2 {
@@ -98,7 +107,7 @@ func (r *copier) Run(_ context.Context, c sysexec.Cmd) (sysexec.Result, error) {
 
 func TestSingleCopyAndVerify(t *testing.T) {
 	for _, r := range []copier{{}, {fail: 1}, {fail: 2}, {delta: ">fc........ changed"}, {delta: "*deleting extra"}} {
-		err := copyAndVerify(context.Background(), &r)
+		err := copyAndVerify(context.Background(), &r, sysexec.CopySystemData)
 		if (err == nil) != (r.fail == 0 && r.delta == "") || r.n != 2 && r.fail != 1 {
 			t.Fatal(r, err)
 		}

@@ -14,6 +14,7 @@ registerComponents({
     const ask = async () => ({})
     export const api = { get: ask, post: ask, put: ask, del: ask }
     export const errorText = (e) => e.message
+    export const upload = ask
     export const enc = encodeURIComponent
     export const sessionEnd = () => new AbortController().signal`,
   '/lib/useApi.ts': `
@@ -33,11 +34,12 @@ registerComponents({
 })
 registerHooks({ resolve: (name, context, next) => (name.endsWith('.css') ? { url: 'data:text/javascript,export default ""', shortCircuit: true } : next(name, context)) })
 const lib = await import('../src/lib/singleStorage.ts')
-const { rootLabel, rootIcon } = await import('../src/lib/fileRoots.ts')
+const { rootLabel, rootIcon, favView, dataLocation } = await import('../src/lib/fileRoots.ts')
 const { driveGroups, driveState } = await import('../src/components/DriveMap.tsx')
-const { SingleDrive, SingleSetupModal } = await import('../src/components/SingleDrive.tsx')
+const { SingleDrive, SingleSetupModal, MoveDataModal } = await import('../src/components/SingleDrive.tsx')
 const { ConfirmPlan } = await import('../src/components/ConfirmPlan.tsx')
 const { StoragePage } = await import('../src/pages/Storage.tsx')
+const { FilesPage } = await import('../src/pages/Files.tsx')
 const { StorageWidget } = await import('../src/pages/Dashboard.tsx')
 
 const de = (text) => text
@@ -112,14 +114,44 @@ test('Name folgt der Regel des Servers', () => {
   assert.match(lib.nameProblem('', [], en), /Enter a name/)
 })
 
-test('nach dem Umzug tragen Ordner und @system den Namen des Laufwerks', () => {
-  const moved = root({ name: 'SSD · /DATA' })
-  assert.equal(rootLabel(root(), en), 'System disk')
-  assert.equal(rootLabel(moved, en), 'SSD · /DATA')
+test('Dateien behält den Namen der Systemplatte und zeigt den Speicherort getrennt', () => {
+  const moved = root({ name: 'SSD · /DATA', totalBytes: 1000 * GB, availableBytes: 700 * GB })
+  const drive = single({ kind: 'single' })
+  const favorite = { path: '/DATA', name: moved.name }
+  for (const current of [root(), moved]) {
+    assert.equal(rootLabel(current, de), 'Systemplatte')
+    assert.equal(rootLabel(current, en), 'System disk')
+    assert.equal(favView(favorite, [current, drive], de).label, 'Systemplatte')
+  }
+  assert.equal(rootLabel(drive, de), 'SSD')
+  assert.equal(dataLocation(root(), de), undefined)
+  assert.equal(dataLocation(drive, de), undefined)
+  assert.equal(dataLocation(moved, de), '/DATA auf „SSD“')
+  assert.equal(dataLocation(moved, en), '/DATA on “SSD”')
+  assert.equal(lib.systemRoom(undefined, moved), undefined)
+  assert.equal(lib.homeDrives(undefined, [moved, drive], de)[0].name, 'SSD')
   assert.equal(lib.systemStorage([root()], en), 'System disk')
   assert.equal(lib.systemStorage([moved], de), 'SSD')
   assert.equal(lib.systemStorage(undefined, de), 'Systemplatte')
   assert.ok(rootIcon.single.icon)
+})
+
+test('Dateien trennt die Links zu /DATA und zur eigenen SSD-Ablage vor und nach dem Umzug', () => {
+  const drive = single({ kind: 'single' })
+  for (const moved of [false, true]) {
+    const current = moved ? root({ name: 'SSD · /DATA', totalBytes: drive.totalBytes, availableBytes: drive.availableBytes }) : root()
+    net.data = {
+      '/files/roots': { roots: [current, drive] },
+      '/files?path=%2FDATA': { path: '/DATA', entries: [], root: current },
+    }
+    const html = show(FilesPage, {})
+    assert.doesNotMatch(text(html), /SSD · \/DATA/)
+    const links = html.match(/<a\b[^>]*>.*?<\/a>/gs) ?? []
+    const label = (path) => text(links.find((a) => a.includes(`href="/files?path=${encodeURIComponent(path)}"`)) ?? '').trim()
+    assert.match(label(drive.path), /^SSD 700 GB frei$/)
+    assert.equal(label(current.path), moved ? 'Systemplatte /DATA auf „SSD“' : 'Systemplatte 150 GB frei')
+    assert.match(text(html), moved ? /SSD 700 GB verfügbar/ : /150 GB verfügbar/)
+  }
 })
 
 test('jede Platte zählt auf der Startseite genau einmal', () => {
@@ -176,6 +208,92 @@ for (const lang of ['de', 'en']) test(`jeder Stand sagt, wo die Daten liegen (${
   }
   assert.match(text(card(view(cases[3][0]))), /rsync 23/)
   for (const i of [1, 2]) assert.doesNotMatch(text(card(view(cases[i][0]))), /umziehen …|Move \/DATA here|erneut|again/)
+})
+
+test('Richtung: zurück nur vom verbundenen, aktiven Laufwerk, hin wie bisher', () => {
+  const offer = (over) => lib.moveOffer(single(over))
+  assert.equal(offer(), 'here')
+  assert.equal(offer({ returned: true }), 'here', 'nach dem Rückumzug geht es wieder vorwärts')
+  assert.equal(offer({ state: 'failed', error: 'x' }), 'here')
+  assert.equal(offer({ state: 'active' }), 'back')
+  assert.equal(offer({ state: 'active', error: 'x' }), 'back', 'erneuter Versuch')
+  assert.equal(offer({ state: 'pending' }), undefined)
+  assert.equal(offer({ state: 'active', returnPending: true }), undefined)
+  for (const state of ['ready', 'pending', 'active', 'failed']) assert.equal(offer({ state, online: false }), undefined, state)
+})
+
+test('jede Richtung hat ihre eigene Anfrage und bestätigt den Laufwerksnamen', () => {
+  const body = { byId: 'ata-ssd', confirm: 'Meine SSD' }
+  assert.deepEqual(lib.moveRequest(single({ name: 'Meine SSD' }), 'here'), ['/storage/single/migrate', body])
+  assert.deepEqual(lib.moveRequest(single({ name: 'Meine SSD', state: 'active' }), 'back'), ['/storage/single/return', body])
+})
+
+for (const lang of ['de', 'en']) test(`Rückumzug: jeder Stand sagt, wo die aktuellen Daten liegen (${lang})`, () => {
+  net.lang = lang
+  const back = /Zurück auf die Systemplatte …|Move back to system disk …/
+  const here = /hierher umziehen …|Move \/DATA here …/
+  const open = /\/DATA öffnen|Open \/DATA/
+  const show = (over) => card(view(single(over)))
+
+  const active = text(show({ state: 'active' }))
+  assert.match(active, back)
+  assert.match(active, open)
+
+  const waiting = show({ state: 'active', returnPending: true })
+  assert.match(waiting, /data-single="returning"/)
+  assert.match(text(waiting), /Rückumzug vorgemerkt|Move back scheduled/)
+  assert.match(text(waiting), /beim nächsten Neustart auf die Systemplatte zurück|back to the system disk on the next restart/)
+  assert.match(text(waiting), /Jetzt neu starten …|Restart now …/)
+  for (const no of [back, here, /erneut|again/]) assert.doesNotMatch(text(waiting), no)
+
+  const failed = show({ state: 'active', error: 'Zu wenig Platz' })
+  assert.match(failed, /data-single="return-failed"/)
+  assert.match(text(failed), /Rückumzug fehlgeschlagen|Move back failed/)
+  assert.match(text(failed), /Zu wenig Platz/)
+  assert.match(text(failed), /weiter auf „SSD“|still on “SSD”/)
+  assert.match(text(failed), /Rückumzug wiederholen …|Try moving back again …/)
+  assert.match(text(failed), open)
+  assert.doesNotMatch(text(failed), here)
+
+  const done = show({ returned: true })
+  assert.match(done, /data-single="returned"/)
+  assert.match(text(done), /wieder auf der Systemplatte|back on the system disk/)
+  assert.match(text(done), /Kopie auf diesem Laufwerk|copy on this drive/)
+  assert.match(text(done), here)
+  assert.doesNotMatch(text(done), back)
+  // Ein späterer Umzug zählt mehr als der frühere Rückumzug.
+  assert.match(show({ state: 'pending', returned: true }), /data-single="pending"/)
+  assert.match(show({ state: 'failed', returned: true, error: 'x' }), /data-single="failed"/)
+  assert.match(show({ state: 'active', returned: true }), /data-single="active"/)
+})
+
+for (const lang of ['de', 'en']) test(`Rückumzug: Rückfrage nennt Laufwerk, Platz, Neustart und Kopien (${lang})`, () => {
+  net.lang = lang
+  const ask = (v, move = 'back') => show(MoveDataModal, { view: v, drive: v.disks[0], move, onClose() {}, onDone() {} })
+  const html = ask(view(single({ name: 'Backup', state: 'active', availableBytes: 900 * GB })))
+  const said = text(html)
+  assert.match(said, /von „Backup“ zurück auf die Systemplatte|from “Backup” back to the system disk/)
+  assert.match(said, /AppData/)
+  assert.match(said, /löst oraOS nicht selbst aus|does not restart by itself/)
+  assert.match(said, /Frei sind dort 150 GB|150 GB are free there/)
+  assert.match(said, /alte Kopie auf der Systemplatte|old copy on the system disk/)
+  assert.match(said, /Dateien außerhalb von \/DATA|files outside \/DATA/)
+  assert.match(said, /„Backup“ eingeben|Type “Backup” to confirm/)
+  assert.doesNotMatch(said, /vielleicht nicht|may not be enough/)
+  // Ohne eingegebenen Namen bleibt der Knopf gesperrt.
+  assert.match(html.match(/<button[^>]*type="submit"[^>]*>/)[0], /disabled=""/)
+
+  const tight = text(ask(view(single({ state: 'active', availableBytes: 700 * GB }))))
+  assert.match(tight, /Der Platz reicht vielleicht nicht|may not be enough space/)
+  assert.match(tight, /300 GB.*150 GB.*bleibt alles auf „SSD“|300 GB.*150 GB.*everything stays on “SSD”/)
+
+  // Unbekannter Platz wird nicht als „0 frei“ ausgegeben.
+  const unknown = text(ask({ system: { totalBytes: 0, availableBytes: 0 }, disks: [single({ state: 'active' })] }))
+  assert.doesNotMatch(unknown, /Frei sind dort|are free|vielleicht nicht|may not be enough/)
+
+  const there = text(ask(view(single()), 'here'))
+  assert.match(there, /auf „SSD“ umziehen|Move \/DATA to “SSD”/)
+  assert.doesNotMatch(there, /zurück|back to/)
 })
 
 test('nicht verbunden: kein Umzug, kein Ordner, Warnung vor dem Formatieren', () => {

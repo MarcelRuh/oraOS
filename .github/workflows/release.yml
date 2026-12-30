@@ -17,6 +17,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   build:
     name: Paket bauen und prüfen
     runs-on: ubuntu-24.04
@@ -62,21 +65,13 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Werkzeuge installieren
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -q shellcheck qemu-user e2fsprogs fdisk mtools xz-utils
-
-      - name: ARM64 unter QEMU prüfen
-        run: make test-arm64
-
-      - name: Tests und Lint
-        run: |
-          set -euo pipefail
-          make test
-          make web-lint
+          sudo apt-get install -y -q e2fsprogs fdisk mtools xz-utils
 
       - name: Paket und Installationsskript bauen
         env:
@@ -111,10 +106,12 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 1
+          # .deb und .xz sind bereits komprimiert.
+          compression-level: 0
 
   release:
     name: Release veröffentlichen
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: oraos-release

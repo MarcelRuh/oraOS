@@ -1,10 +1,16 @@
 package sysexec
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const (
 	SingleRoot          = "/srv/oraos-disk"
 	SingleStage         = SingleRoot + "/.oraos/.incoming"
+	SingleData          = SingleRoot + "/.oraos/Data"
+	ReturnDir           = "/.oraos-return"
+	ReturnStage         = ReturnDir + "/.incoming"
 	dataCopy    Program = "rsync"
 )
 
@@ -20,15 +26,31 @@ func Mke2fsSingle(id, uuid string) (Cmd, error) {
 	return newCmd(Mke2fs, 15*time.Minute, "-t", "ext4", "-F", "-q", "-m", "1", "-L", "oraos-data", "-U", uuid, id)
 }
 
-func dataArgs(verify bool) []string {
+func dataArgs(verify, back bool) []string {
 	a := []string{"-aHAXSx", "--numeric-ids"}
 	if verify {
 		// A read-only second pass. Also report files that only exist at the destination.
 		a = append(a, "--dry-run", "--checksum", "--itemize-changes", "--delete")
 	}
+	if back {
+		return append(a, "--", SingleData+"/", ReturnStage+"/")
+	}
 	return append(a, "--", "/DATA/", SingleStage+"/")
 }
 
 func CopySystemData(verify bool) Cmd {
-	return mustCmd(dataCopy, 24*time.Hour, dataArgs(verify)...)
+	return mustCmd(dataCopy, 24*time.Hour, dataArgs(verify, false)...)
+}
+
+func ReturnSystemData(verify bool) Cmd {
+	return mustCmd(dataCopy, 24*time.Hour, dataArgs(verify, true)...)
+}
+
+func validDataArgs(args []string) bool {
+	for _, back := range []bool{false, true} {
+		if slices.Equal(args, dataArgs(false, back)) || slices.Equal(args, dataArgs(true, back)) {
+			return true
+		}
+	}
+	return false
 }

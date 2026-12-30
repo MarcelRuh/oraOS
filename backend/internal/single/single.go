@@ -22,7 +22,7 @@ const (
 	root      = sysexec.SingleRoot
 	Files     = root + "/Files"
 	private   = root + "/.oraos"
-	data      = private + "/Data"
+	data      = sysexec.SingleData
 	system    = "/DATA"
 )
 
@@ -38,6 +38,9 @@ type Config struct {
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
 	Boot  string `json:"boot,omitempty"`
+	// Keep state active while scheduled so even older versions bind the SSD.
+	ReturnBoot string `json:"returnBoot,omitempty"`
+	Returned   bool   `json:"returned,omitempty"`
 }
 type Capacity struct {
 	Total     uint64 `json:"totalBytes"`
@@ -45,12 +48,14 @@ type Capacity struct {
 }
 type Disk struct {
 	Capacity
-	Name   string `json:"name"`
-	ByID   string `json:"byId"`
-	Path   string `json:"path"`
-	Online bool   `json:"online"`
-	State  string `json:"state"`
-	Error  string `json:"error,omitempty"`
+	Name          string `json:"name"`
+	ByID          string `json:"byId"`
+	Path          string `json:"path"`
+	Online        bool   `json:"online"`
+	State         string `json:"state"`
+	Error         string `json:"error,omitempty"`
+	ReturnPending bool   `json:"returnPending,omitempty"`
+	Returned      bool   `json:"returned,omitempty"`
 }
 type View struct {
 	System Capacity `json:"system"`
@@ -68,6 +73,9 @@ func (c Config) Valid() bool {
 		if !unicode.IsPrint(r) {
 			return false
 		}
+	}
+	if c.ReturnBoot != "" && (c.State != "active" || !sysexec.ValidUUID(c.ReturnBoot)) || c.Returned && c.State != "ready" {
+		return false
 	}
 	switch c.State {
 	case "pending":
@@ -157,7 +165,7 @@ func (c Config) mounted() bool {
 	return ok && unix.Lstat(root, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && st.Dev == dev
 }
 func (c Config) online() bool {
-	return c.mounted() && realDir(Files) && (c.State != "active" || realDir(data) && same(system, data))
+	return c.mounted() && realDir(Files) && (c.State != "active" || realDir(system) && realDir(private) && realDir(data) && same(system, data))
 }
 
 func (m *Manager) Status() (View, error) {
@@ -176,7 +184,10 @@ func (m *Manager) Status() (View, error) {
 	if err != nil {
 		return v, err
 	}
-	d := Disk{Name: c.Name, ByID: c.ByID, Path: Files, State: c.State, Error: c.Error, Online: c.online()}
+	d := Disk{
+		Name: c.Name, ByID: c.ByID, Path: Files, State: c.State, Error: c.Error, Online: c.online(),
+		ReturnPending: c.ReturnBoot != "", Returned: c.Returned,
+	}
 	if d.Online {
 		d.Capacity, err = capacity(root)
 	}
@@ -222,6 +233,14 @@ func bootID() (string, error) {
 }
 
 func (m *Manager) Schedule(id, confirm string, audit func() error) error {
+	return m.schedule(id, confirm, false, audit)
+}
+
+func (m *Manager) ScheduleReturn(id, confirm string, audit func() error) error {
+	return m.schedule(id, confirm, true, audit)
+}
+
+func (m *Manager) schedule(id, confirm string, back bool, audit func() error) error {
 	if m == nil {
 		return errors.New("Keine Einzelfestplatte verfügbar.")
 	}
@@ -231,19 +250,36 @@ func (m *Manager) Schedule(id, confirm string, audit func() error) error {
 	if err != nil || c.ByID != id || c.Name != confirm {
 		return errors.New("Laufwerk oder Bestätigung stimmt nicht überein.")
 	}
-	if c.State != "ready" && c.State != "failed" {
+	if back {
+		if c.State != "active" || c.ReturnBoot != "" {
+			return errors.New("Nur ein aktives Laufwerk ohne vorgemerkten Rückumzug kann zurückgezogen werden.")
+		}
+	} else if c.State != "ready" && c.State != "failed" {
 		return errors.New("Der Umzug wurde bereits vorgemerkt oder abgeschlossen.")
 	}
 	if !c.online() {
 		return errors.New("Das Laufwerk ist nicht eingehängt.")
 	}
-	if err = checkSource(); err != nil {
-		return err
-	}
-	if c.Boot, err = bootID(); err != nil {
+	boot, err := bootID()
+	if err != nil {
 		return errors.New("Der aktuelle Systemstart ist nicht erkennbar.")
 	}
-	c.State, c.Error = "pending", ""
+	if back {
+		// The root bind is expected, but no nested mount may be skipped.
+		if err = freeTree(private); err != nil {
+			return err
+		}
+		if err = checkTree(system, true); err != nil {
+			return err
+		}
+		c.ReturnBoot = boot
+	} else {
+		if err = checkSource(); err != nil {
+			return err
+		}
+		c.State, c.Boot = "pending", boot
+	}
+	c.Error, c.Returned = "", false
 	if err = audit(); err != nil {
 		return errors.New("Der Umzug konnte nicht protokolliert werden.")
 	}

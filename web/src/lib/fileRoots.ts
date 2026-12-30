@@ -26,9 +26,22 @@ export function rootFor(p: string, roots: Root[]): Root | undefined {
 // oraOS 0.3 bleibt erreichbar (Pfade, Apps), steht aber nicht mehr in der Liste.
 export const storageRoots = (roots: Root[]) => roots.filter((r) => r.kind !== 'legacy')
 
-export function rootLabel(r: Pick<Root, 'kind' | 'name'>, t: T): string {
-  // Liegt /DATA auf dem Einzellaufwerk, meldet der Server dessen Namen („SSD · /DATA“).
-  if (r.kind === 'system') return r.name.endsWith(' · /DATA') ? r.name : t('Systemplatte', 'System disk')
+type RootInfo = Pick<Root, 'kind' | 'name'>
+
+// Der Server meldet für ausgelagertes /DATA „Laufwerksname · /DATA“.
+// Der Speicherort bestimmt den verfügbaren Platz, der Ordnername bleibt gleich.
+export function dataDriveName(r: RootInfo | undefined): string | undefined {
+  const suffix = ' · /DATA'
+  return r?.kind === 'system' && r.name.endsWith(suffix) ? r.name.slice(0, -suffix.length) : undefined
+}
+
+export function dataLocation(r: RootInfo, t: T): string | undefined {
+  const drive = dataDriveName(r)
+  return drive ? t(`/DATA auf „${drive}“`, `/DATA on “${drive}”`) : undefined
+}
+
+export function rootLabel(r: RootInfo, t: T): string {
+  if (r.kind === 'system') return t('Systemplatte', 'System disk')
   if (r.kind === 'legacy') return t('App-Daten (oraOS 0.3)', 'App data (oraOS 0.3)')
   return r.name
 }

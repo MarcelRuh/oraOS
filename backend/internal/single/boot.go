@@ -15,20 +15,22 @@ import (
 
 // Reject existing binds as well as different filesystems. In particular,
 // rsync -x alone would silently omit nested mounts or follow same-device binds.
-func freeTree(p string) error {
+func freeTree(p string) error { return checkTree(p, false) }
+
+func checkTree(p string, allowRoot bool) error {
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		return err
 	}
-	return checkMounts(p, string(b))
+	return checkMounts(p, string(b), allowRoot)
 }
-func checkMounts(p, info string) error {
+func checkMounts(p, info string, allowRoot bool) error {
 	for _, line := range strings.Split(strings.TrimSpace(info), "\n") {
 		f := strings.Fields(line)
 		if len(f) < 6 {
 			return errors.New("Einhängepunkte nicht erkennbar.")
 		}
-		if f[4] == p || strings.HasPrefix(f[4], p+"/") {
+		if !allowRoot && f[4] == p || strings.HasPrefix(f[4], p+"/") {
 			return fmt.Errorf("Unter %s ist bereits ein Dateisystem eingehängt.", p)
 		}
 	}
@@ -150,6 +152,19 @@ func (m *Manager) Boot(ctx context.Context, run sysexec.Runner) error {
 	if !realDir(data) || !c.mounted() {
 		return mask(system)
 	}
+	if c.ReturnBoot != "" && c.ReturnBoot != id {
+		c, err = m.returnToSystem(c, func() error { return copyBack(ctx, c, run) })
+		if err != nil || c.Returned {
+			return err
+		}
+		// On failure, serve only the original. Never expose the old system tree.
+		if !realDir(data) || !c.mounted() {
+			return mask(system)
+		}
+		if err = checkSource(); err != nil {
+			return err
+		}
+	}
 	if err = unix.Mount(data, system, "", unix.MS_BIND, ""); err != nil {
 		return err
 	}
@@ -190,7 +205,7 @@ func (m *Manager) copy(ctx context.Context, c Config, run sysexec.Runner) error 
 		if !realDir(data) {
 			return errors.New("unerwartetes Umzugsziel")
 		}
-		if err := os.Rename(data, private+"/retained-"+c.Boot); err != nil {
+		if err := unix.Renameat2(unix.AT_FDCWD, data, unix.AT_FDCWD, private+"/retained-"+c.Boot, unix.RENAME_NOREPLACE); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -212,7 +227,7 @@ func (m *Manager) copy(ctx context.Context, c Config, run sysexec.Runner) error 
 		return checkSource()
 	}
 	ctx = sysexec.WithOp(ctx, "data.migrate", check)
-	if err := copyAndVerify(ctx, run); err != nil {
+	if err := copyAndVerify(ctx, run, sysexec.CopySystemData); err != nil {
 		if check(ctx, sysexec.Cmd{}) == nil {
 			_ = os.RemoveAll(stage)
 		}
@@ -235,11 +250,11 @@ func (m *Manager) copy(ctx context.Context, c Config, run sysexec.Runner) error 
 	return d.Sync()
 }
 
-func copyAndVerify(ctx context.Context, run sysexec.Runner) error {
-	if _, err := run.Run(ctx, sysexec.CopySystemData(false)); err != nil {
+func copyAndVerify(ctx context.Context, run sysexec.Runner, command func(bool) sysexec.Cmd) error {
+	if _, err := run.Run(ctx, command(false)); err != nil {
 		return err
 	}
-	result, err := run.Run(ctx, sysexec.CopySystemData(true))
+	result, err := run.Run(ctx, command(true))
 	if err != nil {
 		return err
 	}

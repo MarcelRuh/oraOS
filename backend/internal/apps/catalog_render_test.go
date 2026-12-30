@@ -67,6 +67,7 @@ func TestCatalogAppsRender(t *testing.T) {
 		}
 		id := e.Name()
 		t.Run(id, func(t *testing.T) {
+			t.Parallel() // eigener Ordner und eigene Ports je App
 			if err := renderCatalogApp(cat, work, id, 20000+i*10); err != nil {
 				t.Error(err)
 			}

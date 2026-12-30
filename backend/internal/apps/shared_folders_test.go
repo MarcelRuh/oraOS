@@ -39,6 +39,7 @@ func sharedTargets(t *testing.T, fn func(t *testing.T, e *env, p *prepareLog, po
 	for _, arch := range []string{"amd64", "arm64"} {
 		for name, pool := range map[string]string{"Systemplatte": SystemDisk, "Pool": "tank"} {
 			t.Run(arch+"/"+name, func(t *testing.T) {
+				t.Parallel() // eigene Umgebung je Ziel
 				e, p := newEnv(t), &prepareLog{}
 				host := filepath.Join(e.tmp, "host")
 				e.s.Registry = offlineRegistry(arch)

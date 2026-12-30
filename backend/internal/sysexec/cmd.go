@@ -257,7 +257,7 @@ func (c Cmd) validate() error {
 	}
 	limit := maxTimeout
 	if c.prog == dataCopy {
-		if !slices.Equal(c.args, dataArgs(true)) && !slices.Equal(c.args, dataArgs(false)) {
+		if !validDataArgs(c.args) {
 			return invalid("Unzulässiger Datenumzug")
 		}
 		limit = 24 * time.Hour

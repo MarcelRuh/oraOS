@@ -1,12 +1,12 @@
 // Einzellaufwerk unter „Speicher“: freie Platte einrichten, danach auf Wunsch
-// ganz /DATA dorthin umziehen. Umgezogen wird erst beim nächsten Neustart.
+// ganz /DATA dorthin und wieder zurück umziehen, jeweils erst beim nächsten Neustart.
 import { useId, useState, type FormEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { bytes } from '../lib/format'
 import type { Tone } from '../lib/labels'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
-import { nameProblem, SINGLE_NAME, wipeKey, type SingleDisk, type SingleView } from '../lib/singleStorage'
+import { moveOffer, moveRequest, nameProblem, SINGLE_NAME, singleStage, wipeKey, type Move, type SingleDisk, type SingleView } from '../lib/singleStorage'
 import { diskLabel } from '../pages/Disks'
 import { Icon } from './icons'
 import { DiskReview } from './PoolWizard'
@@ -20,10 +20,14 @@ const muted = 'text-stone-600 dark:text-stone-400'
 
 function badge(d: SingleDisk, t: T): { tone: Tone; text: string } {
   if (!d.online) return { tone: d.state === 'active' ? 'crit' : 'warn', text: t('Nicht verbunden', 'Not connected') }
-  if (d.state === 'pending') return { tone: 'info', text: t('Umzug vorgemerkt', 'Move scheduled') }
-  if (d.state === 'active') return { tone: 'ok', text: t('/DATA liegt hier', 'Holds /DATA') }
-  if (d.state === 'failed') return { tone: 'warn', text: t('Umzug fehlgeschlagen', 'Move failed') }
-  return { tone: 'ok', text: t('Bereit', 'Ready') }
+  switch (singleStage(d)) {
+    case 'pending': return { tone: 'info', text: t('Umzug vorgemerkt', 'Move scheduled') }
+    case 'returning': return { tone: 'info', text: t('Rückumzug vorgemerkt', 'Move back scheduled') }
+    case 'active': return { tone: 'ok', text: t('/DATA liegt hier', 'Holds /DATA') }
+    case 'failed': return { tone: 'warn', text: t('Umzug fehlgeschlagen', 'Move failed') }
+    case 'return-failed': return { tone: 'warn', text: t('Rückumzug fehlgeschlagen', 'Move back failed') }
+    default: return { tone: 'ok', text: t('Bereit', 'Ready') }
+  }
 }
 
 export function SingleDrive({ view, disks, onSetup, onView }: {
@@ -35,7 +39,7 @@ export function SingleDrive({ view, disks, onSetup, onView }: {
 }) {
   const { t } = usePrefs()
   const id = useId()
-  const [moving, setMoving] = useState(false)
+  const [moving, setMoving] = useState<Move>()
   const drive = view.disks[0]
   if (!drive) return (
     <SetupCard icon="disk" title={t('Einzellaufwerk', 'Single drive')} data-single="none"
@@ -47,9 +51,10 @@ export function SingleDrive({ view, disks, onSetup, onView }: {
   )
 
   const state = badge(drive, t)
-  const movable = drive.online && (drive.state === 'ready' || drive.state === 'failed')
+  const stage = singleStage(drive)
+  const offer = moveOffer(drive)
   return (
-    <section aria-labelledby={id} data-single={drive.online ? drive.state : 'offline'} className="ora-panel @container rounded-lg px-4 py-3">
+    <section aria-labelledby={id} data-single={stage} className="ora-panel @container rounded-lg px-4 py-3">
       <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 @lg:grid-cols-[35%_1fr_auto] @2xl:gap-x-5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <h3 id={id} className="flex min-w-0 items-center gap-2 text-sm font-semibold">
@@ -67,22 +72,30 @@ export function SingleDrive({ view, disks, onSetup, onView }: {
         </>}
       </div>
       <div className="mt-2 space-y-2 text-sm">
-        {!drive.online ? (
+        {stage === 'offline' ? (
           <Alert tone={state.tone} title={drive.state === 'active'
             ? t('Dateien und Apps aus /DATA sind gerade nicht erreichbar.', 'Files and apps in /DATA are currently unavailable.')
             : t('Das Laufwerk ist nicht erreichbar.', 'The drive is not reachable.')}>
             <p>{t('Schalte das Gerät aus, prüfe Kabel und Einschub und starte es neu. Formatiere das Laufwerk nicht neu, die Daten können noch darauf sein.', 'Shut the device down, check the cable and bay, then start it again. Do not reformat the drive, your data may still be on it.')}</p>
             {drive.error && <p>{drive.error}</p>}
           </Alert>
-        ) : drive.state === 'pending' ? (
-          <Alert tone="info" title={t('/DATA zieht beim nächsten Neustart um.', '/DATA moves on the next restart.')}>
+        ) : stage === 'pending' || stage === 'returning' ? (
+          <Alert tone="info" title={stage === 'pending'
+            ? t('/DATA zieht beim nächsten Neustart um.', '/DATA moves on the next restart.')
+            : t('/DATA zieht beim nächsten Neustart auf die Systemplatte zurück.', '/DATA moves back to the system disk on the next restart.')}>
             <p>{t('Bis dahin kannst du alles normal weiter nutzen. Beim Neustart kopiert und prüft oraOS alle Dateien. Das kann je nach Datenmenge Stunden dauern, so lange ist das Gerät nicht erreichbar. Schalte es dabei nicht aus.', 'Until then you can keep using everything as usual. During the restart oraOS copies and verifies every file. Depending on the amount of data this can take hours, and the device is unavailable meanwhile. Do not switch it off.')}</p>
             <Button size="sm" icon="refresh" className="mt-2" onClick={() => openPower('reboot')}>{t('Jetzt neu starten …', 'Restart now …')}</Button>
           </Alert>
-        ) : drive.state === 'active' ? <>
+        ) : stage === 'active' ? (
           <p className={muted}>{t('Dateien und AppData aus /DATA liegen auf diesem Laufwerk. Die alten Daten sind als Kopie auf der Systemplatte geblieben und belegen dort weiter Platz.', 'Files and AppData in /DATA are on this drive. The old data remains as a copy on the system disk and still takes up space there.')}</p>
-          <Link to="/files?path=%2FDATA" className="inline-flex min-h-11 items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-400">{t('/DATA öffnen', 'Open /DATA')} <Icon name="arrow" className="size-4" /></Link>
-        </> : drive.state === 'failed' ? (
+        ) : stage === 'return-failed' ? (
+          <Alert tone="warn" title={t('Der Rückumzug von /DATA ist fehlgeschlagen.', '/DATA could not be moved back to the system disk.')}>
+            <p>{drive.error}</p>
+            <p>{t(`Deine Daten liegen weiter auf „${drive.name}“ und werden dort genutzt.`, `Your data is still on “${drive.name}” and used from there.`)}</p>
+          </Alert>
+        ) : stage === 'returned' ? (
+          <p className={muted}>{t('/DATA liegt wieder auf der Systemplatte und wird nur dort genutzt. Die frühere Fassung ist als Kopie auf diesem Laufwerk geblieben und belegt weiter Platz.', '/DATA is back on the system disk and only used from there. The earlier version remains as a copy on this drive and still takes up space.')}</p>
+        ) : stage === 'failed' ? (
           <Alert tone="warn" title={t('Der Umzug von /DATA hat nicht geklappt.', 'Moving /DATA did not work.')}>
             {drive.error && <p>{drive.error}</p>}
             <p>{t('Deine Daten liegen unverändert auf der Systemplatte und werden dort weiter genutzt.', 'Your data is unchanged on the system disk and still used from there.')}</p>
@@ -90,32 +103,45 @@ export function SingleDrive({ view, disks, onSetup, onView }: {
         ) : (
           <p className={muted}>{t('Eigene Ablage in „Dateien“. Apps und persönliche Ordner in /DATA liegen noch auf der Systemplatte.', 'Separate storage in “Files”. Apps and personal folders in /DATA are still on the system disk.')}</p>
         )}
-        {movable && (
-          <Button size="sm" icon={drive.state === 'failed' ? 'refresh' : 'arrow'} onClick={() => setMoving(true)}>
-            {drive.state === 'failed' ? t('Umzug erneut versuchen …', 'Try the move again …') : t('/DATA hierher umziehen …', 'Move /DATA here …')}
+        {offer === 'here' && (
+          <Button size="sm" icon={stage === 'failed' ? 'refresh' : 'arrow'} onClick={() => setMoving(offer)}>
+            {stage === 'failed' ? t('Umzug erneut versuchen …', 'Try the move again …') : t('/DATA hierher umziehen …', 'Move /DATA here …')}
           </Button>
         )}
+        {offer === 'back' && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link to="/files?path=%2FDATA" className="inline-flex min-h-11 items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-400">{t('/DATA öffnen', 'Open /DATA')} <Icon name="arrow" className="size-4" /></Link>
+            <Button size="sm" icon={stage === 'return-failed' ? 'refresh' : undefined} onClick={() => setMoving(offer)}>
+              {stage === 'return-failed' ? t('Rückumzug wiederholen …', 'Try moving back again …') : t('Zurück auf die Systemplatte …', 'Move back to system disk …')}
+            </Button>
+          </div>
+        )}
       </div>
-      {moving && movable && <MoveDataModal view={view} drive={drive} onClose={() => setMoving(false)} onDone={(next) => { onView(next); setMoving(false) }} />}
+      {moving && moving === offer && <MoveDataModal view={view} drive={drive} move={moving} onClose={() => setMoving(undefined)} onDone={(next) => { onView(next); setMoving(undefined) }} />}
     </section>
   )
 }
 
-export function MoveDataModal({ view, drive, onClose, onDone }: { view: SingleView; drive: SingleDisk; onClose: () => void; onDone: (view: SingleView) => void }) {
+export function MoveDataModal({ view, drive, move, onClose, onDone }: { view: SingleView; drive: SingleDisk; move: Move; onClose: () => void; onDone: (view: SingleView) => void }) {
   const { t, lang } = usePrefs()
   const form = useId()
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const ready = typed.trim() === drive.name
-  const used = view.system.totalBytes - view.system.availableBytes
+  const back = move === 'back'
+  const [from, to] = back ? [drive, view.system] : [view.system, drive]
+  const used = from.totalBytes - from.availableBytes
+  const tight = to.totalBytes > 0 && used > to.availableBytes
+  const usedText = bytes(used, lang)
+  const freeText = bytes(to.availableBytes, lang)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!ready || busy) return
     setBusy(true)
     setError('')
     try {
-      onDone(await api.post<SingleView>('/storage/single/migrate', { byId: drive.byId, confirm: drive.name }))
+      onDone(await api.post<SingleView>(...moveRequest(drive, move)))
     } catch (e) {
       setError(errorText(e))
       setBusy(false)
@@ -124,10 +150,12 @@ export function MoveDataModal({ view, drive, onClose, onDone }: { view: SingleVi
   return (
     <Modal
       open onClose={onClose} closeDisabled={busy}
-      title={t(`/DATA auf „${drive.name}“ umziehen`, `Move /DATA to “${drive.name}”`)}
+      title={back
+        ? t(`/DATA von „${drive.name}“ zurück auf die Systemplatte`, `Move /DATA from “${drive.name}” back to the system disk`)
+        : t(`/DATA auf „${drive.name}“ umziehen`, `Move /DATA to “${drive.name}”`)}
       footer={<>
         <Button className="grow sm:grow-0" disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-        <Button type="submit" form={form} variant="primary" className="grow sm:grow-0" busy={busy} disabled={!ready}>{t('Umzug vormerken', 'Schedule move')}</Button>
+        <Button type="submit" form={form} variant="primary" className="grow sm:grow-0" busy={busy} disabled={!ready}>{back ? t('Rückumzug vormerken', 'Schedule move back') : t('Umzug vormerken', 'Schedule move')}</Button>
       </>}
     >
       <form id={form} className="space-y-4" onSubmit={(event) => void submit(event)}>
@@ -135,13 +163,21 @@ export function MoveDataModal({ view, drive, onClose, onDone }: { view: SingleVi
         <ul className={cx('list-disc space-y-1 pl-5 text-sm', muted)}>
           <li>{t('Kopiert wird erst beim nächsten Neustart. Bis dahin läuft alles normal weiter, einen Neustart löst oraOS nicht selbst aus.', 'Copying only starts on the next restart. Until then everything keeps running, and oraOS does not restart by itself.')}</li>
           <li>{t('Der Neustart kann je nach Datenmenge Stunden dauern. So lange ist das Gerät nicht erreichbar.', 'Depending on the amount of data the restart can take hours. The device is unavailable meanwhile.')}</li>
-          <li>{t('Die alten Daten bleiben auf der Systemplatte erhalten. Dort wird also kein Platz frei.', 'The old data stays on the system disk, so no space is freed there.')}</li>
-          <li>{t('ZFS-Speicher und Docker-Images ziehen nicht mit um.', 'ZFS pools and Docker images do not move.')}</li>
-          <li>{t('Ein einzelnes Laufwerk schützt nicht vor einem Ausfall. Sichere wichtige Daten zusätzlich.', 'A single drive does not protect against failure. Back up important data as well.')}</li>
+          {back ? <>
+            <li>{t('Die Systemplatte braucht Platz für eine vollständige Kopie von /DATA.', 'The system disk needs space for a full copy of /DATA.')}{to.totalBytes > 0 && !tight && ' ' + t(`Frei sind dort ${freeText}.`, `${freeText} are free there.`)}</li>
+            <li>{t(`Übernommen wird der aktuelle Stand von „${drive.name}“. Die alte Kopie auf der Systemplatte bleibt zusätzlich liegen und wird nicht wieder benutzt.`, `The current data on “${drive.name}” is what moves. The old copy on the system disk is kept as well and not used again.`)}</li>
+            <li>{t(`Auf „${drive.name}“ bleibt ebenfalls eine Kopie, dort wird kein Platz frei. Deine Dateien außerhalb von /DATA bleiben, wo sie sind.`, `A copy also stays on “${drive.name}”, so no space is freed there. Your files outside /DATA stay where they are.`)}</li>
+          </> : <>
+            <li>{t('Die alten Daten bleiben auf der Systemplatte erhalten. Dort wird also kein Platz frei.', 'The old data stays on the system disk, so no space is freed there.')}</li>
+            <li>{t('ZFS-Speicher und Docker-Images ziehen nicht mit um.', 'ZFS pools and Docker images do not move.')}</li>
+            <li>{t('Ein einzelnes Laufwerk schützt nicht vor einem Ausfall. Sichere wichtige Daten zusätzlich.', 'A single drive does not protect against failure. Back up important data as well.')}</li>
+          </>}
         </ul>
-        {used > drive.availableBytes && (
+        {tight && (
           <Alert tone="warn" title={t('Der Platz reicht vielleicht nicht.', 'There may not be enough space.')}>
-            {t(`Auf der Systemplatte sind ${bytes(used, lang)} belegt, auf „${drive.name}“ sind ${bytes(drive.availableBytes, lang)} frei. Passt /DATA nicht, bleibt alles auf der Systemplatte.`, `${bytes(used, lang)} are used on the system disk, ${bytes(drive.availableBytes, lang)} are free on “${drive.name}”. If /DATA does not fit, everything stays on the system disk.`)}
+            {back
+              ? t(`Auf „${drive.name}“ sind ${usedText} belegt, auf der Systemplatte sind ${freeText} frei. Passt /DATA nicht, bleibt alles auf „${drive.name}“.`, `${usedText} are used on “${drive.name}”, ${freeText} are free on the system disk. If /DATA does not fit, everything stays on “${drive.name}”.`)
+              : t(`Auf der Systemplatte sind ${usedText} belegt, auf „${drive.name}“ sind ${freeText} frei. Passt /DATA nicht, bleibt alles auf der Systemplatte.`, `${usedText} are used on the system disk, ${freeText} are free on “${drive.name}”. If /DATA does not fit, everything stays on the system disk.`)}
           </Alert>
         )}
         <TextField

@@ -1,57 +1,96 @@
-# oraOS – Prüfungen bei jedem Push auf main und jedem Pull-Request.
+# Dieselben Prüfungen für main, Pull-Requests und den getaggten Release-Stand.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   test:
-    name: Tests, Lint, Debian-Paket
+    name: Go-Tests und Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Quellcode holen
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Go einrichten
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: backend/go.mod
-          cache: false
+          cache: ${{ github.ref_type != 'tag' }}
+          cache-dependency-path: |
+            backend/go.mod
+            backend/go.sum
+            Makefile
+
+      - name: ShellCheck installieren
+        run: |
+          set -euo pipefail
+          if ! command -v shellcheck; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -q shellcheck
+          fi
+
+      - name: Tests und Lint
+        run: make test
+
+  platform:
+    name: ARM64 und Weboberfläche
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Quellcode holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Go einrichten
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          # Eigener Cache für ARM64 und die Paket-Builds ohne Race-Detector.
+          cache: ${{ github.ref_type != 'tag' }}
+          cache-dependency-path: |
+            backend/go.mod
+            backend/go.sum
+            Makefile
+            scripts/dev/build.sh
 
       - name: Node.js einrichten
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
+          cache: ${{ github.ref_type != 'tag' && 'npm' || '' }}
+          cache-dependency-path: web/package-lock.json
 
       - name: Werkzeuge installieren
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -q shellcheck qemu-user
+          sudo apt-get install -y -q qemu-user
 
       - name: ARM64 unter QEMU prüfen
         run: make test-arm64
 
-      - name: Tests und Lint
-        run: make test
-
       - name: Weboberfläche prüfen
         run: make web-lint
 
+      # Der Release baut und prüft parallel die echten Pakete des Tags.
       - name: Pakete und Installationsskript bauen, prüfen und löschen
+        if: github.ref_type != 'tag'
         env:
           REPO: ${{ github.repository }}
         run: make check-build VERSION=0.0.0~ci

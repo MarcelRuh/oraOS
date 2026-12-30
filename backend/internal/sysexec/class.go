@@ -42,7 +42,7 @@ func classify(p Program, args []string) Class {
 	}
 	switch p {
 	case dataCopy:
-		if slices.Equal(args, dataArgs(false)) || slices.Equal(args, dataArgs(true)) {
+		if validDataArgs(args) {
 			return Change
 		}
 	case ssStats:
