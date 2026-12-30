@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { enc, type S } from '../api/client'
 import { rootLabel } from '../lib/fileRoots'
 import { bytes, percent } from '../lib/format'
@@ -8,7 +8,7 @@ import type { Room, SingleDisk } from '../lib/singleStorage'
 import { storageTotal } from '../lib/storageOverview'
 import { useApi } from '../lib/useApi'
 import { DriveMap, type DriveActions } from './DriveMap'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { Button, cx } from './ui'
 import './storage.css'
 
@@ -96,8 +96,7 @@ export function StorageOverview({ disks, freeCount, pools, system, single, ...ac
   system?: Room
   single?: SingleDisk
 } & DriveActions) {
-  const { t, lang } = usePrefs()
-  const space = storageTotal(pools)
+  const { t } = usePrefs()
   return (
     <section className="ora-panel @container/overview rounded-lg">
       <div className="@container">
@@ -115,31 +114,54 @@ export function StorageOverview({ disks, freeCount, pools, system, single, ...ac
         {!!disks?.length && <DriveMap disks={disks} pools={pools} single={single} {...actions}
           system={system && { size: system.totalBytes, used: system.totalBytes - system.availableBytes }} />}
       </div>
-      {pools.length > 0 && (
-        <div className="space-y-2.5 border-t border-stone-200 p-4 @2xl:px-5 dark:border-ora-purple/20">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h2 className="text-sm font-semibold">{t('Datenspeicher gesamt', 'Total data storage')}</h2>
-            {space.size > 0 && <span className="text-sm tabular-nums">
-              <strong className="text-lg font-semibold">{bytes(space.free, lang)}</strong> {t('verfügbar', 'available')}
-            </span>}
-          </div>
-          {space.size > 0 && <>
-            <Meter space={space} large />
-            <div className={cx('flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs tabular-nums', muted)}>
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="size-2 rounded-xs bg-ora-purple dark:bg-violet-400" />
-                {bytes(space.used, lang)} {t('belegt', 'used')}
-              </span>
-              <span>{bytes(space.size, lang)} {t('nutzbar', 'usable')}</span>
-            </div>
-          </>}
-          {space.omitted > 0 && <p className="text-xs text-amber-800 dark:text-amber-300">
-            {space.size === 0
-              ? t('Nutzbarer Platz unbekannt.', 'Usable capacity unknown.')
-              : t('Offline-Speicher und Speicher ohne bekannte Nutzgröße sind nicht mitgezählt.', 'Offline pools and pools with unknown usable capacity are excluded.')}
-          </p>}
+    </section>
+  )
+}
+
+/** Überschrift der ZFS-Speicher. Bei nur einem Speicher steht sein Platz schon in der Zeile darunter. */
+export function PoolTotal({ pools }: { pools: S['Pool'][] }) {
+  const { t, lang } = usePrefs()
+  const space = storageTotal(pools)
+  const total = pools.length > 1
+  return (
+    <div className="space-y-2.5 px-4 py-3 @2xl:px-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 className="text-sm font-semibold">{total ? t('Datenspeicher gesamt', 'Total data storage') : t('Datenspeicher', 'Data pool')}</h3>
+        {total && space.size > 0 && <span className="text-sm tabular-nums">
+          <strong className="text-lg font-semibold">{bytes(space.free, lang)}</strong> {t('verfügbar', 'available')}
+        </span>}
+      </div>
+      {total && space.size > 0 && <>
+        <Meter space={space} large />
+        <div className={cx('flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs tabular-nums', muted)}>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2 rounded-xs bg-ora-purple dark:bg-violet-400" />
+            {bytes(space.used, lang)} {t('belegt', 'used')}
+          </span>
+          <span>{bytes(space.size, lang)} {t('nutzbar', 'usable')}</span>
         </div>
-      )}
+      </>}
+      {space.omitted > 0 && <p className="text-xs text-amber-800 dark:text-amber-300">
+        {space.size === 0
+          ? t('Nutzbarer Platz unbekannt.', 'Usable capacity unknown.')
+          : t('Offline-Speicher und Speicher ohne bekannte Nutzgröße sind nicht mitgezählt.', 'Offline pools and pools with unknown usable capacity are excluded.')}
+      </p>}
+    </div>
+  )
+}
+
+/** Eine Möglichkeit unter „Speicher einrichten“: was es ist, daneben der Knopf dazu. */
+export function SetupCard({ icon, title, children, action, ...rest }: { icon: IconName; title: string; children: ReactNode; action: ReactNode; 'data-single'?: string }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="ora-panel @container rounded-lg px-4 py-3" {...rest}>
+      <div className="flex h-full flex-col items-start gap-3 @lg:flex-row @lg:items-center">
+        <div className="min-w-0 flex-1">
+          <h3 id={id} className="flex items-center gap-2 text-sm font-semibold"><Icon name={icon} className="size-5 shrink-0 text-ora-green" />{title}</h3>
+          <div className={cx('mt-1 space-y-1 text-sm', muted)}>{children}</div>
+        </div>
+        {action}
+      </div>
     </section>
   )
 }
@@ -151,7 +173,7 @@ export function SystemStorage({ room, root }: { room: Room; root?: S['FileRoot']
   return (
     <section className="ora-panel @container rounded-lg px-4 py-3">
       <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 @lg:grid-cols-[35%_1fr_auto] @2xl:gap-x-5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold"><Icon name="disk" className="size-5 text-sky-700 dark:text-sky-300" />{t('Systemplatte', 'System disk')}</h2>
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Icon name="disk" className="size-5 text-sky-700 dark:text-sky-300" />{t('Systemplatte', 'System disk')}</h3>
         <div className="col-start-1 @lg:col-start-2 @lg:row-start-1">
           <Capacity space={{ size, free, used: size - free }} />
         </div>

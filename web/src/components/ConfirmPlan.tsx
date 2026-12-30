@@ -54,6 +54,8 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
   }
 
   const disks = sum.disks ?? []
+  // Nur das Einzellaufwerk nennt das Löschen im Knopf, alle anderen Aktionen bleiben wie gewohnt.
+  const erase = preview?.action === 'disk.create' && (!!disks[0]?.hasData || !!sum.wipe?.length)
   const ok = preview && preview.state !== 'expired' && typed === preview.confirmText
 
   return (
@@ -72,7 +74,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
           <>
             <Button disabled={busy} onClick={close}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="danger" disabled={!ok} busy={busy} onClick={run}>
-              {t('Jetzt ausführen', 'Run now')}
+              {erase ? t('Laufwerk löschen und einrichten', 'Erase and set up drive') : t('Jetzt ausführen', 'Run now')}
             </Button>
           </>
         )
@@ -99,6 +101,7 @@ export function ConfirmPlan({ preview, title, onClose, onDone }: { preview: S['P
                       {t('Seriennr.', 'Serial')} <span className="font-mono">{d.serial}</span> · {d.sizeText || bytes(d.sizeBytes, lang)}
                       {d.hasData && <span className="ml-2 font-semibold text-red-700 dark:text-red-400">{t('enthält Daten', 'contains data')}</span>}
                     </span>
+                    {erase && !!d.dataHints?.length && <span className="w-full">{t('Befund:', 'Findings:')} {d.dataHints.join(' · ')}</span>}
                   </li>
                 ))}
               </ul>

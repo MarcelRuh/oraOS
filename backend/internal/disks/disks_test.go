@@ -585,6 +585,7 @@ func TestProbeSignatures(t *testing.T) {
 		{"Dateisystem", sysexectest.Response{Stdout: []byte(`{"signatures":[{"device":"/dev/sdb","offset":"0x438","type":"ext4","label":"daten"}]}`)}, true, "Kennung ‚ext4‘ gefunden, Bezeichnung ‚daten‘"},
 		{"wipefs scheitert", sysexectest.Response{ExitCode: 1, Stderr: []byte("wipefs: Fehler")}, true, "vorsichtshalber"},
 		{"Ausgabe kaputt", sysexectest.Response{Stdout: []byte("{")}, true, "vorsichtshalber"},
+		{"Keine Signaturliste", sysexectest.Response{Stdout: []byte("{}")}, true, "vorsichtshalber"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

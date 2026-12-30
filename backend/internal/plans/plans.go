@@ -347,7 +347,7 @@ func (s *Service) abort(ctx context.Context, a Actor, p store.Plan, jobID string
 func (s *Service) recheck(ctx context.Context, p store.Plan, cmds []sysexec.Cmd, fps []disks.Fingerprint) *Error {
 	switch p.Action {
 	case ActionDiskCreate:
-		return s.recheckSingle(ctx, p, cmds, fps)
+		return s.recheckSingle(ctx, p, cmds, fps, false)
 	case ActionPoolCreate:
 		return s.recheckPoolCreate(ctx, p, cmds, fps)
 	case ActionPoolDestroy:
@@ -384,7 +384,7 @@ func (s *Service) run(a Actor, p store.Plan, jobID string, cmds []sysexec.Cmd, f
 				return err
 			}
 			// A new filesystem may have appeared since the plan was confirmed.
-			if e := s.recheckSingle(ctx, p, cmds, fps); e != nil {
+			if e := s.recheckSingle(ctx, p, cmds, fps, cmd.Program() == sysexec.Mke2fs); e != nil {
 				return e
 			}
 			return nil
@@ -515,6 +515,12 @@ func progressText(c sysexec.Cmd) string {
 // planResult ist das Ergebnis eines erfolgreichen Auftrags.
 func planResult(p store.Plan) json.RawMessage {
 	switch p.Action {
+	case ActionDiskCreate:
+		var plan diskCreatePlan
+		if json.Unmarshal(p.Params, &plan) == nil {
+			b, _ := json.Marshal(plan.Config)
+			return b
+		}
 	case ActionPoolCreate:
 		var params PoolCreateParams
 		if json.Unmarshal(p.Params, &params) == nil {

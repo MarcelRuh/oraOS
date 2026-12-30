@@ -12,9 +12,23 @@ type T = (de: string, en: string) => string
 
 export const SINGLE_NAME = 'SSD'
 
-/** Nur leere, eindeutig erkennbare Platten. Vorhandene Daten werden nie angeboten. */
-export const eligibleDisks = (disks: S['Disk'][] | undefined) =>
-  (disks ?? []).filter((d) => d.role === 'available' && !d.hasData && d.serial !== '' && d.byId !== '')
+/**
+ * Freie, eindeutig erkennbare Platten, leere zuerst. Welche mit Daten bleiben
+ * gekennzeichnet (hasData). Ist die Systemprüfung unvollständig, gilt keine als frei.
+ */
+export const eligibleDisks = (inv: Pick<S['Inventory'], 'disks' | 'failClosed'> | undefined) =>
+  !inv || inv.failClosed ? [] : inv.disks
+    .filter((d) => d.role === 'available' && !!d.serial && !!d.byId && d.sizeBytes > 0)
+    .sort((a, b) => Number(a.hasData) - Number(b.hasData))
+
+/** Kennung einer Zustimmung zum Löschen. Sie gilt nur für genau diese Platte mit genau diesem Befund. */
+export const wipeKey = (d: S['Disk']) => JSON.stringify([d.byId, d.serial, d.wwn, d.sizeBytes, d.hasData, d.dataHints ?? []])
+
+/** Löschen (wipe) wird nur bei einer Platte mit Daten und passender Zustimmung angefordert. */
+export const singlePlan = (d: S['Disk'], name: string, approved: string): { action: 'disk.create'; diskCreate: S['DiskCreateParams'] } => ({
+  action: 'disk.create',
+  diskCreate: { byId: d.byId, name, ...(d.hasData && approved === wipeKey(d) && { wipe: true }) },
+})
 
 /** Dieselbe Regel wie im Server: 1–48 druckbare Zeichen, kein Pfad. */
 export function nameProblem(name: string, taken: string[], t: T): string {

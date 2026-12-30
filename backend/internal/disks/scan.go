@@ -2,6 +2,8 @@ package disks
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -293,7 +295,7 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 	if withData {
 		for _, d := range inv.Disks {
 			if d.Role == RoleAvailable {
-				s.probeSignatures(ctx, d)
+				s.probeSignatures(ctx, d, st.byKName[d.kname])
 			}
 		}
 	}
@@ -695,7 +697,7 @@ func fsHint(prefix string, n *node) string {
 }
 
 // probeSignatures ergänzt die Datenhinweise per wipefs (nur lesend).
-func (s *Scanner) probeSignatures(ctx context.Context, d *Disk) {
+func (s *Scanner) probeSignatures(ctx context.Context, d *Disk, tree []*node) {
 	id, err := sysexec.ParseByID(d.ByID)
 	if err != nil {
 		return
@@ -712,6 +714,13 @@ func (s *Scanner) probeSignatures(ctx context.Context, d *Disk) {
 	if err != nil {
 		d.addHint("Inhalt konnte nicht geprüft werden – wird vorsichtshalber als „enthält Daten“ behandelt.")
 		return
+	}
+	// DataHints alone cannot distinguish filesystems with identical labels
+	// and sizes but different UUIDs. Include the partitions as well.
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	if enc.Encode(tree) == nil && enc.Encode(sigs) == nil {
+		d.LayoutID = fmt.Sprintf("%x", h.Sum(nil))
 	}
 	for _, sg := range sigs {
 		switch {

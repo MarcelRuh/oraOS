@@ -278,6 +278,7 @@ export type DriveActions = {
   onReplace?: (pool: Pool) => void
   onExpand?: (pool: Pool) => void
   onCreate?: () => void
+  onSingle?: () => void
 }
 
 function Explain({ drive, level, pools, id, onClose, actions }: {
@@ -339,6 +340,9 @@ function Explain({ drive, level, pools, id, onClose, actions }: {
         )}
         {condition === 'free' && disk?.byId && actions.onCreate && (
           <Button size="sm" icon="plus" className="pointer-coarse:min-h-11" onClick={actions.onCreate}>{t('Speicher anlegen', 'Create storage')}</Button>
+        )}
+        {condition === 'free' && disk?.byId && disk.serial && actions.onSingle && (
+          <Button size="sm" icon="disk" className="pointer-coarse:min-h-11" onClick={actions.onSingle}>{t('Einzellaufwerk einrichten', 'Set up single drive')}</Button>
         )}
         {actions.onExpand && expandable.map((p) => (
           <Button key={p.name} size="sm" icon="plus" className="pointer-coarse:min-h-11" onClick={() => actions.onExpand?.(p)}>{t(`„${p.name}“ erweitern`, `Expand “${p.name}”`)}</Button>

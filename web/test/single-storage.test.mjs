@@ -35,7 +35,8 @@ registerHooks({ resolve: (name, context, next) => (name.endsWith('.css') ? { url
 const lib = await import('../src/lib/singleStorage.ts')
 const { rootLabel, rootIcon } = await import('../src/lib/fileRoots.ts')
 const { driveGroups, driveState } = await import('../src/components/DriveMap.tsx')
-const { SingleDrive } = await import('../src/components/SingleDrive.tsx')
+const { SingleDrive, SingleSetupModal } = await import('../src/components/SingleDrive.tsx')
+const { ConfirmPlan } = await import('../src/components/ConfirmPlan.tsx')
 const { StoragePage } = await import('../src/pages/Storage.tsx')
 const { StorageWidget } = await import('../src/pages/Dashboard.tsx')
 
@@ -48,15 +49,61 @@ const disk = (over = {}) => ({ devPath: '/dev/sdb', byId: 'ata-ssd', model: 'Tes
 const single = (over = {}) => ({ name: 'SSD', byId: 'ata-ssd', path: '/srv/oraos-disk/Files', online: true, totalBytes: 1000 * GB, availableBytes: 700 * GB, state: 'ready', ...over })
 const view = (...disks) => ({ system: { totalBytes: 200 * GB, availableBytes: 150 * GB }, disks })
 const root = (over = {}) => ({ path: '/DATA', name: 'Systemplatte', kind: 'system', totalBytes: 200 * GB, availableBytes: 150 * GB, ...over })
-const pool = (over = {}) => ({ name: 'tank', health: 'ONLINE', layout: 'mirror', sizeBytes: 2000 * GB, usedBytes: 500 * GB, availableBytes: 1500 * GB, vdevs: [], ...over })
+const pool = (over = {}) => ({ name: 'tank', health: 'ONLINE', layout: 'mirror', capacityPercent: 25, usableBytes: 2000 * GB, usableFreeBytes: 1500 * GB, sizeBytes: 2000 * GB, usedBytes: 500 * GB, availableBytes: 1500 * GB, vdevs: [], ...over })
 
 beforeEach(() => Object.assign(net, { data: {}, errors: {}, asked: [], lang: 'de' }))
 
-test('zur Einrichtung stehen nur leere, eindeutig erkennbare Platten', () => {
+test('zur Einrichtung stehen nur freie, eindeutig erkennbare Platten, leere zuerst', () => {
   const good = disk()
-  const bad = [disk({ role: 'system' }), disk({ role: 'pool' }), disk({ role: 'in_use' }), disk({ hasData: true }), disk({ serial: '' }), disk({ byId: '' })]
-  assert.deepEqual(lib.eligibleDisks([good, ...bad]), [good])
+  const full = disk({ byId: 'ata-alt', serial: 'SER-2', hasData: true })
+  const bad = [disk({ role: 'system' }), disk({ role: 'pool' }), disk({ role: 'in_use' }), disk({ serial: '' }), disk({ byId: '' }), disk({ sizeBytes: 0 })]
+  assert.deepEqual(lib.eligibleDisks({ disks: [full, good, ...bad], failClosed: false }), [good, full])
+  assert.deepEqual(lib.eligibleDisks({ disks: [good, full], failClosed: true }), [], 'Systemplatte nicht sicher erkannt')
   assert.deepEqual(lib.eligibleDisks(undefined), [])
+})
+
+test('gelöscht wird nur mit Zustimmung für genau diese Platte', () => {
+  const full = disk({ hasData: true, dataHints: ['ntfs'] })
+  const wipe = (d, approved) => lib.singlePlan(d, 'SSD', approved).diskCreate.wipe
+  assert.deepEqual(lib.singlePlan(full, 'SSD', lib.wipeKey(full)), { action: 'disk.create', diskCreate: { byId: 'ata-ssd', name: 'SSD', wipe: true } })
+  assert.equal(wipe(full, ''), undefined)
+  for (const other of [{ byId: 'ata-2' }, { serial: 'SER-2' }, { wwn: '0x1234' }, { sizeBytes: 1 }, { dataHints: ['ntfs', 'ext4'] }]) assert.equal(wipe({ ...full, ...other }, lib.wipeKey(full)), undefined, JSON.stringify(other))
+  // Eine leere Platte fordert nie das Löschen an, auch nicht mit alter Zustimmung.
+  const empty = disk()
+  assert.deepEqual(lib.singlePlan(empty, 'SSD', lib.wipeKey(empty)), { action: 'disk.create', diskCreate: { byId: 'ata-ssd', name: 'SSD' } })
+})
+
+for (const lang of ['de', 'en']) test(`Auswahl: Platten mit Daten sind gekennzeichnet und nie vorausgewählt (${lang})`, () => {
+  net.lang = lang
+  const setup = (...disks) => show(SingleSetupModal, { disks, taken: [], busy: false, error: '', onClose() {}, onPlan: async () => {} })
+  const next = (html) => html.match(/<button[^>]*type="submit"[^>]*>/)[0]
+  const full = disk({ byId: 'ata-alt', serial: 'SER-2', hasData: true, dataHints: ['ntfs'] })
+  const only = setup(full)
+  assert.match(text(only), /SER-2.*(Enthält Daten|Contains data)/)
+  assert.doesNotMatch(only, /checked=""/)
+  assert.match(next(only), /disabled=""/)
+  const both = setup(disk(), full)
+  assert.equal(both.match(/checked=""/g).length, 1)
+  assert.match(both, /value="ata-ssd"[^>]*checked=""|checked=""[^>]*value="ata-ssd"/)
+  assert.doesNotMatch(next(both), /disabled=""/)
+  assert.doesNotMatch(setup(disk(), disk({ byId: 'ata-3', serial: 'SER-3' })), /checked=""/)
+  assert.match(text(setup()), /Kein freies Laufwerk vorhanden|No drive available/)
+})
+
+test('Bestätigen: nur das Einzellaufwerk mit Daten nennt das Löschen im Knopf', () => {
+  const confirm = (action, d, lang = 'de') => {
+    net.lang = lang
+    const preview = { id: 'p1', action, state: 'open', commands: [], impact: [], warnings: [], confirmKind: 'serial', confirmText: 'SER-1', expiresAt: '2099-01-01T00:00:00Z', summary: { disks: [{ byId: 'ata-ssd', label: 'Test SSD', serial: 'SER-1', sizeBytes: 1, ...d }] } }
+    return text(show(ConfirmPlan, { title: 'x', preview, onClose() {}, onDone() {} }))
+  }
+  const full = { hasData: true, dataHints: ['ntfs', 'Partitionstabelle'] }
+  assert.match(confirm('disk.create', full), /Befund: ntfs · Partitionstabelle.*Laufwerk löschen und einrichten/)
+  assert.match(confirm('disk.create', full, 'en'), /Findings: ntfs.*Erase and set up drive/)
+  assert.match(confirm('disk.create', { hasData: false }), /Jetzt ausführen/)
+  for (const action of ['pool.create', 'pool.expand', 'pool.replace']) {
+    assert.match(confirm(action, full), /Jetzt ausführen/, action)
+    assert.doesNotMatch(confirm(action, full), /löschen und einrichten|Befund/, action)
+  }
 })
 
 test('Name folgt der Regel des Servers', () => {
@@ -99,15 +146,18 @@ test('Systemplatte nimmt nach dem Umzug nicht den Platz von /DATA an', () => {
   assert.equal(lib.systemRoom(undefined, undefined), undefined)
 })
 
-const card = (v, ...free) => show(SingleDrive, { view: v, freeCount: free.length ? free[0] : 1, onSetup() {}, onView() {} })
+const card = (v, ...disks) => show(SingleDrive, { view: v, disks: disks.length ? disks[0] : [disk()], onSetup() {}, onView() {} })
 
-test('ohne Einzellaufwerk: einrichten, ohne leere Platte mit Begründung gesperrt', () => {
+test('ohne Einzellaufwerk: einrichten, ohne freie Platte mit Begründung gesperrt', () => {
   assert.doesNotMatch(card(view()), /disabled=""/)
-  assert.match(card(view(), 0), /disabled=""/)
-  assert.match(text(card(view(), 0)), /Laufwerke mit Daten werden hier nicht angeboten/)
+  assert.match(card(view(), []), /disabled=""/)
+  assert.match(text(card(view(), [])), /Dafür brauchst du ein freies Laufwerk/)
+  const full = card(view(), [disk({ hasData: true })])
+  assert.doesNotMatch(full, /disabled=""/)
+  assert.match(text(full), /noch Daten.*auswählen und löschen/)
   // Plattenliste fehlt noch: gesperrt, aber ohne falsche Aussage
   assert.match(card(view(), undefined), /disabled=""/)
-  assert.doesNotMatch(text(card(view(), undefined)), /leeres Laufwerk/)
+  assert.doesNotMatch(text(card(view(), undefined)), /freies Laufwerk|freien Laufwerk/)
 })
 
 for (const lang of ['de', 'en']) test(`jeder Stand sagt, wo die Daten liegen (${lang})`, () => {
@@ -153,12 +203,29 @@ const page = (over = {}) => {
 }
 
 test('Speicher zeigt das Einzellaufwerk mit und ohne ZFS, nicht im Container', () => {
-  assert.match(text(page()), /Einzellaufwerk.*Laufwerk einrichten.*Noch kein Speicher angelegt/)
+  assert.match(text(page()), /Noch kein Speicher angelegt.*Einzellaufwerk.*Laufwerk einrichten.*Speicher anlegen/)
   assert.match(page({ '/pools': { zfsAvailable: false, pools: [] } }), /data-single="none"/)
   assert.doesNotMatch(page({ '/disks': { disks: [], container: true } }), /data-single/)
   const has = text(page({ '/storage/single': view(single()), '/disks': { disks: [disk({ role: 'in_use' })] } }))
   assert.match(has, /SSD/)
   assert.doesNotMatch(has, /Noch kein Speicher angelegt|Laufwerk einrichten/)
+})
+
+test('Speicher ist nach Aufgabe geordnet: aktiv, einrichten, Laufwerke, Papierkorb', () => {
+  const heads = (html) => [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((m) => text(m[1]).trim())
+  const order = (over) => heads(page(over)).filter((name) => ['Aktive Speicher', 'Speicher einrichten', 'Laufwerke'].includes(name))
+  assert.deepEqual(order(), ['Aktive Speicher', 'Speicher einrichten', 'Laufwerke'])
+  const pools = { '/pools': { zfsAvailable: true, pools: [pool(), pool({ name: 'fotos' })] } }
+  assert.match(text(page({ ...pools, '/storage/single': view(single()) })), /Aktive Speicher.*Systemplatte.*SSD.*Datenspeicher gesamt.*tank.*fotos.*Speicher einrichten.*Speicher anlegen.*Laufwerke/)
+  // Bei nur einem Speicher steht sein Platz nicht doppelt da.
+  assert.doesNotMatch(text(page({ '/pools': { zfsAvailable: true, pools: [pool()] } })), /Datenspeicher gesamt/)
+})
+
+test('Speicher: ohne sicher erkannte Systemplatte ist das Einrichten gesperrt', () => {
+  const html = page({ '/disks': { disks: [disk(), disk({ byId: 'ata-alt', hasData: true })], failClosed: true } })
+  assert.match(text(html), /Zur Sicherheit sind alle Platten gesperrt/)
+  assert.match(html.match(/data-single="none".*?<button[^>]*>/)[0], /<button[^>]*disabled=""/)
+  assert.doesNotMatch(text(html), /Dafür brauchst du ein freies Laufwerk/)
 })
 
 test('Speicher: nach dem Umzug führt die Systemplatte nicht mehr zu /DATA', () => {

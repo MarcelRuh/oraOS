@@ -190,5 +190,8 @@ func parseWipefs(b []byte) ([]wipefsSignature, error) {
 	if err := json.Unmarshal(b, &out); err != nil {
 		return nil, fmt.Errorf("wipefs-Ausgabe nicht lesbar: %w", err)
 	}
+	if out.Signatures == nil {
+		return nil, errors.New("wipefs-Ausgabe ohne Signaturliste")
+	}
 	return out.Signatures, nil
 }

@@ -7,13 +7,25 @@ Sicherung auf einem anderen Datenträger auf.
 
 ## Laufwerk einrichten
 
-1. Prüfe Modell, Größe und Seriennummer deiner leeren Platte. Das Formatieren
-   löscht alle Daten auf genau dieser Platte. Eine Platte mit erkannten
-   Partitionen oder Dateisystemen kannst du hier nicht übernehmen.
-2. Öffne als Administrator **Speicher**, wähle das Einzellaufwerk, vergib einen
-   Namen und prüfe die Vorschau. Bestätige mit der Seriennummer.
-3. In **Dateien** steht das Laufwerk für eigene Ordner bereit. Auf dem
+1. Öffne als Administrator **Speicher → Übersicht → Speicher einrichten**.
+   Klicke unter **Einzellaufwerk** auf **Laufwerk einrichten**.
+   Vergleiche Modell, Größe und Seriennummer mit deiner SSD oder Festplatte.
+   Die Systemplatte, eingehängte Laufwerke und Mitglieder aktiver
+   Speicherverbünde bleiben gesperrt.
+2. Wähle die Platte aus und vergib einen Namen. Erkennt oraOS alte Partitionen
+   oder Dateisysteme, prüfe die Hinweise und sichere alles, was du behalten
+   möchtest, auf einem anderen Datenträger. **Die Einrichtung löscht alle
+   Daten auf dem gesamten Laufwerk.** Bestätige das Löschen nur, wenn du
+   die alten Daten entbehren kannst.
+3. Klicke auf **Weiter** und prüfe den SMART-Zustand. Öffne die Vorschau,
+   vergleiche die Angaben und tippe die Seriennummer der ausgewählten Platte ein.
+   Bei vorhandenen Daten startet erst **Laufwerk löschen und einrichten**
+   den Vorgang. oraOS entfernt die alten Kennungen und formatiert die
+   Platte mit ext4. Das ist keine sichere Datenvernichtung zur Weitergabe
+   des Laufwerks.
+4. In **Dateien** steht das Laufwerk für eigene Ordner bereit. Auf dem
    Schreibtisch steht es zwischen Systemplatte und Speicherverbünden.
+   `/DATA` und AppData bleiben bis zum gesonderten Umzug am bisherigen Ort.
 
 ## Standardordner umziehen
 

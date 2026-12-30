@@ -1,14 +1,14 @@
 // Speicher: Pools anlegen/prüfen/erweitern, Ordner, Schnappschüsse, Zeitpläne.
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { poolLayouts } from '../lib/poolLayouts'
 import { forgetSwap, isSwapping, loadSwaps, rememberSwap, saveSwaps, swapNews, swapRisk, type SwapNews } from '../lib/deviceGuide'
 import { useApi } from '../lib/useApi'
 import type { RootsResponse } from '../lib/fileRoots'
-import { dataDrive, eligibleDisks, systemRoom, type SingleView } from '../lib/singleStorage'
+import { dataDrive, eligibleDisks, singlePlan, systemRoom, type SingleView } from '../lib/singleStorage'
 import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
 import { SingleDrive, SingleSetupModal } from '../components/SingleDrive'
-import { Capacity, FolderLink, StorageOverview, SystemStorage, TrashStorage } from '../components/StorageOverview'
+import { Capacity, FolderLink, PoolTotal, SetupCard, StorageOverview, SystemStorage, TrashStorage } from '../components/StorageOverview'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, bytesToGb, dateTime, duration, gbToBytes, percent, rate } from '../lib/format'
@@ -63,6 +63,19 @@ function availableDisks(inv: S['Inventory'] | undefined): S['Disk'][] {
   return (inv?.disks ?? []).filter((d) => d.role === 'available' && d.byId !== '')
 }
 
+function Group({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="space-y-3">
+      <div>
+        <h2 id={id} className="text-lg font-semibold tracking-tight">{title}</h2>
+        {intro && <p className="text-sm text-stone-600 dark:text-stone-400">{intro}</p>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
 function PoolsTab() {
   const { t, lang } = usePrefs()
   const pools = useApi<{ pools: S['Pool'][]; zfsAvailable: boolean }>('/pools')
@@ -91,9 +104,9 @@ function PoolsTab() {
   const [swaps, setSwaps] = useState(loadSwaps)
   const list = pools.data?.pools ?? []
   const replacePool = list.find((pool) => pool.name === replacement?.name)
-  const free = inv.error ? [] : availableDisks(inv.data)
+  const free = inv.error || inv.data?.failClosed ? [] : availableDisks(inv.data)
   const allDisks = inv.data?.disks ?? []
-  const empty = inv.data && !inv.error ? eligibleDisks(allDisks) : undefined
+  const usable = inv.data && !inv.error ? eligibleDisks(inv.data) : undefined
   const news = swapNews(list, swaps, (v, byId) => diskOf(v, allDisks)?.byId === byId)
   // Auch ohne neue Ereignisse den Fortschritt sehen. Erst nach der Antwort
   // erneut abfragen, damit langsame ZFS-Abfragen nicht abgebrochen werden.
@@ -126,105 +139,122 @@ function PoolsTab() {
   const startCreate = () => { plan.setError(''); setCreationDisks(diskKey) }
   const startExpand = (pool: S['Pool']) => { plan.setError(''); setExpandPool(pool) }
   const startReplace = (pool: S['Pool']) => { plan.setError(''); setReplacement({ name: pool.name, key: replacementKey(pool) }) }
+  const startSingle = () => { plan.setError(''); setSetup(true) }
+  const drive = single.data?.disks[0]
+  const container = inv.data?.container
+  const offerSingle = !!single.data && !drive && !container
+  const singleDrive = single.data && !container && <SingleDrive view={single.data} disks={inv.data?.failClosed ? undefined : usable} onView={single.set} onSetup={startSingle} />
   return (
-    <div className="space-y-3">
+    <div className="space-y-6">
+      {(roots.error || single.error || pools.error || inv.error) && <div className="space-y-3">
+        {roots.error && (
+          <Alert tone="warn" title={t('Systemplatte und Ordner konnten nicht geladen werden.', 'Could not load the system disk and folders.')}>
+            <Button size="sm" onClick={() => void roots.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+          </Alert>
+        )}
+        {single.error && (
+          <Alert tone="warn" title={single.data
+            ? t('Der Stand des Einzellaufwerks ist möglicherweise veraltet.', 'Single drive information may be out of date.')
+            : t('Das Einzellaufwerk konnte nicht geladen werden.', 'Could not load the single drive.')}>
+            <p>{single.error}</p>
+            <Button size="sm" onClick={() => void single.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+          </Alert>
+        )}
+        {pools.error && <Alert tone={pools.data ? 'warn' : 'crit'} title={pools.data
+          ? t('Die Speicherübersicht ist möglicherweise veraltet.', 'Storage information may be out of date.')
+          : t('Speicher konnten nicht geladen werden.', 'Could not load pools.')}>
+          <p>{pools.error}</p>
+          <Button size="sm" onClick={() => void reloadPools()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>}
+        {inv.error && <Alert tone="crit" title={t('Festplatten konnten nicht geladen werden.', 'Could not load disks.')}>
+          <p>{inv.error}</p>
+          <Button size="sm" onClick={() => void inv.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>}
+      </div>}
+      <RunningJobs prefix="disk." />
+      <RunningJobs prefix="pool." />
+      <ErrorText error={plan.error} />
+      {(system || drive || list.length > 0 || pools.loading) && <Group title={t('Aktive Speicher', 'Active storage')}>
+        {system && <SystemStorage room={system} root={dataDrive(single.data) ? undefined : root} />}
+        {drive && singleDrive}
+        {pools.loading && <Loading label={t('Speicher werden geladen …', 'Loading pools …')} />}
+        {list.length > 0 && (
+          <div className="ora-panel @container divide-y divide-stone-200 rounded-lg dark:divide-ora-purple/20">
+            <PoolTotal pools={list} />
+            {list.map((p) => (
+              <PoolRow
+                key={p.name}
+                pool={p}
+                root={roots.data?.roots.find((r) => r.kind === 'pool' && r.name === p.name)}
+                freeCount={inv.error ? 0 : free.length}
+                onChanged={reload}
+                onExpand={() => startExpand(p)}
+                onReplace={() => startReplace(p)}
+                disks={allDisks}
+                swaps={news.filter((n) => n.pool === p.name)}
+                onSwapSeen={(m) => setSwaps(saveSwaps(forgetSwap(swaps, m)))}
+                onDestroy={() => void plan.start(t(`Speicher „${p.name}“ löschen`, `Delete storage “${p.name}”`), { action: 'pool.destroy', poolDestroy: { pool: p.name } })}
+              />
+            ))}
+          </div>
+        )}
+      </Group>}
+      {(offerSingle || (pools.data && (!unavailable || !inv.loading))) && (
+        <Group title={t('Speicher einrichten', 'Set up storage')}
+          intro={!unavailable && list.length === 0 && !drive && !inv.error && !inv.loading &&
+            t('Noch kein Speicher angelegt. Wähle aus, was zu deinen Laufwerken passt.', 'No storage yet. Choose what suits your drives.')}>
+          {inv.data?.failClosed && !container && (
+            <Alert tone="warn" title={t('Zur Sicherheit sind alle Platten gesperrt', 'All disks are locked for safety')}>
+              {t('Die Systemplatte konnte nicht sicher erkannt werden. Details stehen im Protokoll.', 'The system disk could not be identified safely. Details are in the log.')}
+            </Alert>
+          )}
+          {(offerSingle || !unavailable) && <div className={cx('grid gap-3', offerSingle && !unavailable && 'lg:grid-cols-2')}>
+            {offerSingle && singleDrive}
+            {!unavailable && (
+              <SetupCard icon="storage" title={t('Datenspeicher mit ZFS/RAID', 'Data pool with ZFS/RAID')}
+                action={<Button size="sm" icon="plus" onClick={startCreate} disabled={!!inv.error || free.length === 0}>{t('Speicher anlegen', 'Create storage')}</Button>}>
+                <p>{t('Eine oder mehrere Festplatten als ein Speicher, auf Wunsch mit Schutz vor einem Plattenausfall.', 'One or more disks as a single storage, optionally protected against a disk failure.')}</p>
+                {!inv.error && !inv.loading && !inv.data?.failClosed && free.length === 0 && <p>{t('Baue dafür eine freie Festplatte ein. Die Systemplatte kann nicht verwendet werden.', 'Install a free disk for this. The system disk cannot be used.')}</p>}
+              </SetupCard>
+            )}
+          </div>}
+          {pools.data && unavailable && !inv.loading && (container ? (
+            <Alert tone="info" title={t('Speicherverwaltung im Container nicht möglich', 'Storage management is not possible in a container')}>
+              {t(
+                'oraOS läuft in einem Container und kann dort kein ZFS nutzen. Speicher, Ordner, Freigaben und Apps brauchen aber einen ZFS-Speicher. Für den vollen Umfang installiere oraOS direkt auf dem Gerät oder in einer virtuellen Maschine (VM) mit durchgereichten Festplatten.',
+                'oraOS is running in a container and cannot use ZFS there. Storage, folders, shares and apps need ZFS storage, though. For the full feature set, install oraOS directly on the device or in a virtual machine (VM) with passed-through disks.',
+              )}
+            </Alert>
+          ) : (
+            <Alert tone="warn" title={t('Speicherverwaltung nicht verfügbar', 'Storage management unavailable')}>
+              {t('Das Dateisystem ZFS ist auf diesem Gerät nicht installiert oder nicht geladen. Details stehen im Protokoll.', 'The ZFS file system is not installed or not loaded on this device. Details are in the log.')}
+            </Alert>
+          ))}
+        </Group>
+      )}
+      {inv.loading && <Loading label={t('Laufwerke werden geladen …', 'Loading drives …')} />}
       <StorageOverview
         disks={inv.error ? undefined : inv.data?.disks}
         freeCount={free.length}
         pools={list}
         system={system}
-        single={single.data?.disks[0]}
+        single={drive}
         onHealth={setSmartDisk}
         onReplace={startReplace}
         onExpand={unavailable ? undefined : startExpand}
         onCreate={unavailable ? undefined : startCreate}
+        onSingle={offerSingle && usable?.length ? startSingle : undefined}
       />
-      {inv.loading && <Loading label={t('Laufwerke werden geladen …', 'Loading drives …')} />}
-      {system && <SystemStorage room={system} root={dataDrive(single.data) ? undefined : root} />}
-      {roots.error && (
-        <Alert tone="warn" title={t('Systemplatte und Ordner konnten nicht geladen werden.', 'Could not load the system disk and folders.')}>
-          <Button size="sm" onClick={() => void roots.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
-        </Alert>
-      )}
-      {single.error && (
-        <Alert tone="warn" title={single.data
-          ? t('Der Stand des Einzellaufwerks ist möglicherweise veraltet.', 'Single drive information may be out of date.')
-          : t('Das Einzellaufwerk konnte nicht geladen werden.', 'Could not load the single drive.')}>
-          <p>{single.error}</p>
-          <Button size="sm" onClick={() => void single.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
-        </Alert>
-      )}
-      <RunningJobs prefix="disk." />
-      {single.data && !inv.data?.container && (
-        <SingleDrive view={single.data} freeCount={empty?.length} onView={single.set} onSetup={() => { plan.setError(''); setSetup(true) }} />
-      )}
-      {pools.loading && <Loading label={t('Speicher werden geladen …', 'Loading pools …')} />}
-      {pools.data && unavailable && !inv.loading && (inv.data?.container ? (
-        <Alert tone="info" title={t('Speicherverwaltung im Container nicht möglich', 'Storage management is not possible in a container')}>
-          {t(
-            'oraOS läuft in einem Container und kann dort kein ZFS nutzen. Speicher, Ordner, Freigaben und Apps brauchen aber einen ZFS-Speicher. Für den vollen Umfang installiere oraOS direkt auf dem Gerät oder in einer virtuellen Maschine (VM) mit durchgereichten Festplatten.',
-            'oraOS is running in a container and cannot use ZFS there. Storage, folders, shares and apps need ZFS storage, though. For the full feature set, install oraOS directly on the device or in a virtual machine (VM) with passed-through disks.',
-          )}
-        </Alert>
-      ) : (
-        <Alert tone="warn" title={t('Speicherverwaltung nicht verfügbar', 'Storage management unavailable')}>
-          {t('Das Dateisystem ZFS ist auf diesem Gerät nicht installiert oder nicht geladen. Details stehen im Protokoll.', 'The ZFS file system is not installed or not loaded on this device. Details are in the log.')}
-        </Alert>
-      ))}
-      <ErrorText error={plan.error} />
-      {pools.error && <Alert tone={pools.data ? 'warn' : 'crit'} title={pools.data
-        ? t('Die Speicherübersicht ist möglicherweise veraltet.', 'Storage information may be out of date.')
-        : t('Speicher konnten nicht geladen werden.', 'Could not load pools.')}>
-        <p>{pools.error}</p>
-        <Button size="sm" onClick={() => void reloadPools()}>{t('Erneut versuchen', 'Try again')}</Button>
-      </Alert>}
-      {inv.error && <Alert tone="crit" title={t('Festplatten konnten nicht geladen werden.', 'Could not load disks.')}>
-        <p>{inv.error}</p>
-        <Button size="sm" onClick={() => void inv.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
-      </Alert>}
-      <RunningJobs prefix="pool." />
-      {!unavailable && <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <h2 className="font-semibold">{t('Datenspeicher', 'Data pools')}</h2>
-        <Button size="sm" variant="primary" icon="plus" onClick={startCreate} disabled={!!inv.error || free.length === 0}>
-          {t('Speicher anlegen', 'Create storage')}
-        </Button>
-      </div>}
-      {!unavailable && list.length === 0 && !single.data?.disks.length && !inv.error && !inv.loading && (
-        <Empty icon="storage" title={t('Noch kein Speicher angelegt', 'No storage yet')}>
-          {free.length > 0
-            ? t('Klicke auf „Speicher anlegen“ und wähle die Festplatten aus, die du nutzen möchtest.', 'Click “Create storage” and choose the disks you want to use.')
-            : t('Baue eine freie Festplatte ein. Die Systemplatte kann nicht verwendet werden.', 'Install a free disk. The system disk cannot be used.')}
-        </Empty>
-      )}
-      {list.length > 0 && (
-        <div className="ora-panel @container divide-y divide-stone-200 rounded-lg dark:divide-ora-purple/20">
-          {list.map((p) => (
-            <PoolRow
-              key={p.name}
-              pool={p}
-              root={roots.data?.roots.find((r) => r.kind === 'pool' && r.name === p.name)}
-              freeCount={inv.error ? 0 : free.length}
-              onChanged={reload}
-              onExpand={() => startExpand(p)}
-              onReplace={() => startReplace(p)}
-              disks={allDisks}
-              swaps={news.filter((n) => n.pool === p.name)}
-              onSwapSeen={(m) => setSwaps(saveSwaps(forgetSwap(swaps, m)))}
-              onDestroy={() => void plan.start(t(`Speicher „${p.name}“ löschen`, `Delete storage “${p.name}”`), { action: 'pool.destroy', poolDestroy: { pool: p.name } })}
-            />
-          ))}
-        </div>
-      )}
       <TrashStorage />
       {setup && (
         <SingleSetupModal
-          disks={empty ?? []}
+          disks={usable ?? []}
           taken={list.map((p) => p.name)}
           busy={plan.busy}
           error={plan.error}
-          onClose={() => setSetup(false)}
-          onPlan={async (disk, name) => {
-            if (await plan.start(t('Einzellaufwerk einrichten', 'Set up single drive'), { action: 'disk.create', diskCreate: { byId: disk.byId, name } })) setSetup(false)
+          onClose={() => { plan.setError(''); setSetup(false) }}
+          onPlan={async (disk, name, approved) => {
+            if (await plan.start(t('Einzellaufwerk einrichten', 'Set up single drive'), singlePlan(disk, name, approved))) setSetup(false)
           }}
         />
       )}
@@ -368,7 +398,7 @@ function PoolRow({
     <article className="flex flex-col gap-3 px-4 py-3">
       <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 @xl:grid-cols-[35%_minmax(0,1fr)_auto] @2xl:gap-x-5">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">{pool.name}</h3>
+          <h4 className="text-sm font-semibold [overflow-wrap:anywhere]">{pool.name}</h4>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone={h.tone}>{h.text}</Badge>
             <span className="text-xs text-stone-600 dark:text-stone-400">{poolLayoutLabel(pool.vdevs, t)}</span>
@@ -422,7 +452,7 @@ function PoolRow({
       <div id={detailsId} hidden={!open}>
         {open && <div className="space-y-3 border-t border-stone-200 pt-3 dark:border-ora-purple/20">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            <h4 className="font-semibold">{t('Aufbau und Festplatten', 'Layout and disks')}</h4>
+            <h5 className="font-semibold">{t('Aufbau und Festplatten', 'Layout and disks')}</h5>
             {accessible && space.size > 0 && <span>{raw && t('Brutto ', 'Raw ')}{bytes(space.used, lang)} {t('belegt', 'used')}</span>}
           </div>
           <div>

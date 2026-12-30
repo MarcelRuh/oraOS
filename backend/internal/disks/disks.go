@@ -43,6 +43,9 @@ type Disk struct {
 	// HasData: Partitionstabelle, Dateisystem, RAID- oder ZFS-Kennung gefunden.
 	HasData   bool     `json:"hasData"`
 	DataHints []string `json:"dataHints,omitempty"`
+	// LayoutID binds a local plan to the device tree and detected signatures.
+	// Empty unless the full signature scan succeeded. Never supplied by clients.
+	LayoutID string `json:"-"`
 	// Pool ist der importierte Pool, zu dem die Platte gehört.
 	Pool string `json:"pool,omitempty"`
 	// DevIdentity: Entwicklungsmodus, WWN ersetzt die fehlende Seriennummer.

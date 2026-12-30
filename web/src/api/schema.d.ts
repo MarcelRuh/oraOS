@@ -5731,6 +5731,8 @@ export interface components {
         DiskCreateParams: {
             name: string;
             byId: string;
+            /** @description Nur für eine freie Platte mit erkannten Daten ausdrücklich erlauben, deren Signaturen vor der ext4-Formatierung zu löschen. Die Seriennummer muss anschließend separat bestätigt werden. */
+            wipe?: boolean;
         };
         SingleMigration: {
             byId: string;

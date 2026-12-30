@@ -5753,6 +5753,9 @@ components:
       properties:
         name: { type: string }
         byId: { type: string }
+        wipe:
+          type: boolean
+          description: Nur für eine freie Platte mit erkannten Daten ausdrücklich erlauben, deren Signaturen vor der ext4-Formatierung zu löschen. Die Seriennummer muss anschließend separat bestätigt werden.
     SingleMigration:
       type: object
       required: [byId, confirm]
