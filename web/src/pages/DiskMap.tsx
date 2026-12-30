@@ -102,6 +102,7 @@ function rackName(rack: Rack, t: (de: string, en: string) => string): string {
     case 'pool': return rack.pool?.name ?? ''
     case 'free': return t('Freie Laufwerke', 'Available drives')
     case 'system': return t('System', 'System')
+    case 'single':
     case 'other': return t('Weitere Laufwerke', 'Other drives')
   }
 }

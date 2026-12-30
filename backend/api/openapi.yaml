@@ -846,6 +846,26 @@ paths:
                 properties:
                   confirmed: { type: boolean }
         default: { $ref: "#/components/responses/Error" }
+  /storage/single:
+    get:
+      tags: [storage]
+      operationId: getSingleStorage
+      summary: System und einzelnes ext4-Laufwerk (nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SingleStorageView" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /storage/single/migrate:
+    post:
+      tags: [storage]
+      operationId: migrateSingleStorage
+      summary: /DATA beim nächsten Systemstart auf das Laufwerk umziehen (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SingleMigration" } } }
+      responses:
+        "200": { description: Vorgemerkt, content: { application/json: { schema: { $ref: "#/components/schemas/SingleStorageView" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /storage/external:
     get:
       tags: [storage]
@@ -5159,7 +5179,7 @@ components:
       properties:
         path: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [system, legacy, pool] }
+        kind: { type: string, enum: [system, legacy, pool, single] }
         totalBytes: { type: integer, format: int64, description: Gesamter Speicherplatz (0 = unbekannt) }
         availableBytes: { type: integer, format: int64, description: Freier Speicherplatz }
     FileEntry:
@@ -5726,6 +5746,43 @@ components:
           type: array
           minItems: 1
           items: { $ref: "#/components/schemas/ByID" }
+    DiskCreateParams:
+      type: object
+      required: [name, byId]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        byId: { type: string }
+    SingleMigration:
+      type: object
+      required: [byId, confirm]
+      additionalProperties: false
+      properties:
+        byId: { type: string }
+        confirm: { type: string }
+    SingleDisk:
+      type: object
+      required: [name, byId, path, online, totalBytes, availableBytes, state]
+      properties:
+        name: { type: string }
+        byId: { type: string }
+        path: { type: string }
+        online: { type: boolean }
+        totalBytes: { type: integer, format: int64 }
+        availableBytes: { type: integer, format: int64 }
+        state: { type: string, enum: [ready, pending, active, failed] }
+        error: { type: string }
+    SingleStorageView:
+      type: object
+      required: [system, disks]
+      properties:
+        system:
+          type: object
+          required: [totalBytes, availableBytes]
+          properties:
+            totalBytes: { type: integer, format: int64 }
+            availableBytes: { type: integer, format: int64 }
+        disks: { type: array, items: { $ref: "#/components/schemas/SingleDisk" } }
     CreatePlanRequest:
       type: object
       required: [action]
@@ -5733,7 +5790,8 @@ components:
       properties:
         action:
           type: string
-          enum: [pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove]
+          enum: [disk.create, pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove]
+        diskCreate: { $ref: "#/components/schemas/DiskCreateParams" }
         pool: { $ref: "#/components/schemas/PoolCreateParams" }
         poolDestroy: { $ref: "#/components/schemas/PoolTargetParams" }
         poolReplace: { $ref: "#/components/schemas/PoolReplaceParams" }
@@ -5755,7 +5813,7 @@ components:
       required: [id, action, state, summary, commands, confirmText, confirmKind, disks, createdAt, expiresAt]
       properties:
         id: { type: string }
-        action: { type: string, enum: [pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove] }
+        action: { type: string, enum: [disk.create, pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove] }
         state:
           type: string
           enum: [ready, running, done, failed, cancelled, expired]

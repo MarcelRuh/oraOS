@@ -79,9 +79,10 @@ type Result = { report?: S['SmartReport']; error?: string }
 // Die Eltern starten den Assistenten bei geändertem Inventar neu.
 // Eine normale Aktualisierung der Seite darf die Abfragen nicht wiederholen.
 export function DiskReview({
-  title, summary, disks, onBack, onClose, onPreview, busy, error,
+  title, step, summary, disks, onBack, onClose, onPreview, busy, error,
 }: {
   title: string
+  step?: string
   summary: string
   disks: S['Disk'][]
   onBack: () => void
@@ -139,7 +140,7 @@ export function DiskReview({
       }
     >
       <div>
-        <h3 tabIndex={-1} data-autofocus className="font-semibold">{t('Schritt 3 von 3 · SMART-Zustand', 'Step 3 of 3 · SMART health')}</h3>
+        <h3 tabIndex={-1} data-autofocus className="font-semibold">{step ?? t('Schritt 3 von 3 · SMART-Zustand', 'Step 3 of 3 · SMART health')}</h3>
         <p className="text-sm [overflow-wrap:anywhere]">{summary}</p>
       </div>
       <ul className="divide-y divide-stone-200 dark:divide-stone-800">

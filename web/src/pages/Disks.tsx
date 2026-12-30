@@ -148,10 +148,12 @@ export function DisksPage() {
   const pools = useApi<{ pools: S['Pool'][] }>('/pools')
   // Kein regelmäßiges Abfragen: Messwerte zu lesen könnte Platten wach halten.
   const map = useApi<DriveMapData>('/storage/drive-map')
+  const single = useApi<S['SingleStorageView']>('/storage/single')
   const reload = () => {
     void inv.reload()
     void pools.reload()
     void map.reload()
+    void single.reload()
   }
   useEvents(['disks.changed', 'pool.changed'], reload)
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
@@ -167,7 +169,7 @@ export function DisksPage() {
       heading.current.scrollIntoView({ block: 'center' })
     }
   }, [selected])
-  const drives = driveGroups(list, inv.data ? pools.data?.pools ?? [] : []).flatMap((g) => g.drives)
+  const drives = driveGroups(list, inv.data ? pools.data?.pools ?? [] : [], single.data?.disks[0]).flatMap((g) => g.drives)
   drives.sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)))
 
   return (

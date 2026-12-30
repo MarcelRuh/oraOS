@@ -26,14 +26,14 @@ Bei `armhf` brauchst du ein 64-Bit-System. Der Installer ergänzt unter
 anderem Docker, Samba und ZFS. Prüfe bei einem bereits genutzten Pi, ob
 vorhandene Dienste die Ports 80 und 443 benötigen.
 
-Dieser Block lädt den Installer für **v0.77.3**, prüft vor der Ausführung
+Dieser Block lädt den Installer für **v0.78.0**, prüft vor der Ausführung
 seine SHA-256-Summe und wählt für die Paketinstallation dieselbe Version.
 Der Installer prüft die signierte Paketliste und die Paketprüfsumme.
 
 ```sh
 (
   set -eu
-  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.77.3
+  base=https://github.com/MarcelRuh/oraOS/releases/download/v0.78.0
   work=$(mktemp -d)
   cd "$work"
   curl -fSL --proto '=https' --proto-redir '=https' "$base/install.sh" -o install.sh
@@ -257,8 +257,8 @@ einem amd64-Rechner wird qemu-user verwendet.
 ```sh
 make test-platforms
 make test-arm64
-make deb-all VERSION=0.77.3
-make pi-image VERSION=0.77.3
+make deb-all VERSION=0.78.0
+make pi-image VERSION=0.78.0
 ```
 
 Der Abbildbau läuft ohne Root-Rechte. Mit `PI_BASE_XZ` kannst du eine lokale

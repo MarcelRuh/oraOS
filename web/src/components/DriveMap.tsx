@@ -7,6 +7,7 @@ import { bytes, percent } from '../lib/format'
 import { poolSpace, type Tone } from '../lib/labels'
 import { playMotion } from '../lib/motion'
 import { usePrefs } from '../lib/prefs'
+import type { SingleDisk } from '../lib/singleStorage'
 import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
 import { Button, IconButton, KV, cx } from './ui'
 
@@ -16,7 +17,7 @@ type Vdev = S['Vdev']
 type T = (de: string, en: string) => string
 type Kind = 'hdd' | 'ssd' | 'nvme' | 'usb'
 
-export type Condition = 'ok' | 'spare' | 'errors' | 'failed' | 'missing' | 'offline' | 'system' | 'free' | 'busy' | 'blocked'
+export type Condition = 'ok' | 'spare' | 'errors' | 'failed' | 'missing' | 'offline' | 'system' | 'free' | 'busy' | 'blocked' | 'single'
 
 /** Ein Laufwerk mit allem, was Platten- und Speicherliste zusammen darüber wissen. */
 export type Drive = {
@@ -26,10 +27,11 @@ export type Drive = {
   disk?: Disk
   pool?: Pool
   vdev?: Vdev
+  single?: SingleDisk
   errors: number
 }
 
-type Group = { key: string; kind: 'pool' | 'free' | 'system' | 'other'; pool?: Pool; drives: Drive[] }
+type Group = { key: string; kind: 'pool' | 'free' | 'system' | 'single' | 'other'; pool?: Pool; drives: Drive[] }
 
 const shortName = (path: string) => path.split('/').pop() ?? path
 const wholeDisk = (path: string) =>
@@ -59,7 +61,7 @@ function memberCondition(v: Vdev, disk: Disk | undefined, spare: boolean): Condi
 
 const loose: Record<Disk['role'], Condition> = { available: 'free', system: 'system', in_use: 'busy', blocked: 'blocked' }
 
-export function driveGroups(disks: Disk[], pools: Pool[]): Group[] {
+export function driveGroups(disks: Disk[], pools: Pool[], single?: SingleDisk): Group[] {
   const seen = new Set<Disk>()
   const drive = (disk: Disk, condition: Condition, pool?: Pool, vdev?: Vdev): Drive => {
     seen.add(disk)
@@ -92,6 +94,8 @@ export function driveGroups(disks: Disk[], pools: Pool[]): Group[] {
     const drives = disks.filter((d) => !seen.has(d) && match(d)).map((d) => drive(d, loose[d.role] ?? 'blocked'))
     groups.push({ key: kind, kind, drives })
   }
+  const own = single && disks.find((d) => d.byId === single.byId && !seen.has(d))
+  if (own) groups.push({ key: 'single', kind: 'single', drives: [{ ...drive(own, 'single'), single }] })
   rest('free', (d) => d.role === 'available')
   rest('system', (d) => d.role === 'system')
   rest('other', () => true)
@@ -132,6 +136,12 @@ export function driveState(d: Drive, t: T): { tone: Tone; short: string; text: s
             text: t('Frei, enthält aber noch Daten', 'Available, but still contains data') + (d.disk.dataHints?.length ? ` (${d.disk.dataHints.join(', ')})` : '') + t('. Beim Verwenden gehen sie verloren.', '. Using it erases them.'),
           }
         : { tone: 'ok', short: t('Frei', 'Available'), text: t('Unbenutzt. Du kannst damit einen Speicher anlegen oder erweitern.', 'Unused. You can create or expand storage with it.') }
+    case 'single':
+      return !d.single?.online
+        ? { tone: 'crit', short: 'Offline', text: t('Das Einzellaufwerk ist angeschlossen, aber nicht eingebunden. Formatiere es nicht neu.', 'The single drive is attached but not mounted. Do not reformat it.') }
+        : { tone: 'ok', short: t('Einzeln', 'Single'), text: d.single.state === 'active'
+          ? t('Einzellaufwerk ohne Ausfallschutz. Hier liegen /DATA und deine Apps.', 'Single drive without redundancy. /DATA and your apps are here.')
+          : t('Einzellaufwerk ohne Ausfallschutz, als eigene Ablage in „Dateien“.', 'Single drive without redundancy, as separate storage in “Files”.') }
     case 'busy':
       return { tone: 'neutral', short: t('In Benutzung', 'In use'), text: reasons || t('Wird bereits anders verwendet.', 'Already used for something else.') }
     case 'blocked':
@@ -220,6 +230,7 @@ const usedShare = (space: { size: number; used: number } | undefined) => (space?
 /** Belegung des zugehörigen Speichers als Anteil, sonst nichts. */
 export function driveLevel(d: Drive, system?: { size: number; used: number }): number | undefined {
   if (d.condition === 'system') return usedShare(system)
+  if (d.single) return usedShare({ size: d.single.totalBytes, used: d.single.totalBytes - d.single.availableBytes })
   if (!d.pool || !poolAccessible(d.pool) || !['ok', 'errors'].includes(d.condition)) return undefined
   return usedShare(poolSpace(hasUsableSpace(d.pool) ? d.pool : { ...d.pool, usableBytes: 0 }))
 }
@@ -337,7 +348,7 @@ function Explain({ drive, level, pools, id, onClose, actions }: {
   )
 }
 
-export function DriveMap({ disks, pools, system, ...actions }: { disks: Disk[]; pools: Pool[]; system?: { size: number; used: number } } & DriveActions) {
+export function DriveMap({ disks, pools, system, single, ...actions }: { disks: Disk[]; pools: Pool[]; system?: { size: number; used: number }; single?: SingleDisk } & DriveActions) {
   const { t, lang } = usePrefs()
   const id = useId()
   const listId = useId()
@@ -345,7 +356,7 @@ export function DriveMap({ disks, pools, system, ...actions }: { disks: Disk[]; 
   // undefined: noch nichts gewählt. Dann erklärt sich das dringendste Laufwerk von selbst.
   const [picked, setPicked] = useState<string | null>()
   const [all, setAll] = useState(false)
-  const groups = driveGroups(disks, pools)
+  const groups = driveGroups(disks, pools, single)
   const drives = groups.flatMap((g) => g.drives)
   const current = picked === undefined ? mostUrgent(drives) : drives.find((d) => d.key === picked)
   const shown = shownDrives(drives, current?.key ?? null)
@@ -369,7 +380,7 @@ export function DriveMap({ disks, pools, system, ...actions }: { disks: Disk[]; 
         {groups.map((g) => {
           const visible = all ? g.drives : g.drives.filter((d) => shown.has(d.key))
           if (!visible.length) return null
-          const title = g.pool?.name ?? (g.kind === 'free' ? t('Frei', 'Available') : g.kind === 'system' ? t('System', 'System') : t('Andere', 'Other'))
+          const title = g.pool?.name ?? g.drives[0]?.single?.name ?? (g.kind === 'free' ? t('Frei', 'Available') : g.kind === 'system' ? t('System', 'System') : t('Andere', 'Other'))
           const scan = g.pool?.scan?.state === 'scanning' ? g.pool.scan : undefined
           return (
             <div key={g.key} role="group" aria-label={g.pool ? t(`Speicher ${title}`, `Storage ${title}`) : title} className="min-w-0">

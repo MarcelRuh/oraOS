@@ -2,18 +2,20 @@
 import { useState } from 'react'
 import { api, enc, errorText, type S } from '../../api/client'
 import { bytes } from '../../lib/format'
+import type { RootsResponse } from '../../lib/fileRoots'
 import { usePrefs } from '../../lib/prefs'
 import { moveBlocked, moveProblem, type MovePlan } from '../../lib/resources'
+import { systemStorage } from '../../lib/singleStorage'
 import { useApi } from '../../lib/useApi'
 import { Alert, Button, cx, ErrorText, Loading, Modal } from '../../components/ui'
-import { SYSTEM_DISK, type T } from './form'
-
-const place = (pool: string, t: T) => (pool === SYSTEM_DISK ? t('Systemplatte', 'System disk') : pool)
+import { SYSTEM_DISK } from './form'
 
 export function AppMoveModal({ app, onClose, onJob }: { app: { id: string; name: string }; onClose: () => void; onJob: (jobId: string) => void }) {
   const { t, lang } = usePrefs()
   const path = `/apps/${enc(app.id)}/move`
   const { data, error, reload } = useApi<MovePlan>(path)
+  const roots = useApi<RootsResponse>('/files/roots')
+  const place = (pool: string) => (pool === SYSTEM_DISK ? systemStorage(roots.data?.roots, t) : pool)
   const [picked, setPicked] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -57,7 +59,7 @@ export function AppMoveModal({ app, onClose, onJob }: { app: { id: string; name:
       ) : (
         <div className="space-y-4 text-sm">
           <p>
-            {t('Jetzt auf: ', 'Now on: ')}<strong>{place(data.pool, t)}</strong>
+            {t('Jetzt auf: ', 'Now on: ')}<strong>{place(data.pool)}</strong>
             {data.dataBytes !== undefined && ` · ${bytes(data.dataBytes, lang)}`}
           </p>
           {data.blocked ? (
@@ -72,7 +74,7 @@ export function AppMoveModal({ app, onClose, onJob }: { app: { id: string; name:
                   <label key={x.pool} className={cx('flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 ring-1 ring-stone-200/90 dark:ring-white/[0.07]', x.problem ? 'opacity-70' : 'cursor-pointer', x.pool === target && 'bg-brand-50 ring-brand-500! dark:bg-white/[0.06]')}>
                     <input type="radio" name="move-target" className="size-4 accent-brand-600" value={x.pool} checked={x.pool === target} disabled={!!x.problem} onChange={() => setPicked(x.pool)} />
                     <span className="min-w-0 flex-1">
-                      <span className="block font-medium break-words">{place(x.pool, t)}</span>
+                      <span className="block font-medium break-words">{place(x.pool)}</span>
                       <span className="block text-xs text-stone-600 dark:text-stone-400">
                         {[x.freeBytes !== undefined && t(`${bytes(x.freeBytes, lang)} frei`, `${bytes(x.freeBytes, lang)} free`), x.problem && moveProblem(x.problem, t)].filter(Boolean).join(' · ')}
                       </span>

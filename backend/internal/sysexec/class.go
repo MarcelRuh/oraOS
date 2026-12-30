@@ -41,6 +41,10 @@ func classify(p Program, args []string) Class {
 		first = args[0]
 	}
 	switch p {
+	case dataCopy:
+		if slices.Equal(args, dataArgs(false)) || slices.Equal(args, dataArgs(true)) {
+			return Change
+		}
 	case ssStats:
 		if slices.Equal(args, tcpArgs()) {
 			return ReadOnly

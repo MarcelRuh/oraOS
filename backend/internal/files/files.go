@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"oraos/internal/plans"
+	"oraos/internal/single"
 	"oraos/internal/storage"
 	"oraos/internal/store"
 	"oraos/internal/svc"
@@ -44,6 +45,7 @@ const (
 	RootSystem = "system"
 	RootLegacy = "legacy"
 	RootPool   = "pool"
+	RootSingle = "single"
 
 	KindDir   = "dir"
 	KindFile  = "file"
@@ -52,6 +54,7 @@ const (
 
 // Service stellt das Dateien-Modul bereit.
 type Service struct {
+	Single *single.Manager
 	// SystemRoot ist der Ordner /DATA auf dem Rechner (im Entwicklermodus
 	// unter devfs). Er wird als „/DATA“ angezeigt.
 	SystemRoot string
@@ -199,8 +202,30 @@ func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset,
 		}
 		out = append(out, r)
 	}
-	if filepath.IsAbs(s.SystemRoot) {
-		add(Root{Path: SystemPath, Name: "Systemplatte", Kind: RootSystem, host: filepath.Clean(s.SystemRoot)})
+	systemName := "Systemplatte"
+	showSystem := filepath.IsAbs(s.SystemRoot)
+	var extra *Root
+	if s.Single != nil {
+		view, e := s.Single.Status()
+		if e != nil {
+			return nil, nil, e
+		}
+		if len(view.Disks) > 0 {
+			disk := view.Disks[0]
+			if disk.State == "active" {
+				systemName = disk.Name + " · /DATA"
+				showSystem = showSystem && disk.Online
+			}
+			if disk.Online {
+				extra = &Root{Path: disk.Path, Name: disk.Name, Kind: RootSingle, host: disk.Path}
+			}
+		}
+	}
+	if showSystem {
+		add(Root{Path: SystemPath, Name: systemName, Kind: RootSystem, host: filepath.Clean(s.SystemRoot)})
+	}
+	if extra != nil {
+		add(*extra)
 	}
 	if filepath.IsAbs(s.LegacyRoot) {
 		p := filepath.Clean(s.LegacyRoot)

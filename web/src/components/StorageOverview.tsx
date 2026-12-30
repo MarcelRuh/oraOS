@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { enc, type S } from '../api/client'
+import { rootLabel } from '../lib/fileRoots'
 import { bytes, percent } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
+import type { Room, SingleDisk } from '../lib/singleStorage'
 import { storageTotal } from '../lib/storageOverview'
 import { useApi } from '../lib/useApi'
 import { DriveMap, type DriveActions } from './DriveMap'
@@ -76,9 +78,9 @@ export function Capacity({ space, raw = false }: { space: Space; raw?: boolean }
   )
 }
 
-export function FolderLink({ root }: { root: S['FileRoot'] }) {
+export function FolderLink({ root }: { root: Pick<S['FileRoot'], 'kind' | 'name' | 'path'> }) {
   const { t } = usePrefs()
-  const name = root.kind === 'system' ? t('Systemplatte', 'System disk') : root.name
+  const name = rootLabel(root, t)
   const label = t(`Dateien auf „${name}“ öffnen`, `Open files on “${name}”`)
   return (
     <Link className={linkStyle} to={'/files?path=' + enc(root.path)} title={label} aria-label={label}>
@@ -87,11 +89,12 @@ export function FolderLink({ root }: { root: S['FileRoot'] }) {
   )
 }
 
-export function StorageOverview({ disks, freeCount, pools, system, ...actions }: {
+export function StorageOverview({ disks, freeCount, pools, system, single, ...actions }: {
   disks: S['Disk'][] | undefined
   freeCount: number
   pools: S['Pool'][]
-  system?: S['FileRoot']
+  system?: Room
+  single?: SingleDisk
 } & DriveActions) {
   const { t, lang } = usePrefs()
   const space = storageTotal(pools)
@@ -109,7 +112,7 @@ export function StorageOverview({ disks, freeCount, pools, system, ...actions }:
             {t('SMART & Tests', 'SMART & tests')} <Icon name="arrow" className="size-4" />
           </Link>
         </div>
-        {!!disks?.length && <DriveMap disks={disks} pools={pools} {...actions}
+        {!!disks?.length && <DriveMap disks={disks} pools={pools} single={single} {...actions}
           system={system && { size: system.totalBytes, used: system.totalBytes - system.availableBytes }} />}
       </div>
       {pools.length > 0 && (
@@ -141,9 +144,10 @@ export function StorageOverview({ disks, freeCount, pools, system, ...actions }:
   )
 }
 
-export function SystemStorage({ root }: { root: S['FileRoot'] }) {
+/** Ohne root liegt /DATA nicht mehr hier, dann gibt es auf der Systemplatte keinen Ordner zu öffnen. */
+export function SystemStorage({ room, root }: { room: Room; root?: S['FileRoot'] }) {
   const { t } = usePrefs()
-  const { totalBytes: size, availableBytes: free } = root
+  const { totalBytes: size, availableBytes: free } = room
   return (
     <section className="ora-panel @container rounded-lg px-4 py-3">
       <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 @lg:grid-cols-[35%_1fr_auto] @2xl:gap-x-5">
@@ -151,7 +155,7 @@ export function SystemStorage({ root }: { root: S['FileRoot'] }) {
         <div className="col-start-1 @lg:col-start-2 @lg:row-start-1">
           <Capacity space={{ size, free, used: size - free }} />
         </div>
-        <div className="col-start-2 row-span-2 row-start-1 @lg:col-start-3 @lg:row-span-1"><FolderLink root={root} /></div>
+        {root && <div className="col-start-2 row-span-2 row-start-1 @lg:col-start-3 @lg:row-span-1"><FolderLink root={root} /></div>}
       </div>
     </section>
   )

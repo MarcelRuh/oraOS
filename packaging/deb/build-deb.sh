@@ -50,6 +50,10 @@ trap 'rm -rf -- "$root"' EXIT
 chmod 0755 "$root"   # mktemp legt 0700 an – das Paket-Wurzelverzeichnis muss 0755 sein
 
 install -D -m 0755 "$binary"                             "$root/usr/sbin/orad"
+install -D -m 0644 "$repo/packaging/systemd/oraos-data.service" "$root/usr/lib/systemd/system/oraos-data.service"
+for unit in orad docker smbd nfs-server incus; do
+	install -D -m 0644 "$repo/packaging/systemd/oraos-data.conf" "$root/usr/lib/systemd/system/$unit.service.d/oraos-data.conf"
+done
 install -D -m 0644 "$repo/packaging/systemd/orad.service" "$root/usr/lib/systemd/system/orad.service"
 install -D -m 0644 "$repo/packaging/systemd/oraos-cloud@.service" "$root/usr/lib/systemd/system/oraos-cloud@.service"
 install -D -m 0644 "$repo/packaging/systemd/oraos-vm@.service" "$root/usr/lib/systemd/system/oraos-vm@.service"
@@ -131,7 +135,7 @@ fi
 	echo "Architecture: $arch"
 	echo "Maintainer: oraOS-Projekt <dev@oraos.local>"
 	echo "Installed-Size: $installed_size"
-	echo "Depends: systemd (>= 253), dbus | dbus-system-bus, passwd, udev, iproute2, iputils-arping, util-linux, ca-certificates, openssl, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3, cryptsetup-bin"
+	echo "Depends: systemd (>= 253), dbus | dbus-system-bus, passwd, udev, iproute2, iputils-arping, util-linux, ca-certificates, openssl, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3, cryptsetup-bin, e2fsprogs, rsync"
 	echo "Recommends: zfsutils-linux, zfs-zed, docker.io, docker-cli, docker-compose, unattended-upgrades, libnss-mdns"
 	echo "Section: admin"
 	echo "Priority: optional"

@@ -749,6 +749,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/single": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System und einzelnes ext4-Laufwerk (nur Admin) */
+        get: operations["getSingleStorage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/single/migrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** /DATA beim nächsten Systemstart auf das Laufwerk umziehen (nur Admin) */
+        post: operations["migrateSingleStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/external": {
         parameters: {
             query?: never;
@@ -5198,7 +5232,7 @@ export interface components {
             path: string;
             name: string;
             /** @enum {string} */
-            kind: "system" | "legacy" | "pool";
+            kind: "system" | "legacy" | "pool" | "single";
             /**
              * Format: int64
              * @description Gesamter Speicherplatz (0 = unbekannt)
@@ -5694,9 +5728,40 @@ export interface components {
             layout?: "single" | "mirror" | "raidz1" | "raidz2" | "pairs";
             disks: components["schemas"]["ByID"][];
         };
+        DiskCreateParams: {
+            name: string;
+            byId: string;
+        };
+        SingleMigration: {
+            byId: string;
+            confirm: string;
+        };
+        SingleDisk: {
+            name: string;
+            byId: string;
+            path: string;
+            online: boolean;
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            availableBytes: number;
+            /** @enum {string} */
+            state: "ready" | "pending" | "active" | "failed";
+            error?: string;
+        };
+        SingleStorageView: {
+            system: {
+                /** Format: int64 */
+                totalBytes: number;
+                /** Format: int64 */
+                availableBytes: number;
+            };
+            disks: components["schemas"]["SingleDisk"][];
+        };
         CreatePlanRequest: {
             /** @enum {string} */
-            action: "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
+            action: "disk.create" | "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
+            diskCreate?: components["schemas"]["DiskCreateParams"];
             pool?: components["schemas"]["PoolCreateParams"];
             poolDestroy?: components["schemas"]["PoolTargetParams"];
             poolReplace?: components["schemas"]["PoolReplaceParams"];
@@ -5715,7 +5780,7 @@ export interface components {
         Preview: {
             id: string;
             /** @enum {string} */
-            action: "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
+            action: "disk.create" | "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
             /** @enum {string} */
             state: "ready" | "running" | "done" | "failed" | "cancelled" | "expired";
             /** @description Klartext-Vorschau; Aufbau hängt von action ab (pool.create → PoolCreateSummary) */
@@ -8223,6 +8288,52 @@ export interface operations {
                     "application/json": {
                         confirmed: boolean;
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSingleStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleStorageView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    migrateSingleStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SingleMigration"];
+            };
+        };
+        responses: {
+            /** @description Vorgemerkt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleStorageView"];
                 };
             };
             default: components["responses"]["Error"];

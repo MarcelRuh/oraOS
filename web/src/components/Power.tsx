@@ -104,7 +104,7 @@ function PowerDialog({ step }: { step: Step | null }) {
           <ChoiceButton
             icon="refresh"
             label={t('Neu starten', 'Restart')}
-            hint={t('Das Gerät ist in ein bis zwei Minuten wieder da.', 'The device is back in a minute or two.')}
+            hint={t('Das Gerät fährt herunter und startet automatisch wieder.', 'The device shuts down and restarts automatically.')}
             onClick={() => setAsked('reboot')}
           />
           <ChoiceButton
@@ -226,7 +226,7 @@ function PowerWait({ action }: { action: PowerAction }) {
   const text = reboot
     ? phase === 'back'
       ? t('Die Oberfläche wird neu geladen …', 'Reloading the interface …')
-      : t('Das dauert meist ein bis zwei Minuten. Diese Seite lädt danach von selbst neu.', 'This usually takes a minute or two. This page reloads by itself afterwards.')
+      : t('Diese Seite lädt neu, sobald oraOS wieder erreichbar ist.', 'This page reloads when oraOS is back online.')
     : phase === 'back'
       ? t('Das Gerät antwortet wieder. Du kannst die Weboberfläche neu laden.', 'The device is responding again. You can reload the interface.')
     : phase === 'down'
@@ -259,7 +259,7 @@ function PowerWait({ action }: { action: PowerAction }) {
         </p>
         {canReload && (
           <div className="mt-6 space-y-3">
-            {phase !== 'back' && <p className="text-sm text-stone-600 dark:text-stone-400">{t('Das dauert länger als üblich.', 'This is taking longer than usual.')}</p>}
+            {phase !== 'back' && <p className="text-sm text-stone-600 dark:text-stone-400">{reboot ? t('Falls du einen Umzug von /DATA vorgemerkt hast, kann der Neustart Stunden dauern. Bitte lass das Gerät eingeschaltet.', 'If you scheduled a /DATA move, the restart can take hours. Keep the device powered on.') : t('Das dauert länger als üblich.', 'This is taking longer than usual.')}</p>}
             <Button variant="primary" icon="refresh" onClick={() => location.reload()}>
               {t('Seite neu laden', 'Reload page')}
             </Button>

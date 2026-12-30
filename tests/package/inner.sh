@@ -29,6 +29,11 @@ for p in qemu-system-x86 ovmf swtpm iputils-arping incus-base uidmap dnsmasq-bas
 done
 [[ -x /usr/bin/arping && -x /usr/bin/systemd-run ]] || fail "LXC-IP-Prüfung fehlt"
 test -x /usr/sbin/hdparm || fail "hdparm fehlt"
+[[ -x /usr/bin/rsync && -x /usr/sbin/mke2fs ]] || fail "Werkzeuge für das Einzellaufwerk fehlen"
+test -s /usr/lib/systemd/system/oraos-data.service || fail "Datenumzug fehlt"
+for unit in orad docker smbd nfs-server incus; do
+    test -s "/usr/lib/systemd/system/$unit.service.d/oraos-data.conf" || fail "Startreihenfolge für $unit fehlt"
+done
 test -x /usr/sbin/ethtool || fail "ethtool fehlt"
 test -s /usr/share/doc/oraos/energie-diagnose.md || fail "Energieanleitung fehlt"
 test -s /usr/lib/systemd/system/oraos-cloud@.service || fail "WebDAV-Dienst fehlt"

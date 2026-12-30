@@ -1,0 +1,12 @@
+[Unit]
+Description=oraOS Einzellaufwerk und Datenumzug vor dem Start der Apps
+After=local-fs.target
+RequiresMountsFor=/var/lib/oraos-disk /srv /DATA
+Before=orad.service docker.service smbd.service nfs-server.service incus.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+TimeoutStartSec=infinity
+ExecStart=/usr/sbin/orad mount-data

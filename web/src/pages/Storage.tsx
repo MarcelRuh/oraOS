@@ -5,7 +5,9 @@ import { poolLayouts } from '../lib/poolLayouts'
 import { forgetSwap, isSwapping, loadSwaps, rememberSwap, saveSwaps, swapNews, swapRisk, type SwapNews } from '../lib/deviceGuide'
 import { useApi } from '../lib/useApi'
 import type { RootsResponse } from '../lib/fileRoots'
+import { dataDrive, eligibleDisks, systemRoom, type SingleView } from '../lib/singleStorage'
 import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
+import { SingleDrive, SingleSetupModal } from '../components/SingleDrive'
 import { Capacity, FolderLink, StorageOverview, SystemStorage, TrashStorage } from '../components/StorageOverview'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
@@ -66,7 +68,9 @@ function PoolsTab() {
   const pools = useApi<{ pools: S['Pool'][]; zfsAvailable: boolean }>('/pools')
   const inv = useApi<S['Inventory']>('/disks')
   const roots = useApi<RootsResponse>('/files/roots')
-  const system = roots.data?.roots.find((root) => root.kind === 'system')
+  const single = useApi<SingleView>('/storage/single')
+  const root = roots.data?.roots.find((r) => r.kind === 'system')
+  const system = systemRoom(single.data, root)
   useEvents(['pool.changed', 'disks.changed', 'job', 'ws.reconnected'], (m) => {
     if (m.type === 'job') {
       const j = m.data as { state?: string } | undefined
@@ -75,9 +79,11 @@ function PoolsTab() {
     if (m.type !== 'job') void roots.reload()
     void pools.reload()
     void inv.reload()
+    void single.reload()
   })
   const plan = usePlan()
   const [creationDisks, setCreationDisks] = useState<string | null>(null)
+  const [setup, setSetup] = useState(false)
   const [expandPool, setExpandPool] = useState<S['Pool'] | null>(null)
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const [replacement, setReplacement] = useState<{ name: string; key: string } | null>(null)
@@ -87,6 +93,7 @@ function PoolsTab() {
   const replacePool = list.find((pool) => pool.name === replacement?.name)
   const free = inv.error ? [] : availableDisks(inv.data)
   const allDisks = inv.data?.disks ?? []
+  const empty = inv.data && !inv.error ? eligibleDisks(allDisks) : undefined
   const news = swapNews(list, swaps, (v, byId) => diskOf(v, allDisks)?.byId === byId)
   // Auch ohne neue Ereignisse den Fortschritt sehen. Erst nach der Antwort
   // erneut abfragen, damit langsame ZFS-Abfragen nicht abgebrochen werden.
@@ -112,6 +119,7 @@ function PoolsTab() {
     void pools.reload()
     void inv.reload()
     void roots.reload()
+    void single.reload()
   }
 
   const unavailable = !pools.data?.zfsAvailable
@@ -125,17 +133,30 @@ function PoolsTab() {
         freeCount={free.length}
         pools={list}
         system={system}
+        single={single.data?.disks[0]}
         onHealth={setSmartDisk}
         onReplace={startReplace}
         onExpand={unavailable ? undefined : startExpand}
         onCreate={unavailable ? undefined : startCreate}
       />
       {inv.loading && <Loading label={t('Laufwerke werden geladen …', 'Loading drives …')} />}
-      {system && <SystemStorage root={system} />}
+      {system && <SystemStorage room={system} root={dataDrive(single.data) ? undefined : root} />}
       {roots.error && (
         <Alert tone="warn" title={t('Systemplatte und Ordner konnten nicht geladen werden.', 'Could not load the system disk and folders.')}>
           <Button size="sm" onClick={() => void roots.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
         </Alert>
+      )}
+      {single.error && (
+        <Alert tone="warn" title={single.data
+          ? t('Der Stand des Einzellaufwerks ist möglicherweise veraltet.', 'Single drive information may be out of date.')
+          : t('Das Einzellaufwerk konnte nicht geladen werden.', 'Could not load the single drive.')}>
+          <p>{single.error}</p>
+          <Button size="sm" onClick={() => void single.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      )}
+      <RunningJobs prefix="disk." />
+      {single.data && !inv.data?.container && (
+        <SingleDrive view={single.data} freeCount={empty?.length} onView={single.set} onSetup={() => { plan.setError(''); setSetup(true) }} />
       )}
       {pools.loading && <Loading label={t('Speicher werden geladen …', 'Loading pools …')} />}
       {pools.data && unavailable && !inv.loading && (inv.data?.container ? (
@@ -168,7 +189,7 @@ function PoolsTab() {
           {t('Speicher anlegen', 'Create storage')}
         </Button>
       </div>}
-      {!unavailable && list.length === 0 && !inv.error && !inv.loading && (
+      {!unavailable && list.length === 0 && !single.data?.disks.length && !inv.error && !inv.loading && (
         <Empty icon="storage" title={t('Noch kein Speicher angelegt', 'No storage yet')}>
           {free.length > 0
             ? t('Klicke auf „Speicher anlegen“ und wähle die Festplatten aus, die du nutzen möchtest.', 'Click “Create storage” and choose the disks you want to use.')
@@ -195,6 +216,18 @@ function PoolsTab() {
         </div>
       )}
       <TrashStorage />
+      {setup && (
+        <SingleSetupModal
+          disks={empty ?? []}
+          taken={list.map((p) => p.name)}
+          busy={plan.busy}
+          error={plan.error}
+          onClose={() => setSetup(false)}
+          onPlan={async (disk, name) => {
+            if (await plan.start(t('Einzellaufwerk einrichten', 'Set up single drive'), { action: 'disk.create', diskCreate: { byId: disk.byId, name } })) setSetup(false)
+          }}
+        />
+      )}
       {creationDisks !== null && (
         <CreatePoolModal
           key={diskKey}

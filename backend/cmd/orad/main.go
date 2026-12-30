@@ -49,6 +49,7 @@ import (
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
+	"oraos/internal/single"
 	"oraos/internal/smart"
 	"oraos/internal/storage"
 	"oraos/internal/store"
@@ -69,6 +70,14 @@ import (
 const SetupCodeFile = "setup-code"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "mount-data" {
+		manager := single.Manager{Dir: single.ConfigDir}
+		if err := manager.Boot(context.Background(), sysexec.NewExec(nil)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "terminal-login" {
 		if err := sysexec.TerminalLogin(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -174,6 +183,9 @@ func run(args []string) int {
 		MountpointBusy: mountBusy,
 		OnJob:          func(j store.Job) { hub.Publish("job", j) },
 	}
+	if !cfg.Dev {
+		planSvc.Single = &single.Manager{Dir: single.ConfigDir}
+	}
 	if err := planSvc.Recover(ctx); err != nil {
 		log.Error("Unterbrochene Aufträge konnten nicht aufgeräumt werden", "err", err)
 		return 1
@@ -248,6 +260,7 @@ func run(args []string) int {
 	}
 	// Dateien-Modul: /DATA, alter App-Datenordner und die Speicherbereiche.
 	filesSvc := &files.Service{
+		Single:     planSvc.Single,
 		PoolStatus: runner,
 		SystemRoot: filepath.Dir(appsSvc.SystemDir),
 		LegacyRoot: appsSvc.LegacySystemDir,

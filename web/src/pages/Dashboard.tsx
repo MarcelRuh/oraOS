@@ -36,6 +36,7 @@ import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { CurveMask, HealthPill, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
 import { HISTORY, health as sysHealth, hottest, memPercent, nics, useEnergy, useLiveStats, type HomePools, type Sample } from '../lib/liveStats'
+import { homeDrives, homeTotal, type SingleView } from '../lib/singleStorage'
 import './dashboard-motion.css'
 
 type T = (de: string, en: string) => string
@@ -252,17 +253,24 @@ function StorageRow({ icon, name, used, size, free, badge, note }: { icon: IconN
   )
 }
 
-function StorageWidget({ pools }: { pools: HomePools }) {
+export function StorageWidget({ pools }: { pools: HomePools }) {
   const { t, lang } = usePrefs()
-  const roots = useApi<{ roots: S['FileRoot'][] }>('/files/roots')
-  useEvents(['pool.changed'], () => void roots.reload())
+  const single = useApi<SingleView>('/storage/single')
+  // Ersatz nur, wenn die Laufwerke nicht zu laden sind: Beide zusammen zählten doppelt.
+  const roots = useApi<{ roots: S['FileRoot'][] }>(single.error && !single.data ? '/files/roots' : null)
+  useEvents(['pool.changed', 'disks.changed', 'job', 'ws.reconnected'], (m) => {
+    const job = m.type === 'job' ? (m.data as { kind?: string; state?: string } | undefined) : undefined
+    if (m.type === 'job' && (!job?.kind?.startsWith('disk.') || job.state === 'running' || job.state === 'queued')) return
+    void single.reload()
+    void roots.reload()
+  })
   const list = pools.data?.pools ?? []
-  const sys = roots.data?.roots.find((r) => r.kind === 'system' && r.totalBytes > 0)
-  const size = list.reduce((a, p) => a + poolSpace(p).size, 0) + (sys?.totalBytes ?? 0)
-  const free = list.reduce((a, p) => a + poolSpace(p).free, 0) + (sys?.availableBytes ?? 0)
+  const drives = homeDrives(single.data, roots.data?.roots, t)
+  const { size, free } = homeTotal(drives, list)
   return (
     <Widget title={t('Speicher', 'Storage')} icon="storage" action={<WidgetLink to="/storage">{t('Verwalten', 'Manage')}</WidgetLink>}>
-      {(pools.error || roots.error) && <Alert tone="crit">{pools.error || roots.error}</Alert>}
+      {pools.error && <Alert tone="crit">{pools.error}</Alert>}
+      {single.error && <Alert tone="warn" title={t('Laufwerke möglicherweise unvollständig', 'Drives may be incomplete')}>{single.error}</Alert>}
       {size > 0 && (
         <p className="mb-4 flex flex-wrap items-baseline gap-x-1.5">
           <span className="font-display text-2xl font-bold tabular-nums">{bytes(size - free, lang)}</span>
@@ -272,7 +280,12 @@ function StorageWidget({ pools }: { pools: HomePools }) {
         </p>
       )}
       <ul className="space-y-4">
-        {sys && <StorageRow icon="disk" name={t('Systemplatte', 'System disk')} used={sys.totalBytes - sys.availableBytes} size={sys.totalBytes} free={sys.availableBytes} />}
+        {drives.map((d) => d.offline ? (
+          <li key={d.key} className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-2 font-medium"><Icon name="disk" className="size-4 shrink-0 text-stone-500 dark:text-stone-400" /><span className="truncate">{d.name}</span></span>
+            <Badge tone="crit">{t('Nicht verbunden', 'Not connected')}</Badge>
+          </li>
+        ) : <StorageRow key={d.key} icon="disk" name={d.name} used={d.totalBytes - d.availableBytes} size={d.totalBytes} free={d.availableBytes} />)}
         {list.map((p) => {
           const h = poolHealth(p.health, t)
           const scan =
@@ -293,7 +306,7 @@ function StorageWidget({ pools }: { pools: HomePools }) {
           )
         })}
       </ul>
-      {pools.data && list.length === 0 && (
+      {pools.data && list.length === 0 && !single.data?.disks.length && (
         <Link
           to="/storage"
           className="mt-4 flex items-center gap-2 rounded-lg border border-dashed border-ora-purple/40 px-3 py-2.5 text-sm font-medium text-brand-700 hover:bg-ora-purple/10 dark:text-brand-400"

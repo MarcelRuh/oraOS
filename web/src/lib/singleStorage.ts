@@ -1,0 +1,66 @@
+// Einzellaufwerk: eine einzelne ext4-Platte ohne ZFS und RAID. Sie dient als
+// eigene Ablage in „Dateien“ und kann zusätzlich ganz /DATA übernehmen.
+import type { S } from '../api/client'
+import { rootLabel } from './fileRoots'
+import { poolSpace } from './labels'
+
+export type SingleView = S['SingleStorageView']
+export type SingleDisk = S['SingleDisk']
+export type Room = SingleView['system']
+type Root = S['FileRoot']
+type T = (de: string, en: string) => string
+
+export const SINGLE_NAME = 'SSD'
+
+/** Nur leere, eindeutig erkennbare Platten. Vorhandene Daten werden nie angeboten. */
+export const eligibleDisks = (disks: S['Disk'][] | undefined) =>
+  (disks ?? []).filter((d) => d.role === 'available' && !d.hasData && d.serial !== '' && d.byId !== '')
+
+/** Dieselbe Regel wie im Server: 1–48 druckbare Zeichen, kein Pfad. */
+export function nameProblem(name: string, taken: string[], t: T): string {
+  if (!name) return t('Gib einen Namen ein.', 'Enter a name.')
+  if ([...name].length > 48) return t('Höchstens 48 Zeichen.', 'At most 48 characters.')
+  if (name === '.' || name === '..' || /[/\\]/.test(name)) return t('„/“ und „\\“ gehen im Namen nicht.', '“/” and “\\” cannot be used in the name.')
+  if (/[^\P{Z} ]|\p{C}/u.test(name)) return t('Der Name enthält ein unsichtbares Zeichen.', 'The name contains an invisible character.')
+  if (taken.some((x) => x.toLowerCase() === name.toLowerCase())) return t('So heißt schon ein Speicher.', 'A storage already has this name.')
+  return ''
+}
+
+/** Das Laufwerk, auf dem /DATA inzwischen liegt. */
+export const dataDrive = (view: SingleView | undefined) => view?.disks.find((d) => d.state === 'active')
+
+/** Platz der Systemplatte. /DATA zählt nur, solange es noch dort liegt. */
+export function systemRoom(view: SingleView | undefined, root: Root | undefined): Room | undefined {
+  if (view?.system.totalBytes) return view.system
+  return dataDrive(view) ? undefined : root
+}
+
+/** Name des Speichers „@system“: nach dem Umzug der des Laufwerks. */
+export function systemStorage(roots: Root[] | undefined, t: T): string {
+  const root = roots?.find((r) => r.kind === 'system')
+  return root ? rootLabel(root, t).replace(/ · \/DATA$/, '') : t('Systemplatte', 'System disk')
+}
+
+export type HomeDrive = Room & { key: string; name: string; offline: boolean }
+
+/**
+ * Startseite: Systemplatte und Einzellaufwerk, jede Platte genau einmal. Nach dem
+ * Umzug meldet auch /DATA den Platz des Laufwerks, deshalb gilt der Hauptordner
+ * nur als Ersatz, solange die eigentliche Auskunft fehlt.
+ */
+export function homeDrives(view: SingleView | undefined, roots: Root[] | undefined, t: T): HomeDrive[] {
+  if (!view) return (roots ?? []).filter((r) => r.kind === 'system' && r.totalBytes > 0)
+    .map((r) => ({ key: 'system', name: rootLabel(r, t), offline: false, totalBytes: r.totalBytes, availableBytes: r.availableBytes }))
+  const system = view.system.totalBytes > 0 ? [{ key: 'system', name: t('Systemplatte', 'System disk'), offline: false, ...view.system }] : []
+  return [...system, ...view.disks.map((d) => ({
+    key: d.byId, name: d.name, offline: !d.online,
+    totalBytes: d.online ? d.totalBytes : 0, availableBytes: d.online ? d.availableBytes : 0,
+  }))]
+}
+
+export function homeTotal(drives: Room[], pools: S['Pool'][]): { size: number; free: number } {
+  const total = { size: 0, free: 0 }
+  for (const d of drives) { total.size += d.totalBytes; total.free += d.availableBytes }
+  for (const p of pools) { const space = poolSpace(p); total.size += space.size; total.free += space.free }
+  return total
+}

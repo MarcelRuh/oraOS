@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"oraos/internal/disks"
+	"oraos/internal/single"
 	"oraos/internal/store"
 	"oraos/internal/sysexec"
 )
@@ -52,6 +53,7 @@ type Actor struct {
 
 // Service erstellt und führt Pläne aus.
 type Service struct {
+	Single  *single.Manager
 	Store   *store.Store
 	Disks   DiskScanner
 	Run     sysexec.Runner
@@ -132,7 +134,7 @@ func confirmKind(action string) string {
 	switch action {
 	case ActionPoolCreate, ActionPoolDestroy, ActionPoolExpand:
 		return "pool"
-	case ActionPoolReplace:
+	case ActionPoolReplace, ActionDiskCreate:
 		return "serial"
 	case ActionDatasetDestroy, ActionSnapshotRollback, ActionSnapshotDestroy, ActionAppRemove:
 		return "name"
@@ -344,6 +346,8 @@ func (s *Service) abort(ctx context.Context, a Actor, p store.Plan, jobID string
 
 func (s *Service) recheck(ctx context.Context, p store.Plan, cmds []sysexec.Cmd, fps []disks.Fingerprint) *Error {
 	switch p.Action {
+	case ActionDiskCreate:
+		return s.recheckSingle(ctx, p, cmds, fps)
 	case ActionPoolCreate:
 		return s.recheckPoolCreate(ctx, p, cmds, fps)
 	case ActionPoolDestroy:
@@ -372,7 +376,21 @@ func (s *Service) run(a Actor, p store.Plan, jobID string, cmds []sysexec.Cmd, f
 		s.log().Error("Auftrag konnte nicht gestartet werden", "job", jobID, "err", err)
 	}
 	s.notify(ctx, jobID)
-	pctx := sysexec.WithPermit(ctx, sysexec.Permit{PlanID: p.ID, Check: s.permitCheck(fps, planPool(p))})
+	check := s.permitCheck(fps, planPool(p))
+	if p.Action == ActionDiskCreate {
+		original := check
+		check = func(ctx context.Context, cmd sysexec.Cmd) error {
+			if err := original(ctx, cmd); err != nil {
+				return err
+			}
+			// A new filesystem may have appeared since the plan was confirmed.
+			if e := s.recheckSingle(ctx, p, cmds, fps); e != nil {
+				return e
+			}
+			return nil
+		}
+	}
+	pctx := sysexec.WithPermit(ctx, sysexec.Permit{PlanID: p.ID, Check: check})
 
 	var failure *Error
 	for i, c := range cmds {
@@ -401,6 +419,9 @@ func (s *Service) run(a Actor, p store.Plan, jobID string, cmds []sysexec.Cmd, f
 		}
 	}
 
+	if failure == nil && p.Action == ActionDiskCreate {
+		failure = s.attachSingle(p)
+	}
 	if failure == nil {
 		result := planResult(p)
 		if s.AfterSuccess != nil {
@@ -459,6 +480,8 @@ func progressText(c sysexec.Cmd) string {
 		if d := c.Devices(); len(d) > 0 {
 			return "Alte Daten werden gelöscht: " + d[0].Name()
 		}
+	case sysexec.Mke2fs:
+		return "Einzellaufwerk wird mit ext4 formatiert …"
 	case sysexec.Udevadm:
 		return "Warte auf das System …"
 	case sysexec.Zpool:

@@ -96,6 +96,7 @@ var programs = map[Program]string{
 	Sgdisk:     "/usr/sbin/sgdisk",
 	MkfsFat:    "/usr/sbin/mkfs.fat",
 	Mke2fs:     "/usr/sbin/mke2fs",
+	dataCopy:   "/usr/bin/rsync",
 	Cryptsetup: "/usr/sbin/cryptsetup",
 	Mount:      "/usr/bin/mount",
 	Umount:     "/usr/bin/umount",
@@ -254,7 +255,14 @@ func (c Cmd) validate() error {
 			return err
 		}
 	}
-	if c.timeout < minTimeout || c.timeout > maxTimeout {
+	limit := maxTimeout
+	if c.prog == dataCopy {
+		if !slices.Equal(c.args, dataArgs(true)) && !slices.Equal(c.args, dataArgs(false)) {
+			return invalid("Unzulässiger Datenumzug")
+		}
+		limit = 24 * time.Hour
+	}
+	if c.timeout < minTimeout || c.timeout > limit {
 		return invalid("Zeitlimit außerhalb von %s–%s", minTimeout, maxTimeout)
 	}
 	return nil
@@ -281,7 +289,7 @@ func (c *Cmd) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	n := Cmd{prog: j.Program, args: j.Args, timeout: time.Duration(j.TimeoutMS) * time.Millisecond}
-	if n.prog == Cryptsetup || n.prog == Mount && luksMountArgs(n.args) {
+	if n.prog == dataCopy || n.prog == Cryptsetup || n.prog == Mount && luksMountArgs(n.args) {
 		return invalid("Kein speicherbarer Befehl")
 	}
 	if n.args == nil {

@@ -26,8 +26,9 @@ export function rootFor(p: string, roots: Root[]): Root | undefined {
 // oraOS 0.3 bleibt erreichbar (Pfade, Apps), steht aber nicht mehr in der Liste.
 export const storageRoots = (roots: Root[]) => roots.filter((r) => r.kind !== 'legacy')
 
-export function rootLabel(r: Root, t: T): string {
-  if (r.kind === 'system') return t('Systemplatte', 'System disk')
+export function rootLabel(r: Pick<Root, 'kind' | 'name'>, t: T): string {
+  // Liegt /DATA auf dem Einzellaufwerk, meldet der Server dessen Namen („SSD · /DATA“).
+  if (r.kind === 'system') return r.name.endsWith(' · /DATA') ? r.name : t('Systemplatte', 'System disk')
   if (r.kind === 'legacy') return t('App-Daten (oraOS 0.3)', 'App data (oraOS 0.3)')
   return r.name
 }
@@ -35,6 +36,7 @@ export function rootLabel(r: Root, t: T): string {
 export const rootIcon: Record<Root['kind'], { icon: IconName; tone: string }> = {
   system: { icon: 'disk', tone: 'text-ora-cyan' },
   pool: { icon: 'server', tone: 'text-ora-purple dark:text-[#a98bff]' },
+  single: { icon: 'disk', tone: 'text-ora-green' },
   legacy: { icon: 'apps', tone: 'text-amber-500 dark:text-amber-300' },
 }
 

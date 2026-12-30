@@ -58,6 +58,8 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 ### Speicher und Dateien
 
+- **[Einzellaufwerk ohne RAID](docs/einzellaufwerk.md)** – Eine leere SSD oder Festplatte mit ext4 einrichten. Auf Wunsch zieht `/DATA` einschließlich AppData beim nächsten Neustart um.
+
 - **Speicher in Alltagssprache** – „Spiegeln“, „Eine Platte darf ausfallen“,
   „Zwei Platten dürfen ausfallen“, „Paare“. Der Assistent zeigt die Zuordnung
   der Platten, den nutzbaren Platz und die SMART-Werte vor dem Anlegen.

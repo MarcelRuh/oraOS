@@ -10,6 +10,8 @@ import { playMotion, useMarkerMotion } from '../lib/motion'
 import { Link, navigate, useQuery } from '../lib/router'
 import { appState } from '../lib/labels'
 import { appIconUrl } from '../lib/appIcon'
+import type { RootsResponse } from '../lib/fileRoots'
+import { systemStorage } from '../lib/singleStorage'
 import { AppLogo } from '../components/AppLogo'
 import { Alert, Badge, Button, cx, Details, Empty, ErrorText, Field, IconButton, Input, Loading, Modal, Tabs, TextArea, TextField, Toggle } from '../components/ui'
 import { useSession } from '../lib/session'
@@ -65,7 +67,8 @@ const catLine = (a: CatalogApp, t: T) => a.category.map((c) => catName(c, t)).jo
 const catalogIcon = (id: string) => `/api/v1/apps/catalog/${enc(id)}/icon`
 const describe = (a: CatalogApp, lang: string) => (lang === 'en' ? a.descriptionEn : a.description)
 const ram = (mb: number, lang: string) => (mb >= 1024 ? `${(mb / 1024).toLocaleString(lang, { maximumFractionDigits: 1 })} GB` : `${mb} MB`)
-const storageName = (pool: string, t: T) => (pool === SYSTEM_DISK ? t('Systemplatte', 'System disk') : pool)
+// Nach dem Umzug von /DATA heißt „@system“ wie das Laufwerk.
+const storageName = (pool: string, roots: RootsResponse | undefined, t: T) => (pool === SYSTEM_DISK ? systemStorage(roots?.roots, t) : pool)
 
 const INSTALLED_HREF = '/apps?view=installed'
 const ALL_HREF = '/apps?view=all'
@@ -711,6 +714,7 @@ function UpdateCheck({ st, reload }: { st: S['AppUpdates']; reload: () => void }
 function Installed({ apps, empty, reload, onIssue, onPanel, openId, onOpened }: { apps: App[]; empty: React.ReactNode; reload: () => void; onIssue: (a: App) => void; onPanel?: (panel: 'order' | 'storage') => void; openId: string; onOpened: () => void }) {
   const { t, lang } = usePrefs()
   const { isAdmin } = useSession()
+  const roots = useApi<RootsResponse>('/files/roots')
   const [job, setJob] = useState<{ id: string; title: string } | null>(null)
   const [logs, setLogs] = useState<App | null>(null)
   const [remove, setRemove] = useState<App | null>(null)
@@ -836,7 +840,7 @@ function Installed({ apps, empty, reload, onIssue, onPanel, openId, onOpened }: 
                     </div>
                     <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
                       <dt className="text-stone-600 dark:text-stone-400">{t('Speicher', 'Storage')}</dt>
-                      <dd className="truncate font-medium">{storageName(a.pool, t)}</dd>
+                      <dd className="truncate font-medium">{storageName(a.pool, roots.data, t)}</dd>
                     </div>
                     {limitsLine(a.limits, t) && (
                       <div className="col-span-2 min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
@@ -1075,6 +1079,7 @@ function LogsModal({ app, onClose }: { app: S['App']; onClose: () => void }) {
 function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; onDone: () => void }) {
   const { t } = usePrefs()
   const cfg = useApi<S['AppConfig']>(`/apps/${enc(app.id)}/config`)
+  const roots = useApi<RootsResponse>('/files/roots')
   const c = cfg.data
   const [tab, setTab] = useState<EditTab>('settings')
   // Gemerkt werden nur Änderungen – sonst gilt der Wert vom Server.
@@ -1209,7 +1214,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
               <p className="truncate font-semibold">{app.name}</p>
               <p className="text-xs text-stone-500 dark:text-stone-400">
                 {custom ? t('Eigene App', 'Custom app') : t('Aus dem App-Store', 'From the app store')} · {t('Version', 'Version')} {versionText(app).now}
-                {!custom && app.imageVersion && tagOf(app.version) && tagOf(app.version) !== app.imageVersion ? ` (${tagOf(app.version)})` : ''} · {storageName(app.pool, t)}
+                {!custom && app.imageVersion && tagOf(app.version) && tagOf(app.version) !== app.imageVersion ? ` (${tagOf(app.version)})` : ''} · {storageName(app.pool, roots.data, t)}
               </p>
             </div>
           </div>
