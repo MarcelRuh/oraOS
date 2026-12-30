@@ -7,6 +7,7 @@ import { dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
 import { useSession } from '../lib/session'
+import { updateFailure } from '../lib/updateStatus'
 import { jobPace, paceText, syncPace, uploadPace, useJobRates, useSyncRate } from '../lib/transfers'
 import { useApi, useInterval } from '../lib/useApi'
 import { wasCancelled } from '../lib/jobActions'
@@ -21,7 +22,7 @@ function readSeen(key: string) {
   try { return Number(localStorage.getItem(key)) || 0 } catch { return 0 }
 }
 
-type Activity = { id: string; to: string; label: string; detail: string; percent?: number; phase?: number; live: boolean; paused?: boolean; failed?: boolean; issue?: S['AppIssue']; job?: S['Job'] }
+type Activity = { id: string; to: string; label: string; detail: string; percent?: number; phase?: number; live: boolean; paused?: boolean; failed?: boolean; warning?: boolean; issue?: S['AppIssue']; job?: S['Job'] }
 
 export function ActivityCenter({ className }: { className: string }) {
   const { t, lang } = usePrefs()
@@ -92,11 +93,15 @@ export function ActivityCenter({ className }: { className: string }) {
   }
   const up = update.data
   if (up && up.state !== 'idle') {
+    const failure = updateFailure(up)
     const state = {
+      failed: failure ? {
+        download: t('Vorbereitung fehlgeschlagen', 'Preparation failed'), install: t('Installation fehlgeschlagen', 'Installation failed'), unknown: t('Update fehlgeschlagen', 'Update failed'),
+      }[failure] : t('Suche fehlgeschlagen', 'Check failed'),
       checking: t('Suche läuft', 'Checking'), downloading: t('Laden und prüfen', 'Downloading and verifying'),
-      installing: t('Installation läuft', 'Installing'), failed: t('Update fehlgeschlagen', 'Update failed'), done: t('Installiert', 'Installed'),
+      installing: t('Installation läuft', 'Installing'), done: t('Installiert', 'Installed'),
     }[up.state]
-    rows.push({ id: 'update', to: '/system?tab=update', label: 'oraOS Update', detail: state, phase: ['checking', 'downloading', 'installing'].indexOf(up.state) + 1, live: up.state !== 'failed' && up.state !== 'done', failed: up.state === 'failed' })
+    rows.push({ id: 'update', to: '/system?tab=update', label: 'oraOS Update', detail: state, phase: ['checking', 'downloading', 'installing'].indexOf(up.state) + 1, live: up.state !== 'failed' && up.state !== 'done', failed: !!failure, warning: up.state === 'failed' && !failure })
   }
   if (checks.data?.running) {
     const p = checks.data.progress
@@ -147,7 +152,7 @@ export function ActivityCenter({ className }: { className: string }) {
   ) : (
     <li key={r.id}>
       <Link to={r.to} onClick={hide} className="activity-row">
-        <Icon name={r.failed ? 'alert' : r.live || r.paused ? 'clock' : r.job && wasCancelled(r.job) ? 'x' : 'check'} className={cx('mt-0.5 size-5', r.failed ? 'text-red-700 dark:text-red-300' : 'text-brand-700 dark:text-brand-300')} />
+        <Icon name={r.failed || r.warning ? 'alert' : r.live || r.paused ? 'clock' : r.job && wasCancelled(r.job) ? 'x' : 'check'} className={cx('mt-0.5 size-5', r.failed ? 'text-red-700 dark:text-red-300' : r.warning ? 'text-amber-800 dark:text-amber-300' : 'text-brand-700 dark:text-brand-300')} />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2 font-semibold"><span>{r.label}</span>{r.live && r.percent != null && <span className="tabular-nums">{r.percent}%</span>}</div>
           {r.live && r.percent != null && <progress className="bar my-1 block w-full" value={r.percent} max={100} aria-label={r.label} />}

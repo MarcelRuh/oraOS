@@ -5,6 +5,7 @@ import { Link } from '../lib/router'
 import { useApi, useInterval } from '../lib/useApi'
 import { percent } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
+import { checkFailed, updateFailure } from '../lib/updateStatus'
 
 type Service = NonNullable<S['SystemInfo']['services']>[number]
 export function Diagnostics() {
@@ -47,14 +48,15 @@ export function Diagnostics() {
   if (loading) return <Loading />
   const services = info.error ? [] : (info.data?.services ?? [])
   const disks = pools.error ? [] : (pools.data?.pools ?? [])
-  const failed = !update.error && update.data?.state === 'failed'
+  const status = update.error ? undefined : update.data
+  const failure = status && (updateFailure(status) ?? (checkFailed(status) ? 'check' : undefined))
   const temperatures = stats.error ? [] : (stats.data?.temps.map((v) => v.celsius) ?? [])
   const max = temperatures.length ? Math.max(...temperatures) : null
   const high = max !== null && max >= 85
   const critical = (p: S['Pool']) => p.health !== 'ONLINE' || !!p.errorCount
   const full = (p: S['Pool']) => p.capacityPercent >= 90
   const problems =
-    services.filter((s) => !s.active).length + disks.filter((p) => critical(p) || full(p)).length + Number(failed) + Number(high)
+    services.filter((s) => !s.active).length + disks.filter((p) => critical(p) || full(p)).length + Number(!!failure) + Number(high)
   function download() {
     // Nur freigegebene Felder übernehmen. Keine Adressen, Gerätenamen, Logs oder Fehlertexte.
     const data = {
@@ -67,6 +69,7 @@ export function Diagnostics() {
         : disks.map(({ health, capacityPercent, errorCount }) => ({ health, capacityPercent, errorCount })),
       temperatureC: max,
       update: update.error ? null : update.data?.state,
+      updateFailure: failure ?? null,
       cpuPercent: stats.error ? null : stats.data?.cpuPercent,
       memory: stats.error ? null : { used: stats.data?.memUsedBytes, total: stats.data?.memTotalBytes },
     }
@@ -188,12 +191,11 @@ export function Diagnostics() {
               {t('Hoher Messwert. Prüfe Lüftung und Systemlast.', 'High reading. Check cooling and system load.')}
             </Alert>
           )}
-          {failed && (
+          {failure && (
             <Alert tone="warn">
-              {t(
-                'Update fehlgeschlagen. Öffne „Updates“ und prüfe die Fehlermeldung.',
-                'Update failed. Open Updates to see what happened.',
-              )}
+              {failure === 'check'
+                ? t('Die Suche nach Updates hat nicht geklappt. Unter „Updates“ stehen Grund und nächster Schritt.', 'Could not check for updates. Open Updates for the reason and next step.')
+                : t('Update fehlgeschlagen. Öffne „Updates“ und prüfe die Fehlermeldung.', 'Update failed. Open Updates to see what happened.')}
             </Alert>
           )}
         </div>

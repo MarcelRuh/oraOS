@@ -70,7 +70,11 @@ run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
 
 # --- Tests & Prüfungen -------------------------------------------------------------
 .PHONY: test
-test: test-go test-qmp test-platforms test-build-cleanup lint ## Alle Tests und Prüfungen ausführen
+test: test-go test-qmp test-network test-platforms test-build-cleanup lint ## Alle Tests und Prüfungen ausführen
+
+.PHONY: test-network
+test-network: ## Gemeinsame Umstellung mehrerer Karten testen
+	bash tests/package/network.sh
 
 .PHONY: test-platforms
 test-platforms: ## Architekturwahl von Installer und Paketen testen

@@ -9,6 +9,7 @@ import { checkUi, reloadUi, useUiStale } from '../lib/uiVersion'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { bytes, dateTime, duration } from '../lib/format'
+import { canRepair, checkFailed, checkReason, missingPackage, retryText, updateBusy, updateFailure } from '../lib/updateStatus'
 import { Reports } from './Reports'
 import { SetupGuide } from './SetupGuide'
 import { Diagnostics } from './Diagnostics'
@@ -246,7 +247,16 @@ function UpdateStatus() {
   useEvents(['update', 'ws.open'], () => void up.reload())
   // Beim Neustart kann das letzte Ereignis ausbleiben. Auch ohne
   // WebSocket bis zum Ergebnis nachsehen, jeweils erst nach der Antwort.
-  const working = up.data?.state === 'checking' || up.data?.state === 'downloading' || up.data?.state === 'installing'
+  const working = !!up.data && updateBusy(up.data)
+  const retryAt = Date.parse(up.data?.retryAt ?? '')
+  const [now, setNow] = useState(Date.now)
+  const waiting = retryAt > now
+  useEffect(() => {
+    if (!waiting) return
+    const delay = Math.min(86_400_000, Math.max(0, retryAt - Date.now()))
+    const timer = window.setTimeout(() => setNow(Date.now()), delay)
+    return () => window.clearTimeout(timer)
+  }, [retryAt, waiting, now])
   const { reload } = up
   useEffect(() => {
     if (!working) return
@@ -296,6 +306,9 @@ function UpdateStatus() {
     </Alert>
   )
   const u = up.data
+  // Nach einer misslungenen Suche gilt der vorige Stand nur noch als zuletzt bekannt.
+  const known = checkFailed(u)
+  const failure = updateFailure(u)
   const changes = [...new Set((u.notes ?? '').split('\n').map((line) => line.trim().replace(/^[•-]\s+/, '')).filter(Boolean))]
   const stateText: Record<S['UpdateStatus']['state'], string> = {
     idle: '',
@@ -311,8 +324,8 @@ function UpdateStatus() {
         <KV
           items={[
             [t('Installiert', 'Installed'), u.current],
-            [t('Neueste Version', 'Latest version'), u.latest || '–'],
-            [t('Zuletzt gesucht', 'Last checked'), u.checkedAt ? dateTime(u.checkedAt, lang) : t('noch nie', 'never')],
+            [known ? t('Zuletzt bekannte Version', 'Last known version') : t('Neueste Version', 'Latest version'), u.latest || '–'],
+            [known ? t('Letzte erfolgreiche Suche', 'Last successful check') : t('Zuletzt gesucht', 'Last checked'), u.checkedAt ? dateTime(u.checkedAt, lang) : t('noch nie', 'never')],
           ]}
         />
         {working && (
@@ -324,23 +337,46 @@ function UpdateStatus() {
             </span>
           </div>
         )}
-        {u.state === 'failed' && (
-          <Alert tone="crit" title={stateText.failed}>
-            {u.message || t('Details stehen im Protokoll.', 'See the log for details.')}
-            <details className="mt-2 text-sm">
-              <summary className="cursor-pointer py-2 font-semibold pointer-coarse:py-3">{t('Installation reparieren', 'Repair installation')}</summary>
-              <p>{t('Prüfe zuerst die Version und das Protokoll. Bei einem Downloadfehler erneut nach Updates suchen.', 'Check the version and log first. Retry the update check if the download failed.')}</p>
-              <code className="block py-2 break-all">sudo journalctl -u oraos-update.service</code>
-              <p>{t('Nur nach einem abgebrochenen Installationsversuch mit vorhandenem Paket und Prüfdaten. Sichere deine Daten und warte, bis alle Aufträge beendet sind. Führe diese Befehle einzeln an der lokalen Konsole aus. Die Weboberfläche wird gestoppt.', 'Only after an interrupted installation with a staged package and verification files. Back up your data and wait for all tasks to finish. Run these commands individually at the local console. The web interface will stop.')}</p>
-              <code className="block py-2 break-all">sudo systemctl stop orad<br />sudo /usr/lib/oraos/oraos-update --repair<br />sudo systemctl start orad</code>
-            </details>
+        {known && (
+          <Alert tone="warn" title={t('Die Suche nach Updates hat nicht geklappt.', 'Could not check for updates.')}>
+            <p data-reason={u.checkError ?? ''}>{checkReason(u, t)}</p>
+            <p>{retryText(u, t, lang)}</p>
+          </Alert>
+        )}
+        {missingPackage(u) && (
+          <Alert tone="info" title={u.latest
+            ? t(`Version ${u.latest} ist für dieses Gerät noch nicht bereit`, `Version ${u.latest} is not ready for this device yet`)
+            : t('Die neue Version ist für dieses Gerät noch nicht bereit', 'The new version is not ready for this device yet')}>
+            {t('Das passende Paket fehlt noch. Suche später noch einmal nach Updates.', 'The matching package is still missing. Check for updates again later.')}
+          </Alert>
+        )}
+        {failure && (
+          <Alert tone="crit" title={{
+            download: t('Das Update konnte nicht vorbereitet werden.', 'The update could not be prepared.'),
+            install: t('Die Installation wurde nicht abgeschlossen.', 'The installation was not completed.'),
+            unknown: stateText.failed,
+          }[failure]}>
+            {/* Meldungen des Dienstes sind immer deutsch. */}
+            {u.message ? <p lang="de">{u.message}</p> : failure !== 'download' && <p>{t('Details stehen im Protokoll.', 'See the log for details.')}</p>}
+            {failure === 'download'
+              ? <p>{t(`oraOS läuft unverändert mit Version ${u.current} weiter.`, `oraOS keeps running version ${u.current}.`)}</p>
+              : <p>{t('Protokoll anzeigen:', 'Show the log:')} <code className="break-all">sudo journalctl -u oraos-update.service</code></p>}
+            {canRepair(u) && (
+              <details className="mt-2">
+                <summary className="cursor-pointer py-2 font-semibold pointer-coarse:py-3">{t('Installation reparieren', 'Repair installation')}</summary>
+                <p>{t('Paket und Prüfdaten sind noch vorhanden. Lies zuerst das Protokoll, sichere deine Daten und warte, bis alle Aufträge beendet sind. Führe diese Befehle einzeln an der lokalen Konsole aus. Die Weboberfläche wird dabei gestoppt.', 'The package and verification files are still there. Read the log first, back up your data and wait for all tasks to finish. Run these commands one at a time at the local console. The web interface will stop.')}</p>
+                <code className="block py-2 break-all">sudo systemctl stop orad<br />sudo /usr/lib/oraos/oraos-update --repair<br />sudo systemctl start orad</code>
+              </details>
+            )}
           </Alert>
         )}
         {u.state === 'done' && <Alert tone="ok">{u.message || stateText.done}</Alert>}
         {!working && u.postCheck && <PostCheck check={u.postCheck} current={u.current} />}
         {awaiting && <p role="status" className="text-sm text-stone-600 dark:text-stone-400">{t('Prüfung nach dem Update läuft …', 'Checking after the update …')}</p>}
         {!working && u.available && (
-          <Alert tone="info" title={t(`Version ${u.latest} ist verfügbar`, `Version ${u.latest} is available`)}>
+          <Alert tone="info" title={known
+            ? t(`Zuletzt bekannt: Version ${u.latest} ist verfügbar`, `Last known: version ${u.latest} is available`)
+            : t(`Version ${u.latest} ist verfügbar`, `Version ${u.latest} is available`)}>
             {changes.length > 0 && (
               <ul className="list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
                 {changes.map((change) => (
@@ -350,11 +386,11 @@ function UpdateStatus() {
             )}
           </Alert>
         )}
-        {u.state === 'idle' && !u.available && u.checkedAt && <Alert tone="ok">{t('oraOS ist auf dem neuesten Stand.', 'oraOS is up to date.')}</Alert>}
+        {u.state === 'idle' && !u.available && u.checkedAt && !known && !missingPackage(u) && <Alert tone="ok">{t('oraOS ist auf dem neuesten Stand.', 'oraOS is up to date.')}</Alert>}
         {!busy && err?.status?.state === u.state && err.status.checkedAt === u.checkedAt && <ErrorText error={err.message} />}
         <div className="flex flex-wrap gap-3">
-          <Button icon="refresh" busy={busy === 'check'} disabled={working || !!busy} onClick={() => void start('check')}>
-            {t('Nach Updates suchen', 'Check for updates')}
+          <Button icon="refresh" busy={busy === 'check'} disabled={working || !!busy || waiting} onClick={() => void start('check')}>
+            {known ? t('Erneut suchen', 'Check again') : t('Nach Updates suchen', 'Check for updates')}
           </Button>
           {u.available && (
             <Button variant="primary" icon="download" busy={busy === 'install'} disabled={working || !!busy} onClick={() => void start('install')}>

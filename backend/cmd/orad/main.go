@@ -4,6 +4,7 @@
 // Unterbefehle:
 //
 //	orad            Dienst starten (systemd: orad.service)
+//	orad restore-dns     Fehlende statische DNS-Server nach ifup/dhcpcd ergänzen
 //	orad zevent     ZFS-Ereignis an den laufenden Dienst melden (aus dem zedlet)
 //	orad installer  Installationsmodus (Live-ISO, oraos-installer.service)
 //	orad terminal-login  Linux-Anmeldung am privaten systemd-Socket
@@ -70,6 +71,13 @@ import (
 const SetupCodeFile = "setup-code"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "restore-dns" {
+		if err := (&system.Service{}).RestoreStaticDNS(); err != nil {
+			fmt.Fprintln(os.Stderr, "oraOS DNS:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "mount-data" {
 		manager := single.Manager{Dir: single.ConfigDir}
 		if err := manager.Boot(context.Background(), sysexec.NewExec(nil)); err != nil {

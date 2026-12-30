@@ -1,10 +1,10 @@
 #!/bin/sh
-# oraos-network – stellt die Netzwerkeinstellung einer Karte um (apply) oder
+# oraos-network – stellt die Netzwerkeinstellung mehrerer Karten gemeinsam um (apply) oder
 # setzt sie zurück (rollback). Gestartet nur von orad über
 # oraos-network@apply.service bzw. oraos-network@rollback.service.
 #
 # orad legt in /var/lib/oraos/network ab:
-#   iface           Name der Karte
+#   iface           je eine Karte pro Zeile
 #   interfaces.new  die komplette neue /etc/network/interfaces
 #   resolv.new      DNS-Server (nur bei fester Adresse, optional)
 # Das Skript sichert die alten Dateien (interfaces.bak, resolv.bak), stellt um
@@ -38,11 +38,15 @@ put() {
 	cp "$1" "$2.oraos-tmp" && chmod 0644 "$2.oraos-tmp" && mv -f "$2.oraos-tmp" "$2"
 }
 
-down() { ifdown --force "$iface" >/dev/null 2>&1 || true; }
+down() {
+	timeout -k 2 10 ifdown --force "$iface" >/dev/null 2>&1 && return 0
+	# Eine Karte ohne DHCP-Lease kann bereits unten sein.
+	addrs=$(ip -4 -o addr show dev "$iface") && [ -z "$addrs" ]
+}
 
 # up – Karte starten (DHCP wartet höchstens 90 s auf eine Adresse).
 up() {
-	timeout 90 ifup "$iface" || return 1
+	timeout -k 2 "${up_timeout:-90}" ifup "$iface" || return 1
 	# ifdown entfernt die Proxy-ARP-Einträge von Incus. Nur laufende
 	# oraOS-Container wieder eintragen, die weiter ins Netz passen.
 	for state in /run/oraos-lxc-lan-vethor?????????/route; do
@@ -58,13 +62,37 @@ up() {
 	return 0
 }
 
+# Erst alle alten Adressen freigeben, dann alle neuen setzen. Durch die
+# parallelen Aufrufe gilt das Zeitlimit auch bei mehreren DHCP-Karten.
+all_cards() {
+	pids=""
+	for iface in $nics; do
+		"$1" &
+		pids="$pids $!"
+	done
+	failed=0
+	for pid in $pids; do
+		wait "$pid" || failed=1
+	done
+	return "$failed"
+}
+
 restore() {
-	[ -f "$dir/interfaces.bak" ] && cp -a "$dir/interfaces.bak" "$ifaces.oraos-tmp" && mv -f "$ifaces.oraos-tmp" "$ifaces"
+	cp -a "$dir/interfaces.bak" "$ifaces.oraos-tmp" && mv -fT "$ifaces.oraos-tmp" "$ifaces" || return 1
 	if [ -e "$dir/resolv.bak" ] || [ -L "$dir/resolv.bak" ]; then
 		cp -a "$dir/resolv.bak" "$resolv.oraos-tmp" && mv -fT "$resolv.oraos-tmp" "$resolv"
 	elif [ -f "$dir/resolv.bak.missing" ]; then
 		rm -f "$resolv"
 	fi
+}
+
+revert() {
+	# Auch nach einem Fehler alle Karten mit der Sicherung starten.
+	ok=1
+	all_cards down || log "nicht alle Karten waren aktiv"
+	restore || ok=0
+	all_cards up || ok=0
+	[ "$ok" = 1 ]
 }
 
 # reset_net [karte] – Notausgang: Karte(n) auf DHCP, unabhängig von orad.
@@ -143,9 +171,19 @@ action=${1:-}
 if [ "$action" = reset ]; then
 	reset_net "${2:-}"
 fi
-iface=$(cat "$dir/iface" 2>/dev/null) || iface=""
-if ! printf '%s\n' "$iface" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$' || [ "$iface" = lo ]; then
-	log "ungültige Karte: $iface"
+nics=""
+while IFS= read -r name || [ -n "$name" ]; do
+	if ! printf '%s\n' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$' || [ "$name" = lo ]; then
+		log "ungültige Karte"
+		result failed
+		exit 1
+	fi
+	case " $nics " in
+		*" $name "*) log "doppelte Karte"; result failed; exit 1 ;;
+	esac
+	nics="${nics:+$nics }$name"
+done <"$dir/iface"
+if [ -z "$nics" ]; then
 	result failed
 	exit 1
 fi
@@ -169,24 +207,20 @@ apply)
 	else
 		: >"$dir/resolv.bak.missing"
 	fi
-	log "stelle $iface um"
-	# Erst mit der alten Einstellung herunterfahren (ifdown liest sie).
-	down
-	put "$dir/interfaces.new" "$ifaces" || { restore; up; result failed; exit 1; }
-	# Mit resolvconf trägt ifup die dns-nameservers selbst ein; ist
-	# resolv.conf ein Symlink (systemd-resolved o. Ä.), bleibt sie unberührt.
-	if [ -f "$dir/resolv.new" ] && [ ! -L "$resolv" ] && ! command -v resolvconf >/dev/null 2>&1; then
-		put "$dir/resolv.new" "$resolv" || log "resolv.conf nicht geschrieben"
+	log "stelle $nics um"
+	# Auch im Fehlerfall muss die Rücknahme vor dem Wächter beginnen.
+	up_timeout=40
+	if all_cards down && put "$dir/interfaces.new" "$ifaces"; then
+		# resolvconf und fremde Symlinks verwalten ihre DNS-Server selbst.
+		if { [ ! -f "$dir/resolv.new" ] || [ -L "$resolv" ] ||
+			command -v resolvconf >/dev/null 2>&1 || put "$dir/resolv.new" "$resolv"; } &&
+			all_cards up; then
+			result applied
+			exit 0
+		fi
 	fi
-	if up; then
-		result applied
-		exit 0
-	fi
-	log "$iface startet mit der neuen Einstellung nicht – nehme die alte"
-	down
-	restore
-	up || log "$iface startet auch mit der alten Einstellung nicht"
-	result failed
+	log "neue Einstellung fehlgeschlagen – stelle $nics wieder her"
+	if revert; then result failed; else result restore-failed; fi
 	exit 1
 	;;
 rollback)
@@ -195,14 +229,12 @@ rollback)
 		result failed
 		exit 1
 	fi
-	log "setze $iface zurück"
-	down
-	restore
-	if up; then
+	log "setze $nics zurück"
+	if revert; then
 		result restored
 		exit 0
 	fi
-	log "$iface startet mit der alten Einstellung nicht"
+	log "Zurücksetzen von $nics fehlgeschlagen"
 	result failed
 	exit 1
 	;;

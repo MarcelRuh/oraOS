@@ -288,7 +288,7 @@ func (a *AutoUpdater) Tick(ctx context.Context) {
 	}
 	switch {
 	case err != nil:
-		res.Result, res.Message = AutoError, "Die Suche nach Updates hat nicht geklappt (keine Verbindung zum Update-Server)."
+		res.Result, res.Message = AutoError, checkMessage(err)
 	case v == "":
 		res.Result, res.Message = AutoCurrent, "oraOS ist auf dem neuesten Stand."
 	case !install:
@@ -327,10 +327,10 @@ func (a *AutoUpdater) reconcile(ctx context.Context, last AutoStatus) {
 	case us.State == UpdateDone || (last.Version != "" && !newerVersion(last.Version, a.U.S.Version)):
 		last.Result, last.Message = AutoInstalled, "Version "+last.Version+" wurde automatisch installiert."
 		a.notify(ctx, "info", "oraOS aktualisiert", last.Message)
-	case us.State == UpdateFailed:
+	case us.State == UpdateFailed && us.FailurePhase != "check":
 		last.Result, last.Message = AutoFailed, us.Message
 		a.notify(ctx, "warning", "Automatisches Update fehlgeschlagen", "Version "+last.Version+": "+us.Message)
-	case us.State == UpdateIdle && a.now().Sub(time.Unix(last.LastRun, 0)) > autoResultTimeout:
+	case (us.State == UpdateIdle || us.FailurePhase == "check") && a.now().Sub(time.Unix(last.LastRun, 0)) > autoResultTimeout:
 		last.Result, last.Message = AutoFailed, "Die Installation hat kein Ergebnis gemeldet. Details stehen im Systemprotokoll."
 		a.notify(ctx, "warning", "Automatisches Update fehlgeschlagen", "Version "+last.Version+": "+last.Message)
 	default:

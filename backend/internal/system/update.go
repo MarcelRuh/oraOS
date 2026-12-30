@@ -52,14 +52,18 @@ const (
 
 // UpdateStatus ist die Antwort von GET/POST /system/update.
 type UpdateStatus struct {
-	PostCheck *PostCheck `json:"postCheck,omitempty"`
-	Current   string     `json:"current"`
-	Latest    string     `json:"latest,omitempty"`
-	Available bool       `json:"available"`
-	State     string     `json:"state"`
-	Message   string     `json:"message,omitempty"`
-	CheckedAt *time.Time `json:"checkedAt,omitempty"`
-	Notes     string     `json:"notes,omitempty"`
+	PostCheck       *PostCheck `json:"postCheck,omitempty"`
+	Current         string     `json:"current"`
+	Latest          string     `json:"latest,omitempty"`
+	Available       bool       `json:"available"`
+	State           string     `json:"state"`
+	Message         string     `json:"message,omitempty"`
+	CheckedAt       *time.Time `json:"checkedAt,omitempty"`
+	Notes           string     `json:"notes,omitempty"`
+	FailurePhase    string     `json:"failurePhase,omitempty"`
+	CheckError      string     `json:"checkError,omitempty"`
+	RetryAt         *time.Time `json:"retryAt,omitempty"`
+	RepairAvailable bool       `json:"repairAvailable,omitempty"`
 }
 
 type releaseAsset struct {
@@ -102,6 +106,7 @@ type Updater struct {
 	mu          sync.Mutex
 	st          UpdateStatus
 	rel         *release
+	paused      *checkFailure // vom Server verlangte Pause, auch für automatische Abfragen
 }
 
 // NewUpdater legt den Updater an und übernimmt das Ergebnis eines
@@ -139,14 +144,32 @@ func (u *Updater) busy() bool {
 	return false
 }
 
+func (st *UpdateStatus) clearFailure() {
+	st.FailurePhase, st.CheckError, st.RetryAt, st.RepairAvailable = "", "", nil, false
+}
+
+// Nur ein abgebrochener Installationsversuch mit Paket und Prüfdaten ist
+// ein Reparaturkandidat. Das Skript prüft Signatur und Prüfsumme erneut.
+func (u *Updater) installationFailed(msg string) {
+	u.st.State, u.st.Message = UpdateFailed, msg
+	u.st.FailurePhase = "install"
+	for name, limit := range map[string]int64{PendingDeb: maxDebSize, "pending.sums": maxSumsSize, "pending.sig": ed25519.SignatureSize} {
+		fi, err := os.Lstat(filepath.Join(u.Dir, name))
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 || fi.Size() > limit || (name == "pending.sig" && fi.Size() != limit) {
+			return
+		}
+	}
+	u.st.RepairAvailable = true
+}
+
 // loadResult liest das Ergebnis des Update-Skripts (einmalig nach dem Neustart).
 func (u *Updater) loadResult() {
+	u.st.clearFailure()
 	p := filepath.Join(u.Dir, ResultFile)
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) && u.st.State != UpdateInstalling {
 		if _, pendingErr := os.Stat(filepath.Join(u.Dir, PendingDeb)); pendingErr == nil {
-			u.st.State = UpdateFailed
-			u.st.Message = "Für ein vorbereitetes Update fehlt das Ergebnis. Prüfe Version und Updateprotokoll."
+			u.installationFailed("Für ein vorbereitetes Update fehlt das Ergebnis. Prüfe Version und Updateprotokoll.")
 		}
 		return
 	}
@@ -161,8 +184,7 @@ func (u *Updater) loadResult() {
 	}
 	if err != nil || (r.State != UpdateDone && r.State != UpdateFailed) {
 		u.S.log().Error("Update-Ergebnis unlesbar", "err", err, "state", r.State)
-		u.st.State = UpdateFailed
-		u.st.Message = "Das Installationsergebnis konnte nicht gelesen werden. Prüfe die installierte Version und das Systemprotokoll."
+		u.installationFailed("Das Installationsergebnis konnte nicht gelesen werden. Prüfe die installierte Version und das Systemprotokoll.")
 		u.st.Available, u.st.Notes = false, ""
 		return
 	}
@@ -176,8 +198,7 @@ func (u *Updater) loadResult() {
 		u.st.Available, u.st.Notes = false, ""
 		u.st.Message = "Das Update auf Version " + r.Version + " wurde installiert."
 	case UpdateFailed:
-		u.st.State = UpdateFailed
-		u.st.Message = "Das Update wurde nicht abgeschlossen. Prüfe die installierte Version und das Updateprotokoll."
+		u.installationFailed("Das Update wurde nicht abgeschlossen. Prüfe die installierte Version und das Updateprotokoll.")
 		u.S.log().Error("Update fehlgeschlagen", "version", r.Version, "detail", r.Message)
 	}
 }
@@ -193,6 +214,7 @@ func (u *Updater) StartCheck(a plans.Actor) (UpdateStatus, error) {
 		u.mu.Unlock()
 		return st, nil
 	}
+	u.st.clearFailure()
 	u.st.State, u.st.Message = UpdateChecking, ""
 	st := u.st
 	u.mu.Unlock()
@@ -214,22 +236,22 @@ func (u *Updater) Check(ctx context.Context) error {
 // ein Fehlschlag still: nur ein Log-Eintrag, der vorherige Stand bleibt.
 func (u *Updater) check(ctx context.Context, prev *UpdateStatus) (string, error) {
 	rel, err := u.fetchRelease(ctx)
-	now := time.Now().UTC()
-	if u.S.nowFn != nil {
-		now = u.S.nowFn()
-	}
+	now := u.checkTime()
 	if err != nil {
 		if prev != nil {
 			u.S.log().Info("automatische Update-Suche fehlgeschlagen", "err", err)
 			u.set(func(st *UpdateStatus) {
 				st.State, st.Message = prev.State, prev.Message
+				st.FailurePhase, st.CheckError = prev.FailurePhase, prev.CheckError
+				st.RetryAt, st.RepairAvailable = prev.RetryAt, prev.RepairAvailable
 			})
 			return "", err
 		}
 		u.S.log().Warn("Update-Suche fehlgeschlagen", "err", err)
 		u.set(func(st *UpdateStatus) {
-			st.State = UpdateFailed
-			st.Message = "Die Suche nach Updates hat nicht geklappt. Bitte prüfe die Internetverbindung und versuche es später noch einmal."
+			st.State, st.Message = UpdateFailed, checkMessage(err)
+			st.FailurePhase, st.CheckError = "check", err.kind
+			st.RetryAt, st.RepairAvailable = err.retryAt, false
 		})
 		return "", err
 	}
@@ -243,6 +265,7 @@ func (u *Updater) check(ctx context.Context, prev *UpdateStatus) (string, error)
 	}
 	u.set(func(st *UpdateStatus) {
 		u.rel = rel
+		st.clearFailure()
 		st.State = UpdateIdle
 		st.Latest = latest
 		st.Available = avail
@@ -252,6 +275,7 @@ func (u *Updater) check(ctx context.Context, prev *UpdateStatus) (string, error)
 		case avail:
 			st.Message = "Version " + latest + " ist verfügbar."
 		case newer:
+			st.CheckError = "unavailable"
 			st.Message = "Für Version " + latest + " fehlt ein eindeutiges Paket mit Signatur für " + runtime.GOARCH + "."
 		case prev != nil && prev.State == UpdateDone:
 			// Die Meldung „Update installiert“ bleibt sichtbar.
@@ -264,6 +288,9 @@ func (u *Updater) check(ctx context.Context, prev *UpdateStatus) (string, error)
 	// beginnen. Nur die Version aus dieser Antwort zurückgeben.
 	if avail {
 		return latest, nil
+	}
+	if newer && prev != nil {
+		return "", &checkFailure{kind: "unavailable", cause: errors.New("kein eindeutiges Paket mit Signatur")}
 	}
 	return "", nil
 }
@@ -289,7 +316,8 @@ func (u *Updater) autoCheck(ctx context.Context) (string, error) {
 		return "", errUpdaterBusy
 	}
 	prev := u.st
-	u.st.State = UpdateChecking
+	u.st.clearFailure()
+	u.st.State, u.st.Message = UpdateChecking, ""
 	u.mu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -425,31 +453,6 @@ func plainNote(s string) string {
 	return cut + " …"
 }
 
-func (u *Updater) fetchRelease(ctx context.Context) (*release, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.API, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "oraOS-updater")
-	resp, err := u.Client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("release-abfrage: HTTP %d", resp.StatusCode)
-	}
-	var rel release
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAPISize)).Decode(&rel); err != nil {
-		return nil, fmt.Errorf("release-abfrage: %w", err)
-	}
-	if rel.Draft || rel.Prerelease || parseVersion(strings.TrimPrefix(rel.Tag, "v")) == nil {
-		return nil, fmt.Errorf("release-abfrage: unbrauchbares Release %q", rel.Tag)
-	}
-	return &rel, nil
-}
-
 // StartInstall lädt das Paket, prüft die Prüfsumme und startet die
 // Installation (eigene systemd-Unit, orad wird dabei neu gestartet).
 func (u *Updater) StartInstall(ctx context.Context, a plans.Actor) (UpdateStatus, error) {
@@ -490,6 +493,7 @@ func (u *Updater) startInstall(ctx context.Context, a plans.Actor, expected stri
 		u.mu.Unlock()
 		return UpdateStatus{}, svc.Conflict("update_busy", blocked+" Versuche das Update danach erneut.")
 	}
+	u.st.clearFailure()
 	u.st.State, u.st.Message = UpdateDownloading, "Das Update wird geladen …"
 	st := u.st
 	u.mu.Unlock()
@@ -500,7 +504,14 @@ func (u *Updater) startInstall(ctx context.Context, a plans.Actor, expected stri
 
 func (u *Updater) fail(msg string, err error) {
 	u.S.log().Error("Update fehlgeschlagen", "err", err)
-	u.set(func(st *UpdateStatus) { st.State, st.Message = UpdateFailed, msg })
+	u.set(func(st *UpdateStatus) {
+		st.clearFailure()
+		st.FailurePhase = "download"
+		if st.State == UpdateInstalling {
+			st.FailurePhase = "install"
+		}
+		st.State, st.Message = UpdateFailed, msg
+	})
 }
 
 // packages liefert nur eindeutige Dateien. Die CPU des Builds ist bei

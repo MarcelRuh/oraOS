@@ -134,6 +134,10 @@ if ORAOS_UPDATE_DIR=$upd /usr/lib/oraos/oraos-update; then fail "Müll sollte ab
 grep -q 'kein oraOS-Paket' $upd/result.json || fail "Müll nicht erkannt"
 
 step "oraos-network (mit Attrappen für ifup/ifdown)"
+test -x /etc/network/if-up.d/oraos-local || fail "Routing-Hook für ifup fehlt"
+test -x /etc/network/if-down.d/oraos-local || fail "Routing-Hook für ifdown fehlt"
+test -x /etc/network/if-up.d/oraos-dns || fail "DNS-Hook für ifup fehlt"
+test -r /usr/lib/dhcpcd/dhcpcd-hooks/21-oraos-dns || fail "DNS-Hook für dhcpcd fehlt"
 net=/tmp/oraos-net
 mkdir -p $net/bin $net/dir $net/etc/network
 printf '#!/bin/sh\ngrep -q "address 10.9.9.9" %s/etc/network/interfaces && exit 1\nexit 0\n' $net >$net/bin/ifup

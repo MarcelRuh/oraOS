@@ -33,7 +33,7 @@ func newNetwork(t *testing.T) (*Network, *clock) {
 	write(t, root, "sys/class/net/enp1s0/device/vendor", "0x8086\n")
 	write(t, root, "sys/class/net/docker0/address", "02:42:00:00:00:01\n") // ohne device → keine echte Karte
 	write(t, root, "sys/class/net/lo/address", "00:00:00:00:00:00\n")
-	write(t, root, "proc/net/route", "Iface\tDestination\tGateway\tFlags\nenp1s0\t00000000\t0101A8C0\t0003\nenp1s0\t0001A8C0\t00000000\t0001\n")
+	write(t, root, "proc/net/route", "Iface Destination Gateway Flags RefCnt Use Metric Mask\nenp1s0 00000000 0101A8C0 0003 0 0 0 00000000\nenp1s0 0001A8C0 00000000 0001 0 0 0 00FFFFFF\n")
 	c := &clock{t: time.Unix(1_800_000_000, 0)}
 	n := &Network{S: s, Dir: filepath.Join(root, "netdir"), Window: 60 * time.Second, Poll: 2 * time.Millisecond, Now: c.now,
 		Addrs: func(string) []string { return []string{"192.168.1.50/24"} }}

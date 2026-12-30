@@ -811,9 +811,12 @@ paths:
     put:
       tags: [system]
       operationId: setNetwork
-      summary: Netzwerkeinstellung einer Karte ändern (nur Admin)
+      summary: Eine oder mehrere Netzwerkkarten gemeinsam ändern (nur Admin)
       description: |
-        Die Änderung wird im Hintergrund angewendet. Danach muss sie innerhalb von
+        Die erste Karte und optionale weitere Änderungen in additional werden zusammen geprüft
+        und im Hintergrund angewendet. Pro fester Adresse ohne Gateway localOnly setzen.
+        Für alle Karten zusammen ist höchstens ein statisches Standardgateway zulässig.
+        Danach muss die Umstellung innerhalb von
         `window` Sekunden mit dem Bestätigungscode bestätigt werden – sonst stellt
         oraOS die alte Einstellung automatisch wieder her.
       security: [{ sessionCookie: [], csrfHeader: [] }]
@@ -6151,6 +6154,10 @@ components:
         latest: { type: string }
         available: { type: boolean }
         state: { type: string, enum: [idle, checking, downloading, installing, failed, done] }
+        failurePhase: { type: string, enum: [check, download, install], description: "Phase des letzten fehlgeschlagenen Vorgangs." }
+        checkError: { type: string, enum: [rate_limit, timeout, dns, tls, network, server, invalid, unavailable], description: "Grund einer fehlgeschlagenen Suche oder eines fehlenden passenden Pakets." }
+        retryAt: { type: string, format: date-time, description: "Frühester Zeitpunkt der nächsten Abfrage nach einer Wartefrist." }
+        repairAvailable: { type: boolean, description: "Installationsfehler mit vorhandenem Paket und Prüfdaten. Die Reparatur selbst überprüft deren Echtheit." }
         message: { type: string }
         checkedAt: { type: string, format: date-time }
         notes: { type: string, description: Kurze Beschreibung der neuen Version }
@@ -6203,6 +6210,7 @@ components:
         iface: { type: string }
         mode: { type: string, enum: [dhcp, static] }
         address: { type: string }
+        changes: { type: array, items: { $ref: "#/components/schemas/NetworkChange" }, description: "Alle geänderten Karten einschließlich der ersten" }
         state: { type: string, enum: [applying, waiting, rollback] }
         deadline: { type: integer, description: "Unix-Sekunden" }
     NetworkLast:
@@ -6221,10 +6229,19 @@ components:
         interfaces: { type: array, items: { $ref: "#/components/schemas/NetworkInterface" } }
         gateway: { type: string }
         dns: { type: array, items: { type: string } }
+        gatewayIface: { type: string, description: "Karte der aktiven IPv4-Standardroute" }
         pending: { $ref: "#/components/schemas/NetworkPending" }
         last: { $ref: "#/components/schemas/NetworkLast" }
         window: { type: integer, description: "Bestätigungsfrist in Sekunden" }
     NetworkInput:
+      allOf:
+        - $ref: "#/components/schemas/NetworkChange"
+        - type: object
+          properties:
+            additional:
+              type: array
+              items: { $ref: "#/components/schemas/NetworkChange" }
+    NetworkChange:
       type: object
       required: [iface, mode]
       properties:
@@ -6233,6 +6250,7 @@ components:
         address: { type: string, examples: [192.168.178.20/24] }
         gateway: { type: string }
         dns: { type: array, items: { type: string }, maxItems: 3 }
+        localOnly: { type: boolean, description: "Feste lokale IPv4-Adresse ohne Gateway und DNS" }
     NetworkApplied:
       allOf:
         - $ref: "#/components/schemas/NetworkView"

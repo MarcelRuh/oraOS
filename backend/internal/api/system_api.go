@@ -183,7 +183,10 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 // PUT /system/network – startet die Umstellung; die Antwort enthält den
 // Einmal-Code für die Bestätigung über die neue Adresse.
 func (s *Server) handleSaveNetwork(w http.ResponseWriter, r *http.Request) {
-	var in system.NetInput
+	var in struct {
+		system.NetInput
+		Additional []system.NetInput `json:"additional"`
+	}
 	if s.Network == nil {
 		unavailable(w)
 		return
@@ -191,7 +194,7 @@ func (s *Server) handleSaveNetwork(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	v, err := s.Network.Apply(r.Context(), actorOf(r), in)
+	v, err := s.Network.Apply(r.Context(), actorOf(r), in.NetInput, in.Additional...)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

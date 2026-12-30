@@ -16,6 +16,41 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+func TestUpdateCheckRateLimitAPI(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "90")
+		http.Error(w, "untrusted upstream response", http.StatusTooManyRequests)
+	}))
+	defer github.Close()
+	e.srv.Updater.API = github.URL
+	const endpoint = "/api/v1/system/update"
+	var started struct{ State string }
+	e.call("POST", endpoint, map[string]string{"action": "check"}, http.StatusAccepted, &started)
+	if started.State != "checking" {
+		t.Fatalf("Suchstart: %+v", started)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var got struct {
+			State, FailurePhase, CheckError, Message string
+			RetryAt                                  time.Time
+			RepairAvailable                          bool
+		}
+		e.call("GET", endpoint, nil, http.StatusOK, &got)
+		if got.State == "checking" && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		if got.State != "failed" || got.FailurePhase != "check" || got.CheckError != "rate_limit" ||
+			!got.RetryAt.After(time.Now()) || got.RepairAvailable || got.Message == "" || strings.Contains(got.Message, "untrusted") {
+			t.Fatalf("Suchdiagnose: %+v", got)
+		}
+		break
+	}
+}
+
 func TestSystemAPI(t *testing.T) {
 	e := newEnv(t)
 	e.fail("GET", "/api/v1/system/info", nil, http.StatusUnauthorized, "unauthorized")

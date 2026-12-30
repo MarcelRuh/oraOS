@@ -331,6 +331,10 @@ func TestUpdater(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	if st := u.Status(); st.FailurePhase != "install" || !st.RepairAvailable || st.CheckError != "" {
+		t.Fatalf("fehlgeschlagene Installation: %+v", st)
+	}
+
 	// Nach dem Neustart: Ergebnis "done" wird einmalig übernommen.
 	write(t, filepath.Join(dir, "updates"), ResultFile, `{"state":"done","version":"0.2.0"}`)
 	u2 := NewUpdater(s, filepath.Join(dir, "updates"))
@@ -354,7 +358,7 @@ func TestUpdater(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(u.Status().Message, "Prüfsumme") {
+	if st := u.Status(); st.FailurePhase != "download" || st.RepairAvailable || !strings.Contains(st.Message, "Prüfsumme") {
 		t.Fatalf("Meldung = %q", u.Status().Message)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "updates", PendingDeb)); err == nil {

@@ -14,6 +14,8 @@ in einem frischen Debian-13-Chroot).
 | `deb/copyright` | `/usr/share/doc/oraos/copyright` | Lizenz (GPL-3.0-only) |
 | `systemd/orad.service` | `/usr/lib/systemd/system/` | Dienst für orad (mit systemd-Härtung) |
 | `systemd/oraos-update.service`, `update/oraos-update` | `/usr/lib/systemd/system/`, `/usr/lib/oraos/` | installiert ein von orad geprüftes Update (siehe ARCHITECTURE.md, Abschnitt 13) |
+| `network/ifup-dns.sh`, `network/dhcpcd-dns.sh` | `/etc/network/if-up.d/oraos-dns`, `/usr/lib/dhcpcd/dhcpcd-hooks/21-oraos-dns` | `orad restore-dns` ergänzt fehlende Nameserver in einer von dhcpcd erzeugten Datei aus den statischen Einstellungen der Karte mit der aktiven IPv4-Standardroute. Vorhandene Nameserver, Symlinks und resolvconf haben Vorrang. |
+| `network/if-local.sh` | `/etc/network/if-up.d/oraos-local`, `/etc/network/if-down.d/oraos-local` | Lenkt Antworten lokaler Zusatzadressen im eigenen Subnetz über die jeweilige Karte (Regel 30500, Tabelle 100000 + Schnittstellenindex). Begrenzt ARP bei gemeinsamem Netz auf die beteiligten Karten und nimmt die Änderungen bei ifdown zurück. |
 | `systemd/oraos-network@.service`, `network/oraos-network` | `/usr/lib/systemd/system/`, `/usr/lib/oraos/` | stellt die Netzwerkeinstellung um bzw. zurück (System → Netzwerk, mit Bestätigungsfrist) |
 | `samba/oraos-global.conf` | `/etc/samba/` | Grundeinstellungen für Windows und macOS (inkl. Time Machine) |
 | `avahi/oraos.service` | `/etc/avahi/services/` | Weboberfläche im Heimnetz bekannt machen (`https://oraos.local`) |

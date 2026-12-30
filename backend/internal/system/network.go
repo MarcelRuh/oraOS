@@ -1,6 +1,6 @@
 package system
 
-// Netzwerk: Netzwerkkarten anzeigen und die IPv4-Einstellung einer Karte
+// Netzwerk: Netzwerkkarten anzeigen und die IPv4-Einstellungen mehrerer Karten
 // ändern (automatisch per DHCP oder feste Adresse) – mit Rollback-Guard.
 //
 // Ablauf beim Ändern:
@@ -9,7 +9,7 @@ package system
 //     legt sie mit einem Merker (pending.json) in Dir ab.
 //  2. oraos-network@apply.service (eigene Unit, orad ist dafür zu stark
 //     eingeschränkt) sichert die alte Datei, setzt die neue ein und startet
-//     die Karte neu. Das Ergebnis steht danach in Dir/result.
+//     nur die geänderten Karten neu. Das Ergebnis steht danach in Dir/result.
 //  3. Ab dann läuft eine Frist (NetConfirmWindow). Nur wer die Oberfläche
 //     über die neue Adresse erreicht, kann mit dem Einmal-Code bestätigen.
 //  4. Ohne Bestätigung startet orad oraos-network@rollback.service: die alte
@@ -75,10 +75,11 @@ type NetIface struct {
 
 // NetPending beschreibt eine laufende Umstellung.
 type NetPending struct {
-	Iface   string `json:"iface"`
-	Mode    string `json:"mode"`
-	Address string `json:"address,omitempty"`
-	State   string `json:"state"`
+	Changes []NetInput `json:"changes,omitempty"`
+	Iface   string     `json:"iface"`
+	Mode    string     `json:"mode"`
+	Address string     `json:"address,omitempty"`
+	State   string     `json:"state"`
 	// Deadline (Unix-Sekunden): Ende der Bestätigungsfrist bzw. des Schritts.
 	Deadline int64 `json:"deadline"`
 }
@@ -94,6 +95,7 @@ type NetLast struct {
 
 // NetView ist die Antwort von GET /system/network.
 type NetView struct {
+	GatewayIface string `json:"gatewayIface,omitempty"`
 	// Supported: das Gerät nutzt /etc/network/interfaces (ifupdown, Debian-
 	// Standard). Sonst wird das Netzwerk anders verwaltet und ist hier nur lesbar.
 	Supported  bool        `json:"supported"`
@@ -108,11 +110,12 @@ type NetView struct {
 
 // NetInput ist der Inhalt von PUT /system/network.
 type NetInput struct {
-	Iface   string   `json:"iface"`
-	Mode    string   `json:"mode"`
-	Address string   `json:"address,omitempty"`
-	Gateway string   `json:"gateway,omitempty"`
-	DNS     []string `json:"dns,omitempty"`
+	LocalOnly bool     `json:"localOnly,omitempty"`
+	Iface     string   `json:"iface"`
+	Mode      string   `json:"mode"`
+	Address   string   `json:"address,omitempty"`
+	Gateway   string   `json:"gateway,omitempty"`
+	DNS       []string `json:"dns,omitempty"`
 }
 
 // NetApplied ist die Antwort auf eine gestartete Umstellung. Token gibt es
@@ -221,14 +224,10 @@ func (n *Network) view(ctx context.Context) (NetView, error) {
 				ifc.DNS = st.dns
 			}
 		}
-		if n.Addrs != nil {
-			ifc.Addresses = append(ifc.Addresses, n.Addrs(name)...)
-		} else {
-			ifc.Addresses = append(ifc.Addresses, kernelAddrs(name)...)
-		}
+		ifc.Addresses = append(ifc.Addresses, n.addrs(name)...)
 		v.Interfaces = append(v.Interfaces, ifc)
 	}
-	v.Gateway = defaultGateway(n.S.proc("net/route"))
+	v.GatewayIface, v.Gateway = defaultRoute(n.S.proc("net/route"))
 	v.DNS = resolvers(n.etc("resolv.conf"))
 	if m, ok := n.marker(); ok {
 		p := m.NetPending
@@ -281,27 +280,40 @@ func kernelAddrs(name string) []string {
 	return out
 }
 
-// defaultGateway liest das Standard-Gateway (IPv4) aus /proc/net/route.
-func defaultGateway(path string) string {
+// defaultRoute liest die aktive IPv4-Standardroute mit der kleinsten Metrik.
+// Bei mehreren Karten müssen Gateway und DNS von derselben Karte stammen.
+func defaultRoute(path string) (iface, gateway string) {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
+	var best uint64
 	for sc.Scan() {
 		fs := strings.Fields(sc.Text())
-		if len(fs) < 3 || fs[1] != "00000000" || fs[2] == "00000000" {
+		if len(fs) < 8 || fs[1] != "00000000" || fs[7] != "00000000" {
+			continue
+		}
+		flags, err := strconv.ParseUint(fs[3], 16, 32)
+		if err != nil || flags&1 == 0 { // RTF_UP
+			continue
+		}
+		metric, err := strconv.ParseUint(fs[6], 10, 32)
+		if err != nil || (iface != "" && metric >= best) {
 			continue
 		}
 		v, err := strconv.ParseUint(fs[2], 16, 32)
 		if err != nil {
 			continue
 		}
-		// Little-Endian wie im Kernel.
-		return netip.AddrFrom4([4]byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)}).String()
+		iface, best, gateway = fs[0], metric, ""
+		if v != 0 {
+			// Little-Endian wie im Kernel auf AMD64 und ARM64.
+			gateway = netip.AddrFrom4([4]byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)}).String()
+		}
 	}
-	return ""
+	return iface, gateway
 }
 
 func resolvers(path string) []string {
@@ -324,6 +336,7 @@ func resolvers(path string) []string {
 // ---- /etc/network/interfaces ----
 
 type stanza struct {
+	localOnly              bool
 	mode, address, gateway string
 	dns                    []string
 }
@@ -361,6 +374,9 @@ func parseInterfaces(conf string) map[string]stanza {
 				st.address += "/" + strconv.Itoa(bits)
 			}
 		}
+		if _, exists := out[cur]; exists {
+			st.mode = "other"
+		}
 		out[cur] = st
 		cur, st, netmask = "", stanza{}, ""
 	}
@@ -392,6 +408,8 @@ func parseInterfaces(conf string) map[string]stanza {
 			netmask = fs[1]
 		case "gateway":
 			st.gateway = fs[1]
+		case "oraos-local":
+			st.localOnly = true
 		case "dns-nameservers":
 			st.dns = append(st.dns, fs[1:]...)
 		}
@@ -405,7 +423,13 @@ func parseInterfaces(conf string) map[string]stanza {
 func rewriteInterfaces(conf, iface string, in NetInput) string {
 	block := []string{"iface " + iface + " inet " + in.Mode}
 	if in.Mode == "static" {
-		block = append(block, "\taddress "+in.Address, "\tgateway "+in.Gateway)
+		block = append(block, "\taddress "+in.Address)
+		if in.LocalOnly {
+			pfx, _ := netip.ParsePrefix(in.Address)
+			block = append(block, "\toraos-local "+pfx.Masked().String())
+		} else if in.Gateway != "" {
+			block = append(block, "\tgateway "+in.Gateway)
+		}
 		if len(in.DNS) > 0 {
 			block = append(block, "\tdns-nameservers "+strings.Join(in.DNS, " "))
 		}
@@ -460,6 +484,9 @@ func rewriteInterfaces(conf, iface string, in NetInput) string {
 // validate prüft und normalisiert die Eingabe.
 func validateNet(in NetInput) (NetInput, error) {
 	out := NetInput{Iface: in.Iface, Mode: in.Mode}
+	if in.LocalOnly && (in.Mode != "static" || in.Gateway != "" || len(in.DNS) > 0) {
+		return out, svc.Bad("invalid_local", "Lokale Karten benötigen eine feste Adresse ohne Gateway und DNS.")
+	}
 	switch in.Mode {
 	case "dhcp":
 		return out, nil
@@ -482,6 +509,11 @@ func validateNet(in NetInput) (NetInput, error) {
 	network, bcast := pfx.Masked().Addr(), broadcast(pfx)
 	if ip == network || ip == bcast {
 		return out, svc.Bad("invalid_address", "Das ist die Netz- oder Broadcast-Adresse – bitte eine Adresse dazwischen wählen.")
+	}
+	if in.LocalOnly {
+		out.LocalOnly = true
+		out.Address = pfx.String()
+		return out, nil
 	}
 	gw, err := netip.ParseAddr(strings.TrimSpace(in.Gateway))
 	if err != nil || !gw.Is4() {
@@ -536,7 +568,7 @@ func broadcast(p netip.Prefix) netip.Addr {
 
 // Apply prüft die Eingabe und startet die Umstellung. Die alte Einstellung
 // kommt zurück, wenn niemand innerhalb der Frist bestätigt.
-func (n *Network) Apply(ctx context.Context, actor plans.Actor, in NetInput) (NetApplied, error) {
+func (n *Network) Apply(ctx context.Context, actor plans.Actor, in NetInput, additional ...NetInput) (NetApplied, error) {
 	if !actor.Admin {
 		return NetApplied{}, svc.Forbidden("forbidden", "Nur Administratoren dürfen das Netzwerk ändern.")
 	}
@@ -545,26 +577,17 @@ func (n *Network) Apply(ctx context.Context, actor plans.Actor, in NetInput) (Ne
 	if _, ok := n.marker(); ok {
 		return NetApplied{}, svc.Conflict("network_pending", "Eine Umstellung läuft bereits – bitte erst bestätigen oder abwarten.")
 	}
-	if !slices.Contains(n.nics(), in.Iface) {
-		return NetApplied{}, svc.Bad("invalid_iface", "Diese Netzwerkkarte gibt es nicht.")
-	}
-	in, err := validateNet(in)
-	if err != nil {
-		return NetApplied{}, err
-	}
 	cur, err := os.ReadFile(n.etc("network/interfaces"))
 	if errors.Is(err, os.ErrNotExist) {
 		return NetApplied{}, svc.Conflict("network_unsupported", "Das Netzwerk dieses Geräts wird nicht über /etc/network/interfaces verwaltet – hier nicht änderbar.")
 	} else if err != nil {
 		return NetApplied{}, fmt.Errorf("network/interfaces lesen: %w", err)
 	}
-	if st, ok := parseInterfaces(string(cur))[in.Iface]; ok && st.mode == "other" {
-		return NetApplied{}, svc.Conflict("network_manual", "Diese Karte ist von Hand eingerichtet (z. B. als Bridge oder VLAN) – bitte dort ändern.")
+	next, changes, err := n.planChanges(string(cur), append([]NetInput{in}, additional...))
+	if err != nil {
+		return NetApplied{}, err
 	}
-	next := rewriteInterfaces(string(cur), in.Iface, in)
-	if next == string(cur) {
-		return NetApplied{}, svc.Bad("unchanged", "Die Einstellung ist schon so.")
-	}
+	in = changes[0]
 
 	tok := make([]byte, 24)
 	if _, err := rand.Read(tok); err != nil {
@@ -580,11 +603,14 @@ func (n *Network) Apply(ctx context.Context, actor plans.Actor, in NetInput) (Ne
 	for _, f := range []string{"result", "interfaces.bak", "resolv.bak", "resolv.new"} {
 		_ = os.Remove(n.dir(f))
 	}
-	files := map[string]string{"interfaces.new": next, "iface": in.Iface + "\n"}
-	if in.Mode == "static" {
+	files := map[string]string{"interfaces.new": next, "iface": namesOf(changes, "\n") + "\n"}
+	for _, change := range changes {
+		if change.Gateway == "" {
+			continue
+		}
 		var b strings.Builder
 		b.WriteString("# angelegt von oraOS (Einstellungen → Netzwerk)\n")
-		for _, d := range in.DNS {
+		for _, d := range change.DNS {
 			b.WriteString("nameserver " + d + "\n")
 		}
 		files["resolv.new"] = b.String()
@@ -595,7 +621,7 @@ func (n *Network) Apply(ctx context.Context, actor plans.Actor, in NetInput) (Ne
 		}
 	}
 	m := netMarker{
-		NetPending: NetPending{Iface: in.Iface, Mode: in.Mode, Address: in.Address, State: netApplying,
+		NetPending: NetPending{Changes: changes, Iface: in.Iface, Mode: in.Mode, Address: in.Address, State: netApplying,
 			Deadline: now.Add(netStepTimeout).Unix()},
 		TokenHash: hex.EncodeToString(sum[:]),
 		Since:     now.Unix(),
@@ -608,7 +634,7 @@ func (n *Network) Apply(ctx context.Context, actor plans.Actor, in NetInput) (Ne
 		return NetApplied{}, fmt.Errorf("Umstellung starten: %w", err)
 	}
 	_ = svc.Audit(ctx, n.S.Store, n.S.log(), actor, "system.network", "started", map[string]any{
-		"iface": in.Iface, "mode": in.Mode, "address": in.Address, "gateway": in.Gateway, "dns": in.DNS,
+		"iface": m.names(), "changes": changes,
 	})
 	n.guard()
 	svc.Publish(n.S.Events, "network", map[string]any{"state": netApplying})
@@ -632,19 +658,23 @@ func (n *Network) Confirm(ctx context.Context, actor plans.Actor, token string) 
 	}
 	// Das Ergebnis des Skripts kann schneller da sein als der Wächter.
 	if m.State == netApplying {
-		if res, _ := n.result(); res == "applied" {
+		if res, at := n.result(); res == "applied" {
+			m.Deadline = at.Add(n.window()).Unix()
 			m.State = netWaiting
 		}
 	}
 	if m.State != netWaiting {
 		return NetView{}, svc.Conflict("network_busy", "Die Umstellung ist noch nicht fertig – bitte einen Moment warten.")
 	}
+	if n.now().Unix() > m.Deadline {
+		return NetView{}, svc.Conflict("network_expired", "Bestätigungsfrist abgelaufen. Die vorherige Einstellung wird wiederhergestellt.")
+	}
 	// Die Einstellung davor bleibt als interfaces.prev liegen – für den
 	// Notfall an der Konsole (siehe „oraos-network reset“).
 	_ = os.Rename(n.dir("interfaces.bak"), n.dir("interfaces.prev"))
 	n.clear()
-	n.setLast(ctx, NetLast{Result: "confirmed", Iface: m.Iface, At: n.now().Unix(), Message: "Neue Einstellung bestätigt und übernommen."})
-	_ = svc.Audit(ctx, n.S.Store, n.S.log(), actor, "system.network", "confirmed", map[string]any{"iface": m.Iface, "address": m.Address})
+	n.setLast(ctx, NetLast{Result: "confirmed", Iface: m.names(), At: n.now().Unix(), Message: "Neue Einstellung bestätigt und übernommen."})
+	_ = svc.Audit(ctx, n.S.Store, n.S.log(), actor, "system.network", "confirmed", map[string]any{"iface": m.names(), "address": m.Address})
 	svc.Publish(n.S.Events, "network", map[string]any{"result": "confirmed"})
 	return n.view(ctx)
 }
@@ -714,6 +744,9 @@ func (n *Network) step(ctx context.Context) bool {
 			_ = n.saveMarker(m)
 			svc.Publish(n.S.Events, "network", map[string]any{"state": netWaiting})
 			return true
+		case "restore-failed":
+			n.finish(ctx, m, "failed", "Das Zurücksetzen hat nicht geklappt. Bitte am Gerät prüfen (Bildschirm/Tastatur).")
+			return false
 		case "failed", "restored":
 			n.finish(ctx, m, "failed", "Die neue Einstellung ließ sich nicht aktivieren – die alte ist wieder aktiv.")
 			return false
@@ -758,8 +791,8 @@ func (n *Network) rollback(ctx context.Context, m netMarker, why string) {
 func (n *Network) finish(ctx context.Context, m netMarker, result, msg string) {
 	n.clear()
 	n.guarding = false
-	n.setLast(ctx, NetLast{Result: result, Iface: m.Iface, At: n.now().Unix(), Message: msg})
-	_ = svc.Audit(ctx, n.S.Store, n.S.log(), SystemActor, "system.network", result, map[string]any{"iface": m.Iface})
+	n.setLast(ctx, NetLast{Result: result, Iface: m.names(), At: n.now().Unix(), Message: msg})
+	_ = svc.Audit(ctx, n.S.Store, n.S.log(), SystemActor, "system.network", result, map[string]any{"iface": m.names()})
 	svc.Publish(n.S.Events, "network", map[string]any{"result": result})
 }
 
@@ -858,15 +891,18 @@ func SimulateNetwork(n *Network) func(ctx context.Context, action string) error 
 }
 
 // DevNetwork richtet ein Spielzeug-Netzwerk unter root ein (Entwicklungs-
-// modus): eine Karte enp1s0 mit DHCP. Nichts davon berührt das echte Netz.
+// modus): zwei Karten mit DHCP. Nichts davon berührt das echte Netz.
 func DevNetwork(n *Network, root string) error {
 	n.Dir = filepath.Join(root, "state")
 	n.EtcRoot = filepath.Join(root, "etc")
 	n.SysRoot = filepath.Join(root, "sys")
 	// resolv.conf wie hinter einer typischen Fritz!Box: IPv4 und zwei IPv6-Server.
 	seed := map[string]string{
-		"etc/network/interfaces":             "# Spielzeug-Netzwerk (Entwicklungsmodus)\nsource /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n\nallow-hotplug enp1s0\niface enp1s0 inet dhcp\n",
+		"etc/network/interfaces":             "# Spielzeug-Netzwerk (Entwicklungsmodus)\nsource /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n\nallow-hotplug enp1s0\niface enp1s0 inet dhcp\n\nallow-hotplug enp2s0\niface enp2s0 inet dhcp\n",
 		"etc/resolv.conf":                    "nameserver 192.168.178.1\nnameserver fdec:3921:ca4d:0:de39:6fff:fedf:9b73\nnameserver 2001:db8:343a:f601:de39:6fff:fedf:9b73\n",
+		"sys/class/net/enp2s0/address":       "52:54:00:4f:72:62\n",
+		"sys/class/net/enp2s0/device/vendor": "0x8086\n",
+		"sys/class/net/enp2s0/operstate":     "up\n",
 		"sys/class/net/enp1s0/address":       "52:54:00:4f:72:61\n",
 		"sys/class/net/enp1s0/operstate":     "up\n",
 		"sys/class/net/enp1s0/speed":         "1000\n",
@@ -889,6 +925,9 @@ func DevNetwork(n *Network, root string) error {
 		st := parseInterfaces(readTrimRaw(n.etc("network/interfaces")))[name]
 		if st.mode == "static" && st.address != "" {
 			return []string{st.address}
+		}
+		if name == "enp2s0" {
+			return []string{"192.168.178.51/24"}
 		}
 		return []string{"192.168.178.50/24", "fdec:3921:ca4d:0:5054:ff:fe4f:7261/64", "2001:db8:343a:f601:5054:ff:fe4f:7261/64"}
 	}

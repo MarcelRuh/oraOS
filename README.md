@@ -343,6 +343,24 @@ DNS nutzen. Halte diese Adresse stabil. Bei mehreren privaten Host-Adressen
 oder einem Dienst, der bereits im LAN auf Port 53 lauscht, bleibt der Port
 gesperrt.
 
+## Mehrere Netzwerkkarten einrichten
+
+Unter **System → Netzwerk** kannst du für jede Karte eine eigene IPv4-Adresse
+eintragen. Beim Wechsel der Karte bleiben die Eingaben bis zum Übernehmen erhalten.
+
+Für zwei Anschlüsse im selben Netz wählst du auf beiden **Feste Adresse**.
+Ein Beispiel für zwei freie Adressen außerhalb des DHCP-Bereichs deines Routers ist
+
+| Karte | Adresse mit Präfix | Gateway und DNS |
+| --- | --- | --- |
+| Erste Karte | `192.168.178.254/24` | jeweils `192.168.178.1` |
+| Zweite Karte | `192.168.178.253/24` | **Nur lokales Netz** einschalten |
+
+Übernimm beide Einstellungen zusammen. Öffne innerhalb von 60 Sekunden einen
+der Bestätigungslinks von einem Gerät im selben Netzwerk. Eine Bestätigung
+gilt für alle geänderten Karten. Ohne Bestätigung stellt oraOS die bisherigen
+Einstellungen wieder her.
+
 ## Eigene Domains und HTTPS
 
 Unter **System → Netzwerk → Domains & Zertifikate** verbindest du eine Domain mit

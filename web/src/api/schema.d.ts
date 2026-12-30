@@ -716,8 +716,11 @@ export interface paths {
         /** Netzwerkkarten, Adressen, Gateway und DNS (nur Admin) */
         get: operations["getNetwork"];
         /**
-         * Netzwerkeinstellung einer Karte ändern (nur Admin)
-         * @description Die Änderung wird im Hintergrund angewendet. Danach muss sie innerhalb von
+         * Eine oder mehrere Netzwerkkarten gemeinsam ändern (nur Admin)
+         * @description Die erste Karte und optionale weitere Änderungen in additional werden zusammen geprüft
+         *     und im Hintergrund angewendet. Pro fester Adresse ohne Gateway localOnly setzen.
+         *     Für alle Karten zusammen ist höchstens ein statisches Standardgateway zulässig.
+         *     Danach muss die Umstellung innerhalb von
          *     `window` Sekunden mit dem Bestätigungscode bestätigt werden – sonst stellt
          *     oraOS die alte Einstellung automatisch wieder her.
          */
@@ -6107,6 +6110,23 @@ export interface components {
             available?: boolean;
             /** @enum {string} */
             state: "idle" | "checking" | "downloading" | "installing" | "failed" | "done";
+            /**
+             * @description Phase des letzten fehlgeschlagenen Vorgangs.
+             * @enum {string}
+             */
+            failurePhase?: "check" | "download" | "install";
+            /**
+             * @description Grund einer fehlgeschlagenen Suche oder eines fehlenden passenden Pakets.
+             * @enum {string}
+             */
+            checkError?: "rate_limit" | "timeout" | "dns" | "tls" | "network" | "server" | "invalid" | "unavailable";
+            /**
+             * Format: date-time
+             * @description Frühester Zeitpunkt der nächsten Abfrage nach einer Wartefrist.
+             */
+            retryAt?: string;
+            /** @description Installationsfehler mit vorhandenem Paket und Prüfdaten. Die Reparatur selbst überprüft deren Echtheit. */
+            repairAvailable?: boolean;
             message?: string;
             /** Format: date-time */
             checkedAt?: string;
@@ -6169,6 +6189,8 @@ export interface components {
             /** @enum {string} */
             mode: "dhcp" | "static";
             address?: string;
+            /** @description Alle geänderten Karten einschließlich der ersten */
+            changes?: components["schemas"]["NetworkChange"][];
             /** @enum {string} */
             state: "applying" | "waiting" | "rollback";
             /** @description Unix-Sekunden */
@@ -6187,12 +6209,17 @@ export interface components {
             interfaces: components["schemas"]["NetworkInterface"][];
             gateway?: string;
             dns: string[];
+            /** @description Karte der aktiven IPv4-Standardroute */
+            gatewayIface?: string;
             pending?: components["schemas"]["NetworkPending"];
             last?: components["schemas"]["NetworkLast"];
             /** @description Bestätigungsfrist in Sekunden */
             window: number;
         };
-        NetworkInput: {
+        NetworkInput: components["schemas"]["NetworkChange"] & {
+            additional?: components["schemas"]["NetworkChange"][];
+        };
+        NetworkChange: {
             iface: string;
             /** @enum {string} */
             mode: "dhcp" | "static";
@@ -6200,6 +6227,8 @@ export interface components {
             address?: string;
             gateway?: string;
             dns?: string[];
+            /** @description Feste lokale IPv4-Adresse ohne Gateway und DNS */
+            localOnly?: boolean;
         };
         NetworkApplied: components["schemas"]["NetworkView"] & {
             /** @description Bestätigungscode (nur in dieser Antwort) */

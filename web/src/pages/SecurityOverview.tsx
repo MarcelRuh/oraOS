@@ -5,6 +5,7 @@ import { dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
 import { useSession } from '../lib/session'
+import { checkFailed, updateFailure } from '../lib/updateStatus'
 import { useApi, useInterval, type Loaded } from '../lib/useApi'
 
 type Device = S['ActiveSession']
@@ -58,8 +59,9 @@ export function SecurityOverview({ passkeys, sessions }: {
               ? t(`Eingerichtete Passkeys · ${passkeys.data.passkeys.length}`, `Registered passkeys · ${passkeys.data.passkeys.length}`)
               : t('Richte unten einen Passkey ein.', 'Set up a passkey below.')}</p>}
             {u && !update.error && <Link className="block py-1 underline underline-offset-4 pointer-coarse:py-3" to="/system?tab=update">
-              {u.state === 'failed' ? t('Updatefehler prüfen', 'Review update failure') :
+              {updateFailure(u) ? t('Updatefehler prüfen', 'Review update failure') :
                 u.available ? t('Update ansehen', 'Review update') :
+                checkFailed(u) ? t('Updatesuche prüfen', 'Review update check') :
                 t('Nach Updates suchen', 'Check for updates')} · {u.current}
             </Link>}
             {p && !protection.error && !checks.error && <Link className="block py-1 underline underline-offset-4 pointer-coarse:py-3" to="/backup?tab=protection">

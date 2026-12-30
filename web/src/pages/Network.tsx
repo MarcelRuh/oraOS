@@ -1,51 +1,27 @@
-// Netzwerk: Karten, Adressen, DHCP/statisch. Eine Änderung muss innerhalb der
-// Frist bestätigt werden – sonst stellt oraOS die alte Einstellung wieder her.
+// Netzwerk: Karten, Adressen, DHCP/statisch. Mehrere Karten werden in einem Schritt
+// umgestellt. Eine Änderung muss innerhalb der Frist bestätigt werden – sonst stellt oraOS die alte Einstellung wieder her.
 // NetworkConfirmPage ist die öffentliche Seite /network-confirm#<Code>, die unter
 // der neuen Adresse geöffnet wird (dort gibt es noch keine Anmeldung).
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
-import { Alert, Badge, Button, Card, CopyText, ErrorText, Field, KV, Loading, Modal, Select, Spinner, TextField } from '../components/ui'
+import { describeChange, networkInput, pendingChanges, planNetwork, startDraft, type Draft, type DraftErrors, type Drafts } from '../lib/networkSettings'
+import { Alert, Badge, Button, Card, CopyText, ErrorText, Field, KV, Loading, Modal, Select, Spinner, TextField, Toggle, cx } from '../components/ui'
 import { Logo, Wallpaper } from '../components/Screen'
 import { Domains } from './Domains'
 
 type View = S['NetworkView']
 type Iface = S['NetworkInterface']
-type Mode = 'dhcp' | 'static'
 
 // Bestätigungscode der laufenden Änderung. Bewusst außerhalb des Komponenten-
 // Zustands: Wer den Reiter wechselt, soll trotzdem noch bestätigen können.
 let pendingToken = ''
 
-const IPV4 = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
-const validIP = (s: string) => IPV4.test(s)
-// IPv6 ohne Zone (fe80::1%eth0 kann kein DNS-Server in resolv.conf sein).
-// Der URL-Parser prüft die Schreibweise vollständig.
-const validIP6 = (s: string) => {
-  if (!s.includes(':') || s.includes('%') || s.includes('/')) return false
-  try {
-    return new URL(`http://[${s}]/`).hostname !== ''
-  } catch {
-    return false
-  }
-}
-const validDNS = (s: string) => validIP(s) || validIP6(s)
-// Vorbelegung für DNS: Liefert der Router IPv4-Server, nur diese – IPv6-
-// Adressen aus dem Präfix des Anbieters ändern sich oft. resolv.conf nimmt
-// höchstens drei Server.
-const dnsDefault = (list: string[]) => {
-  const v4 = list.filter(validIP)
-  return (v4.length ? v4 : list).slice(0, 3)
-}
 // Adressen geordnet: IPv4 zuerst.
 const sortAddrs = (list: string[]) => [...list].sort((a, b) => Number(a.includes(':')) - Number(b.includes(':')))
-const validCIDR = (s: string) => {
-  const [ip, p, ...rest] = s.split('/')
-  return rest.length === 0 && validIP(ip) && /^\d{1,2}$/.test(p ?? '') && Number(p) >= 1 && Number(p) <= 32
-}
 
 // confirm schickt den Code mit dem Pre-Login-CSRF-Token (nicht dem der
 // Sitzung) – so klappt es angemeldet wie auf der neuen Adresse ohne Sitzung.
@@ -358,11 +334,45 @@ function OverviewCard({ view }: { view: View }) {
   )
 }
 
+// Alle Änderungen in einer Anfrage. Nur dieser Browser bekommt den Code zum Bestätigen.
+async function applyNetwork(changes: S['NetworkChange'][]) {
+  pendingToken = (await api.put<S['NetworkApplied']>('/system/network', networkInput(changes))).token
+}
+
+function ChangeList({ changes }: { changes: S['NetworkChange'][] }) {
+  const { t } = usePrefs()
+  return <KV items={changes.map((c) => [c.iface, <span className="wrap-anywhere">{describeChange(c, t)}</span>])} />
+}
+
 function SettingsCard({ view, onApplied }: { view: View; onApplied: () => void }) {
   const { t } = usePrefs()
-  const editable = view.interfaces.filter((i) => i.mode !== 'other')
-  const [name, setName] = useState(editable[0]?.name ?? '')
-  const cur = view.interfaces.find((i) => i.name === name)
+  const group = useId()
+  const [name, setName] = useState('')
+  // Nur angefasste Karten. Alle anderen folgen der Einstellung des Geräts.
+  const [drafts, setDrafts] = useState<Drafts>({})
+  const [ask, setAsk] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const plan = planNetwork(view, drafts, t)
+  const cur = plan.cards.find((c) => c.iface.name === name) ?? plan.cards[0]
+  const count = plan.changes.length
+  const edit = (iface: Iface, patch: Partial<Draft>) => {
+    setErr('')
+    setDrafts((all) => ({ ...all, [iface.name]: { ...(all[iface.name] ?? startDraft(view, all, iface)), ...patch } }))
+  }
+  const apply = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      await applyNetwork(plan.changes)
+      setAsk(false)
+      onApplied()
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   if (!view.supported)
     return (
       <Card title={t('Adresse einstellen', 'Configure address')} icon="settings">
@@ -374,124 +384,53 @@ function SettingsCard({ view, onApplied }: { view: View; onApplied: () => void }
         </Alert>
       </Card>
     )
+  if (!cur)
+    return (
+      <Card title={t('Adresse einstellen', 'Configure address')} icon="settings">
+        <Alert tone="info">{t('Keine Netzwerkkarte kann hier geändert werden – sie sind von Hand eingerichtet.', 'No adapter can be changed here – they are configured manually.')}</Alert>
+      </Card>
+    )
   return (
     <Card title={t('Adresse einstellen', 'Configure address')} icon="settings">
-      {editable.length === 0 || !cur ? (
-        <Alert tone="info">{t('Keine Netzwerkkarte kann hier geändert werden – sie sind von Hand eingerichtet.', 'No adapter can be changed here – they are configured manually.')}</Alert>
-      ) : (
-        <div className="space-y-4">
-          {editable.length > 1 && (
-            <Field label={t('Netzwerkkarte', 'Adapter')} htmlFor="net-iface">
-              <Select id="net-iface" value={name} onChange={(e) => setName(e.target.value)}>
-                {editable.map((i) => (
-                  <option key={i.name} value={i.name}>
-                    {i.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          )}
-          <NetForm key={name} iface={cur} window={view.window} gateway={view.gateway ?? ''} dns={view.dns} onApplied={onApplied} />
+      <div className="space-y-4">
+        {plan.cards.length > 1 && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1.5 text-sm font-medium">{t('Netzwerkkarte', 'Adapter')}</legend>
+            {plan.cards.map((c) => (
+              <label
+                key={c.iface.name}
+                className={cx(
+                  'flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm ring-1 focus-within:ring-2 focus-within:ring-brand-500',
+                  c === cur ? 'bg-brand-50 ring-brand-500 dark:bg-brand-500/10' : 'ring-stone-300 dark:ring-white/15',
+                )}
+              >
+                <input type="radio" name={group} className="size-4 shrink-0 accent-brand-600" value={c.iface.name} checked={c === cur} onChange={() => setName(c.iface.name)} />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-mono font-medium">{c.iface.name}</span>
+                  <span className="block text-xs wrap-anywhere text-stone-600 dark:text-stone-400">{describeChange(c.change, t)}</span>
+                </span>
+                {c.changed && (Object.keys(c.errors).length ? <Badge tone="crit">{t('Unvollständig', 'Incomplete')}</Badge> : <Badge tone="info">{t('Geändert', 'Changed')}</Badge>)}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <NetForm key={cur.iface.name} iface={cur.iface} draft={cur.draft} errors={cur.errors} several={view.interfaces.length > 1} onChange={(patch) => edit(cur.iface, patch)} />
+        {plan.problem && <Alert tone="crit">{plan.problem}</Alert>}
+        {!ask && <ErrorText error={err} />}
+        {plan.cards.length > 1 && (
+          <p role="status" className="text-sm text-stone-600 dark:text-stone-400">
+            {count === 0
+              ? t('Noch nichts geändert. Du kannst mehrere Karten nacheinander einstellen und dann zusammen übernehmen.', 'Nothing changed yet. You can set up several adapters one after another and then apply them together.')
+              : t(`${count} von ${plan.cards.length} Karten geändert`, `${count} of ${plan.cards.length} adapters changed`)}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" disabled={!plan.ready} onClick={() => setAsk(true)}>
+            {count > 1 ? t(`${count} Karten übernehmen …`, `Apply ${count} adapters …`) : t('Übernehmen …', 'Apply …')}
+          </Button>
+          {count > 0 && <Button onClick={() => { setDrafts({}); setErr('') }}>{t('Verwerfen', 'Discard')}</Button>}
         </div>
-      )}
-    </Card>
-  )
-}
-
-function NetForm({ iface, window: win, gateway: curGw, dns: curDns, onApplied }: { iface: Iface; window: number; gateway: string; dns: string[]; onApplied: () => void }) {
-  const { t } = usePrefs()
-  const firstAddr = iface.address || iface.addresses[0] || ''
-  const [mode, setMode] = useState<Mode>(iface.mode === 'static' ? 'static' : 'dhcp')
-  const [address, setAddress] = useState(firstAddr)
-  const [gateway, setGateway] = useState(iface.gateway || curGw)
-  const [dns, setDns] = useState((iface.dns.length ? iface.dns : dnsDefault(curDns)).join(', '))
-  const [ask, setAsk] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const dnsList = dns
-    .split(/[\s,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-  const addrOk = validCIDR(address)
-  const gwOk = validIP(gateway)
-  const dnsOk = dnsList.length <= 3 && dnsList.every(validDNS)
-  const valid = mode === 'dhcp' || (addrOk && gwOk && dnsOk)
-  const same = mode === 'dhcp' ? iface.mode === 'dhcp' : iface.mode === 'static' && address === iface.address && gateway === (iface.gateway ?? '') && dnsList.join(',') === iface.dns.join(',')
-  const apply = async () => {
-    setBusy(true)
-    setErr('')
-    try {
-      const body: S['NetworkInput'] = mode === 'dhcp' ? { iface: iface.name, mode } : { iface: iface.name, mode, address, gateway, dns: dnsList }
-      const res = await api.put<S['NetworkApplied']>('/system/network', body)
-      pendingToken = res.token
-      setAsk(false)
-      onApplied()
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <>
-      <Field label={t('Adresse beziehen', 'Get address')} htmlFor="net-mode">
-        <Select id="net-mode" value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
-          <option value="dhcp">{t('Automatisch vom Router (DHCP)', 'Automatically from the router (DHCP)')}</option>
-          <option value="static">{t('Feste Adresse', 'Static address')}</option>
-        </Select>
-      </Field>
-      {mode === 'static' && (
-        <>
-          <TextField
-            label={t('Adresse mit Präfix', 'Address with prefix')}
-            hint={t('z. B. 192.168.178.20/24 – /24 entspricht 255.255.255.0', 'e.g. 192.168.178.20/24 – /24 equals 255.255.255.0')}
-            error={address && !addrOk ? t('Bitte als IPv4-Adresse mit Präfix angeben, z. B. 192.168.178.20/24.', 'Please enter an IPv4 address with prefix, e.g. 192.168.178.20/24.') : undefined}
-            inputMode="decimal"
-            autoComplete="off"
-            spellCheck={false}
-            value={address}
-            onChange={(e) => setAddress(e.target.value.trim())}
-          />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField
-              label={t('Gateway (Router)', 'Gateway (router)')}
-              error={gateway && !gwOk ? t('Keine gültige IPv4-Adresse.', 'Not a valid IPv4 address.') : undefined}
-              inputMode="decimal"
-              autoComplete="off"
-              spellCheck={false}
-              value={gateway}
-              onChange={(e) => setGateway(e.target.value.trim())}
-            />
-            <TextField
-              label="DNS"
-              hint={t('Bis zu 3, durch Komma getrennt, IPv4 oder IPv6. Leer = Gateway.', 'Up to 3, comma separated, IPv4 or IPv6. Empty = gateway.')}
-              error={
-                dnsList.length > 3
-                  ? t(`Höchstens 3 Server (jetzt ${dnsList.length}).`, `At most 3 servers (now ${dnsList.length}).`)
-                  : !dnsOk
-                    ? t('Bitte nur gültige IP-Adressen eintragen.', 'Please enter valid IP addresses only.')
-                    : undefined
-              }
-              autoComplete="off"
-              spellCheck={false}
-              value={dns}
-              onChange={(e) => setDns(e.target.value)}
-            />
-          </div>
-        </>
-      )}
-      {mode === 'dhcp' && iface.mode !== 'dhcp' && (
-        <Alert tone="info">
-          {t(
-            'Die neue Adresse vergibt der Router – oraOS kennt sie vorher nicht. Danach erreichst du das Gerät über seinen Namen (….local) oder schaust im Router nach.',
-            'The router assigns the new address – oraOS does not know it in advance. Afterwards reach the device by its name (….local) or look it up in the router.',
-          )}
-        </Alert>
-      )}
-      <ErrorText error={err} />
-      <Button variant="primary" disabled={!valid || same} onClick={() => setAsk(true)}>
-        {t('Übernehmen …', 'Apply …')}
-      </Button>
+      </div>
       <Modal
         open={ask}
         onClose={() => setAsk(false)}
@@ -500,16 +439,20 @@ function NetForm({ iface, window: win, gateway: curGw, dns: curDns, onApplied }:
         footer={
           <>
             <Button disabled={busy} onClick={() => setAsk(false)}>{t('Abbrechen', 'Cancel')}</Button>
-            <Button variant="primary" busy={busy} onClick={() => void apply()}>
+            <Button variant="primary" busy={busy} disabled={!plan.ready} onClick={() => void apply()}>
               {t('Ändern', 'Change')}
             </Button>
           </>
         }
       >
+        <ChangeList changes={plan.changes} />
+        {plan.offline && (
+          <Alert tone="warn">{t('Danach hat keine Karte ein Gateway. Das Gerät erreicht dann das Internet nicht mehr.', 'Afterwards no adapter has a gateway. The device can then no longer reach the internet.')}</Alert>
+        )}
         <p>
           {t(
-            `Die Verbindung kann kurz abreißen. Bestätige die neue Einstellung innerhalb von ${win} Sekunden – sonst stellt oraOS automatisch die bisherige wieder her.`,
-            `The connection may drop briefly. Confirm the new setting within ${win} seconds – otherwise oraOS automatically restores the previous one.`,
+            `Die Verbindung kann kurz abreißen. Bestätige die neue Einstellung innerhalb von ${view.window} Sekunden – sonst stellt oraOS automatisch die bisherige wieder her.`,
+            `The connection may drop briefly. Confirm the new setting within ${view.window} seconds – otherwise oraOS automatically restores the previous one.`,
           )}
         </p>
         <p className="text-sm text-stone-600 dark:text-stone-400">
@@ -518,8 +461,78 @@ function NetForm({ iface, window: win, gateway: curGw, dns: curDns, onApplied }:
             'If the address changes, oraOS shows you a link to the new address. Open it to confirm. The browser warns once there because of the certificate.',
           )}
         </p>
+        {plan.problem && <Alert tone="crit">{plan.problem}</Alert>}
         <ErrorText error={err} />
       </Modal>
+    </Card>
+  )
+}
+
+function NetForm({ iface, draft, errors, several, onChange }: { iface: Iface; draft: Draft; errors: DraftErrors; several: boolean; onChange: (patch: Partial<Draft>) => void }) {
+  const { t } = usePrefs()
+  const id = useId()
+  // Einmal sichtbar, bleibt der Schalter stehen – sonst verschwände er beim Ausschalten.
+  const [canLocal] = useState(several || draft.localOnly)
+  return (
+    <>
+      <Field label={t('Adresse beziehen', 'Get address')} htmlFor={id}>
+        <Select id={id} value={draft.mode} onChange={(e) => onChange({ mode: e.target.value as Draft['mode'] })}>
+          <option value="dhcp">{t('Automatisch vom Router (DHCP)', 'Automatically from the router (DHCP)')}</option>
+          <option value="static">{t('Feste Adresse', 'Static address')}</option>
+        </Select>
+      </Field>
+      {draft.mode === 'static' && (
+        <>
+          <TextField
+            label={t('Adresse mit Präfix', 'Address with prefix')}
+            hint={t('z. B. 192.168.178.20/24 – /24 entspricht 255.255.255.0', 'e.g. 192.168.178.20/24 – /24 equals 255.255.255.0')}
+            error={draft.address ? errors.address : undefined}
+            inputMode="decimal"
+            autoComplete="off"
+            spellCheck={false}
+            value={draft.address}
+            onChange={(e) => onChange({ address: e.target.value.trim() })}
+          />
+          {canLocal && (
+            <Toggle
+              checked={draft.localOnly}
+              onChange={(localOnly) => onChange({ localOnly })}
+              label={t('Nur lokales Netz', 'Local network only')}
+              hint={t('Ohne Gateway und DNS. Ins Internet geht es über eine andere Karte.', 'Without gateway and DNS. Internet access goes through another adapter.')}
+            />
+          )}
+          {!draft.localOnly && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label={t('Gateway (Router)', 'Gateway (router)')}
+                error={draft.gateway ? errors.gateway : undefined}
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
+                value={draft.gateway}
+                onChange={(e) => onChange({ gateway: e.target.value.trim() })}
+              />
+              <TextField
+                label="DNS"
+                hint={t('Bis zu 3, durch Komma getrennt, IPv4 oder IPv6. Leer = Gateway.', 'Up to 3, comma separated, IPv4 or IPv6. Empty = gateway.')}
+                error={errors.dns}
+                autoComplete="off"
+                spellCheck={false}
+                value={draft.dns}
+                onChange={(e) => onChange({ dns: e.target.value })}
+              />
+            </div>
+          )}
+        </>
+      )}
+      {draft.mode === 'dhcp' && iface.mode !== 'dhcp' && (
+        <Alert tone="info">
+          {t(
+            'Die neue Adresse vergibt der Router – oraOS kennt sie vorher nicht. Danach erreichst du das Gerät über seinen Namen (….local) oder schaust im Router nach.',
+            'The router assigns the new address – oraOS does not know it in advance. Afterwards reach the device by its name (….local) or look it up in the router.',
+          )}
+        </Alert>
+      )}
     </>
   )
 }
@@ -533,8 +546,10 @@ function PendingCard({ view, lost }: { view: View; lost: boolean }) {
   const [err, setErr] = useState('')
   const left = Math.max(0, p.deadline - now)
   const port = location.port ? `:${location.port}` : ''
-  const host = p.mode === 'static' && p.address ? p.address.split('/')[0] : info.data ? `${info.data.hostname}.local` : ''
-  const link = pendingToken && host ? `${location.protocol}//${host}${port}/network-confirm#${pendingToken}` : ''
+  const changes = pendingChanges(p)
+  const names = changes.map((c) => c.iface).join(', ')
+  const hosts = new Set(changes.map((c) => (c.mode === 'static' && c.address ? c.address.split('/')[0] : info.data ? `${info.data.hostname}.local` : '')).filter(Boolean))
+  const links = pendingToken ? [...hosts].map((host) => `${location.protocol}//${host}${port}/network-confirm#${pendingToken}`) : []
   const confirm = async () => {
     setBusy(true)
     setErr('')
@@ -552,7 +567,7 @@ function PendingCard({ view, lost }: { view: View; lost: boolean }) {
       <div className="space-y-4">
         {p.state === 'applying' && (
           <div className="flex items-center gap-3" role="status">
-            <Spinner /> <span>{t(`${p.iface} wird umgestellt …`, `Switching ${p.iface} …`)}</span>
+            <Spinner /> <span>{t(`${names} ${changes.length > 1 ? 'werden' : 'wird'} umgestellt …`, `Switching ${names} …`)}</span>
           </div>
         )}
         {p.state === 'rollback' && (
@@ -570,18 +585,27 @@ function PendingCard({ view, lost }: { view: View; lost: boolean }) {
             </p>
           </>
         )}
+        <ChangeList changes={changes} />
         {lost && (
           <Alert tone="warn">{t('Die bisherige Adresse antwortet nicht mehr. Öffne den Link zur neuen Adresse.', 'The previous address no longer responds. Open the link to the new address.')}</Alert>
         )}
         {pendingToken ? (
           <>
-            {link && (
+            {links.length > 0 && (
               <div className="space-y-2">
-                <p className="text-sm">{t('Link zur neuen Adresse:', 'Link to the new address:')}</p>
-                <a href={link} target="_blank" rel="noopener noreferrer" className="block font-mono text-sm break-all text-brand-700 underline dark:text-brand-400">
-                  {link}
-                </a>
-                <CopyText text={link} />
+                <p className="text-sm">
+                  {links.length > 1
+                    ? t('Links zu den neuen Adressen – einmal bestätigen genügt für alle Karten:', 'Links to the new addresses – confirming once covers all adapters:')
+                    : t('Link zur neuen Adresse:', 'Link to the new address:')}
+                </p>
+                {links.map((link) => (
+                  <div key={link} className="space-y-1">
+                    <a href={link} target="_blank" rel="noopener noreferrer" className="block font-mono text-sm break-all text-brand-700 underline dark:text-brand-400">
+                      {link}
+                    </a>
+                    <CopyText text={link} />
+                  </div>
+                ))}
               </div>
             )}
             <ErrorText error={err} />
