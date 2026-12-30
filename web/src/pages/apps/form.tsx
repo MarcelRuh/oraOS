@@ -13,7 +13,9 @@ export type T = (de: string, en: string) => string
 // Backend – nur noch für die Anzeige älterer Installationen.
 export const SYSTEM_DISK = '@system'
 
-export const portOk = (v: string) => /^\d+$/.test(v) && Number(v) >= 1024 && Number(v) <= 65535
+// Ports wie im Backend (validPort): 1 bis 65535. Ob einer belegt ist, prüft der Server.
+export const portOk = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 65535
+export const portError = (v: string, t: T) => (portOk(v) ? undefined : t('Zahl von 1 bis 65535', 'Number from 1 to 65535'))
 
 export function EditSection({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -39,7 +41,6 @@ let rowSeq = 0
 export const newRowId = () => `n${++rowSeq}`
 export const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 export const SYSTEM_PATH = /^\/(proc|sys|dev)(\/|$)|^\/(etc|bin|sbin|lib|usr|boot)$/
-export const numIn = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 65535
 export const cleanPath = (p: string) => p.trim().replace(/\/+/g, '/').replace(/(.)\/$/, '$1')
 export const blankVar = (v: XVar) => !v.catalog && v.key.trim() === '' && v.value === ''
 export const MAX_EXTRA_PORTS = 20
@@ -90,10 +91,12 @@ export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOp
   for (const p of x.ports) {
     const h = p.host.trim()
     const cn = p.container.trim()
-    if (!numIn(h)) add(p.id, 'host', t('Zahl von 1 bis 65535', 'Number from 1 to 65535'))
+    const hostErr = portError(h, t)
+    const contErr = portError(cn, t)
+    if (hostErr) add(p.id, 'host', hostErr)
     else if (hosts.has(`${Number(h)}/${p.protocol}`)) add(p.id, 'host', t('Dieser Port ist schon vergeben.', 'This port is already in use.'))
     else hosts.add(`${Number(h)}/${p.protocol}`)
-    if (!numIn(cn)) add(p.id, 'container', t('Zahl von 1 bis 65535', 'Number from 1 to 65535'))
+    if (contErr) add(p.id, 'container', contErr)
     else if (conts.has(`${Number(cn)}/${p.protocol}`)) add(p.id, 'container', twice)
     else conts.add(`${Number(cn)}/${p.protocol}`)
   }

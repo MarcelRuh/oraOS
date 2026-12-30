@@ -15,12 +15,10 @@ ports:
   - name: http
     container: 80
     default: 80
-    fixed: true
     description: {de: Weiterleitung (HTTP), en: Proxy (HTTP)}
   - name: https
     container: 443
     default: 443
-    fixed: true
     description: {de: Weiterleitung (HTTPS), en: Proxy (HTTPS)}
 volumes:
   - name: data
@@ -29,5 +27,5 @@ requirements:
   memoryMB: 256
   arch: [amd64, arm64]
 notes:
-  de: Die Ports 80 und 443 braucht Nginx Proxy Manager selbst. Stelle deshalb vorher unter Netzwerk → Weboberfläche oraOS auf andere Ports um, zum Beispiel 8443 und 8080. Danach öffnest du die Verwaltung und legst beim ersten Aufruf das Administratorkonto an.
-  en: Nginx Proxy Manager needs ports 80 and 443 itself. So first move oraOS to other ports under Network → Web interface, for example 8443 and 8080. Then open the administration and create the administrator account on first visit.
+  de: Wähle freie Ports für Verwaltung, HTTP und HTTPS. Wenn oraOS 80 oder 443 belegt, kannst du die vorgeschlagenen Alternativen nutzen oder die oraOS-Ports unter Netzwerk → Weboberfläche ändern. Lege beim ersten Aufruf der Verwaltung dein Administratorkonto an.
+  en: Choose free ports for administration, HTTP and HTTPS. If oraOS uses port 80 or 443, you can use the suggested alternatives or change the oraOS ports under Network → Web interface. Create your administrator account the first time you open the admin panel.

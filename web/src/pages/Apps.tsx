@@ -22,7 +22,7 @@ import { JobProgress } from '../components/JobProgress'
 import { AppRemoveModal } from '../components/AppRemove'
 import { careStatus, scheduleText, thresholdText } from '../lib/appCare'
 import { preflightBlocks } from '../lib/preflight'
-import { type T, SYSTEM_DISK, portOk, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
+import { type T, SYSTEM_DISK, portOk, portError, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
 import { CustomModal } from './apps/CustomForm'
 import { appCause, byUrgency, issueHref, needsAttention } from './apps/attention'
 import { DockerView } from './apps/Docker'
@@ -1300,7 +1300,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                         disabled={p.fixed}
                         value={portVal(p)}
                         onChange={(e) => setPorts({ ...ports, [p.name]: e.target.value })}
-                        error={!p.fixed && !portOk(portVal(p)) ? t('Zahl zwischen 1024 und 65535', 'Number between 1024 and 65535') : undefined}
+                        error={p.fixed ? undefined : portError(portVal(p), t)}
                       />
                     ))}
                   </div>
@@ -1623,7 +1623,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
                     disabled={p.fixed}
                     value={portVal(p)}
                     onChange={(e) => setPorts({ ...ports, [p.name]: e.target.value })}
-                    error={!p.fixed && !portOk(portVal(p)) ? t('Zahl zwischen 1024 und 65535', 'Number between 1024 and 65535') : undefined}
+                    error={p.fixed ? undefined : portError(portVal(p), t)}
                   />
                 ))}
               </div>

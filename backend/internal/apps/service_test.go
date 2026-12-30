@@ -185,6 +185,34 @@ var settingsFor = map[string]map[string]string{
 	"frpc":          {"server_addr": "frp.example.org", "token": "tokentoken123", "admin_password": "geheim12345"},
 }
 
+func TestNginxProxyManagerPorts(t *testing.T) {
+	const id = "nginx-proxy-manager"
+	e := newEnv(t)
+	ctx := context.Background()
+	e.s.SetReserved([]PortUse{{80, "tcp"}, {443, "tcp"}})
+
+	// Ein explizit gewählter belegter Port darf nicht still ersetzt werden.
+	in := InstallInput{CatalogID: id, Pool: "tank", Ports: map[string]int{"https": 443}}
+	if _, err := e.s.Install(ctx, admin, in); status(err) != 409 || !strings.Contains(err.Error(), "443") {
+		t.Fatalf("NPM trotz belegtem 443: %v", err)
+	}
+
+	// Ohne Vorgabe bleiben Verwaltung und beide Weiterleitungen erreichbar.
+	e.mustDone(t)(e.s.Install(ctx, admin, InstallInput{CatalogID: id, Pool: "tank"}))
+	p := e.app(t, id).Ports
+	if p["web"] != 81 || p["http"] < 1024 || p["https"] < 1024 || p["http"] == p["https"] {
+		t.Fatalf("Portvorschläge bei belegtem 80/443: %v", p)
+	}
+
+	e.s.SetReserved([]PortUse{{8080, "tcp"}, {8443, "tcp"}})
+	ports := map[string]int{"web": 82, "http": 80, "https": 443}
+	e.mustDone(t)(e.s.EditSettings(ctx, admin, id, SettingsInput{Ports: ports}))
+	a := e.app(t, id)
+	if !strings.Contains(a.WebURL, ":82") || a.Ports["web"] != 82 || a.Ports["http"] != 80 || a.Ports["https"] != 443 {
+		t.Fatalf("Geänderte Ports: %v, Verwaltung: %s", a.Ports, a.WebURL)
+	}
+}
+
 func TestInstallAllCatalogApps(t *testing.T) {
 	e := newEnv(t)
 	e.s.Cat = nil // hier liest der Dienst den eingebauten Katalog selbst, wie im Betrieb
@@ -201,10 +229,6 @@ func TestInstallAllCatalogApps(t *testing.T) {
 	cat = slices.DeleteFunc(cat, func(c CatalogApp) bool { return !slices.Contains(coreCatalogApps, c.ID) })
 	if len(cat) != len(coreCatalogApps) {
 		t.Fatalf("Kern-Apps: %d statt %d", len(cat), len(coreCatalogApps))
-	}
-	// Nginx Proxy Manager braucht 80/443: solange oraOS dort lauscht, abgelehnt.
-	if _, err := e.s.Install(ctx, admin, InstallInput{CatalogID: "nginx-proxy-manager", Pool: "tank"}); status(err) != 409 || !strings.Contains(err.Error(), "443") {
-		t.Fatalf("NPM trotz belegtem 443: %v", err)
 	}
 	e.s.SetReserved([]PortUse{{8443, "tcp"}, {8080, "tcp"}})
 	for _, c := range cat {
