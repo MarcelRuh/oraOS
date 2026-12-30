@@ -130,6 +130,56 @@ jobs:
           [ "$size" -lt 2147483648 ] || { echo "::error::ISO ist größer als 2 GiB"; exit 1; }
           (cd dist && sha256sum -c "$(basename "$iso").sha256")
 
+      # Ohne diese Datei startet i915 auf Alder-Lake-Grafik (z. B. i5-1235U) nicht
+      # richtig. QEMU hat keine Intel-GPU, die Starttests unten merken das nicht.
+      - name: Test – Intel-Grafik-Firmware prüfen
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -q --no-install-recommends xorriso squashfs-tools zstd initramfs-tools-core >/dev/null
+          iso=$(ls dist/oraos-*-amd64.iso)
+          fw=lib/firmware/i915/adlp_guc_70.bin
+          bad=0
+          fail() { echo "::error::$1"; bad=1; }
+          # $1 = Spalte der Dateigröße, $2 = Liste: normale Datei mit Inhalt?
+          has_fw() {
+            awk -v col="$1" -v fw="$fw" '
+              $1 ~ /^-/ && $col > 0 {
+                sub(/^(squashfs-root\/|\.\/)?(usr\/)?/, "", $NF)
+                if ($NF == fw) ok = 1
+              }
+              END { exit !ok }
+            ' <<<"$2"
+          }
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          export TMPDIR="$tmp"
+
+          xorriso -osirrox on -indev "$iso" -extract /live/filesystem.squashfs "$tmp/root" 2>/dev/null
+          list=$(unsquashfs -lln "$tmp/root" "usr/$fw")
+          rm -f -- "$tmp/root"
+          has_fw 3 "$list" || fail "$fw fehlt im Live-System oder ist leer"
+
+          initrds=$(xorriso -indev "$iso" -find /live -type f -name 'initrd*' 2>/dev/null | tr -d "'")
+          [ -n "$initrds" ] || fail "Keine initrd in der ISO"
+          for initrd in $initrds; do
+            xorriso -osirrox on -indev "$iso" -extract "$initrd" "$tmp/initrd" 2>/dev/null
+            list=$(lsinitramfs -l "$tmp/initrd") || list=
+            rm -f -- "$tmp/initrd"
+            # lsinitramfs meldet nicht jedes unlesbare Archiv als Fehler.
+            if ! grep -Eq 'lib/modules/.*\.ko' <<<"$list"; then
+              fail "$initrd ist nicht lesbar oder enthält keine Module"
+            elif ! grep -Eq '/i915\.ko(\.[a-z0-9]+)?$' <<<"$list"; then
+              echo "$initrd: ohne i915, Firmware dort nicht nötig."
+            elif has_fw 5 "$list"; then
+              echo "$initrd: i915 und Firmware vorhanden."
+            else
+              fail "$initrd enthält i915, aber $fw fehlt oder ist leer"
+            fi
+          done
+          [ "$bad" -eq 0 ] || exit 1
+          echo "Intel-Grafik-Firmware in Ordnung."
+
       - name: KVM freischalten
         run: |
           if [ -e /dev/kvm ]; then
@@ -142,8 +192,7 @@ jobs:
       - name: Test – Rettungssystem starten, oraOS-Dienst prüfen
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 xorriso >/dev/null
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 >/dev/null
           iso=$(ls dist/oraos-*-amd64.iso)
           xorriso -osirrox on -indev "$iso" -extract /live/filesystem.packages /tmp/iso.packages 2>/dev/null
           grep -E '^firefox-esr(:amd64)?[[:space:]]' /tmp/iso.packages

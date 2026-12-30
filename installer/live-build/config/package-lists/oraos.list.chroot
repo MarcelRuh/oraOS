@@ -93,8 +93,10 @@ docker-compose
 apparmor
 iptables
 
-# Firmware und Microcode (häufige Netzwerkkarten, CPU-Fehlerkorrekturen)
+# Firmware und Microcode für Live- und Zielsystem
 firmware-linux-free
+# i915 lädt die GuC-Firmware bei Intel-Grafik bereits im initramfs.
+firmware-intel-graphics
 firmware-realtek
 firmware-bnx2
 firmware-bnx2x

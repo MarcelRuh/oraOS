@@ -67,6 +67,16 @@ und das Installationsskript.
 | Rettungssystem (ohne Installation / abgesicherter Modus) | Konsole vom Stick, siehe unten |
 | Werkzeuge … | UEFI: Firmware-Einstellungen, Medium prüfen · BIOS: Hardware-Erkennung · beide: Neu starten, Ausschalten |
 
+**Wenn der Bildschirm nach der Auswahl stehen bleibt**
+
+Wähle beim nächsten Start **„oraOS installieren (sicherer Grafikmodus)“**.
+Der Parameter `nomodeset` gilt nur für diesen Start. Falls die Oberfläche
+weiterhin fehlt, drücke nach etwa einer Minute **Strg + Alt + F2**.
+Läuft der Installer mit Netzwerkzugang, zeigt die Konsole die HTTPS-Adresse,
+den Zugangscode und den Zertifikatsfingerabdruck. Öffne die Adresse auf
+einem zweiten Rechner im selben Netz und vergleiche den Fingerabdruck,
+bevor du den Code eingibst. Teile den Code auch auf Fotos nicht mit.
+
 Zusätzliche Kernel-Parameter (im Menü mit `e` bzw. `Tab` ergänzen):
 
 - `oraos.code=ABCD-2345` – Zugangscode vorgeben (8–32 Buchstaben/Ziffern,
@@ -136,7 +146,9 @@ erhalten. Ist `ARBEITSORDNER` neu oder leer, liegt sie in `ARBEITSORDNER/config`
 Andernfalls nennt das Skript den eigenen Unterordner.
 
 Im Release baut der Workflow `.github/workflows/iso.yml` die ISO in einem
-Debian-13-Container und prüft Paketliste und Startmenüs. In QEMU startet er
+Debian-13-Container und prüft Paketliste und Startmenüs. Er prüft auch, ob
+die Intel-Firmware `i915/adlp_guc_70.bin` im Live-System und in jedem
+Startabbild mit dem Treiber `i915` enthalten ist. In QEMU startet er
 das Rettungssystem, prüft `/api/v1/health`, installiert oraOS und testet
 den Start mit BIOS und UEFI. Erst danach prüft ein separater Job die
 SHA-256-Datei, signiert sie mit dem Release-Schlüssel und veröffentlicht
