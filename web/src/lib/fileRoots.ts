@@ -24,7 +24,10 @@ export function rootFor(p: string, roots: Root[]): Root | undefined {
 
 // storageRoots: die Hauptordner unter „Speicher“. Der alte App-Datenordner aus
 // oraOS 0.3 bleibt erreichbar (Pfade, Apps), steht aber nicht mehr in der Liste.
-export const storageRoots = (roots: Root[]) => roots.filter((r) => r.kind !== 'legacy')
+export const storageRoots = (roots: Root[]) => roots.filter((r) => r.kind !== 'legacy' && r.kind !== 'usb')
+
+// usbRoots: eingehängte USB-Laufwerke. Der Server nennt sie nur mit ?usb=1 („Dateien“).
+export const usbRoots = (roots: Root[]) => roots.filter((r) => r.kind === 'usb')
 
 type RootInfo = Pick<Root, 'kind' | 'name'>
 
@@ -50,6 +53,7 @@ export const rootIcon: Record<Root['kind'], { icon: IconName; tone: string }> = 
   system: { icon: 'disk', tone: 'text-ora-cyan' },
   pool: { icon: 'server', tone: 'text-ora-purple dark:text-[#a98bff]' },
   single: { icon: 'disk', tone: 'text-ora-green' },
+  usb: { icon: 'disk', tone: 'text-ora-orange' },
   legacy: { icon: 'apps', tone: 'text-amber-500 dark:text-amber-300' },
 }
 

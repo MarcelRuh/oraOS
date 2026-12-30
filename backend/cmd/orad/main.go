@@ -343,6 +343,7 @@ func run(args []string) int {
 	vmSvc.Crypt = backupCrypt
 	folders := &files.FolderJobs{Files: filesSvc, Busy: system.BackgroundBusy, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
 	ext := external.New(runner, scanner, planSvc.MountUSB, cfg.Dev)
+	filesSvc.USBMounts = ext.USBMounts
 	syncJobs := &files.SyncJobs{Events: hub, Folders: folders, Busy: system.BackgroundBusy, Reconnect: ext.ReconnectSyncUSB, Eject: ext.EjectSyncUSB}
 
 	vmBackupSched := &vmbackup.Scheduler{Store: st, VMs: vmSvc, Location: appsSvc.Location, Notify: notifySvc, Log: log, Events: hub}

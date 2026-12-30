@@ -141,7 +141,7 @@ test('Dateien trennt die Links zu /DATA und zur eigenen SSD-Ablage vor und nach 
   for (const moved of [false, true]) {
     const current = moved ? root({ name: 'SSD · /DATA', totalBytes: drive.totalBytes, availableBytes: drive.availableBytes }) : root()
     net.data = {
-      '/files/roots': { roots: [current, drive] },
+      '/files/roots?usb=1': { roots: [current, drive] },
       '/files?path=%2FDATA': { path: '/DATA', entries: [], root: current },
     }
     const html = show(FilesPage, {})

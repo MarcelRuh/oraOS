@@ -21,14 +21,14 @@ func (s *Server) registerTools() {
 	scans := newLimiter(30, time.Minute, s.Now)
 	s.handle("GET /api/v1/resources/unused", s.admin(s.limited(scans, s.handleUnused)))
 	s.handle("GET /api/v1/resources/compare", s.admin(s.limited(scans, s.handleUsageCompare())))
-	s.handle("GET /api/v1/files/tools/sizes", s.admin(s.limited(scans, s.handleFolderSizes)))
-	s.handle("GET /api/v1/files/tools/large", s.admin(s.limited(scans, s.handleLargeFiles)))
-	s.handle("POST /api/v1/files/tools/duplicates", s.admin(s.limited(scans, s.handleDuplicates)))
-	s.handle("POST /api/v1/files/tools/compare", s.admin(s.limited(scans, s.handleCompareFiles)))
+	s.handle("GET /api/v1/files/tools/sizes", s.fileAdmin(s.limited(scans, s.handleFolderSizes)))
+	s.handle("GET /api/v1/files/tools/large", s.fileAdmin(s.limited(scans, s.handleLargeFiles)))
+	s.handle("POST /api/v1/files/tools/duplicates", s.fileAdmin(s.limited(scans, s.handleDuplicates)))
+	s.handle("POST /api/v1/files/tools/compare", s.fileAdmin(s.limited(scans, s.handleCompareFiles)))
 	// Die Vorschau folgt dem Tippen.
 	previews := newLimiter(120, time.Minute, s.Now)
-	s.handle("POST /api/v1/files/tools/rename/preview", s.admin(s.limited(previews, s.handleRenamePreview)))
-	s.handle("POST /api/v1/files/tools/rename", s.admin(s.limited(s.writeLimit, s.handleRenameMany)))
+	s.handle("POST /api/v1/files/tools/rename/preview", s.fileAdmin(s.limited(previews, s.handleRenamePreview)))
+	s.handle("POST /api/v1/files/tools/rename", s.fileAdmin(s.limited(s.writeLimit, s.handleRenameMany)))
 }
 
 // GET /resources/unused

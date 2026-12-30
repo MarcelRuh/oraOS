@@ -239,6 +239,13 @@ func dirAt(r Root, rel string) error {
 	if !fi.IsDir() {
 		return svc.Bad("not_a_folder", "Nur Ordner können Favoriten sein.")
 	}
+	if r.Kind == RootUSB {
+		d, err := openDir(r, root, rel)
+		if err != nil {
+			return err
+		}
+		d.Close()
+	}
 	return nil
 }
 

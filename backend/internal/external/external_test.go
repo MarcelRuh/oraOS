@@ -115,6 +115,47 @@ func TestConnections(t *testing.T) {
 		})
 	}
 }
+func TestUSBMountsForFiles(t *testing.T) {
+	for _, in := range []Input{
+		{Name: "temp-backup", Kind: "usb", Source: strings.Repeat("a", 64)},
+		{Name: "nas", Kind: "nfs", Source: "nas:/srv/backup"},
+	} {
+		t.Run(in.Kind, func(t *testing.T) {
+			s, f := setup(t)
+			if err := s.Change(t.Context(), "connect", "", in); err != nil {
+				t.Fatal(err)
+			}
+			s.Scanner = nil // Kein erneuter Gerätescan beim Öffnen des Dateimanagers.
+			e, _ := validate(in)
+			got := s.USBMounts()
+			if in.Kind != "usb" {
+				if len(got) != 0 {
+					t.Fatalf("Netzwerkfreigabe in Dateien: %+v", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Name != in.Name || got[0].Path != e.Path || got[0].MountID != 400 {
+				t.Fatalf("USB fehlt: %+v", got)
+			}
+			mount := f.mount
+			for _, current := range []string{"", "401" + mount[3:], mount + mount,
+				mount + "402 400 1:6 / " + e.Path + "/andere rw - ext4 /dev/other rw\n"} {
+				f.mount = current
+				if got := s.USBMounts(); len(got) != 0 {
+					t.Fatalf("Unbekannte oder verschachtelte Einhängung: %+v", got)
+				}
+			}
+			f.mount = mount
+			if err := os.WriteFile(filepath.Join(s.config, e.ID, "mount"), []byte("old-boot/400"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.USBMounts(); len(got) != 0 {
+				t.Fatalf("Alter Start: %+v", got)
+			}
+		})
+	}
+}
+
 func TestUSBRecheck(t *testing.T) {
 	s, f := setup(t)
 	s.MountUSB = func(_ string, do func() error) error { f.volume.ID = "getauscht"; return do() }

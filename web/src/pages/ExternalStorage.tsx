@@ -66,6 +66,8 @@ export function ExternalStorage() {
     } catch (e) {
       setFailure(errorText(e));
     } finally {
+      // Offene „Dateien“ zeigen das Laufwerk sofort an oder nehmen es weg.
+      document.dispatchEvent(new Event("oraos:drives-changed"));
       await reload();
       locked.current = false;
       setBusy(false);

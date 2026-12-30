@@ -25,12 +25,30 @@ func (s *Server) filesReady(w http.ResponseWriter) bool {
 	return true
 }
 
+// Der Zugriff auf entfernbare Laufwerke gilt nur für die Dateiaktionen.
+// Freigabelinks, andere Module und gewöhnliche Pfadwähler bleiben getrennt.
+func (s *Server) fileAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return s.admin(func(w http.ResponseWriter, r *http.Request) {
+		next(w, r.WithContext(files.WithUSB(r.Context())))
+	})
+}
+
 // GET /files/roots
 func (s *Server) handleFileRoots(w http.ResponseWriter, r *http.Request) {
 	if !s.filesReady(w) {
 		return
 	}
-	roots, err := s.Files.Roots(r.Context())
+	ctx := r.Context()
+	switch r.URL.Query().Get("usb") {
+	case "only":
+		// Regelmäßige Aktualisierung im Dateimanager ohne ZFS- und Favoritenabfrage.
+		roots := s.Files.USBRoots(files.WithUSB(ctx), "")
+		writeJSON(w, http.StatusOK, map[string]any{"roots": roots, "favorites": []files.Favorite{}})
+		return
+	case "1":
+		ctx = files.WithUSB(ctx)
+	}
+	roots, err := s.Files.Roots(ctx)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

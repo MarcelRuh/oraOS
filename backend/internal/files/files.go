@@ -26,7 +26,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/external"
 	"oraos/internal/plans"
+	"oraos/internal/safeopen"
 	"oraos/internal/single"
 	"oraos/internal/storage"
 	"oraos/internal/store"
@@ -46,6 +48,7 @@ const (
 	RootLegacy = "legacy"
 	RootPool   = "pool"
 	RootSingle = "single"
+	RootUSB    = "usb"
 
 	KindDir   = "dir"
 	KindFile  = "file"
@@ -54,7 +57,8 @@ const (
 
 // Service stellt das Dateien-Modul bereit.
 type Service struct {
-	Single *single.Manager
+	Single    *single.Manager
+	USBMounts func() []external.USBMount
 	// SystemRoot ist der Ordner /DATA auf dem Rechner (im Entwicklermodus
 	// unter devfs). Er wird als „/DATA“ angezeigt.
 	SystemRoot string
@@ -98,6 +102,7 @@ type Root struct {
 	TotalBytes     uint64 `json:"totalBytes"`
 	AvailableBytes uint64 `json:"availableBytes"`
 	host           string
+	mountID        uint64 // USB: bei jedem Zugriff gegen den offenen Deskriptor prüfen.
 	// mounts: Pfade aller Speicherbereiche, wahr = eingehängt.
 	mounts map[string]bool
 	// hostMounts: dasselbe nach tatsächlichem Pfad auf dem Rechner, falls der
@@ -111,6 +116,10 @@ func (r *Root) capacity() {
 	if err := unix.Statfs(r.host, &st); err != nil || st.Bsize <= 0 {
 		return
 	}
+	r.setCapacity(st)
+}
+
+func (r *Root) setCapacity(st unix.Statfs_t) {
 	bs := uint64(st.Bsize)
 	r.TotalBytes = st.Blocks * bs
 	r.AvailableBytes = st.Bavail * bs
@@ -170,9 +179,59 @@ func within(p, root string) bool {
 	return p == root || strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/")
 }
 
-// Roots liefert die freigegebenen Hauptordner: /DATA, den alten
-// App-Datenordner (falls vorhanden) und die Einhängepunkte der Pools.
+type usbAccess struct{}
+
+// WithUSB erlaubt Wechseldatenträger nur im angemeldeten Dateimanager.
+// Ohne diese Freigabe bleiben z. B. App-Ordner, VMs und öffentliche Links
+// auf dauerhafte Speicher beschränkt.
+func WithUSB(ctx context.Context) context.Context {
+	return context.WithValue(ctx, usbAccess{}, true)
+}
+
+// Roots liefert die freigegebenen Hauptordner für die aktuelle Auswahl.
 func (s *Service) Roots(ctx context.Context) ([]Root, error) {
+	roots, err := s.localRoots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(roots, s.USBRoots(ctx, "")...), nil
+}
+
+// USBRoots prüft nur die USB-Laufwerke, ohne Pools oder Snapshots abzufragen.
+// Mit einem Pfad wird nur das dafür infrage kommende Laufwerk geöffnet.
+func (s *Service) USBRoots(ctx context.Context, requested string) []Root {
+	out := []Root{}
+	if s.USBMounts == nil || ctx.Value(usbAccess{}) != true {
+		return out
+	}
+	for _, m := range s.USBMounts() {
+		if m.MountID == 0 || path.Dir(m.Path) != path.Clean(sysexec.ExternalRoot) || path.Clean(m.Path) != m.Path {
+			continue
+		}
+		if requested != "" && !within(requested, m.Path) {
+			continue
+		}
+		r := Root{Kind: RootUSB, Path: m.Path, Name: m.Name, host: s.host(m.Path), mountID: m.MountID}
+		d, err := os.OpenFile(r.host, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+		if err != nil {
+			continue
+		}
+		var st unix.Statfs_t
+		if r.onUSB(d) && unix.Fstatfs(int(d.Fd()), &st) == nil && st.Bsize > 0 {
+			r.setCapacity(st)
+			out = append(out, r)
+		}
+		d.Close()
+	}
+	return out
+}
+
+func (r Root) onUSB(f *os.File) bool {
+	id, err := safeopen.MountID(int(f.Fd()))
+	return err == nil && id == r.mountID
+}
+
+func (s *Service) localRoots(ctx context.Context) ([]Root, error) {
 	roots, _, err := s.RootInventory(ctx)
 	if err != nil {
 		// Ohne Pools bleibt die Systemplatte trotzdem erreichbar.
@@ -318,11 +377,19 @@ func (s *Service) resolve(ctx context.Context, p string) (Root, string, error) {
 	if !validPath(p) {
 		return Root{}, "", svc.Bad("bad_path", "Ungültiger Pfad.")
 	}
-	roots, err := s.Roots(ctx)
+	clean := path.Clean(p)
+	if within(p, sysexec.ExternalRoot) || within(clean, sysexec.ExternalRoot) {
+		// Kein Wechsel des Laufwerks durch einen relativen Elternpfad.
+		if strings.Contains(p+"/", "/../") {
+			return Root{}, "", svc.NotFound("path_not_found", "Diesen Ordner gibt es nicht oder er ist nicht freigegeben.")
+		}
+		return pick(s.USBRoots(ctx, clean), clean)
+	}
+	roots, err := s.localRoots(ctx)
 	if err != nil {
 		return Root{}, "", err
 	}
-	return pick(roots, p)
+	return pick(roots, clean)
 }
 
 // validPath prüft die Form eines angezeigten Pfads.
@@ -401,6 +468,11 @@ func openDir(r Root, root *os.Root, rel string) (*os.File, error) {
 // ein Name oder Pfad darin, den es noch nicht geben muss; shown gilt, wenn sich
 // der Ort nicht bestimmen lässt.
 func (r Root) offlineAt(f *os.File, shown, rest string) bool {
+	if r.Kind == RootUSB {
+		// Nach dem Aushängen bleibt der lokale Ordner stehen. Nur das
+		// tatsächlich geöffnete Laufwerk darf gelesen oder verändert werden.
+		return !r.onUSB(f)
+	}
 	host := realDir(f, "")
 	if host == "" {
 		return r.offline(path.Join(shown, rest))

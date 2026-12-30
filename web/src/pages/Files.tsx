@@ -7,11 +7,11 @@ import { useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, typ
 import { api, ApiError, enc, errorText, sessionEnd, upload, type S } from '../api/client'
 import { isAutoEco } from '../lib/eco'
 import { useEnergy } from '../lib/liveStats'
-import { Transfers, UploadActivity } from '../lib/windowActive'
+import { Transfers, UploadActivity, WindowActive } from '../lib/windowActive'
 import { transferStatus } from '../lib/activity'
 import { downloadText } from '../lib/download'
 import { speedMeter, uploadBytes, uploadPace } from '../lib/transfers'
-import { useApi, useInterval } from '../lib/useApi'
+import { useApi, useInterval, type Loaded } from '../lib/useApi'
 import { playMotion, useMarkerMotion } from '../lib/motion'
 import { usePrefs, type Theme } from '../lib/prefs'
 import { Link, LocalNavigation, navigate, useQuery } from '../lib/router'
@@ -19,7 +19,7 @@ import { bytes, dateTime } from '../lib/format'
 import { Alert, Badge, Button, cx, Empty, ErrorText, IconButton, Input, Loading, Modal, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
-import { baseName, dataDriveName, dataLocation, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
+import { baseName, dataDriveName, dataLocation, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, usbRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
 import { PreviewDialog } from './files/Preview'
 import { LinksDialog, ShareLinkDialog } from './files/ShareLinks'
 import { ToolsDialog } from './files/Tools'
@@ -91,8 +91,56 @@ function tabPath(href: string) {
   return new URLSearchParams(href.split('?')[1]).get('path') ?? ''
 }
 
+// Hauptordner samt eingehängter USB-Laufwerke, einmal für alle Tabs. Sie kommen und
+// gehen ohne Meldung des Servers, deshalb fragt ein sichtbares Fenster regelmäßig nach.
+const ROOTS = '/files/roots?usb=1'
+const USB_POLL_MS = 15_000
+const usbState = (roots: Root[]) => usbRoots(roots).map((r) => [r.path, r.name, r.availableBytes].join('\n')).join('\n')
+
+function useRoots() {
+  const roots = useApi<RootsResponse>(ROOTS)
+  const { data, reload } = roots
+  const asking = useRef(false)
+  useInterval(() => {
+    if (asking.current || !data) return
+    asking.current = true
+    api
+      .get<RootsResponse>('/files/roots?usb=only')
+      .then((now) => {
+        // Nur Neues zeichnet die Listen neu.
+        if (usbState(now.roots) !== usbState(data.roots)) void reload()
+      })
+      .catch(() => {}) // die nächste Runde versucht es wieder
+      .finally(() => {
+        asking.current = false
+      })
+  }, USB_POLL_MS, useContext(WindowActive))
+  useEffect(() => {
+    const changed = () => void reload()
+    document.addEventListener('oraos:drives-changed', changed)
+    return () => document.removeEventListener('oraos:drives-changed', changed)
+  }, [reload])
+  // Ein anderer Füllstand heißt: beschrieben oder zwischendurch woanders eingesteckt.
+  const known = useRef<Root[]>(undefined)
+  useEffect(() => {
+    if (!data) return
+    const before = known.current
+    const now = (known.current = usbRoots(data.roots))
+    if (!before) return
+    const free = new Map(before.map((r) => [r.path, r.availableBytes]))
+    if (before.length !== now.length || now.some((r) => !free.has(r.path))) updatePanes()
+    else for (const r of now) if (free.get(r.path) !== r.availableBytes) updatePanes(r.path)
+  }, [data])
+  return roots
+}
+
 export function FilesPage() {
   const { t } = usePrefs()
+  const roots = useRoots()
+  // Auch ein ausgeworfenes Laufwerk behält in offenen Tabs seinen Namen.
+  const mounted = usbRoots(roots.data?.roots ?? [])
+  const [usbSeen, setUsbSeen] = useState<Root[]>([])
+  if (mounted.some((r) => !usbSeen.includes(r))) setUsbSeen([...mounted, ...usbSeen.filter((r) => !mounted.some((now) => now.path === r.path))])
   const q = useQuery('path')
   const href = useQuery('view') === 'trash' ? TRASH_HREF : q ? hrefFor(q) : '/files'
   const [tabs, setTabs] = useState<FileTab[]>([{ id: 1, href }])
@@ -159,6 +207,13 @@ export function FilesPage() {
     else setTabs((all) => all.map((tab) => (tab.id === id ? { ...tab, href: to } : tab)))
   }
 
+  const tabName = (href: string) => {
+    if (href === TRASH_HREF) return t('Papierkorb', 'Trash')
+    const path = tabPath(href)
+    // Der Einhängepunkt eines USB-Laufwerks endet auf eine Kennung, sein Name nicht.
+    return usbSeen.find((r) => r.path === path)?.name || baseName(path) || t('Dateien', 'Files')
+  }
+
   return (
     <div className="@container/files relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex items-center gap-1 border-b border-stone-200/80 px-2 py-1 dark:border-ora-purple/15">
@@ -175,7 +230,7 @@ export function FilesPage() {
                 onClick={() => enter(tab)}
               >
                 <Icon name={tab.href === TRASH_HREF ? 'trash' : 'folder'} className="size-4 shrink-0" />
-                <span className="truncate">{tab.href === TRASH_HREF ? t('Papierkorb', 'Trash') : baseName(tabPath(tab.href)) || t('Dateien', 'Files')}</span>
+                <span className="truncate">{tabName(tab.href)}</span>
               </button>
             ))}
           </div>
@@ -183,7 +238,7 @@ export function FilesPage() {
         <nav ref={nav} className={cx('scroll-thin flex min-w-0 scroll-px-1 items-center gap-1 overflow-x-auto p-1', split && '@max-3xl/files:hidden')} aria-label={t('Offene Ordner', 'Open folders')}>
           {tabs.map((tab, i) => {
             const path = tabPath(tab.href)
-            const label = tab.href === TRASH_HREF ? t('Papierkorb', 'Trash') : baseName(path) || t('Dateien', 'Files')
+            const label = tabName(tab.href)
             const on = tab.id === active
             const at = split ? views.indexOf(tab.id) : -1
             return (
@@ -257,7 +312,7 @@ export function FilesPage() {
             onFocusCapture={() => enter(tab)}
           >
             <LocalNavigation value={(to) => local(tab.id, to)}>
-              <FilePane other={split ? tabs.find((peer) => peer.id !== tab.id && views.includes(peer.id))?.href : undefined} compact={split} q={tabPath(tab.href)} trashMode={tab.href === TRASH_HREF} onAdd={(dir, files) => enqueue.current?.(dir, files)} />
+              <FilePane roots={roots} usbSeen={usbSeen} other={split ? tabs.find((peer) => peer.id !== tab.id && views.includes(peer.id))?.href : undefined} compact={split} q={tabPath(tab.href)} trashMode={tab.href === TRASH_HREF} onAdd={(dir, files) => enqueue.current?.(dir, files)} />
             </LocalNavigation>
           </div>
         ))}
@@ -324,31 +379,40 @@ function shift(from: string, to: string) {
 // So lange blendet ein gelöschter oder wiederhergestellter Eintrag aus (files-motion.css).
 const LEAVE_MS = 150
 
+const ejectedTitle = (r: Root, t: T) => t(`USB-Laufwerk „${r.name}“ ist nicht mehr verbunden`, `USB drive “${r.name}” is no longer connected`)
+
 function updatePanes(dir?: string) {
   document.dispatchEvent(new CustomEvent('oraos:files-changed', { detail: dir }))
 }
 
-function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:string; trashMode:boolean; compact:boolean; onAdd: Uploads['add'] }) {
+function FilePane({ roots, usbSeen, q, trashMode, compact, onAdd, other }: { roots: Loaded<RootsResponse>; usbSeen: Root[]; other?: string; q:string; trashMode:boolean; compact:boolean; onAdd: Uploads['add'] }) {
   const { t, lang } = usePrefs()
   const goTo = useContext(LocalNavigation) ?? navigate
-  const roots = useApi<RootsResponse>('/files/roots')
   const rootList = roots.data?.roots ?? []
   const favs = roots.data?.favorites ?? []
-  const cur = trashMode ? '' : q || rootList[0]?.path || ''
+  // Ohne Pfad geht es nie auf ein Laufwerk, das jederzeit verschwinden kann.
+  const start = rootList.find((r) => r.kind !== 'usb')?.path
+  const cur = trashMode ? '' : q || start || ''
   const root = rootFor(cur, rootList)
-  const listing = useApi<S['FileListing']>(cur ? '/files?path=' + enc(cur) : null)
+  // Ausgeworfen: Der Ort bleibt stehen, aber ohne alten Inhalt und ohne Aktionen.
+  // Steckt das Laufwerk wieder, lädt der Ordner neu.
+  const usb = rootFor(cur, usbSeen)
+  const ejected = roots.data && usb && root?.path !== usb.path ? usb : undefined
+  const drive = ejected ?? root
+  const usbPath = root?.kind === 'usb' ? root.path : ''
+  const listing = useApi<S['FileListing']>(cur && !ejected ? '/files?path=' + enc(cur) : null)
   const trash = useApi<S['TrashListing']>('/files/trash')
   const reloadFiles = listing.reload
   const reloadTrash = trash.reload
   useEffect(() => {
     const changed = (event: Event) => {
       const dir = (event as CustomEvent<string>).detail
-      if (!dir || dir === cur) void reloadFiles()
+      if (!dir || dir === cur || dir === usbPath) void reloadFiles()
       if (!dir) void reloadTrash()
     }
     document.addEventListener('oraos:files-changed', changed)
     return () => document.removeEventListener('oraos:files-changed', changed)
-  }, [cur, reloadFiles, reloadTrash])
+  }, [cur, usbPath, reloadFiles, reloadTrash])
   const [filter, setFilter] = useState({ path: '', text: '' })
   const [search, setSearch] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -356,7 +420,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
   const [note, setNote] = useState('')
   const [said, setSaid] = useState('')
   // Dialoge und Hinweise gelten nur für den Ordner, in dem sie entstanden sind.
-  const place = trashMode ? TRASH_HREF : cur
+  const place = trashMode ? TRASH_HREF : ejected ? '' : cur
   const [shownPlace, setShownPlace] = useState(place)
   if (shownPlace !== place) {
     setShownPlace(place)
@@ -401,12 +465,15 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
     const query = text.toLocaleLowerCase()
     return query ? entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : entries
   }, [entries, text])
-  const home = root?.path ?? rootList[0]?.path
+  const home = root?.path ?? start
   const favByPath = new Map(favs.map((f) => [f.path, f]))
   const fav = favByPath.get(cur)
-  const title = trashMode ? t('Papierkorb', 'Trash') : fav ? favView(fav, rootList, t).label : root && cur === root.path ? rootLabel(root, t) : cur ? baseName(cur) : t('Dateien', 'Files')
+  const title = trashMode ? t('Papierkorb', 'Trash') : fav ? favView(fav, rootList, t).label : drive && cur === drive.path ? rootLabel(drive, t) : cur ? baseName(cur) : t('Dateien', 'Files')
   const canWrite = !trashMode && !!data
-  const destination = other && other !== TRASH_HREF ? tabPath(other) || rootList[0]?.path : undefined
+  const aside = other && other !== TRASH_HREF ? tabPath(other) || start : undefined
+  const destination = aside && rootFor(aside, rootList) ? aside : undefined
+  // Ein verschwundenes Ziel darf später nicht ungefragt wieder vorgeschlagen werden.
+  if (dialog?.kind === 'move' && dialog.dest !== destination) setDialog(null)
   const amount = trashMode ? trash.data && count(trash.data.items.length, t) : data && count(data.entries.length, t, data.truncated)
   const picked = dialog && 'entry' in dialog ? dialog.entry.name : ''
   // Nur ein neuer Ordner oder eine andere Darstellung bewegt sich, kein Nachladen.
@@ -659,7 +726,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
           onDrop={onDrop}
         >
           <p role="status" className="sr-only">
-            {said}
+            {ejected ? ejectedTitle(ejected, t) : said}
           </p>
           <div key={loc} ref={scroller} className="scroll-thin h-full overflow-y-auto">
             {trashMode ? (
@@ -673,14 +740,31 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
                     <Button size="sm" onClick={() => void roots.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
                   </Alert>
                 )}
-                {roots.data && rootList.length === 0 && (
+                {ejected && (
+                  <div className="p-4">
+                    <Empty icon="disk" title={ejectedTitle(ejected, t)}>
+                      <p>{t('Sobald es wieder verbunden ist, erscheint der Inhalt hier von selbst.', 'Its contents reappear here as soon as it is connected again.')}</p>
+                      <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        {start && (
+                          <Button size="sm" icon="back" onClick={() => goTo(hrefFor(start))}>
+                            {t('Zum Anfang', 'Back to start')}
+                          </Button>
+                        )}
+                        <Button size="sm" icon="disk" onClick={() => goTo('/storage')}>
+                          {t('Speicher öffnen', 'Open storage')}
+                        </Button>
+                      </div>
+                    </Empty>
+                  </div>
+                )}
+                {roots.data && !start && !drive && (
                   <div className="p-4">
                     <Empty icon="folder" title={t('Keine Ordner verfügbar', 'No folders available')}>
                       {t('Lege unter „Speicher“ einen Speicherbereich an.', 'Create a storage pool under “Storage”.')}
                     </Empty>
                   </div>
                 )}
-                {cur && !data && !listing.error && (
+                {cur && !ejected && !data && !listing.error && (
                   <div className="files-wait">
                     <Loading />
                   </div>
@@ -736,7 +820,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
               <span className="truncate">{t('Gelöschtes bleibt hier, bis du den Papierkorb leerst.', 'Deleted items stay here until you empty the trash.')}</span>
             </p>
           ) : (
-            cur && <PathBar key={cur} path={cur} root={root} t={t} />
+            cur && <PathBar key={cur} path={cur} root={drive} t={t} />
           )}
           {!trashMode && root && <UsageChip root={root} />}
         </footer>
@@ -744,7 +828,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
 
       {dialog?.kind === 'mkdir' && <NameDialog mode="mkdir" dir={cur} onClose={closeDialog} onDone={(name) => settle(name)} />}
       {dialog?.kind === 'actions' && (
-        <ActionsDialog destination={canWrite ? destination : undefined} dir={cur} entry={dialog.entry} fav={favByPath.has(join(cur, dialog.entry.name))} favBusy={!!favBusy} onFav={toggleFav} onDialog={setDialog} onClose={closeDialog} />
+        <ActionsDialog destination={canWrite ? destination : undefined} dir={cur} entry={dialog.entry} fav={favByPath.has(join(cur, dialog.entry.name))} favBusy={!!favBusy} shareable={!usbPath} onFav={toggleFav} onDialog={setDialog} onClose={closeDialog} />
       )}
       {dialog?.kind === 'move' && destination === dialog.dest && (
         <MoveDialog dir={cur} name={dialog.entry.name} dest={dialog.dest} onClose={closeDialog} onDone={() => {
@@ -762,7 +846,7 @@ function FilePane({ q, trashMode, compact, onAdd, other }: { other?: string; q:s
         <PreviewDialog
           path={join(cur, dialog.entry.name)}
           name={dialog.entry.name}
-          onShare={() => setDialog({ kind: 'share', entry: dialog.entry })}
+          onShare={usbPath ? undefined : () => setDialog({ kind: 'share', entry: dialog.entry })}
           onVersions={() => setDialog({ kind: 'versions', entry: dialog.entry })}
           onClose={closeDialog}
         />
@@ -832,6 +916,23 @@ function Sidebar({
 }) {
   const { lang } = usePrefs()
   const activeRoot = active === 'trash' ? undefined : rootFor(active, roots)
+  const driveItem = (r: Root) => {
+    const look = rootIcon[r.kind]
+    const free = r.totalBytes > 0 && t(`${bytes(r.availableBytes, lang)} frei`, `${bytes(r.availableBytes, lang)} free`)
+    return (
+      <li key={r.path}>
+        <NavItem
+          to={hrefFor(r.path)}
+          icon={look.icon}
+          tone={look.tone}
+          label={rootLabel(r, t)}
+          sub={dataLocation(r, t) ?? ([r.kind === 'usb' && 'USB', free].filter(Boolean).join(' · ') || undefined)}
+          active={activeRoot?.path === r.path && !favs.some((f) => f.path === active)}
+          onNav={onNav}
+        />
+      </li>
+    )
+  }
   return (
     <nav aria-label={t('Orte', 'Places')} className="scroll-thin flex h-full flex-col gap-5 overflow-y-auto px-3 pt-4 pb-6">
       <div className="flex items-center justify-between gap-2 pl-2">
@@ -893,23 +994,7 @@ function Sidebar({
 
       {roots.length > 0 && (
         <NavGroup title={t('Speicher', 'Storage')}>
-          {storageRoots(roots).map((r) => {
-            const look = rootIcon[r.kind]
-            const on = activeRoot?.path === r.path && !favs.some((f) => f.path === active)
-            return (
-              <li key={r.path}>
-                <NavItem
-                  to={hrefFor(r.path)}
-                  icon={look.icon}
-                  tone={look.tone}
-                  label={rootLabel(r, t)}
-                  sub={dataLocation(r, t) ?? (r.totalBytes > 0 ? t(`${bytes(r.availableBytes, lang)} frei`, `${bytes(r.availableBytes, lang)} free`) : undefined)}
-                  active={on}
-                  onNav={onNav}
-                />
-              </li>
-            )
-          })}
+          {storageRoots(roots).map(driveItem)}
         </NavGroup>
       )}
 
@@ -927,7 +1012,13 @@ function Sidebar({
           </Link>
         }
       >
-        <li className="px-2.5 text-xs leading-relaxed text-stone-600 dark:text-stone-400">{t('Weitere Datenträger bindest du unter „Datenträger“ ein.', 'Add more disks under “Disks”.')}</li>
+        {usbRoots(roots).map(driveItem)}
+        <li className="px-2.5 text-xs leading-relaxed text-stone-600 dark:text-stone-400">
+          {t(
+            'USB-Laufwerke verbindest du unter „Speicher“ bei „Externe Speicher“, weitere Datenträger unter „Datenträger“.',
+            'Connect USB drives under “Storage” in “External storage”, other disks under “Disks”.',
+          )}
+        </li>
       </NavGroup>
     </nav>
   )
@@ -1151,7 +1242,7 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
 function UsageChip({ root }: { root: Root }) {
   const { t, lang } = usePrefs()
   if (!root.totalBytes) return null
-  const drive = dataDriveName(root)
+  const drive = root.kind === 'usb' ? 'USB' : dataDriveName(root)
   const used = Math.max(0, root.totalBytes - root.availableBytes)
   const share = used / root.totalBytes
   const lit = Math.min(10, Math.max(used > 0 ? 1 : 0, Math.round(share * 10)))
@@ -1856,7 +1947,8 @@ function NameDialog({ mode, dir, entry, onClose, onDone }: { mode: 'mkdir' | 're
 
 // ActionsDialog: Aktionsblatt für Touch-Geräte. Große Ziele (min. 48 px),
 // gefährliche Aktion zuletzt und farblich abgesetzt.
-function ActionsDialog({ dir, entry, fav, favBusy, onFav, onDialog, onClose, destination }: { destination?: string; dir: string; entry: Entry; fav: boolean; favBusy: boolean; onFav: FavToggle; onDialog: (d: Dialog) => void; onClose: () => void }) {
+// Freigabelinks gelten dauerhaft und passen deshalb nicht zu USB (shareable).
+function ActionsDialog({ dir, entry, fav, favBusy, shareable, onFav, onDialog, onClose, destination }: { destination?: string; dir: string; entry: Entry; fav: boolean; favBusy: boolean; shareable: boolean; onFav: FavToggle; onDialog: (d: Dialog) => void; onClose: () => void }) {
   const { t } = usePrefs()
   const p = join(dir, entry.name)
   const row =
@@ -1890,12 +1982,14 @@ function ActionsDialog({ dir, entry, fav, favBusy, onFav, onDialog, onClose, des
                 {t('Herunterladen', 'Download')}
               </a>
             </li>
-            <li>
-              <button type="button" className={row} onClick={() => onDialog({ kind: 'share', entry })}>
-                <Icon name="link" className="size-5 text-stone-500 dark:text-stone-400" />
-                {t('Link teilen', 'Share link')}
-              </button>
-            </li>
+            {shareable && (
+              <li>
+                <button type="button" className={row} onClick={() => onDialog({ kind: 'share', entry })}>
+                  <Icon name="link" className="size-5 text-stone-500 dark:text-stone-400" />
+                  {t('Link teilen', 'Share link')}
+                </button>
+              </li>
+            )}
             <li>
               <button type="button" className={row} onClick={() => onDialog({ kind: 'versions', entry })}>
                 <Icon name="undo" className="size-5 text-stone-500 dark:text-stone-400" />

@@ -8,7 +8,7 @@ import { bytes, dateTime } from '../../lib/format'
 import { Alert, Button, ErrorText, Loading, Modal } from '../../components/ui'
 import { DownloadLink } from './DownloadLink'
 
-export function PreviewDialog({ path, name, onShare, onVersions, onClose }: { path: string; name: string; onShare: () => void; onVersions: () => void; onClose: () => void }) {
+export function PreviewDialog({ path, name, onShare, onVersions, onClose }: { path: string; name: string; onShare?: () => void; onVersions: () => void; onClose: () => void }) {
   const { t, lang } = usePrefs()
   const preview = useApi<S['FilePreview']>('/files/preview?path=' + enc(path))
   const [broken, setBroken] = useState(false)
@@ -48,9 +48,11 @@ export function PreviewDialog({ path, name, onShare, onVersions, onClose }: { pa
           <Button icon="undo" onClick={onVersions} className="grow sm:grow-0">
             {t('Frühere Versionen', 'Earlier versions')}
           </Button>
-          <Button icon="link" onClick={onShare} className="grow sm:grow-0">
-            {t('Link teilen', 'Share link')}
-          </Button>
+          {onShare && (
+            <Button icon="link" onClick={onShare} className="grow sm:grow-0">
+              {t('Link teilen', 'Share link')}
+            </Button>
+          )}
           <DownloadLink href={'/api/v1/files/download?path=' + enc(path)} name={name} primary className="grow sm:grow-0">
             {t('Herunterladen', 'Download')}
           </DownloadLink>

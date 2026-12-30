@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -40,6 +41,12 @@ type Entry struct {
 	Source string `json:"source"`
 	Path   string `json:"path"`
 	Online bool   `json:"online"`
+}
+
+// USBMount enthält nur die Angaben für den Dateimanager.
+type USBMount struct {
+	Name, Path string
+	MountID    uint64
 }
 
 type View struct {
@@ -182,10 +189,20 @@ func (s *Service) mounted(e Entry) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return mountedIn(raw, e, false)
+}
+
+func mountedIn(raw []byte, e Entry, rejectNested bool) (string, error) {
 	id := ""
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 6 || f[4] != e.Path {
+		if len(f) < 6 {
+			continue
+		}
+		if rejectNested && strings.HasPrefix(f[4], e.Path+"/") {
+			return "", errors.New("Weitere Einhängung auf dem USB-Laufwerk")
+		}
+		if f[4] != e.Path {
 			continue
 		}
 		if id != "" {
@@ -202,16 +219,57 @@ func (s *Service) mounted(e Entry) (string, error) {
 	}
 	return strings.TrimSpace(string(boot)) + "/" + id, nil
 }
+
+func (s *Service) knownMount(e Entry, id string) bool {
+	known, err := os.ReadFile(filepath.Join(s.config, e.ID, "mount"))
+	return err == nil && id != "" && string(known) == id
+}
+
 func (s *Service) state(e Entry) (bool, error) {
 	id, err := s.mounted(e)
 	if err != nil || id == "" {
 		return false, err
 	}
-	known, err := os.ReadFile(filepath.Join(s.config, e.ID, "mount"))
-	if err != nil || string(known) != id {
+	if !s.knownMount(e, id) {
 		return false, svc.Conflict("external_changed", "Dieser Einhängepunkt wird von einer anderen Verbindung verwendet.")
 	}
 	return true, nil
+}
+
+// USBMounts liefert nur selbst eingehängte, noch aktive USB-Laufwerke.
+// Kein Gerätescan und keine Zugriffe auf Netzwerkziele beim Blättern.
+func (s *Service) USBMounts() []USBMount {
+	if s.Disabled {
+		return nil
+	}
+	entries, err := s.entries()
+	if err != nil || len(entries) == 0 {
+		return nil
+	}
+	raw, err := s.mountinfo()
+	if err != nil {
+		return nil
+	}
+	var out []USBMount
+	for _, e := range entries {
+		if e.Kind != "usb" {
+			continue
+		}
+		expected, err := validate(Input{Name: e.Name, Kind: e.Kind, Source: e.Source})
+		if err != nil || expected.ID != e.ID {
+			continue
+		}
+		id, err := mountedIn(raw, e, true)
+		if err != nil || !s.knownMount(e, id) {
+			continue
+		}
+		_, number, _ := strings.Cut(id, "/")
+		n, err := strconv.ParseUint(number, 10, 64)
+		if err == nil && n != 0 {
+			out = append(out, USBMount{Name: e.Name, Path: e.Path, MountID: n})
+		}
+	}
+	return out
 }
 
 // Nach einem Absturz von rclone kann Linux den FUSE-Eintrag noch führen.

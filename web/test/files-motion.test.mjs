@@ -10,7 +10,7 @@ import ts from 'typescript'
 const stubs = {
   '/lib/prefs.tsx': 'export const usePrefs = () => ({ t: (de) => de, lang: "de", theme: "light", setTheme() {} }); export const useT = () => usePrefs().t',
   '/lib/session.tsx': 'export const useSession = () => ({ isAdmin: true })',
-  '/lib/useApi.ts': 'export const useApi = (path) => globalThis.answerFor(path); export const useInterval = () => {}',
+  '/lib/useApi.ts': 'export const useApi = (path) => globalThis.answerFor(path); export const useInterval = (fn, ms, active = true) => globalThis.onInterval(fn, ms, active)',
 }
 const compilerOptions = { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, jsxFactory: 'draw', jsxFragmentFactory: 'draw' }
 
@@ -117,6 +117,7 @@ const requests = [] // jede Anfrage an den Server
 const uploads = [] // jede übertragene Datei
 let answers = {} // Antworten der Leseanfragen
 let reply // Antwort auf den nächsten Schreibvorgang
+let poll // regelmäßige Abfrage der Laufwerke
 const place = { pathname: '/files', search: '', hash: '', origin: 'http://test' }
 const goto = (_state, _title, to) => {
   const url = new URL(to, 'http://test')
@@ -137,8 +138,16 @@ Object.assign(globalThis, {
   HTMLIFrameElement: class {},
   IS_REACT_ACT_ENVIRONMENT: true,
   answerFor: (path) => (path && answers[path]) || nothing,
+  onInterval: (fn, ms, active) => {
+    if (ms > 1000) poll = active ? fn : undefined // darunter läuft nur die Anzeige der Uploads
+  },
   fetch: async (url, init = {}) => {
     const call = String(url).replace('/api/v1', '')
+    if (call === '/files/roots?usb=only') {
+      const result = answers['/files/roots?usb=1']
+      const { roots } = result.fresh ?? result.data
+      return Response.json({ roots: roots.filter((root) => root.kind === 'usb'), favorites: [] })
+    }
     if (init.method === 'POST') {
       requests.push({ call, body: init.body ? JSON.parse(init.body) : undefined })
       if (reply) return new Response(JSON.stringify(reply.json), { status: reply.status })
@@ -162,6 +171,8 @@ const ready = (data) => ({ data, loading: false, reload: async () => {} })
 
 const { createRoot } = await import('react-dom/client')
 const { FilesPage } = await import('../src/pages/Files.tsx')
+const { ExternalStorage } = await import('../src/pages/ExternalStorage.tsx')
+const { WindowActive } = await import('../src/lib/windowActive.ts')
 const source = readFileSync(new URL('../src/pages/Files.tsx', import.meta.url), 'utf8')
 
 const file = (name) => ({ name, kind: 'file', size: 2048, modified: '2026-12-20T10:00:00Z' })
@@ -173,7 +184,7 @@ beforeEach(async () => {
   moves.length = 0
   Object.assign(place, { pathname: '/files', search: '?path=' + encodeURIComponent('/mnt/a/Fotos') })
   answers = Object.fromEntries([
-    ['/files/roots', ready({ roots: [{ path: '/mnt/a', name: 'a', kind: 'pool', size: 100, used: 10 }], favorites: [] })],
+    ['/files/roots?usb=1', ready({ roots: [{ path: '/mnt/a', name: 'a', kind: 'pool', size: 100, used: 10 }], favorites: [] })],
     ['/files/trash', ready({ items: [{ base: '/mnt/a', id: '7', name: 'alt.txt', path: '/mnt/a/Briefe/alt.txt', deletedAt: '2026-12-20T10:00:00Z', size: 2048, kind: 'file' }], totalBytes: 2048 })],
     listing('/mnt/a/Fotos', folder('Urlaub'), file('bild.png')),
     listing('/mnt/a/Fotos/Urlaub', file('strand.png')),
@@ -206,6 +217,7 @@ const visit = (path) =>
     goto(null, '', '/files?path=' + encodeURIComponent(path))
     dispatchEvent(new Event('oraos:navigate'))
   })
+const redraw = () => act(async () => root.render(createElement(FilesPage)))
 const targets = () => nodes((node) => node.attrs['data-files-place'] !== undefined).map((node) => node.attrs['data-files-place'])
 const openActions = (name) => click(find('button', new RegExp(`(Aktionen|Mehr).*${name.replace('.', '\\.')}|${name.replace('.', '\\.')}.*(Aktionen|Mehr)`)))
 const sentTo = ({ url, form }) => decodeURIComponent(url) + ' ' + (form instanceof FormData ? [...form].map(([key, value]) => `${key}=${typeof value === 'string' ? value : value.name}`).join('&') : '')
@@ -327,13 +339,13 @@ test('Nur ein echter Ordnerwechsel bewegt sich, Nachladen nicht', async () => {
 })
 
 test('Die Pfadleiste zeigt den aktuellen Ordner, auch wenn das Laufwerk erst später lädt', async () => {
-  const roots = answers['/files/roots']
+  const roots = answers['/files/roots?usb=1']
   const trail = () => nodes((node) => node.tag === 'nav' && node.attrs['aria-label'] === 'Pfad')[0].element
-  answers['/files/roots'] = { ...nothing, loading: true }
+  answers['/files/roots?usb=1'] = { ...nothing, loading: true }
   await visit('/mnt/a/Fotos/Urlaub')
   trail().scrollWidth = 420
-  answers['/files/roots'] = roots
-  await click(find('button', 'In diesem Ordner suchen'))
+  answers['/files/roots?usb=1'] = roots
+  await redraw()
   assert.equal(trail().scrollLeft, 420)
 })
 
@@ -358,4 +370,155 @@ test('Bewegung bleibt gekapselt und billig', () => {
     assert.ok(at > 0, name)
     assert.doesNotMatch(source.slice(at, source.indexOf('\n}\n', at)), /playMotion|useMarkerMotion/, name)
   }
+})
+
+// Externe USB-Laufwerke: nur in „Dateien“, erkennbar und nie mit altem Inhalt.
+const STICK = '/mnt/oraos/temp-backup-21a3501d38c7'
+const pool = { path: '/mnt/a', name: 'a', kind: 'pool', totalBytes: 100, availableBytes: 90 }
+const stick = { path: STICK, name: 'temp-backup', kind: 'usb', totalBytes: 1000, availableBytes: 500 }
+const seen = (...names) => names.filter((name) => nodes((node) => (node.own + (node.attrs['aria-label'] ?? '') + (node.attrs.title ?? '')).includes(name)).length)
+// drives setzt die Antwort für „Laufwerke“ und zählt, wie oft was neu geladen wird.
+const drives = async (...roots) => {
+  answers['/files/roots?usb=1'] = { ...counted('Laufwerke'), data: { roots, favorites: [] } }
+  await redraw()
+}
+let loads = {}
+const counted = (name) => ({ loading: false, reload: async () => void (loads[name] = (loads[name] ?? 0) + 1) })
+const openStick = async (dir = STICK, ...entries) => {
+  loads = {}
+  answers['/files?path=' + encodeURIComponent(dir)] = { ...counted('Inhalt'), data: { path: dir, entries } }
+  await drives(pool, stick)
+  await visit(dir)
+}
+
+test('Ein USB-Laufwerk steht mit Namen und „USB“ unter „Extern“, nur „Dateien“ fragt danach', async () => {
+  await drives(pool, stick)
+  assert.equal(nodes((node) => node.tag === 'a' && node.attrs.href === '/files?path=' + encodeURIComponent(STICK)).length, 1)
+  assert.deepEqual(seen('temp-backup', 'USB · 500 B frei'), ['temp-backup', 'USB · 500 B frei'])
+  await openStick(STICK, file('sicherung.tar'))
+  assert.equal(find('h1').own.trim(), 'temp-backup')
+  assert.equal(nodes((node) => node.own === 'temp-backup-21a3501d38c7').length, 0, 'Tab und Pfadleiste nennen den Namen')
+  assert.ok(!find('button', 'Dateien importieren').attrs.disabled)
+  for (const other of ['components/FolderPicker', 'pages/apps/Move', 'pages/Apps', 'pages/Storage', 'pages/vms/IsoPicker']) {
+    assert.doesNotMatch(readFileSync(new URL(`../src/${other}.tsx`, import.meta.url), 'utf8'), /usb=1/, other)
+  }
+})
+
+test('Ohne Pfad öffnet sich nie ein USB-Laufwerk', async () => {
+  Object.assign(answers, Object.fromEntries([listing('/mnt/a', file('start.txt'))]))
+  await drives(stick, pool)
+  await act(async () => {
+    goto(null, '', '/files')
+    dispatchEvent(new Event('oraos:navigate'))
+  })
+  assert.equal(find('h1').own.trim(), 'a')
+  assert.deepEqual(seen('start.txt'), ['start.txt'])
+})
+
+test('Für Dateien auf USB gibt es keinen dauerhaften Freigabelink', async () => {
+  await openActions('bild.png')
+  assert.equal(nodes((node) => node.tag === 'button' && node.own.includes('Link teilen')).length, 1, 'auf dem Pool wie bisher')
+  await openStick(STICK, file('sicherung.tar'))
+  await openActions('sicherung.tar')
+  assert.equal(nodes((node) => node.tag === 'button' && node.own.includes('Link teilen')).length, 0)
+  await click(find('button', 'Vorschau'))
+  assert.equal(nodes((node) => node.tag === 'dialog' && node.element.open).length, 1)
+  assert.equal(nodes((node) => node.tag === 'button' && node.own.includes('Link teilen')).length, 0)
+  assert.equal(nodes((node) => node.tag === 'button' && node.own.includes('Frühere Versionen')).length, 1)
+})
+
+test('Ein Tab behält nach dem Auswerfen den Laufwerksnamen, auch wenn er gerade nicht offen war', async () => {
+  await openStick(STICK, file('sicherung.tar'))
+  await click(find('button', 'Neuer Tab'))
+  const tabs = nodes((node) => node.attrs['data-tab'])
+  assert.equal(tabs.length, 2)
+  await drives(pool)
+  await click(tabs[0])
+  assert.deepEqual(seen('sicherung.tar'), [])
+  assert.ok(seen('USB-Laufwerk „temp-backup“ ist nicht mehr verbunden').length)
+  assert.equal(nodes((node) => node.own === 'temp-backup-21a3501d38c7').length, 0)
+})
+
+test('Nach dem Auswerfen verschwinden Inhalt und Dialog, nichts wird umgeleitet, danach geht es frisch weiter', async () => {
+  await openStick(STICK + '/Fotos', file('alt.jpg'))
+  await openActions('alt.jpg')
+  await click(find('button', 'Umbenennen'))
+  assert.equal(nodes((node) => node.tag === 'dialog').length, 1)
+  await drives(pool)
+  assert.deepEqual(seen('alt.jpg'), [], 'kein alter Inhalt')
+  assert.equal(nodes((node) => node.tag === 'dialog').length, 0)
+  assert.ok(seen('USB-Laufwerk „temp-backup“ ist nicht mehr verbunden').length)
+  for (const name of ['Dateien importieren', 'Neuer Ordner']) assert.ok(find('button', name).attrs.disabled, name)
+  const drop = nodes((node) => node.tag === 'section' && node.attrs.onDrop)[0]
+  await act(async () => drop.attrs.onDrop(event({ dataTransfer: { items: [{ kind: 'file', getAsFile: () => new File(['x'], 'neu.txt') }] } })))
+  assert.equal(uploads.length, 0)
+  assert.equal(place.search, '?path=' + encodeURIComponent(STICK + '/Fotos'), 'der Ort bleibt stehen')
+
+  answers['/files?path=' + encodeURIComponent(STICK + '/Fotos')] = { ...counted('Inhalt'), data: { path: STICK + '/Fotos', entries: [file('neu.jpg')] } }
+  loads = {}
+  await drives(pool, stick)
+  assert.deepEqual(seen('alt.jpg', 'neu.jpg', 'nicht mehr verbunden'), ['neu.jpg'])
+  assert.equal(loads.Inhalt, 1, 'der Inhalt wird neu gelesen')
+  assert.equal(nodes((node) => node.tag === 'dialog').length, 0, 'kein alter Dialog kehrt zurück')
+  assert.ok(!find('button', 'Dateien importieren').attrs.disabled)
+})
+
+test('„Zum Anfang“ führt nach dem Auswerfen auf ein festes Laufwerk', async () => {
+  Object.assign(answers, Object.fromEntries([listing('/mnt/a', file('start.txt'))]))
+  await openStick(STICK, file('alt.jpg'))
+  await drives(pool)
+  await click(find('button', 'Zum Anfang'))
+  assert.equal(place.search, '?path=' + encodeURIComponent('/mnt/a'))
+  assert.deepEqual(seen('start.txt', 'nicht mehr verbunden'), ['start.txt'])
+})
+
+test('Verschieben bietet nur verbundene Laufwerke an und bleibt nach dem Auswerfen geschlossen', async () => {
+  const offer = () => nodes((node) => node.tag === 'button' && node.own.includes('In den anderen Ordner verschieben'))
+  const dialogs = () => nodes((node) => node.tag === 'dialog').length
+  await drives(pool, stick)
+  await click(find('button', 'Ansicht teilen'))
+  await openStick(STICK, file('sicherung.tar'))
+  await openActions('bild.png')
+  await click(offer()[0])
+  assert.equal(dialogs(), 1)
+  assert.ok(targets().includes(STICK), 'das Ziel steht im Dialog')
+  await drives(pool)
+  assert.equal(dialogs(), 0)
+  await openActions('bild.png')
+  assert.equal(offer().length, 0)
+  await click(find('button', 'Umbenennen'))
+  await drives(pool, stick)
+  assert.equal(nodes((node) => node.tag === 'button' && node.own === 'Verschieben').length, 0)
+  assert.deepEqual(requests, [])
+})
+
+test('Ein neu eingehängtes Laufwerk erscheint von selbst, ohne Änderung wird nichts neu geladen', async () => {
+  await openStick(STICK, file('sicherung.tar'))
+  loads = {}
+  await act(async () => poll())
+  assert.deepEqual(loads, {})
+  answers['/files/roots?usb=1'].fresh = { roots: [pool], favorites: [] }
+  await act(async () => poll())
+  assert.deepEqual(loads, { Laufwerke: 1 }, 'ausgeworfen')
+  answers['/files/roots?usb=1'].fresh = { roots: [{ ...pool, availableBytes: 1 }, stick], favorites: [] }
+  loads = {}
+  await act(async () => poll())
+  assert.deepEqual(loads, {}, 'feste Laufwerke zählen nicht')
+  // Dasselbe Laufwerk mit anderem Füllstand: Es war zwischendurch weg oder wurde beschrieben.
+  await drives(pool, { ...stick, availableBytes: 400 })
+  assert.deepEqual(loads, { Inhalt: 1 })
+  await act(async () => root.render(createElement(WindowActive.Provider, { value: false }, createElement(FilesPage))))
+  assert.equal(poll, undefined, 'ein verborgenes Fenster fragt nicht')
+})
+
+test('„Externe Speicher“ meldet jede Änderung sofort an „Dateien“', async () => {
+  await drives(pool, stick)
+  loads = {}
+  const other = createRoot(Object.assign(new EventTarget(), { nodeType: 1, nodeName: 'DIV', tagName: 'DIV', ownerDocument: document }))
+  answers['/storage/external'] = ready({ entries: [{ id: '1', kind: 'usb', name: 'temp-backup', path: STICK, source: '', online: true }], usb: [], disabled: false })
+  await act(async () => other.render(createElement(ExternalStorage)))
+  await click(find('button', 'Auswerfen'))
+  assert.deepEqual(requests.map(({ body }) => body.action), ['eject'])
+  assert.deepEqual(loads, { Laufwerke: 1 })
+  await act(async () => other.unmount())
 })

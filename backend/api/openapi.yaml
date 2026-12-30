@@ -2497,7 +2497,12 @@ paths:
       tags: [files]
       operationId: getFileRoots
       summary: Freigegebene Hauptordner des Dateien-Moduls (nur Admin)
-      description: /DATA (Systemplatte), der alte App-Datenordner aus oraOS 0.3 und die Einhängepunkte der Speicherbereiche.
+      description: /DATA, der alte App-Datenordner aus oraOS 0.3, Einzellaufwerke und Pools. Optional auch die von oraOS eingehängten USB-Laufwerke.
+      parameters:
+        - name: usb
+          in: query
+          description: Mit 1 zusätzlich USB-Laufwerke anzeigen. Mit only nur USB-Laufwerke abfragen (leere Favoritenliste). Für dauerhafte Ordnerauswahlen weglassen.
+          schema: { type: string, enum: ["1", "only"] }
       responses:
         "200":
           description: OK
@@ -5194,7 +5199,7 @@ components:
       properties:
         path: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [system, legacy, pool, single] }
+        kind: { type: string, enum: [system, legacy, pool, single, usb] }
         totalBytes: { type: integer, format: int64, description: Gesamter Speicherplatz (0 = unbekannt) }
         availableBytes: { type: integer, format: int64, description: Freier Speicherplatz }
     FileEntry:

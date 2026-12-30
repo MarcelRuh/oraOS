@@ -2431,7 +2431,7 @@ export interface paths {
         };
         /**
          * Freigegebene Hauptordner des Dateien-Moduls (nur Admin)
-         * @description /DATA (Systemplatte), der alte App-Datenordner aus oraOS 0.3 und die Einhängepunkte der Speicherbereiche.
+         * @description /DATA, der alte App-Datenordner aus oraOS 0.3, Einzellaufwerke und Pools. Optional auch die von oraOS eingehängten USB-Laufwerke.
          */
         get: operations["getFileRoots"];
         put?: never;
@@ -5252,7 +5252,7 @@ export interface components {
             path: string;
             name: string;
             /** @enum {string} */
-            kind: "system" | "legacy" | "pool" | "single";
+            kind: "system" | "legacy" | "pool" | "single" | "usb";
             /**
              * Format: int64
              * @description Gesamter Speicherplatz (0 = unbekannt)
@@ -11527,7 +11527,10 @@ export interface operations {
     };
     getFileRoots: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Mit 1 zusätzlich USB-Laufwerke anzeigen. Mit only nur USB-Laufwerke abfragen (leere Favoritenliste). Für dauerhafte Ordnerauswahlen weglassen. */
+                usb?: "1" | "only";
+            };
             header?: never;
             path?: never;
             cookie?: never;

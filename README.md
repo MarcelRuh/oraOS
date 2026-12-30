@@ -280,6 +280,11 @@ auf dem Ziel. Warte vor dem Abziehen eines USB-Laufwerks auf die Trennung.
 Die Zugangsdaten liegen lokal unter `/var/lib/oraos/external/` und sind
 für root lesbar. Verwende ein eigenes Konto nur für Sicherungen.
 
+Eingehängte USB-Laufwerke erscheinen in **Dateien** unter dem Namen,
+den du beim Verbinden vergeben hast. Dort kannst du Dateien öffnen,
+hochladen und herunterladen. Öffentliche Freigabelinks sind für diese
+Laufwerke deaktiviert.
+
 Bei WebDAV puffert rclone die Sicherung gegebenenfalls vollständig unter
 `/var/cache/oraos-cloud-…`. Plane dafür lokal Platz für das komprimierte
 Archiv plus 1 GiB Reserve ein. oraOS prüft den Platz während des Schreibens.
