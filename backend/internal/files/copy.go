@@ -183,6 +183,17 @@ func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest,
 	// Ein offener Deskriptor kann auch nach dem Trennen noch lesbar sein.
 	// Nur veröffentlichen, wenn Quelle und Ziel noch dieselben Mounts sind.
 	for _, root := range []Root{t.r, r} {
+		if root.Kind == RootRAID {
+			current, err := os.Open(root.host)
+			if err != nil {
+				return CopyResult{}, offlineErr()
+			}
+			ok := root.sameMount(current)
+			current.Close()
+			if !ok {
+				return CopyResult{}, offlineErr()
+			}
+		}
 		if root.Kind == RootUSB {
 			live := x.s.USBRoots(ctx, root.Path)
 			if len(live) != 1 || live[0].mountID != root.mountID {

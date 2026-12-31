@@ -28,6 +28,7 @@ util-linux
 udev
 passwd
 parted
+mdadm
 gdisk
 mokutil
 

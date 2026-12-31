@@ -72,6 +72,7 @@ var programs = map[Program]string{
 	Lsblk:    "/usr/bin/lsblk",
 	Findmnt:  "/usr/bin/findmnt",
 	Wipefs:   "/usr/sbin/wipefs",
+	Mdadm:    "/usr/sbin/mdadm",
 	Zpool:    "/usr/sbin/zpool",
 	Zfs:      "/usr/sbin/zfs",
 	Smartctl: "/usr/sbin/smartctl",
@@ -155,7 +156,7 @@ func (c Cmd) Devices() []ByID {
 	}
 	var out []ByID
 	for _, a := range c.args {
-		if !strings.HasPrefix(a, "/dev/") {
+		if !strings.HasPrefix(a, "/dev/") || (c.prog == Mdadm && a == c.args[1]) {
 			continue
 		}
 		if p, err := ParsePart(a); err == nil {
@@ -223,6 +224,9 @@ func (c Cmd) validate() error {
 	if _, ok := programs[c.prog]; !ok {
 		return invalid("Programm %q steht nicht auf der Whitelist", c.prog)
 	}
+	if c.prog == Mdadm && !validMDArgs(c.args) {
+		return invalid("Ungültiger RAID-Befehl")
+	}
 	if c.prog == Cryptsetup && !luksArgs(c.args) {
 		return invalid("Ungültiger LUKS-Befehl")
 	}
@@ -234,6 +238,9 @@ func (c Cmd) validate() error {
 			return invalid("unzulässiges Argument")
 		}
 		if strings.HasPrefix(a, "/dev/") {
+			if c.prog == Mdadm && a == c.args[1] {
+				continue
+			}
 			if c.prog == Mount && luksMountArgs(c.args) && a == c.args[4] {
 				continue
 			}

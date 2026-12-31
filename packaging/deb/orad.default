@@ -26,3 +26,7 @@
 # keine Daten über dieses Gerät übertragen. "off" schaltet die Suche ab;
 # von Hand suchen geht weiterhin unter System → Update.
 #ORAD_UPDATE_CHECK=on
+
+# ZFS-Lesecache nach Poolgröße und RAM begrenzen. Manuelle Grenzen haben
+# Vorrang. Mit "off" und einem Rechnerneustart gilt wieder der Modulstandard.
+#ORAD_AUTO_ARC=on

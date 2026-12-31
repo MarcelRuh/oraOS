@@ -752,6 +752,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/raid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Linux-RAID mit ext4 (nur Admin) */
+        get: operations["getRaidStorage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/single": {
         parameters: {
             query?: never;
@@ -5367,7 +5384,7 @@ export interface components {
             path: string;
             name: string;
             /** @enum {string} */
-            kind: "system" | "legacy" | "pool" | "single" | "usb";
+            kind: "system" | "legacy" | "pool" | "single" | "raid" | "usb";
             /** @description Name des aktiven Einzellaufwerks bei /DATA und dessen separatem Dateibereich */
             dataDrive?: string;
             /**
@@ -5892,6 +5909,28 @@ export interface components {
             returned?: boolean;
             error?: string;
         };
+        RaidCreateParams: {
+            name: string;
+            /** @enum {string} */
+            level: "raid1" | "raid5" | "raid6" | "raid10";
+            byIds: string[];
+        };
+        RaidView: {
+            available: boolean;
+            arrays: {
+                name: string;
+                /** @enum {string} */
+                level: "raid1" | "raid5" | "raid6" | "raid10";
+                /** @enum {string} */
+                state: "online" | "degraded" | "syncing" | "offline";
+                members: string[];
+                /** Format: int64 */
+                totalBytes: number;
+                /** Format: int64 */
+                availableBytes: number;
+                syncPercent?: number;
+            }[];
+        };
         SingleStorageView: {
             system: {
                 /** Format: int64 */
@@ -5903,7 +5942,8 @@ export interface components {
         };
         CreatePlanRequest: {
             /** @enum {string} */
-            action: "disk.create" | "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
+            action: "raid.create" | "disk.create" | "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
+            raidCreate?: components["schemas"]["RaidCreateParams"];
             diskCreate?: components["schemas"]["DiskCreateParams"];
             pool?: components["schemas"]["PoolCreateParams"];
             poolDestroy?: components["schemas"]["PoolTargetParams"];
@@ -5923,7 +5963,7 @@ export interface components {
         Preview: {
             id: string;
             /** @enum {string} */
-            action: "disk.create" | "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
+            action: "raid.create" | "disk.create" | "pool.create" | "pool.destroy" | "pool.replace" | "pool.expand" | "dataset.destroy" | "snapshot.rollback" | "snapshot.destroy" | "app.remove";
             /** @enum {string} */
             state: "ready" | "running" | "done" | "failed" | "cancelled" | "expired";
             /** @description Klartext-Vorschau; Aufbau hängt von action ab (pool.create → PoolCreateSummary) */
@@ -8511,6 +8551,27 @@ export interface operations {
                     "application/json": {
                         confirmed: boolean;
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getRaidStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RaidView"];
                 };
             };
             default: components["responses"]["Error"];

@@ -59,6 +59,7 @@ export function rootLabel(r: RootInfo, t: T): string {
 export const rootIcon: Record<Root['kind'], { icon: IconName; tone: string }> = {
   system: { icon: 'disk', tone: 'text-ora-cyan' },
   pool: { icon: 'server', tone: 'text-ora-purple dark:text-[#a98bff]' },
+  raid: { icon: 'server', tone: 'text-ora-purple dark:text-[#a98bff]' },
   single: { icon: 'disk', tone: 'text-ora-green' },
   usb: { icon: 'disk', tone: 'text-ora-orange' },
   legacy: { icon: 'apps', tone: 'text-amber-500 dark:text-amber-300' },
@@ -89,8 +90,8 @@ export function favView(f: Fav, roots: Root[], t: T): { icon: IconName; tone: st
 // liegen. Nur zum Navigieren – gelesen und geschrieben wird immer in den Ordnern.
 export type Drive = { kind: Root['kind']; label: string; folders: Root[] }
 
-// fileDrives: jede Platte einmal, Systemplatte zuerst, dann Einzellaufwerk, Pools
-// und USB. Liegt /DATA auf dem Einzellaufwerk, gehört es dorthin.
+// fileDrives: jede Platte einmal, Systemplatte zuerst, dann Einzellaufwerk, Pools,
+// Linux-RAID und USB. Liegt /DATA auf dem Einzellaufwerk, gehört es dorthin.
 export function fileDrives(roots: Root[], t: T): Drive[] {
   const of = (kind: Root['kind']) => roots.filter((r) => r.kind === kind)
   const alone = (r: Root): Drive => ({ kind: r.kind, label: r.name, folders: [r] })
@@ -108,6 +109,7 @@ export function fileDrives(roots: Root[], t: T): Drive[] {
     ...lost.map((r): Drive => ({ kind: 'single', label: dataDriveName(r)!, folders: [r] })),
     ...singles,
     ...of('pool').map(alone),
+    ...of('raid').map(alone),
     ...of('usb').map(alone),
   ]
 }

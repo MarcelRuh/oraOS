@@ -153,6 +153,7 @@ func (s *Server) handle(pattern string, h http.HandlerFunc) {
 }
 
 func (s *Server) register() {
+	s.handle("GET /api/v1/storage/raid", s.admin(s.handleRaid))
 	s.handle("GET /api/v1/storage/single", s.admin(s.handleSingle(false)))
 	s.handle("POST /api/v1/storage/single/migrate", s.admin(s.limited(s.writeLimit, s.handleSingle(false))))
 	s.handle("POST /api/v1/storage/single/return", s.admin(s.limited(s.writeLimit, s.handleSingle(true))))

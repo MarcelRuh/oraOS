@@ -58,6 +58,7 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 ### Speicher und Dateien
 
+- **Linux-RAID mit ext4** – Alternativ zu ZFS kannst du unter „Speicher“ aus leeren Platten ein RAID 1, 5, 6 oder 10 anlegen. Unter „Dateien“ erscheint jeder eingehängte Verbund als eigenes Laufwerk.
 - **[Einzellaufwerk ohne RAID](docs/einzellaufwerk.md)** – Eine freie SSD oder Festplatte mit ext4 einrichten. Vorhandene Partitionen lassen sich nach ausdrücklicher Bestätigung löschen. Auf Wunsch zieht `/DATA` einschließlich AppData beim nächsten Neustart um.
 
 - **Speicher in Alltagssprache** – „Spiegeln“, „Eine Platte darf ausfallen“,

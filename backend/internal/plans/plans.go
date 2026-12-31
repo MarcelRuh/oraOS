@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"oraos/internal/disks"
+	"oraos/internal/mdraid"
 	"oraos/internal/single"
 	"oraos/internal/store"
 	"oraos/internal/sysexec"
@@ -53,6 +54,7 @@ type Actor struct {
 
 // Service erstellt und führt Pläne aus.
 type Service struct {
+	RAID    *mdraid.Manager
 	Single  *single.Manager
 	Store   *store.Store
 	Disks   DiskScanner
@@ -136,7 +138,7 @@ func confirmKind(action string) string {
 		return "pool"
 	case ActionPoolReplace, ActionDiskCreate:
 		return "serial"
-	case ActionDatasetDestroy, ActionSnapshotRollback, ActionSnapshotDestroy, ActionAppRemove:
+	case ActionRaidCreate, ActionDatasetDestroy, ActionSnapshotRollback, ActionSnapshotDestroy, ActionAppRemove:
 		return "name"
 	}
 	return "text"
@@ -346,6 +348,8 @@ func (s *Service) abort(ctx context.Context, a Actor, p store.Plan, jobID string
 
 func (s *Service) recheck(ctx context.Context, p store.Plan, cmds []sysexec.Cmd, fps []disks.Fingerprint) *Error {
 	switch p.Action {
+	case ActionRaidCreate:
+		return s.recheckRAID(ctx, p, cmds, fps)
 	case ActionDiskCreate:
 		return s.recheckSingle(ctx, p, cmds, fps, false)
 	case ActionPoolCreate:
@@ -377,6 +381,9 @@ func (s *Service) run(a Actor, p store.Plan, jobID string, cmds []sysexec.Cmd, f
 	}
 	s.notify(ctx, jobID)
 	check := s.permitCheck(fps, planPool(p))
+	if p.Action == ActionRaidCreate {
+		check = s.raidPermit(p, cmds, fps)
+	}
 	if p.Action == ActionDiskCreate {
 		original := check
 		check = func(ctx context.Context, cmd sysexec.Cmd) error {
@@ -419,6 +426,9 @@ func (s *Service) run(a Actor, p store.Plan, jobID string, cmds []sysexec.Cmd, f
 		}
 	}
 
+	if failure == nil && p.Action == ActionRaidCreate {
+		failure = s.attachRAID(p)
+	}
 	if failure == nil && p.Action == ActionDiskCreate {
 		failure = s.attachSingle(p)
 	}
@@ -480,8 +490,10 @@ func progressText(c sysexec.Cmd) string {
 		if d := c.Devices(); len(d) > 0 {
 			return "Alte Daten werden gelöscht: " + d[0].Name()
 		}
+	case sysexec.Mdadm:
+		return "Linux-RAID wird angelegt …"
 	case sysexec.Mke2fs:
-		return "Einzellaufwerk wird mit ext4 formatiert …"
+		return "Laufwerk wird mit ext4 formatiert …"
 	case sysexec.Udevadm:
 		return "Warte auf das System …"
 	case sysexec.Zpool:

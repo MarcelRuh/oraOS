@@ -111,6 +111,10 @@ type Inventory struct {
 	Warnings   []string `json:"warnings,omitempty"`
 	// ZFSAvailable: zpool ist installiert und antwortet.
 	ZFSAvailable bool `json:"zfsAvailable"`
+	// ZFSDataBytes ist die Rohkapazität der Datengeräte aller importierten
+	// Pools, einschließlich Spiegelung und Parität. 0 heißt: kein Pool oder
+	// nicht verlässlich bestimmbar. Nur intern, nicht in der API.
+	ZFSDataBytes uint64 `json:"-"`
 	// Container ist die Container-Art (z. B. "lxc"), wenn oraOS in einem
 	// Container läuft. Dann verwaltet der Host die Platten: alle gesperrt.
 	Container string `json:"container,omitempty"`

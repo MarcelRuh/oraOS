@@ -17,7 +17,7 @@ import { reloadUi, useUiStale, useUiWatch } from '../lib/uiVersion'
 import { clock, longDate, shortDate, useNow } from '../lib/useNow'
 import { ActivityCenter } from './ActivityCenter'
 import { uploadChannel } from '../lib/activity'
-import { useHomePools, useLiveHealth } from '../lib/liveStats'
+import { useHomePools, useLiveHealth, type PoolState } from '../lib/liveStats'
 import { useWebApp } from '../lib/webApp'
 import { Transfers, UploadActivity, WindowActive } from '../lib/windowActive'
 import { DashboardPage } from '../pages/Dashboard'
@@ -147,7 +147,7 @@ export function Shell({ render }: { render: (path: string, apps?: S['App'][]) =>
         {t('Zum Inhalt springen', 'Skip to content')}
       </a>
 
-      <TopBar title={title} pools={pools.data?.pools} onLauncher={() => setLauncher('tap')} />
+      <TopBar title={title} pools={pools.states} onLauncher={() => setLauncher('tap')} />
       <UpdateBanner />
 
       <main className="relative min-h-0 flex-1">
@@ -363,7 +363,7 @@ function WinButton({ icon, label, onClick, desktopOnly, danger }: { icon: IconNa
 
 const barButton = 'ora-press inline-flex h-9 items-center justify-center gap-2 rounded-md px-2 hover:bg-white/60 pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:hover:bg-ora-purple/15'
 
-function TopBar({ title, pools, onLauncher }: { title: string; pools?: S['Pool'][]; onLauncher: () => void }) {
+function TopBar({ title, pools, onLauncher }: { title: string; pools: PoolState[]; onLauncher: () => void }) {
   const { t, lang } = usePrefs()
   const { isAdmin } = useSession()
   const now = useNow()

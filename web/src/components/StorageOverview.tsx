@@ -4,6 +4,7 @@ import { rootLabel } from '../lib/fileRoots'
 import { bytes, percent } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
+import type { RaidArray } from '../lib/raidStorage'
 import type { Room, SingleDisk } from '../lib/singleStorage'
 import { storageTotal } from '../lib/storageOverview'
 import { useApi } from '../lib/useApi'
@@ -89,12 +90,13 @@ export function FolderLink({ root }: { root: Pick<S['FileRoot'], 'kind' | 'name'
   )
 }
 
-export function StorageOverview({ disks, freeCount, pools, system, single, ...actions }: {
+export function StorageOverview({ disks, freeCount, pools, system, single, raids, ...actions }: {
   disks: S['Disk'][] | undefined
   freeCount: number
   pools: S['Pool'][]
   system?: Room
   single?: SingleDisk
+  raids?: RaidArray[]
 } & DriveActions) {
   const { t } = usePrefs()
   return (
@@ -111,7 +113,7 @@ export function StorageOverview({ disks, freeCount, pools, system, single, ...ac
             {t('SMART & Tests', 'SMART & tests')} <Icon name="arrow" className="size-4" />
           </Link>
         </div>
-        {!!disks?.length && <DriveMap disks={disks} pools={pools} single={single} {...actions}
+        {!!disks?.length && <DriveMap disks={disks} pools={pools} single={single} raids={raids} {...actions}
           system={system && { size: system.totalBytes, used: system.totalBytes - system.availableBytes }} />}
       </div>
     </section>

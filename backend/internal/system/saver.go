@@ -216,7 +216,7 @@ func (s *Service) pressure() pressure {
 	p.total, p.free = mi["MemTotal"], mi["MemAvailable"]
 	// Den ZFS-Zwischenspeicher zählt Linux nicht als verfügbar, obwohl er bei
 	// Bedarf schrumpft. Vorsichtig gerechnet zählt die Hälfte davon.
-	size, least := s.arc()
+	size, least, _ := s.arc()
 	if size > least {
 		p.free = min(p.free+(size-least)/2, p.total)
 	}
@@ -253,17 +253,17 @@ func (s *Service) cores() int {
 	return max(n, 1)
 }
 
-func (s *Service) arc() (size, least uint64) {
+func (s *Service) arc() (size, least, most uint64) {
 	file, err := os.Open(s.proc("spl/kstat/zfs/arcstats"))
 	if err != nil {
-		return 0, 0
+		return 0, 0, 0
 	}
 	defer file.Close()
-	// Diese beiden Zähler genügen auch beim regelmäßigen Abtasten der Auslastung.
+	// Diese drei Zähler genügen auch beim regelmäßigen Abtasten der Auslastung.
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
-		if !bytes.HasPrefix(line, []byte("size")) && !bytes.HasPrefix(line, []byte("c_min")) {
+		if !bytes.HasPrefix(line, []byte("size")) && !bytes.HasPrefix(line, []byte("c_m")) {
 			continue
 		}
 		fields := bytes.Fields(line)
@@ -279,15 +279,17 @@ func (s *Service) arc() (size, least uint64) {
 			size = n
 		case "c_min":
 			least = n
+		case "c_max":
+			most = n
 		}
-		if size > 0 && least > 0 {
+		if size > 0 && least > 0 && most > 0 {
 			break
 		}
 	}
 	if scanner.Err() != nil {
-		return 0, 0
+		return 0, 0, 0
 	}
-	return size, least
+	return size, least, most
 }
 
 func (s *Service) sdSystem() bool {

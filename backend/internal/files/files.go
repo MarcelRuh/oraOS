@@ -28,6 +28,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"oraos/internal/external"
+	"oraos/internal/mdraid"
 	"oraos/internal/plans"
 	"oraos/internal/safeopen"
 	"oraos/internal/single"
@@ -48,6 +49,7 @@ const (
 	RootSystem = "system"
 	RootLegacy = "legacy"
 	RootPool   = "pool"
+	RootRAID   = "raid"
 	RootSingle = "single"
 	RootUSB    = "usb"
 
@@ -58,6 +60,7 @@ const (
 
 // Service stellt das Dateien-Modul bereit.
 type Service struct {
+	RAID   *mdraid.Manager
 	Single interface {
 		Status() (single.View, error)
 	}
@@ -109,7 +112,7 @@ type Root struct {
 	TotalBytes     uint64 `json:"totalBytes"`
 	AvailableBytes uint64 `json:"availableBytes"`
 	host           string
-	mountID        uint64 // USB: bei jedem Zugriff gegen den offenen Deskriptor prüfen.
+	mountID        uint64 // USB und RAID: bei jedem Zugriff gegen den offenen Deskriptor prüfen.
 	// mounts: Pfade aller Speicherbereiche, wahr = eingehängt.
 	mounts map[string]bool
 	// hostMounts: dasselbe nach tatsächlichem Pfad auf dem Rechner, falls der
@@ -230,7 +233,7 @@ func (s *Service) USBRoots(ctx context.Context, requested string) []Root {
 			continue
 		}
 		var st unix.Statfs_t
-		if r.onUSB(d) && unix.Fstatfs(int(d.Fd()), &st) == nil && st.Bsize > 0 {
+		if r.sameMount(d) && unix.Fstatfs(int(d.Fd()), &st) == nil && st.Bsize > 0 {
 			r.setCapacity(st)
 			out = append(out, r)
 		}
@@ -239,7 +242,7 @@ func (s *Service) USBRoots(ctx context.Context, requested string) []Root {
 	return out
 }
 
-func (r Root) onUSB(f *os.File) bool {
+func (r Root) sameMount(f *os.File) bool {
 	id, err := safeopen.MountID(int(f.Fd()))
 	return err == nil && id == r.mountID
 }
@@ -312,6 +315,17 @@ func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset,
 	}
 	if extra != nil {
 		add(*extra)
+	}
+	if s.RAID != nil {
+		v, e := s.RAID.Status()
+		if e != nil {
+			s.log().Warn("RAID-Konfiguration nicht lesbar", "err", e)
+		}
+		for _, a := range v.Arrays {
+			if a.MountID != 0 {
+				add(Root{Path: a.Path, Name: a.Name, Kind: RootRAID, host: s.host(a.Path), mountID: a.MountID, TotalBytes: a.TotalBytes, AvailableBytes: a.AvailableBytes})
+			}
+		}
 	}
 	if filepath.IsAbs(s.LegacyRoot) {
 		p := filepath.Clean(s.LegacyRoot)
@@ -495,10 +509,10 @@ func openDir(r Root, root *os.Root, rel string) (*os.File, error) {
 // ein Name oder Pfad darin, den es noch nicht geben muss; shown gilt, wenn sich
 // der Ort nicht bestimmen lässt.
 func (r Root) offlineAt(f *os.File, shown, rest string) bool {
-	if r.Kind == RootUSB {
+	if r.Kind == RootUSB || r.Kind == RootRAID {
 		// Nach dem Aushängen bleibt der lokale Ordner stehen. Nur das
 		// tatsächlich geöffnete Laufwerk darf gelesen oder verändert werden.
-		return !r.onUSB(f)
+		return !r.sameMount(f)
 	}
 	host := realDir(f, "")
 	if host == "" {

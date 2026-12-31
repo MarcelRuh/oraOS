@@ -114,7 +114,7 @@ func (m *Sampler) sampleLocked(now time.Time) Stats {
 	}
 	mi := s.meminfo()
 	st.MemTotalBytes = mi["MemTotal"]
-	st.ZFSArcBytes, _ = s.arc()
+	st.ZFSArcBytes, _, _ = s.arc()
 	if avail, ok := mi["MemAvailable"]; ok && avail <= st.MemTotalBytes {
 		st.MemUsedBytes = st.MemTotalBytes - avail
 	}

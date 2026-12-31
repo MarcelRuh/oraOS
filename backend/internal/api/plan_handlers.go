@@ -17,6 +17,7 @@ import (
 // Jeder Schritt landet im Audit-Log.
 
 type createPlanRequest struct {
+	RaidCreate       *plans.RaidCreateParams  `json:"raidCreate,omitempty"`
 	DiskCreate       *plans.DiskCreateParams  `json:"diskCreate,omitempty"`
 	Action           string                   `json:"action"`
 	Pool             *plans.PoolCreateParams  `json:"pool,omitempty"`
@@ -62,6 +63,19 @@ func (s *Server) handleSingle(back bool) http.HandlerFunc {
 	}
 }
 
+func (s *Server) handleRaid(w http.ResponseWriter, r *http.Request) {
+	if s.Plans == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Speicherverwaltung nicht verfügbar.")
+		return
+	}
+	v, err := s.Plans.RAID.Status()
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
 // POST /plans
 func (s *Server) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 	var req createPlanRequest
@@ -73,6 +87,12 @@ func (s *Server) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 		err error
 	)
 	switch req.Action {
+	case plans.ActionRaidCreate:
+		if req.RaidCreate == nil {
+			missingField(w, "raidCreate")
+			return
+		}
+		p, err = s.Plans.PreviewRaidCreate(r.Context(), actorOf(r), *req.RaidCreate)
 	case plans.ActionDiskCreate:
 		if req.DiskCreate == nil {
 			missingField(w, "diskCreate")

@@ -100,7 +100,7 @@ Pakete unter `backend/internal/` (Auswahl):
 | `disks`      | Platten-Inventar (`lsblk --json`), `/dev/disk/by-id`, Systemplatte, „enthält Daten“, Identitätsprüfung |
 | `smart`      | `smartctl --json`, Kurztests, Bewertung „in Ordnung / beobachten / tauschen“ |
 | `storage/zfs`| Pools, vdevs, Datasets, Snapshots, Scrub, Ersetzen, Erweitern |
-| `storage/mdadm` | RAID 1/5/6/10 + ext4/XFS (für Nutzer ohne ZFS) |
+| `mdraid` | Linux-RAID 1/5/6/10 mit ext4 |
 | `layout`     | Reine Logik: Empfehlung, nutzbarer Platz, Paarbildung (ohne Systemzugriff, voll unit-getestet) |
 | `plan`       | Trockenlauf-Pläne, Bestätigung, Ausführung, Audit-Eintrag |
 | `jobs`       | Lang laufende Aufträge mit Fortschritt, Zeitpläne (Scrub, SMART, Snapshots) |
@@ -575,10 +575,17 @@ dauert lange; währenddessen darf bei RAIDZ1 keine weitere Platte ausfallen.
 
 ### 8.4 mdadm (Alternative ohne ZFS)
 
-Nur im Bereich „Erweitert“. RAID 1/5/6/10 mit ext4 oder XFS, gleiche
-Sicherheitsregeln und gleicher Plan-Ablauf. `mdadm.conf` und initramfs werden
-aktualisiert, Überwachung über `mdadm --monitor` mit `PROGRAM`-Hook an `orad`.
-Kein Mischbetrieb ZFS/mdadm auf denselben Platten.
+Der Admin-Plan `raid.create` akzeptiert ausschließlich freie Laufwerke ohne
+erkannte Daten. Vor der Erstellung prüft oraOS die Plattenidentität erneut.
+Vor dem Anlegen von ext4 müssen UUID, Level und alle Geräte im Kernel zum
+bestätigten Verbund passen. Die Zuordnung von RAID-UUID, ext4-UUID, Namen und
+Laufwerken liegt unter `/var/lib/oraos-raid/`.
+
+Debians mdadm-Regeln setzen den Verbund beim Booten zusammen. Der Dienst
+hängt nur bekannte Verbünde unter `/srv/oraos-raid/<UUID>` ein. Er formatiert
+beim Start nie und bietet ein nicht eingehängtes Ziel in „Dateien“ nicht an.
+`GET /storage/raid` meldet Status und Fortschritt über sysfs. Plattentausch
+und Auflösen eines Verbunds sind bislang Aufgaben für die Linux-Konsole.
 
 ---
 
@@ -1142,7 +1149,7 @@ läuft in der Test-VM (1 Systemplatte + 5 Datenplatten, siehe
 
 Alle Phasen sind in **0.1 (Testversion)** umgesetzt. Offen bzw. als Nächstes:
 Ende-zu-Ende-Tests der Oberfläche, Secure-Boot-Schritt im
-Installer, mdadm als Alternative zu ZFS, eigenes Katalog-Repository.
+Installer, eigenes Katalog-Repository.
 
 | Phase | Inhalt | Ergebnis |
 |---|---|---|

@@ -54,6 +54,20 @@ func TestFromEnvAndDescribe(t *testing.T) {
 	}
 }
 
+func TestTopology(t *testing.T) {
+	calls := 0
+	l := &Listener{OnTopology: func() { calls++ }}
+	for _, kind := range []string{"pool_import", "vdev_add", "resilver_finish", "pool_export", "config_sync"} {
+		l.Handle(t.Context(), Event{Subclass: kind})
+	}
+	for _, kind := range []string{"scrub_start", "scrub_finish", "checksum", "history_event"} {
+		l.Handle(t.Context(), Event{Subclass: kind})
+	}
+	if calls != 5 {
+		t.Fatalf("Inventur %d statt 5 Mal angefordert", calls)
+	}
+}
+
 func TestSocket(t *testing.T) {
 	dir, err := os.MkdirTemp("/tmp", "zev")
 	if err != nil {

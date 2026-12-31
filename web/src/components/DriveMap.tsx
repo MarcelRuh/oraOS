@@ -7,6 +7,7 @@ import { bytes, percent } from '../lib/format'
 import { poolSpace, type Tone } from '../lib/labels'
 import { playMotion } from '../lib/motion'
 import { usePrefs } from '../lib/prefs'
+import { raidLevelLabel, raidState, type RaidArray } from '../lib/raidStorage'
 import type { SingleDisk } from '../lib/singleStorage'
 import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
 import { Button, IconButton, KV, cx } from './ui'
@@ -17,7 +18,7 @@ type Vdev = S['Vdev']
 type T = (de: string, en: string) => string
 type Kind = 'hdd' | 'ssd' | 'nvme' | 'usb'
 
-export type Condition = 'ok' | 'spare' | 'errors' | 'failed' | 'missing' | 'offline' | 'system' | 'free' | 'busy' | 'blocked' | 'single'
+export type Condition = 'ok' | 'spare' | 'errors' | 'failed' | 'missing' | 'offline' | 'system' | 'free' | 'busy' | 'blocked' | 'single' | 'raid'
 
 /** Ein Laufwerk mit allem, was Platten- und Speicherliste zusammen darüber wissen. */
 export type Drive = {
@@ -28,10 +29,11 @@ export type Drive = {
   pool?: Pool
   vdev?: Vdev
   single?: SingleDisk
+  raid?: RaidArray
   errors: number
 }
 
-type Group = { key: string; kind: 'pool' | 'free' | 'system' | 'single' | 'other'; pool?: Pool; drives: Drive[] }
+type Group = { key: string; kind: 'pool' | 'raid' | 'free' | 'system' | 'single' | 'other'; pool?: Pool; drives: Drive[] }
 
 const shortName = (path: string) => path.split('/').pop() ?? path
 const wholeDisk = (path: string) =>
@@ -61,7 +63,7 @@ function memberCondition(v: Vdev, disk: Disk | undefined, spare: boolean): Condi
 
 const loose: Record<Disk['role'], Condition> = { available: 'free', system: 'system', in_use: 'busy', blocked: 'blocked' }
 
-export function driveGroups(disks: Disk[], pools: Pool[], single?: SingleDisk): Group[] {
+export function driveGroups(disks: Disk[], pools: Pool[], single?: SingleDisk, raids: RaidArray[] = []): Group[] {
   const seen = new Set<Disk>()
   const drive = (disk: Disk, condition: Condition, pool?: Pool, vdev?: Vdev): Drive => {
     seen.add(disk)
@@ -94,6 +96,13 @@ export function driveGroups(disks: Disk[], pools: Pool[], single?: SingleDisk): 
     const drives = disks.filter((d) => !seen.has(d) && match(d)).map((d) => drive(d, loose[d.role] ?? 'blocked'))
     groups.push({ key: kind, kind, drives })
   }
+  for (const raid of raids) groups.push({
+    key: 'raid/' + raid.name, kind: 'raid',
+    drives: raid.members.map((id): Drive => {
+      const disk = disks.find((d) => d.byId === id && !seen.has(d))
+      return disk ? { ...drive(disk, 'raid'), raid } : { key: `${raid.name}/${id}`, name: shortName(id), condition: 'missing', raid, errors: 0 }
+    }),
+  })
   const own = single && disks.find((d) => d.byId === single.byId && !seen.has(d))
   if (own) groups.push({ key: 'single', kind: 'single', drives: [{ ...drive(own, 'single'), single }] })
   rest('free', (d) => d.role === 'available')
@@ -107,9 +116,22 @@ export const needsAttention = (d: Drive) => ['errors', 'failed', 'missing'].incl
 /** Womit sich die Karte von selbst öffnet: erst Ausfälle, dann Laufwerke mit Fehlern. */
 export const mostUrgent = (all: Drive[]) => all.find((d) => needsAttention(d) && d.condition !== 'errors') ?? all.find(needsAttention)
 
+function raidMember(d: Drive, raid: RaidArray, t: T): { tone: Tone; short: string; text: string } {
+  const { name } = raid
+  if (d.condition === 'missing') return { tone: 'crit', short: t('Fehlt', 'Missing'), text: t(`Das Linux-RAID „${name}“ erwartet dieses Laufwerk, findet es aber nicht. Prüfe Kabel und Einschub und sichere deine Daten.`, `Linux RAID “${name}” expects this drive but cannot find it. Check the cable and bay, and back up your data.`) }
+  const { tone, text: short } = raidState(raid, t)
+  switch (raid.state) {
+    case 'online': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“ und arbeitet normal.`, `Part of Linux RAID “${name}” and working normally.`) }
+    case 'syncing': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“. Der Abgleich läuft, voll geschützt ist es erst danach.`, `Part of Linux RAID “${name}”. It is syncing and fully protected only afterwards.`) }
+    case 'degraded': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“, in dem ein Laufwerk fehlt oder ausgefallen ist. Prüfe die Gesundheit und sichere deine Daten.`, `Part of Linux RAID “${name}”, in which a drive is missing or has failed. Check its health and back up your data.`) }
+    case 'offline': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“, das gerade nicht erreichbar ist. Formatiere es nicht neu.`, `Part of Linux RAID “${name}”, which is currently unavailable. Do not reformat it.`) }
+  }
+}
+
 export function driveState(d: Drive, t: T): { tone: Tone; short: string; text: string } {
   const pool = d.pool?.name ?? d.disk?.pool ?? ''
   const reasons = d.disk?.reasons?.join(' · ')
+  if (d.raid) return raidMember(d, d.raid, t)
   switch (d.condition) {
     case 'ok':
       return { tone: 'ok', short: t('In Ordnung', 'Healthy'), text: t(`Gehört zum Speicher „${pool}“ und arbeitet normal.`, `Part of storage “${pool}” and working normally.`) }
@@ -142,6 +164,7 @@ export function driveState(d: Drive, t: T): { tone: Tone; short: string; text: s
         : { tone: 'ok', short: t('Einzeln', 'Single'), text: d.single.state === 'active'
           ? t('Einzellaufwerk ohne Ausfallschutz. Hier liegen /DATA und deine Apps.', 'Single drive without redundancy. /DATA and your apps are here.')
           : t('Einzellaufwerk ohne Ausfallschutz, als eigene Ablage in „Dateien“.', 'Single drive without redundancy, as separate storage in “Files”.') }
+    case 'raid': // steht nur zusammen mit d.raid, siehe oben
     case 'busy':
       return { tone: 'neutral', short: t('In Benutzung', 'In use'), text: reasons || t('Wird bereits anders verwendet.', 'Already used for something else.') }
     case 'blocked':
@@ -231,6 +254,7 @@ const usedShare = (space: { size: number; used: number } | undefined) => (space?
 export function driveLevel(d: Drive, system?: { size: number; used: number }): number | undefined {
   if (d.condition === 'system') return usedShare(system)
   if (d.single) return usedShare({ size: d.single.totalBytes, used: d.single.totalBytes - d.single.availableBytes })
+  if (d.raid) return d.condition === 'missing' || d.raid.state === 'offline' ? undefined : usedShare({ size: d.raid.totalBytes, used: d.raid.totalBytes - d.raid.availableBytes })
   if (!d.pool || !poolAccessible(d.pool) || !['ok', 'errors'].includes(d.condition)) return undefined
   return usedShare(poolSpace(hasUsableSpace(d.pool) ? d.pool : { ...d.pool, usableBytes: 0 }))
 }
@@ -291,7 +315,7 @@ function Explain({ drive, level, pools, id, onClose, actions }: {
 }) {
   const { t, lang } = usePrefs()
   const ref = useRef<HTMLElement>(null)
-  const { disk, pool, condition } = drive
+  const { disk, pool, raid, condition } = drive
   const state = driveState(drive, t)
   // Beim Wechsel zwischen zwei Laufwerken zeigt die Bewegung, dass der Text neu ist.
   useEffect(() => {
@@ -308,11 +332,12 @@ function Explain({ drive, level, pools, id, onClose, actions }: {
       ]
     : [[t('Kennung', 'Identifier'), <span className="font-mono break-all select-all">{drive.name}</span>]]
   if (pool) items.push([t('Aufbau', 'Layout'), poolLayoutLabel(pool.vdevs, t)])
+  if (raid) items.push([t('Aufbau', 'Layout'), `${raidLevelLabel(raid.level)} · ext4`])
   if (drive.errors > 0 && drive.vdev) items.push([
     t('Gemeldete Fehler', 'Reported errors'),
     t(`Lesen ${drive.vdev.readErrors} · Schreiben ${drive.vdev.writeErrors} · Prüfsumme ${drive.vdev.checksumErrors}`, `Read ${drive.vdev.readErrors} · Write ${drive.vdev.writeErrors} · Checksum ${drive.vdev.checksumErrors}`),
   ])
-  if (level !== undefined) items.push([pool ? t('Speicher belegt', 'Storage used') : t('Belegt', 'Used'), percent(level * 100, lang)])
+  if (level !== undefined) items.push([pool || raid ? t('Speicher belegt', 'Storage used') : t('Belegt', 'Used'), percent(level * 100, lang)])
   // Während einer Wiederherstellung lehnt ZFS einen weiteren Tausch ab.
   const rebuilding = pool?.scan?.state === 'scanning' && pool.scan.function === 'resilver'
   const expandable = condition === 'free' && disk?.byId ? pools.filter(poolAccessible).slice(0, 3) : []
@@ -352,7 +377,7 @@ function Explain({ drive, level, pools, id, onClose, actions }: {
   )
 }
 
-export function DriveMap({ disks, pools, system, single, ...actions }: { disks: Disk[]; pools: Pool[]; system?: { size: number; used: number }; single?: SingleDisk } & DriveActions) {
+export function DriveMap({ disks, pools, system, single, raids, ...actions }: { disks: Disk[]; pools: Pool[]; system?: { size: number; used: number }; single?: SingleDisk; raids?: RaidArray[] } & DriveActions) {
   const { t, lang } = usePrefs()
   const id = useId()
   const listId = useId()
@@ -360,7 +385,7 @@ export function DriveMap({ disks, pools, system, single, ...actions }: { disks: 
   // undefined: noch nichts gewählt. Dann erklärt sich das dringendste Laufwerk von selbst.
   const [picked, setPicked] = useState<string | null>()
   const [all, setAll] = useState(false)
-  const groups = driveGroups(disks, pools, single)
+  const groups = driveGroups(disks, pools, single, raids)
   const drives = groups.flatMap((g) => g.drives)
   const current = picked === undefined ? mostUrgent(drives) : drives.find((d) => d.key === picked)
   const shown = shownDrives(drives, current?.key ?? null)
@@ -384,16 +409,17 @@ export function DriveMap({ disks, pools, system, single, ...actions }: { disks: 
         {groups.map((g) => {
           const visible = all ? g.drives : g.drives.filter((d) => shown.has(d.key))
           if (!visible.length) return null
-          const title = g.pool?.name ?? g.drives[0]?.single?.name ?? (g.kind === 'free' ? t('Frei', 'Available') : g.kind === 'system' ? t('System', 'System') : t('Andere', 'Other'))
+          const raid = g.drives[0]?.raid
+          const title = g.pool?.name ?? raid?.name ?? g.drives[0]?.single?.name ?? (g.kind === 'free' ? t('Frei', 'Available') : g.kind === 'system' ? t('System', 'System') : t('Andere', 'Other'))
           const scan = g.pool?.scan?.state === 'scanning' ? g.pool.scan : undefined
           return (
-            <div key={g.key} role="group" aria-label={g.pool ? t(`Speicher ${title}`, `Storage ${title}`) : title} className="min-w-0">
+            <div key={g.key} role="group" aria-label={g.pool || raid ? t(`Speicher ${title}`, `Storage ${title}`) : title} className="min-w-0">
               <p className="mb-1.5 flex max-w-full flex-wrap items-baseline gap-x-2 text-sm">
                 <span className="font-semibold wrap-anywhere">{title}</span>
                 <span className="text-xs text-stone-600 tabular-nums dark:text-stone-400">
                   {scan
                     ? `${scan.function === 'scrub' ? t('Prüfung', 'Check') : t('Wiederherstellung', 'Rebuild')} ${percent(Math.floor(scan.progress * 100), lang)}`
-                    : g.pool && poolLayoutLabel(g.pool.vdevs, t)}
+                    : g.pool ? poolLayoutLabel(g.pool.vdevs, t) : raid && raidLevelLabel(raid.level)}
                 </span>
               </p>
               <ul role="list" className="flex flex-wrap gap-1.5">

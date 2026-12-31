@@ -44,6 +44,8 @@ type Config struct {
 	// öffentliche Release-Liste abgefragt,
 	// es werden keine Gerätedaten übertragen.
 	UpdateCheck bool
+	// AutoARC begrenzt den ZFS-Lesecache nach Plattengröße und RAM.
+	AutoARC bool
 	// PortsFixed meldet, dass Listen oder Redirect ausdrücklich gesetzt sind
 	// (ORAD_LISTEN/ORAD_REDIRECT oder Flag). Dann lassen sich die Ports der
 	// Weboberfläche nicht in der Oberfläche ändern.
@@ -63,6 +65,7 @@ func Default() Config {
 		LogLevel:    "info",
 		LogFormat:   "text",
 		UpdateCheck: true,
+		AutoARC:     true,
 	}
 }
 
@@ -82,6 +85,7 @@ func Load(args []string, getenv func(string) string) (Config, bool, error) {
 	fs.StringVar(&cfg.LogFormat, "log-format", cfg.LogFormat, "text|json (ORAD_LOG_FORMAT)")
 	fs.BoolVar(&cfg.Dev, "dev", cfg.Dev, "Entwicklungsmodus – nie auf echten Systemen (ORAD_DEV)")
 	fs.BoolVar(&cfg.UpdateCheck, "update-check", cfg.UpdateCheck, "täglich nach neuen Versionen suchen (ORAD_UPDATE_CHECK)")
+	fs.BoolVar(&cfg.AutoARC, "auto-arc", cfg.AutoARC, "ZFS-Lesecache automatisch begrenzen (ORAD_AUTO_ARC)")
 	showVersion := fs.Bool("version", false, "Version anzeigen und beenden")
 
 	if err := fs.Parse(args); err != nil {
@@ -129,8 +133,15 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 		cfg.Dev = true
 	}
 	if v, ok := lookup(getenv, "ORAD_UPDATE_CHECK"); ok {
-		cfg.UpdateCheck = !(v == "0" || strings.EqualFold(v, "false") || strings.EqualFold(v, "no") || strings.EqualFold(v, "off"))
+		cfg.UpdateCheck = !disabled(v)
 	}
+	if v, ok := lookup(getenv, "ORAD_AUTO_ARC"); ok {
+		cfg.AutoARC = !disabled(v)
+	}
+}
+
+func disabled(v string) bool {
+	return v == "0" || strings.EqualFold(v, "false") || strings.EqualFold(v, "no") || strings.EqualFold(v, "off")
 }
 
 // lookup liest eine Variable; leer zählt als „nicht gesetzt“.

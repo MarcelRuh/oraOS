@@ -849,6 +849,14 @@ paths:
                 properties:
                   confirmed: { type: boolean }
         default: { $ref: "#/components/responses/Error" }
+  /storage/raid:
+    get:
+      tags: [storage]
+      operationId: getRaidStorage
+      summary: Linux-RAID mit ext4 (nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RaidView" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /storage/single:
     get:
       tags: [storage]
@@ -5349,7 +5357,7 @@ components:
       properties:
         path: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [system, legacy, pool, single, usb] }
+        kind: { type: string, enum: [system, legacy, pool, single, raid, usb] }
         dataDrive: { type: string, description: Name des aktiven Einzellaufwerks bei /DATA und dessen separatem Dateibereich }
         totalBytes: { type: integer, format: int64, description: Gesamter Speicherplatz (0 = unbekannt) }
         availableBytes: { type: integer, format: int64, description: Freier Speicherplatz }
@@ -5948,6 +5956,32 @@ components:
         returnPending: { type: boolean, description: Rückkehr zur Systemplatte ist vorgemerkt. Bis dahin bleibt das Einzellaufwerk aktiv. }
         returned: { type: boolean, description: /DATA liegt nach erfolgreicher Rückkehr wieder auf der Systemplatte. }
         error: { type: string }
+    RaidCreateParams:
+      type: object
+      additionalProperties: false
+      required: [name, level, byIds]
+      properties:
+        name: { type: string, pattern: '^[a-zA-Z][a-zA-Z0-9_-]{0,30}$' }
+        level: { type: string, enum: [raid1, raid5, raid6, raid10] }
+        byIds: { type: array, items: { type: string }, minItems: 2, maxItems: 32, uniqueItems: true }
+    RaidView:
+      type: object
+      required: [available, arrays]
+      properties:
+        available: { type: boolean }
+        arrays:
+          type: array
+          items:
+            type: object
+            required: [name, level, state, members, totalBytes, availableBytes]
+            properties:
+              name: { type: string }
+              level: { type: string, enum: [raid1, raid5, raid6, raid10] }
+              state: { type: string, enum: [online, degraded, syncing, offline] }
+              members: { type: array, items: { type: string } }
+              totalBytes: { type: integer, format: int64 }
+              availableBytes: { type: integer, format: int64 }
+              syncPercent: { type: number, minimum: 0, maximum: 100 }
     SingleStorageView:
       type: object
       required: [system, disks]
@@ -5966,7 +6000,8 @@ components:
       properties:
         action:
           type: string
-          enum: [disk.create, pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove]
+          enum: [raid.create, disk.create, pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove]
+        raidCreate: { $ref: "#/components/schemas/RaidCreateParams" }
         diskCreate: { $ref: "#/components/schemas/DiskCreateParams" }
         pool: { $ref: "#/components/schemas/PoolCreateParams" }
         poolDestroy: { $ref: "#/components/schemas/PoolTargetParams" }
@@ -5989,7 +6024,7 @@ components:
       required: [id, action, state, summary, commands, confirmText, confirmKind, disks, createdAt, expiresAt]
       properties:
         id: { type: string }
-        action: { type: string, enum: [disk.create, pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove] }
+        action: { type: string, enum: [raid.create, disk.create, pool.create, pool.destroy, pool.replace, pool.expand, dataset.destroy, snapshot.rollback, snapshot.destroy, app.remove] }
         state:
           type: string
           enum: [ready, running, done, failed, cancelled, expired]

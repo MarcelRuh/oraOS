@@ -139,7 +139,7 @@ fi
 	echo "Architecture: $arch"
 	echo "Maintainer: oraOS-Projekt <dev@oraos.local>"
 	echo "Installed-Size: $installed_size"
-	echo "Depends: systemd (>= 253), dbus | dbus-system-bus, passwd, udev, iproute2, iputils-arping, util-linux, ca-certificates, openssl, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3, cryptsetup-bin, e2fsprogs, rsync"
+	echo "Depends: systemd (>= 253), dbus | dbus-system-bus, passwd, udev, iproute2, iputils-arping, util-linux, ca-certificates, openssl, samba, avahi-daemon, smartmontools, qemu-system-x86, ovmf, swtpm, incus-base, uidmap, dnsmasq-base, nftables, apparmor, login, cifs-utils, nfs-common, rclone, hdparm, ethtool, fuse3, cryptsetup-bin, e2fsprogs, rsync, mdadm"
 	echo "Recommends: zfsutils-linux, zfs-zed, docker.io, docker-cli, docker-compose, unattended-upgrades, libnss-mdns"
 	echo "Section: admin"
 	echo "Priority: optional"

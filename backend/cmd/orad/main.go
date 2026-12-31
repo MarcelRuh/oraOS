@@ -47,6 +47,7 @@ import (
 	"oraos/internal/files"
 	"oraos/internal/gateway"
 	"oraos/internal/lxc"
+	"oraos/internal/mdraid"
 	"oraos/internal/notify"
 	"oraos/internal/plans"
 	"oraos/internal/shares"
@@ -193,6 +194,12 @@ func run(args []string) int {
 	}
 	if !cfg.Dev {
 		planSvc.Single = &single.Manager{Dir: single.ConfigDir}
+		if path, ok := sysexec.Mdadm.Path(); ok {
+			if info, e := os.Stat(path); e == nil && info.Mode().IsRegular() {
+				planSvc.RAID = &mdraid.Manager{Dir: mdraid.ConfigDir}
+				go planSvc.RAID.Restore(ctx, log)
+			}
+		}
 	}
 	if err := planSvc.Recover(ctx); err != nil {
 		log.Error("Unterbrochene Aufträge konnten nicht aufgeräumt werden", "err", err)
@@ -268,6 +275,7 @@ func run(args []string) int {
 	}
 	// Dateien-Modul: /DATA, alter App-Datenordner und die Speicherbereiche.
 	filesSvc := &files.Service{
+		RAID:       planSvc.RAID,
 		Single:     planSvc.Single,
 		PoolStatus: runner,
 		SystemRoot: filepath.Dir(appsSvc.SystemDir),
@@ -310,7 +318,18 @@ func run(args []string) int {
 		sort.Strings(out)
 		return append(out, appsSvc.InUse(ctx, target)...)
 	}
+	arcChanged := make(chan struct{}, 1)
+	refreshARC := func() {
+		select {
+		case arcChanged <- struct{}{}:
+		default:
+		}
+	}
 	planSvc.AfterSuccess = func(ctx context.Context, p store.Plan) error {
+		switch p.Action {
+		case plans.ActionPoolCreate, plans.ActionPoolDestroy, plans.ActionPoolReplace, plans.ActionPoolExpand:
+			refreshARC()
+		}
 		if p.Action == plans.ActionAppRemove {
 			return appsSvc.AfterRemovePlan(ctx, p)
 		}
@@ -478,7 +497,7 @@ func run(args []string) int {
 		socket = filepath.Join(cfg.DataDir, "events.sock")
 	}
 	go func() {
-		l := &zevent.Listener{Path: socket, Notify: notifySvc, Events: hub, Log: log}
+		l := &zevent.Listener{Path: socket, Notify: notifySvc, Events: hub, Log: log, OnTopology: refreshARC}
 		if err := l.Serve(ctx); err != nil {
 			log.Warn("ZFS-Ereignisse werden nicht empfangen", "socket", socket, "err", err)
 		}
@@ -547,6 +566,9 @@ func run(args []string) int {
 	go apiSrv.RunHistory(ctx)
 	go apiSrv.RunReports(ctx)
 	go sysSvc.WatchPi(ctx, notifySvc)
+	if cfg.AutoARC && !cfg.Dev {
+		go sysSvc.RunARC(ctx, scanner.Identify, arcChanged)
+	}
 	go sysSvc.RunSaver(ctx, notifySvc)
 	go sysSvc.WatchServices(ctx, notifySvc)
 	srv := &http.Server{

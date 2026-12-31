@@ -287,6 +287,9 @@ func (s *Scanner) scan(ctx context.Context, withData bool) (*Inventory, error) {
 			}
 		}
 	}
+	if !inv.FailClosed {
+		inv.ZFSDataBytes = st.zfsDataBytes()
+	}
 	for p := range st.sysPools {
 		inv.SystemPools = append(inv.SystemPools, p)
 	}

@@ -4,7 +4,9 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { onEvent, useEvents } from './events'
+import { raidHealth } from './raidStorage'
 import { useApi, useInterval, type Loaded } from './useApi'
+import { useRaid } from './useRaid'
 
 export type Stats = S['SystemStats']
 export type Sample = { cpu: number; rx: number; tx: number }
@@ -13,7 +15,8 @@ export type Health = { level: Level; reason?: 'cpu' | 'mem' | 'temp' | 'pool'; p
 export type PoolState = { name: string; health: string }
 type Readings = { s?: Stats; hist: Sample[]; error: string }
 export type Live = Readings & { health: Health }
-export type HomePools = Loaded<{ pools: S['Pool'][] }>
+// states: Pools und Linux-RAID zusammen, für die Statusanzeige.
+export type HomePools = Loaded<{ pools: S['Pool'][] }> & { states: PoolState[] }
 
 // so viele Messpunkte zeigen Puls und Netzwerk-Verlauf
 export const HISTORY = 40
@@ -111,9 +114,17 @@ function push(s: Stats) {
 // Bei der ersten Verbindung läuft die Abfrage bereits, nach einem Ausfall nachholen.
 export function useHomePools(isAdmin: boolean): HomePools {
   const pools = useApi<{ pools: S['Pool'][] }>(isAdmin ? '/pools' : null)
-  useEvents(['pool.changed', 'disks.changed', 'ws.reconnected'], () => void pools.reload())
-  useInterval(() => void pools.reload(), 60_000)
-  return pools
+  const raid = useRaid(isAdmin)
+  const reload = () => {
+    void pools.reload()
+    void raid.reload()
+  }
+  useEvents(['pool.changed', 'disks.changed', 'ws.reconnected'], reload)
+  useInterval(() => {
+    void pools.reload()
+    if (!raid.data?.arrays.length) void raid.reload()
+  }, 60_000)
+  return { ...pools, states: [...(pools.data?.pools ?? []), ...raidHealth(raid.data?.arrays ?? [])] }
 }
 
 function start() {

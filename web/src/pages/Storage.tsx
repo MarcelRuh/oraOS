@@ -6,8 +6,11 @@ import { forgetSwap, isSwapping, loadSwaps, rememberSwap, saveSwaps, swapNews, s
 import { useApi } from '../lib/useApi'
 import type { RootsResponse } from '../lib/fileRoots'
 import { dataDrive, eligibleDisks, singlePlan, systemRoom, type SingleView } from '../lib/singleStorage'
+import { raidDisks, raidPlan } from '../lib/raidStorage'
+import { useRaid } from '../lib/useRaid'
 import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
 import { SingleDrive, SingleSetupModal } from '../components/SingleDrive'
+import { RaidArrayCard, RaidSetupCard, RaidSetupModal } from '../components/RaidStorage'
 import { Capacity, FolderLink, PoolTotal, SetupCard, StorageOverview, SystemStorage, TrashStorage } from '../components/StorageOverview'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
@@ -82,6 +85,13 @@ function PoolsTab() {
   const inv = useApi<S['Inventory']>('/disks')
   const roots = useApi<RootsResponse>('/files/roots')
   const single = useApi<SingleView>('/storage/single')
+  const raid = useRaid()
+  const onlineRaids = raid.data?.arrays.filter((a) => a.state !== 'offline').map((a) => a.name).sort().join(',')
+  const listedRaids = roots.data?.roots.filter((r) => r.kind === 'raid').map((r) => r.name).sort().join(',')
+  const reloadRoots = roots.reload
+  useEffect(() => {
+    if (onlineRaids !== undefined && listedRaids !== undefined && onlineRaids !== listedRaids) void reloadRoots()
+  }, [onlineRaids, listedRaids, reloadRoots])
   const root = roots.data?.roots.find((r) => r.kind === 'system')
   const system = systemRoom(single.data, root)
   useEvents(['pool.changed', 'disks.changed', 'job', 'ws.reconnected'], (m) => {
@@ -93,10 +103,12 @@ function PoolsTab() {
     void pools.reload()
     void inv.reload()
     void single.reload()
+    void raid.reload()
   })
   const plan = usePlan()
   const [creationDisks, setCreationDisks] = useState<string | null>(null)
   const [setup, setSetup] = useState(false)
+  const [raidSetup, setRaidSetup] = useState(false)
   const [expandPool, setExpandPool] = useState<S['Pool'] | null>(null)
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const [replacement, setReplacement] = useState<{ name: string; key: string } | null>(null)
@@ -133,6 +145,7 @@ function PoolsTab() {
     void inv.reload()
     void roots.reload()
     void single.reload()
+    void raid.reload()
   }
 
   const unavailable = !pools.data?.zfsAvailable
@@ -140,13 +153,19 @@ function PoolsTab() {
   const startExpand = (pool: S['Pool']) => { plan.setError(''); setExpandPool(pool) }
   const startReplace = (pool: S['Pool']) => { plan.setError(''); setReplacement({ name: pool.name, key: replacementKey(pool) }) }
   const startSingle = () => { plan.setError(''); setSetup(true) }
+  const startRaid = () => { plan.setError(''); setRaidSetup(true) }
   const drive = single.data?.disks[0]
   const container = inv.data?.container
   const offerSingle = !!single.data && !drive && !container
+  const arrays = raid.data?.arrays ?? []
+  const offerRaid = !!raid.data?.available && !container
+  const empty = usable && !inv.data?.failClosed ? raidDisks(usable) : undefined
+  const choices = [offerSingle, !unavailable, offerRaid].filter(Boolean).length
+  const taken = [...list, ...arrays, ...(single.data?.disks ?? [])].map((s) => s.name)
   const singleDrive = single.data && !container && <SingleDrive view={single.data} disks={inv.data?.failClosed ? undefined : usable} onView={single.set} onSetup={startSingle} />
   return (
     <div className="space-y-6">
-      {(roots.error || single.error || pools.error || inv.error) && <div className="space-y-3">
+      {(roots.error || single.error || raid.error || pools.error || inv.error) && <div className="space-y-3">
         {roots.error && (
           <Alert tone="warn" title={t('Systemplatte und Ordner konnten nicht geladen werden.', 'Could not load the system disk and folders.')}>
             <Button size="sm" onClick={() => void roots.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
@@ -158,6 +177,14 @@ function PoolsTab() {
             : t('Das Einzellaufwerk konnte nicht geladen werden.', 'Could not load the single drive.')}>
             <p>{single.error}</p>
             <Button size="sm" onClick={() => void single.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+          </Alert>
+        )}
+        {raid.error && (
+          <Alert tone="warn" title={raid.data
+            ? t('Der Stand des Linux-RAID ist möglicherweise veraltet.', 'Linux RAID information may be out of date.')
+            : t('Linux-RAID konnte nicht geladen werden.', 'Could not load Linux RAID.')}>
+            <p>{raid.error}</p>
+            <Button size="sm" onClick={() => void raid.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
           </Alert>
         )}
         {pools.error && <Alert tone={pools.data ? 'warn' : 'crit'} title={pools.data
@@ -173,8 +200,9 @@ function PoolsTab() {
       </div>}
       <RunningJobs prefix="disk." />
       <RunningJobs prefix="pool." />
+      <RunningJobs prefix="raid." />
       <ErrorText error={plan.error} />
-      {(system || drive || list.length > 0 || pools.loading) && <Group title={t('Aktive Speicher', 'Active storage')}>
+      {(system || drive || list.length > 0 || arrays.length > 0 || pools.loading) && <Group title={t('Aktive Speicher', 'Active storage')}>
         {system && <SystemStorage room={system} root={dataDrive(single.data) ? undefined : root} />}
         {drive && singleDrive}
         {pools.loading && <Loading label={t('Speicher werden geladen …', 'Loading pools …')} />}
@@ -198,17 +226,18 @@ function PoolsTab() {
             ))}
           </div>
         )}
+        {arrays.map((a) => <RaidArrayCard key={a.name} array={a} root={roots.data?.roots.find((r) => r.kind === 'raid' && r.name === a.name)} />)}
       </Group>}
-      {(offerSingle || (pools.data && (!unavailable || !inv.loading))) && (
+      {(offerSingle || offerRaid || (pools.data && (!unavailable || !inv.loading))) && (
         <Group title={t('Speicher einrichten', 'Set up storage')}
-          intro={!unavailable && list.length === 0 && !drive && !inv.error && !inv.loading &&
+          intro={!unavailable && list.length === 0 && arrays.length === 0 && !drive && !inv.error && !inv.loading &&
             t('Noch kein Speicher angelegt. Wähle aus, was zu deinen Laufwerken passt.', 'No storage yet. Choose what suits your drives.')}>
           {inv.data?.failClosed && !container && (
             <Alert tone="warn" title={t('Zur Sicherheit sind alle Platten gesperrt', 'All disks are locked for safety')}>
               {t('Die Systemplatte konnte nicht sicher erkannt werden. Details stehen im Protokoll.', 'The system disk could not be identified safely. Details are in the log.')}
             </Alert>
           )}
-          {(offerSingle || !unavailable) && <div className={cx('grid gap-3', offerSingle && !unavailable && 'lg:grid-cols-2')}>
+          {choices > 0 && <div className={cx('grid gap-3', choices > 1 && 'lg:grid-cols-2')}>
             {offerSingle && singleDrive}
             {!unavailable && (
               <SetupCard icon="storage" title={t('Datenspeicher mit ZFS/RAID', 'Data pool with ZFS/RAID')}
@@ -217,6 +246,7 @@ function PoolsTab() {
                 {!inv.error && !inv.loading && !inv.data?.failClosed && free.length === 0 && <p>{t('Baue dafür eine freie Festplatte ein. Die Systemplatte kann nicht verwendet werden.', 'Install a free disk for this. The system disk cannot be used.')}</p>}
               </SetupCard>
             )}
+            {offerRaid && <div className={cx('grid', choices === 3 && 'lg:col-span-2')}><RaidSetupCard disks={empty} onSetup={startRaid} /></div>}
           </div>}
           {pools.data && unavailable && !inv.loading && (container ? (
             <Alert tone="info" title={t('Speicherverwaltung im Container nicht möglich', 'Storage management is not possible in a container')}>
@@ -226,7 +256,7 @@ function PoolsTab() {
               )}
             </Alert>
           ) : (
-            <Alert tone="warn" title={t('Speicherverwaltung nicht verfügbar', 'Storage management unavailable')}>
+            <Alert tone="warn" title={offerRaid ? t('ZFS nicht verfügbar', 'ZFS unavailable') : t('Speicherverwaltung nicht verfügbar', 'Storage management unavailable')}>
               {t('Das Dateisystem ZFS ist auf diesem Gerät nicht installiert oder nicht geladen. Details stehen im Protokoll.', 'The ZFS file system is not installed or not loaded on this device. Details are in the log.')}
             </Alert>
           ))}
@@ -239,6 +269,7 @@ function PoolsTab() {
         pools={list}
         system={system}
         single={drive}
+        raids={arrays}
         onHealth={setSmartDisk}
         onReplace={startReplace}
         onExpand={unavailable ? undefined : startExpand}
@@ -249,12 +280,24 @@ function PoolsTab() {
       {setup && (
         <SingleSetupModal
           disks={usable ?? []}
-          taken={list.map((p) => p.name)}
+          taken={taken}
           busy={plan.busy}
           error={plan.error}
           onClose={() => { plan.setError(''); setSetup(false) }}
           onPlan={async (disk, name, approved) => {
             if (await plan.start(t('Einzellaufwerk einrichten', 'Set up single drive'), singlePlan(disk, name, approved))) setSetup(false)
+          }}
+        />
+      )}
+      {raidSetup && (
+        <RaidSetupModal
+          disks={empty ?? []}
+          taken={taken}
+          busy={plan.busy}
+          error={plan.error}
+          onClose={() => { plan.setError(''); setRaidSetup(false) }}
+          onPlan={async (name, level, disks) => {
+            if (await plan.start(t('Linux-RAID anlegen', 'Create Linux RAID'), raidPlan(name, level, disks))) setRaidSetup(false)
           }}
         />
       )}

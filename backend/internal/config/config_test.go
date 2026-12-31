@@ -111,6 +111,20 @@ func TestHelpFlag(t *testing.T) {
 	}
 }
 
+func TestAutoARC(t *testing.T) {
+	if !Default().AutoARC {
+		t.Fatal("Automatik nicht aktiv")
+	}
+	cfg, _, err := Load(nil, env(map[string]string{"ORAD_AUTO_ARC": "off"}))
+	if err != nil || cfg.AutoARC || !cfg.UpdateCheck {
+		t.Fatal("ORAD_AUTO_ARC=off", cfg, err)
+	}
+	cfg, _, err = Load([]string{"-auto-arc=false"}, env(nil))
+	if err != nil || cfg.AutoARC {
+		t.Fatal("-auto-arc=false", cfg, err)
+	}
+}
+
 // Die tägliche Update-Suche ist an, lässt sich aber abschalten.
 func TestUpdateCheck(t *testing.T) {
 	if !Default().UpdateCheck {

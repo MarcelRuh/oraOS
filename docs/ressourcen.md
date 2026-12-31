@@ -68,6 +68,16 @@ Eingeschaltet wartet Hintergrundarbeit, wenn einer dieser Werte überschritten i
 
 **Kapazität** zeigt, wie viele kleine (256 MiB), mittlere (768 MiB) und große Apps (2 GiB) noch passen. Zehn Prozent des Arbeitsspeichers bleiben frei, mindestens 256 MiB und höchstens 2 GiB. Hohe Last und Temperatur senken die Bewertung. Das ist eine Schätzung.
 
+## ZFS-Lesecache (ARC)
+
+oraOS setzt beim Start von `orad` und bei Änderungen an den Pools eine gemeinsame Obergrenze für den ZFS-Lesecache. Pro TB Rohkapazität rechnet oraOS mit 1 GiB Cache, höchstens mit der Hälfte des Arbeitsspeichers. Bei vier 4-TB-Platten und 64 GiB RAM ergibt das **16 GiB**. ZFS belegt den Speicher nach Bedarf. Häufig gelesene Daten passen bei einer kleineren Grenze seltener in den Cache.
+
+- Es zählen die Datengeräte aller importierten Pools einschließlich Parität und Spiegeln. Bei Partitionen zählt deren Größe. Separate Log-, Cache-, Special-, Dedup- und Reservegeräte sowie Platten außerhalb der Pools bleiben außen vor.
+- Die Summe wird auf ganze TB gerundet. Für kleine Pools gilt mindestens 1 GiB, soweit die RAM-Grenze es zulässt. Das Maximum muss über dem ZFS-Minimum liegen. Lässt sich die Größe nicht zuverlässig bestimmen oder fehlt der Spielraum, bleibt die bisherige Einstellung erhalten.
+- Manuelle Werte für `zfs_arc_max` haben Vorrang. Im Entwicklungsmodus und in Containern ändert oraOS die Grenze nicht. Mit `ORAD_AUTO_ARC=off` in `/etc/default/orad` und einem Rechnerneustart übernimmt wieder das ZFS-Modul.
+
+Die wirksame Grenze zeigt `c_max`, die aktuelle Belegung `size` in `/proc/spl/kstat/zfs/arcstats` (jeweils in Bytes). [OpenZFS](https://manpages.debian.org/trixie/zfsutils-linux/zfs.4.en.html#zfs_arc_max) kann nach dem Senken der Grenze bereits belegten Speicher noch halten, bis andere Dienste RAM benötigen.
+
 ## Home
 
 Die **RAM-Belegung** zeigt den belegten und den verfügbaren Arbeitsspeicher. Wenn der ZFS-Lesecache (ARC) mindestens ein Prozent des gesamten RAM ausmacht und in den belegten Bereich passt, siehst du seinen Anteil schraffiert. Tippe auf die Angabe zum ZFS-Cache, um die Erklärung zu öffnen. Der Cache ist schon im belegten RAM enthalten. Wie viel davon ZFS kurzfristig freigibt, hängt von der Auslastung ab.

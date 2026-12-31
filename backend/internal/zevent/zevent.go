@@ -99,10 +99,11 @@ type Publisher interface {
 
 // Listener nimmt Ereignisse am Socket entgegen.
 type Listener struct {
-	Path   string
-	Notify Notifier
-	Events Publisher
-	Log    *slog.Logger
+	Path       string
+	Notify     Notifier
+	Events     Publisher
+	Log        *slog.Logger
+	OnTopology func() // Pool oder Datengeräte können sich geändert haben
 }
 
 func (l *Listener) log() *slog.Logger {
@@ -169,6 +170,13 @@ func (l *Listener) handle(ctx context.Context, conn net.Conn) {
 // Handle übersetzt ein Ereignis in Meldung und Oberflächen-Ereignis.
 func (l *Listener) Handle(ctx context.Context, e Event) {
 	l.log().Debug("ZFS-Ereignis", "class", e.Class, "pool", e.Pool, "vdev", e.VdevPath, "state", e.VdevState)
+	switch e.Subclass {
+	case "pool_create", "pool_import", "pool_export", "pool_destroy", "config_sync", "statechange",
+		"vdev_add", "vdev_remove", "vdev_attach", "vdev_detach", "vdev_autoexpand", "resilver_finish":
+		if l.OnTopology != nil {
+			l.OnTopology()
+		}
+	}
 	level, title, msg := Describe(e)
 	if relevant(e) && l.Events != nil {
 		l.Events.Publish("pool.changed", map[string]string{"pool": e.Pool, "event": e.Subclass})

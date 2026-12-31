@@ -68,7 +68,7 @@ export const driveId = (byId: string) => byId.split('/').pop() ?? byId
 
 export type Tile = { drive: Drive; status?: DriveStatus; name: string }
 export type Bay = { key: string; label: string; tiles: Tile[] }
-export type Rack = { key: string; kind: 'pool' | 'free' | 'system' | 'single' | 'other'; pool?: S['Pool']; forecast?: PoolForecast; bays: Bay[] }
+export type Rack = { key: string; kind: 'pool' | 'raid' | 'free' | 'system' | 'single' | 'other'; pool?: S['Pool']; forecast?: PoolForecast; bays: Bay[] }
 
 type Vdev = S['Vdev']
 const contains = (v: Vdev, wanted: Vdev): boolean => v === wanted || Boolean(v.children?.some((c) => contains(c, wanted)))

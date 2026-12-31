@@ -35,8 +35,10 @@ import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { CurveMask, HealthPill, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
-import { HISTORY, health as sysHealth, hottest, memPercent, memory, nics, useEnergy, useLiveStats, type HomePools, type Live, type Sample, type Stats } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, memory, nics, useEnergy, useLiveStats, type HomePools, type Live, type PoolState, type Sample, type Stats } from '../lib/liveStats'
 import { homeDrives, homeTotal, type SingleView } from '../lib/singleStorage'
+import { raidState } from '../lib/raidStorage'
+import { useRaid } from '../lib/useRaid'
 import './dashboard-motion.css'
 
 type T = (de: string, en: string) => string
@@ -143,7 +145,7 @@ const accent = {
 
 const pill = 'inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10'
 
-type LiveProps = { pools?: S['Pool'][]; active: boolean }
+type LiveProps = { pools: PoolState[]; active: boolean }
 
 // Begrüßung mit dem Ora-Puls. Jede Messung zeichnet nur Zustand, Kennzahlen und Verläufe neu, nicht den Kopf.
 function Hero({ pools, info, active }: LiveProps & { info: Loaded<S['SystemInfo']> }) {
@@ -349,24 +351,37 @@ function StorageRow({ icon, name, used, size, free, badge, note }: { icon: IconN
   )
 }
 
+function StorageOffline({ icon, name }: { icon: IconName; name: string }) {
+  const { t } = usePrefs()
+  return (
+    <li className="flex items-center justify-between gap-2">
+      <span className="flex min-w-0 items-center gap-2 font-medium"><Icon name={icon} className="size-4 shrink-0 text-stone-500 dark:text-stone-400" /><span className="truncate">{name}</span></span>
+      <Badge tone="crit">{t('Nicht verbunden', 'Not connected')}</Badge>
+    </li>
+  )
+}
+
 export function StorageWidget({ pools }: { pools: HomePools }) {
   const { t, lang } = usePrefs()
   const single = useApi<SingleView>('/storage/single')
+  const raid = useRaid()
   // Ersatz nur, wenn die Laufwerke nicht zu laden sind: Beide zusammen zählten doppelt.
   const roots = useApi<{ roots: S['FileRoot'][] }>(single.error && !single.data ? '/files/roots' : null)
   useEvents(['pool.changed', 'disks.changed', 'job', 'ws.reconnected'], (m) => {
     const job = m.type === 'job' ? (m.data as { kind?: string; state?: string } | undefined) : undefined
-    if (m.type === 'job' && (!job?.kind?.startsWith('disk.') || job.state === 'running' || job.state === 'queued')) return
+    if (m.type === 'job' && (!/^(disk|raid)\./.test(job?.kind ?? '') || job?.state === 'running' || job?.state === 'queued')) return
     void single.reload()
+    void raid.reload()
     void roots.reload()
   })
   const list = pools.data?.pools ?? []
   const drives = homeDrives(single.data, roots.data?.roots, t)
-  const { size, free } = homeTotal(drives, list)
+  const arrays = raid.data?.arrays ?? []
+  const { size, free } = homeTotal([...drives, ...arrays.filter((a) => a.state !== 'offline')], list)
   return (
     <Widget title={t('Speicher', 'Storage')} icon="storage" action={<WidgetLink to="/storage">{t('Verwalten', 'Manage')}</WidgetLink>}>
       {pools.error && <Alert tone="crit">{pools.error}</Alert>}
-      {single.error && <Alert tone="warn" title={t('Laufwerke möglicherweise unvollständig', 'Drives may be incomplete')}>{single.error}</Alert>}
+      {(single.error || raid.error) && <Alert tone="warn" title={t('Laufwerke möglicherweise unvollständig', 'Drives may be incomplete')}>{single.error || raid.error}</Alert>}
       {size > 0 && (
         <p className="mb-4 flex flex-wrap items-baseline gap-x-1.5">
           <span className="font-display text-2xl font-bold tabular-nums">{bytes(size - free, lang)}</span>
@@ -376,12 +391,7 @@ export function StorageWidget({ pools }: { pools: HomePools }) {
         </p>
       )}
       <ul className="space-y-4">
-        {drives.map((d) => d.offline ? (
-          <li key={d.key} className="flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-2 font-medium"><Icon name="disk" className="size-4 shrink-0 text-stone-500 dark:text-stone-400" /><span className="truncate">{d.name}</span></span>
-            <Badge tone="crit">{t('Nicht verbunden', 'Not connected')}</Badge>
-          </li>
-        ) : <StorageRow key={d.key} icon="disk" name={d.name} used={d.totalBytes - d.availableBytes} size={d.totalBytes} free={d.availableBytes} />)}
+        {drives.map((d) => d.offline ? <StorageOffline key={d.key} icon="disk" name={d.name} /> : <StorageRow key={d.key} icon="disk" name={d.name} used={d.totalBytes - d.availableBytes} size={d.totalBytes} free={d.availableBytes} />)}
         {list.map((p) => {
           const h = poolHealth(p.health, t)
           const scan =
@@ -401,8 +411,24 @@ export function StorageWidget({ pools }: { pools: HomePools }) {
             />
           )
         })}
+        {arrays.map((a) => {
+          const state = raidState(a, t)
+          const sync = a.syncPercent === undefined ? t('Abgleich läuft', 'Syncing') : `${t('Abgleich', 'Syncing')} ${percent(a.syncPercent, lang)}`
+          return a.state === 'offline' ? <StorageOffline key={'raid/' + a.name} icon="storage" name={a.name} /> : (
+            <StorageRow
+              key={'raid/' + a.name}
+              icon="storage"
+              name={a.name}
+              used={a.totalBytes - a.availableBytes}
+              size={a.totalBytes}
+              free={a.availableBytes}
+              note={a.state === 'syncing' || a.syncPercent !== undefined ? sync : undefined}
+              badge={a.state === 'degraded' ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
+            />
+          )
+        })}
       </ul>
-      {pools.data && list.length === 0 && !single.data?.disks.length && (
+      {pools.data && list.length === 0 && !single.data?.disks.length && !raid.error && arrays.length === 0 && (
         <Link
           to="/storage"
           className="mt-4 flex items-center gap-2 rounded-lg border border-dashed border-ora-purple/40 px-3 py-2.5 text-sm font-medium text-brand-700 hover:bg-ora-purple/10 dark:text-brand-400"
@@ -935,7 +961,7 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
           </div>
         )}
         cards={{
-          system: <Hero pools={pools.data?.pools} info={info} active={active} />,
+          system: <Hero pools={pools.states} info={info} active={active} />,
           launchpad: <Launchpad apps={apps} active={active} />,
           shares: !isAdmin && <MyShares />,
           apps: isAdmin && <AppUsageWidget apps={apps.data?.apps} active={active} reload={apps.reload} />,
