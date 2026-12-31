@@ -1786,7 +1786,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Lokales Compose-Paket und Datenpfade prüfen */
+        /** Compose-Paket und Datenpfade lokal oder auf einem eingehängten USB-Laufwerk prüfen */
         post: operations["previewComposeImport"];
         delete?: never;
         options?: never;

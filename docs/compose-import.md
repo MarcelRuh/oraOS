@@ -18,8 +18,8 @@ Der Zielordner muss neu sein. Das Werkzeug löst die Compose-Konfiguration einsc
 
 ## In oraOS
 
-1. Lege den Paketordner in einem lokalen Ordner unter **Dateien** ab, z. B. `/DATA/Import/meine-app`. Wähle einen Ort außerhalb von AppData.
-2. Öffne als Administrator **Sicherung → Sichern → App-Daten** und dort den Compose-Import. Wähle den Paketordner und einen freien Namen wie `medien-alt`.
+1. Hänge die USB-Platte unter **Speicher → Externe Speicher** ein. Du kannst direkt von der Platte importieren. Alternativ lege den Paketordner lokal außerhalb von AppData ab, z. B. unter `/DATA/Import/meine-app`.
+2. Öffne als Administrator **Sicherung → Sichern → App-Daten → App übernehmen**. Wähle über **Ordner wählen** das Laufwerk und den Ordner mit der Compose-Datei. Vergib einen freien Namen wie `medien-alt`.
 3. Prüfe die Dienste und Zuordnungen. Importiere nur vertrauenswürdige Projekte. Die App startet nach dem Kopieren. Das Paket muss unverändert und der Datenträger bis zum Abschluss angeschlossen bleiben.
 4. Überprüfe nach dem Start die App, ihre Benutzer, Datenbanken und Medien. Bewahre das Original bis zur erfolgreichen Kontrolle und einer zusätzlichen Sicherung auf.
 

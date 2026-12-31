@@ -118,6 +118,9 @@ type Service struct {
 	// Folder wandelt einen Ordner aus „Dateien“ (z. B. /DATA/Media) in den
 	// Pfad auf dem Rechner um und prüft, ob es ihn gibt (nil = keine Ordner).
 	Folder func(ctx context.Context, p string) (string, error)
+	// OpenUSBImport öffnet nur für den einmaligen Compose-Import eine
+	// USB-Quelle und liefert die Kennung der geprüften Einhängung.
+	OpenUSBImport func(ctx context.Context, p string) (*os.File, uint64, error)
 	// EnsureFolder wie Folder, legt fehlende Unterordner aber an (create) bzw.
 	// prüft, ob sie sich anlegen ließen (nil = nur vorhandene Ordner).
 	EnsureFolder func(ctx context.Context, p string, create bool) (string, error)

@@ -300,6 +300,7 @@ func run(args []string) int {
 	}
 	// Apps dürfen Ordner aus „Dateien“ einbinden (ohne Daten anderer Apps).
 	appsSvc.Folder = filesSvc.HostDir
+	appsSvc.OpenUSBImport = filesSvc.OpenUSBImport
 	appsSvc.EnsureFolder = filesSvc.EnsureDir
 	appsSvc.FolderRoots = filesSvc.HostRoots
 	planSvc.AppInfo = appsSvc.AppRef

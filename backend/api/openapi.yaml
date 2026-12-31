@@ -1745,7 +1745,7 @@ paths:
     post:
       tags: [backups]
       operationId: previewComposeImport
-      summary: Lokales Compose-Paket und Datenpfade prüfen
+      summary: Compose-Paket und Datenpfade lokal oder auf einem eingehängten USB-Laufwerk prüfen
       security: [{ sessionCookie: [], csrfHeader: [] }]
       requestBody:
         required: true

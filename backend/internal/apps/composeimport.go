@@ -22,6 +22,7 @@ import (
 	"oraos/internal/safeopen"
 	"oraos/internal/store"
 	"oraos/internal/svc"
+	"oraos/internal/sysexec"
 )
 
 type ComposeImportMount struct {
@@ -39,6 +40,7 @@ type ComposeImportPreview struct {
 type composePackage struct {
 	ComposeImportPreview
 	root  *os.Root
+	usb   *os.File
 	input CustomInput
 	app   store.App
 	env   map[string]string
@@ -49,7 +51,7 @@ func (s *Service) PreviewComposeImport(ctx context.Context, a plans.Actor, folde
 	if err != nil {
 		return ComposeImportPreview{}, err
 	}
-	defer p.root.Close()
+	defer p.close()
 	return p.ComposeImportPreview, nil
 }
 
@@ -59,16 +61,16 @@ func (s *Service) ImportCompose(ctx context.Context, a plans.Actor, folder, name
 		return store.Job{}, err
 	}
 	if revision != p.Revision {
-		p.root.Close()
+		p.close()
 		return store.Job{}, svc.Conflict("import_changed", "Die Importdaten haben sich geändert. Bitte erneut prüfen.")
 	}
 	if err = s.acquire(name, "restore"); err != nil {
-		p.root.Close()
+		p.close()
 		return store.Job{}, err
 	}
 	s.audit(ctx, a, JobRestore, "started", map[string]any{"id": name, "import": true})
 	job, err := s.startJob(ctx, a, JobRestore, name, func(ctx context.Context, progress progressFn) (any, error) {
-		defer p.root.Close()
+		defer p.close()
 		progress(.03, "App-Daten werden vorbereitet …")
 		if err := s.checkMoveTarget(ctx, p.app); err != nil {
 			return nil, err
@@ -111,34 +113,64 @@ func (s *Service) ImportCompose(ctx context.Context, a plans.Actor, folder, name
 		return map[string]string{"appId": name}, err
 	}, "Der Import ist fehlgeschlagen. Bitte Datenordner, Speicherplatz und App-Status prüfen.")
 	if err != nil {
-		p.root.Close()
+		p.close()
 	}
 	return job, err
 }
 
 func invalidPackage(msg string) error { return svc.Bad("invalid_import", msg) }
 
+func (s *Service) openImportDir(ctx context.Context, folder string) (*os.File, uint64, error) {
+	if strings.HasPrefix(folder, sysexec.ExternalRoot) {
+		if err := s.ready(); err != nil {
+			return nil, 0, err
+		}
+		if s.OpenUSBImport == nil {
+			return nil, 0, svc.Conflict("import_offline", "Das USB-Laufwerk ist nicht verfügbar.")
+		}
+		return s.OpenUSBImport(ctx, folder)
+	}
+	dir, err := s.BackupFolder(ctx, folder, false)
+	if err != nil {
+		return nil, 0, err
+	}
+	fd, err := safeopen.Open(unix.AT_FDCWD, dir, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_RDONLY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS})
+	if err != nil {
+		return nil, 0, invalidPackage("Der Importordner ist nicht verfügbar oder enthält einen Verweis.")
+	}
+	return os.NewFile(uintptr(fd), dir), 0, nil
+}
+
+func (p *composePackage) close() {
+	p.root.Close()
+	if p.usb != nil {
+		p.usb.Close()
+	}
+}
+
 func (s *Service) composePackage(ctx context.Context, a plans.Actor, folder, name string) (*composePackage, error) {
 	if !a.Admin {
 		return nil, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
 	}
 	if !strings.HasPrefix(folder, "/") || !customNameRe.MatchString(name) {
-		return nil, invalidPackage("Bitte einen lokalen Ordner und einen gültigen App-Namen wählen.")
+		return nil, invalidPackage("Bitte einen Ordner und einen gültigen App-Namen wählen.")
 	}
-	dir, err := s.BackupFolder(ctx, folder, false)
+	dir, mount, err := s.openImportDir(ctx, folder)
 	if err != nil {
 		return nil, err
 	}
-	fd, err := safeopen.Open(unix.AT_FDCWD, dir, &unix.OpenHow{Flags: unix.O_DIRECTORY | unix.O_RDONLY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS})
-	if err != nil {
-		return nil, invalidPackage("Der Importordner ist nicht verfügbar oder enthält einen Verweis.")
-	}
-	defer unix.Close(fd)
+	fd := int(dir.Fd())
 	root, err := os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", fd))
 	if err != nil {
+		dir.Close()
 		return nil, err
 	}
 	p := &composePackage{root: root, ComposeImportPreview: ComposeImportPreview{Mounts: []ComposeImportMount{}}}
+	if mount != 0 {
+		p.usb = dir
+	} else {
+		defer dir.Close()
+	}
 	if err = p.read(name); err == nil {
 		p.app, p.env, err = s.customPlan(ctx, a, p.input)
 	}
@@ -157,11 +189,11 @@ func (s *Service) composePackage(ctx context.Context, a plans.Actor, folder, nam
 	if err == nil {
 		var info unix.Stat_t
 		err = unix.Fstat(fd, &info)
-		input, _ := json.Marshal([]any{info.Dev, info.Ino, folder, p.input, p.ComposeFile, p.HasEnv})
+		input, _ := json.Marshal([]any{info.Dev, info.Ino, mount, folder, p.input, p.ComposeFile, p.HasEnv})
 		p.Revision = fmt.Sprintf("%x", sha256.Sum256(input))
 	}
 	if err != nil {
-		root.Close()
+		p.close()
 		return nil, err
 	}
 	return p, nil
@@ -180,7 +212,7 @@ func (p *composePackage) read(name string) error {
 	if p.ComposeFile == "" {
 		return invalidPackage("Im Ordner fehlt compose.yaml oder docker-compose.yml.")
 	}
-	raw, err := importText(p.root, p.ComposeFile, MaxComposeSize)
+	raw, err := p.importText(p.ComposeFile, MaxComposeSize)
 	if err != nil {
 		return err
 	}
@@ -189,7 +221,7 @@ func (p *composePackage) read(name string) error {
 	}
 	p.input.Name = name
 	if _, e := p.root.Lstat(".env"); !errors.Is(e, fs.ErrNotExist) {
-		env, e := importText(p.root, ".env", MaxEnvSize)
+		env, e := p.importText(".env", MaxEnvSize)
 		if e != nil {
 			return e
 		}
@@ -246,9 +278,25 @@ func (p *composePackage) read(name string) error {
 	return p.checkSources(p.root)
 }
 
-func importText(root *os.Root, file string, maxSize int) ([]byte, error) {
+// Bei USB nur auf der geprüften Einhängung lesen, auch bei verschachtelten
+// Datenordnern und wenn der ursprüngliche Pfad inzwischen neu belegt ist.
+func (p *composePackage) open(rel string) (*os.File, error) {
+	if p.usb == nil {
+		return p.root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	}
+	fd, err := safeopen.Open(int(p.usb.Fd()), rel, &unix.OpenHow{
+		Flags:   unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_BENEATH | unix.RESOLVE_NO_XDEV,
+	})
+	if err != nil {
+		return nil, invalidPackage("Die Daten müssen auf dem ausgewählten USB-Laufwerk liegen und lesbar sein.")
+	}
+	return os.NewFile(uintptr(fd), rel), nil
+}
+
+func (p *composePackage) importText(file string, maxSize int) ([]byte, error) {
 	bad := invalidPackage("Compose-Datei oder .env ist zu groß, nicht lesbar oder ein Verweis.")
-	f, err := root.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := p.open(file)
 	if err != nil {
 		return nil, bad
 	}
@@ -354,6 +402,13 @@ func packageMount(v any, defs map[string]any, appID *string) (ComposeImportMount
 
 func (p *composePackage) checkSources(root *os.Root) error {
 	for _, m := range p.Mounts {
+		if p.usb != nil && root == p.root {
+			f, err := p.open(m.Source)
+			if err != nil {
+				return err
+			}
+			f.Close()
+		}
 		for part := m.Source; part != "."; part = path.Dir(part) {
 			fi, err := root.Lstat(part)
 			if err != nil || !fi.IsDir() && (part != m.Source || !fi.Mode().IsRegular() || strings.HasPrefix(part, "volumes/")) {
@@ -388,7 +443,15 @@ func (p *composePackage) walk(ctx context.Context, visit func(string, fs.FileInf
 			}
 			var target string
 			switch {
-			case info.IsDir(), info.Mode().IsRegular():
+			case info.IsDir():
+				if p.usb != nil {
+					dir, err := p.open(rel)
+					if err != nil {
+						return err
+					}
+					dir.Close()
+				}
+			case info.Mode().IsRegular():
 			case info.Mode()&fs.ModeSymlink != 0:
 				target, err = p.root.Readlink(rel)
 				if err != nil || path.IsAbs(target) || !strings.HasPrefix(path.Join(path.Dir(rel), target)+"/", top+"/") {
@@ -460,7 +523,7 @@ func (p *composePackage) copyData(ctx context.Context, stage string, counter *im
 		case info.IsDir():
 			h.Typeflag = tar.TypeDir
 		case info.Mode().IsRegular():
-			f, err := p.root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+			f, err := p.open(rel)
 			if err != nil {
 				return err
 			}

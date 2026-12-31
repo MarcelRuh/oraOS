@@ -1,13 +1,14 @@
 // „App übernehmen“: eine App samt Daten aus einem Ordner einrichten, der auf ZimaOS, CasaOS
 // oder einem anderen Compose-Server entstanden ist. Erst prüft der Server den Ordner, dann
 // bestätigt der Admin Quelle und Stillstand der alten App. Vorhandene Apps bleiben unberührt.
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { api, ApiError, errorText, type S } from '../../api/client'
 import { usePrefs } from '../../lib/prefs'
 import { Alert, Button, Details, ErrorText, Field, Input, KV, Modal } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { FolderPicker } from '../../components/FolderPicker'
 import { JobProgress } from '../../components/JobProgress'
+import type { Root } from '../../lib/fileRoots'
 import { byService, nameProblem, suggestName, type ImportPreview } from './composeImport'
 
 export function ComposeImport({ taken, onDone }: { taken: string[]; onDone: () => void }) {
@@ -39,9 +40,13 @@ const focusStep = (el: HTMLElement | null) => {
   el.closest('.ora-dialog-body')?.scrollTo(0, 0)
 }
 
+// Der Hauptordner eines externen Laufwerks heißt wie der Einhängepunkt, samt Kennung. Gemeint ist der Name des Laufwerks.
+const folderName = (path: string, drive?: Root) => (drive?.path === path ? drive.name : path)
+
 function ImportModal({ taken, onClose, onDone }: { taken: string[]; onClose: () => void; onDone: () => void }) {
   const { t } = usePrefs()
   const [folder, setFolder] = useState('')
+  const [drive, setDrive] = useState<Root>() // externes Laufwerk, auf dem der Ordner liegt
   const [name, setName] = useState('')
   const [picking, setPicking] = useState(false)
   const [preview, setPreview] = useState<ImportPreview>()
@@ -134,23 +139,31 @@ function ImportModal({ taken, onClose, onDone }: { taken: string[]; onClose: () 
       >
         <div key={step} ref={focusStep} tabIndex={-1} className="space-y-4 outline-none">
           {job ? (
-            <JobProgress
-              jobId={job}
-              onDone={(ok) => {
-                setResult(ok ? 'ok' : 'failed')
-                onDone()
-              }}
-            />
+            <>
+              <JobProgress
+                jobId={job}
+                onDone={(ok) => {
+                  setResult(ok ? 'ok' : 'failed')
+                  onDone()
+                }}
+              />
+              {drive && !result && (
+                <p className="text-sm text-stone-600 dark:text-stone-400">
+                  {t(`Lass das externe Laufwerk „${drive.name}“ angeschlossen, bis die Übernahme fertig ist.`, `Keep the external drive “${drive.name}” connected until the import is finished.`)}
+                </p>
+              )}
+            </>
           ) : preview ? (
-            <ImportReview name={name} folder={folder} preview={preview} trusted={trusted} stopped={stopped} busy={!!busy} onTrusted={setTrusted} onStopped={setStopped} />
+            <ImportReview name={name} folder={folder} drive={drive?.name} preview={preview} trusted={trusted} stopped={stopped} busy={!!busy} onTrusted={setTrusted} onStopped={setStopped} />
           ) : (
             <>
-              <p>{t('Kopiere den Ordner mit Compose-Datei und Daten auf diesen Server und wähle ihn hier aus.', 'Copy the folder with the Compose file and data to this server and choose it here.')}</p>
+              <p>{t('Wähle den Ordner mit Compose-Datei und Daten. Er kann auf diesem Server oder direkt auf einem externen Laufwerk liegen.', 'Choose the folder with the Compose file and data. It can be on this server or directly on an external drive.')}</p>
               <div className="flex flex-wrap items-center gap-3 rounded-md bg-stone-50 p-3 ring-1 ring-stone-300 dark:bg-ink/60 dark:ring-white/15">
                 <Icon name="folder" className="size-5 shrink-0 text-ora-purple dark:text-[#a98bff]" />
-                <p className="min-w-0 flex-1 basis-40 text-sm wrap-anywhere">
-                  {folder ? <span className="font-mono">{folder}</span> : <span className="text-stone-600 dark:text-stone-400">{t('Noch kein Ordner gewählt', 'No folder chosen yet')}</span>}
-                </p>
+                <div className="min-w-0 flex-1 basis-40 text-sm wrap-anywhere">
+                  <p>{folder ? <span className="font-mono">{folder}</span> : <span className="text-stone-600 dark:text-stone-400">{t('Noch kein Ordner gewählt', 'No folder chosen yet')}</span>}</p>
+                  {drive && <p className="text-stone-600 dark:text-stone-400">{t(`Auf dem externen Laufwerk „${drive.name}“`, `On the external drive “${drive.name}”`)}</p>}
+                </div>
                 <Button size="sm" data-autofocus disabled={!!busy} onClick={() => setPicking(true)}>
                   {folder ? t('Ordner ändern', 'Change folder') : t('Ordner wählen', 'Choose folder')}
                 </Button>
@@ -177,15 +190,17 @@ function ImportModal({ taken, onClose, onDone }: { taken: string[]; onClose: () 
       </Modal>
       {picking && (
         <FolderPicker
+          purpose="import"
           value={folder}
           title={t('Ordner der App', 'App folder')}
           onClose={() => setPicking(false)}
-          onPick={(path) => {
+          onPick={(path, from) => {
             setPicking(false)
             setErr('')
             // Ein selbst getippter Name bleibt, ein Vorschlag wandert mit dem Ordner mit.
-            if (!name || name === suggestName(folder, taken)) setName(suggestName(path, taken))
+            if (!name || name === suggestName(folderName(folder, drive), taken)) setName(suggestName(folderName(path, from), taken))
             setFolder(path)
+            setDrive(from)
           }}
         />
       )}
@@ -219,10 +234,10 @@ function PackageHelp() {
         )}
       </p>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 font-medium text-brand-700 dark:text-brand-400">
-        <a className="underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.84.0/docs/compose-import.md" target="_blank" rel="noreferrer noopener">
+        <a className="inline-flex min-h-11 items-center underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.88.0/docs/compose-import.md" target="_blank" rel="noreferrer noopener">
           {t('Anleitung', 'Instructions')}
         </a>
-        <a className="underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.84.0/scripts/export-compose.py" target="_blank" rel="noreferrer noopener">
+        <a className="inline-flex min-h-11 items-center underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.88.0/scripts/export-compose.py" target="_blank" rel="noreferrer noopener">
           export-compose.py
         </a>
       </div>
@@ -230,7 +245,7 @@ function PackageHelp() {
   )
 }
 
-export function ImportReview({ name, folder, preview, trusted, stopped, busy, onTrusted, onStopped }: { name: string; folder: string; preview: ImportPreview; trusted: boolean; stopped: boolean; busy: boolean; onTrusted: (v: boolean) => void; onStopped: (v: boolean) => void }) {
+export function ImportReview({ name, folder, drive, preview, trusted, stopped, busy, onTrusted, onStopped }: { name: string; folder: string; drive?: string; preview: ImportPreview; trusted: boolean; stopped: boolean; busy: boolean; onTrusted: (v: boolean) => void; onStopped: (v: boolean) => void }) {
   const { t } = usePrefs()
   const heading = useId()
   return (
@@ -239,6 +254,7 @@ export function ImportReview({ name, folder, preview, trusted, stopped, busy, on
         items={[
           [t('Neue App', 'New app'), name],
           [t('Ordner', 'Folder'), <span className="font-mono wrap-anywhere">{folder}</span>],
+          ...(drive ? [[t('Externes Laufwerk', 'External drive'), <span className="wrap-anywhere">{drive}</span>] as [string, ReactNode]] : []),
           [t('Compose-Datei', 'Compose file'), <span className="font-mono wrap-anywhere">{preview.composeFile}</span>],
           [t('Variablen', 'Variables'), preview.hasEnv ? t('Aus der .env-Datei', 'From the .env file') : t('Keine .env-Datei', 'No .env file')],
         ]}
