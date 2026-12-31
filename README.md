@@ -71,10 +71,17 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   zerstörerische Aktion zeigt vorher genau, was passiert, und muss durch
   Eintippen des Pool-Namens bzw. der Seriennummer bestätigt werden.
 - **Speicher → Analyse** zeigt große Ordner, Dateien und Duplikate. In **Dateien** gibt es Reiter, zwei Ansichten und fortsetzbare Uploads.
-- **Dateien verschieben** – Öffne in der geteilten Ansicht zwei verschiedene
-  Ordner und wähle unter **Aktionen** den anderen Ordner als Ziel. Prüfe vor dem
-  Bestätigen beide Pfade. Das funktioniert innerhalb desselben Speicherbereichs
-  ohne Überschreiben. Auf dem Handy wechselst du oben zwischen den Ordnern.
+- **Dateien auswählen** – Ein Mausklick markiert, ein Doppelklick öffnet.
+  Ziehe auf einer freien Fläche einen Rahmen auf oder nutze `Strg` für
+  einzelne Einträge und `Umschalt` für einen Bereich. Ein Rechtsklick öffnet
+  die Aktionen. Auf dem Handy öffnest du Einträge weiter mit einem Tipp.
+  Unter den Laufwerksnamen stehen der freie und der gesamte Speicher,
+  sofern die Werte verfügbar sind.
+- **Dateien verschieben** – Ziehe die Auswahl in einen Ordner oder die zweite
+  Ansicht. Prüfe vor dem Bestätigen beide Pfade. Innerhalb desselben
+  Speicherbereichs kannst du ohne Überschreiben verschieben. Mit `Strg`
+  oder zwischen verschiedenen Speicherbereichen kopierst du beim Ziehen.
+  Auf dem Handy wechselst du oben zwischen den Ordnern.
   Die Kachelansicht lädt Miniaturen für sichtbare Bilder bis 8 MiB.
 - **Laufwerke prüfen** – Öffne unter **Speicher** den Zustand eines Laufwerks
   und die passenden Aktionen. Die Belegung bezieht sich auf den Speicherverbund.

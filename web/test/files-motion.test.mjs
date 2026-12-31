@@ -487,10 +487,10 @@ const openStick = async (dir = STICK, ...entries) => {
   await visit(dir)
 }
 
-test('Ein USB-Laufwerk steht nur mit seinem Namen unter „Extern“, nur „Dateien“ fragt danach', async () => {
+test('Ein USB-Laufwerk steht mit Name und Speicherplatz unter „Extern“, nur „Dateien“ fragt danach', async () => {
   await drives(pool, stick)
   assert.equal(nodes((node) => node.tag === 'a' && node.attrs.href === '/files?path=' + encodeURIComponent(STICK)).length, 1)
-  assert.deepEqual(seen('temp-backup', 'USB · ', '500 B frei', '90 B frei'), ['temp-backup'])
+  assert.deepEqual(seen('temp-backup', 'USB · ', '500 B frei von 1 KB', '90 B frei von 100 B'), ['temp-backup', '500 B frei von 1 KB', '90 B frei von 100 B'])
   await openStick(STICK, file('sicherung.tar'))
   assert.equal(find('h1').own.trim(), 'temp-backup')
   assert.equal(nodes((node) => node.own === 'temp-backup-21a3501d38c7').length, 0, 'Tab und Pfadleiste nennen den Namen')
@@ -723,6 +723,7 @@ test('Ein neu eingehängtes Laufwerk erscheint von selbst, ohne Änderung wird n
   // Dasselbe Laufwerk mit anderem Füllstand: Es war zwischendurch weg oder wurde beschrieben.
   await drives(pool, { ...stick, availableBytes: 400 })
   assert.deepEqual(loads, { Inhalt: 1 })
+  assert.deepEqual(seen('500 B frei von 1 KB', '400 B frei von 1 KB'), ['400 B frei von 1 KB'])
   await act(async () => root.render(createElement(WindowActive.Provider, { value: false }, createElement(FilesPage))))
   assert.equal(poll, undefined, 'ein verborgenes Fenster fragt nicht')
 })
@@ -1308,4 +1309,213 @@ test('Im Aktivitätszentrum lässt sich auch ein wartender Auftrag abbrechen', a
   assert.equal(cancels().at(-1).call, '/files/copy-jobs/copy2/cancel')
   assert.equal(loaded, 2)
   assert.deepEqual(seen('Wird abgebrochen'), [])
+})
+
+// Explorer-Bedienung. Der Host hat kein Layout, deshalb liefern die Tests die
+// Maustaste und das angeklickte Element direkt an die Zeile bzw. Kachel.
+const entryNode = (name) => nodes((node) => node.attrs['data-entry'] === name)[0]
+const point = (name, keys = {}, action = 'onClickCapture') => act(async () => {
+  const row = entryNode(name)
+  assert.ok(row, name)
+  assert.equal(typeof row.attrs[action], 'function', action)
+  row.attrs[action](event({ currentTarget: row.element, detail: 1, button: 0, nativeEvent: { pointerType: 'mouse' }, ...keys }))
+})
+const context = (name) => point(name, { button: 2 }, 'onContextMenu')
+const many = async () => {
+  answers = { ...answers, ...Object.fromEntries([listing('/mnt/a/Fotos', folder('A'), folder('B'), { ...folder('C'), protected: true }, file('D.png'), file('E.txt'))]) }
+  await redraw()
+}
+
+test('Explorer – Klick ersetzt, Strg/Cmd schaltet um, Umschalt erweitert und verkürzt auch rückwärts', async () => {
+  await many()
+  await point('B')
+  assert.deepEqual(marked(), ['B'])
+  await point('E.txt', { shiftKey: true })
+  assert.deepEqual(marked(), ['B', 'D.png', 'E.txt'])
+  await point('D.png', { shiftKey: true })
+  assert.deepEqual(marked(), ['B', 'D.png'])
+  await point('A', { shiftKey: true })
+  assert.deepEqual(marked(), ['A', 'B'])
+  await point('A', { ctrlKey: true })
+  await point('E.txt', { metaKey: true })
+  assert.deepEqual(marked(), ['B', 'E.txt'])
+  await point('D.png', { ctrlKey: true, shiftKey: true })
+  assert.deepEqual(marked(), ['B', 'D.png', 'E.txt'])
+  await point('B')
+  assert.deepEqual(marked(), ['B'])
+  await point('A', { nativeEvent: { pointerType: 'touch' } })
+  await point('A', { detail: 0 })
+  assert.deepEqual(marked(), ['B'], 'Tippen und Aktivierung per Tastatur gehen direkt an den Link')
+})
+
+test('Explorer – Tastatur und Kontextmenü arbeiten auf der Auswahl, Dialoge behalten ihre Tasten', async () => {
+  await many()
+  await point('A')
+  assert.equal(await press('ArrowRight', { shiftKey: true }), true)
+  assert.deepEqual(marked(), ['A', 'B'])
+  assert.equal(await press('F2', {}), false)
+  await context('A')
+  assert.ok(question())
+  assert.equal(await press('Delete', {}), false)
+  await click(find('button', 'Auswahl kopieren'))
+  assert.deepEqual(marked(), [])
+  await visit('/mnt/a/Briefe')
+  await paste()
+  assert.deepEqual(starts()[0].paths, ['/mnt/a/Fotos/A', '/mnt/a/Fotos/B'])
+  await point('brief.txt')
+  assert.equal(await press('F2', {}), true)
+  assert.deepEqual(seen('„brief.txt“ umbenennen'), ['„brief.txt“ umbenennen'])
+})
+
+test('Explorer – Rechtsklick außerhalb der Auswahl und neuer Ordner über Tastatur', async () => {
+  await mark('Urlaub')
+  await context('bild.png')
+  assert.deepEqual(marked(), ['bild.png'])
+  assert.ok(question())
+  await click(find('button', 'Kopieren'))
+  assert.equal(await press('N', { ctrlKey: true, shiftKey: true }), true)
+  assert.ok(question())
+  assert.ok(seen('Wird angelegt in').length)
+  assert.deepEqual(requests, [])
+})
+
+test('Explorer – Ausschneiden verschiebt erst nach Bestätigung, auch beim Ordnerwechsel', async () => {
+  await press('a')
+  assert.equal(await press('x'), true)
+  await visit('/mnt/a/Briefe')
+  assert.equal(await press('v'), true)
+  assert.ok(question())
+  assert.deepEqual(requests, [])
+  await click(find('button', 'Verschieben'))
+  assert.deepEqual(requests.map(({ call, body }) => [call, body.path, body.destination]), [
+    ['/files/move', '/mnt/a/Fotos/Urlaub', '/mnt/a/Briefe'],
+    ['/files/move', '/mnt/a/Fotos/bild.png', '/mnt/a/Briefe'],
+  ])
+  assert.equal(await press('v'), false, 'erfolgreich verschobene Pfade nicht erneut verwenden')
+})
+
+test('Explorer – Mehrfachauswahl nur in den Papierkorb, bei Fehler bleiben die übrigen markiert', async () => {
+  await press('a')
+  assert.equal(await press('Delete', {}), true)
+  assert.deepEqual(requests, [])
+  reply = ({ body }) => body.path.endsWith('bild.png') && { status: 409, json: { error: { code: 'no_trash', message: 'Kein Papierkorb' } } }
+  await click(find('button', 'In den Papierkorb'))
+  assert.deepEqual(requests.map(({ body }) => body), [{ path: '/mnt/a/Fotos/Urlaub' }, { path: '/mnt/a/Fotos/bild.png' }])
+  assert.deepEqual(marked(), ['bild.png'])
+  assert.equal(buttons('Endgültig löschen').length, 0)
+  assert.ok(seen('Kein Papierkorb').length)
+})
+
+test('Explorer – kein Ausschneiden oder Löschen geschützter Dateien und kein stilles Löschen ausgeblendeter Treffer', async () => {
+  answers = { ...answers, ...Object.fromEntries([listing('/mnt/a/Fotos', { ...file('readonly.txt'), protected: true }, file('bild.png'))]) }
+  await redraw()
+  await press('a')
+  assert.deepEqual([await press('x'), await press('Delete', {})], [false, false])
+  await many()
+  await press('a')
+  await click(find('button', 'In diesem Ordner suchen'))
+  await act(async () => find('input', 'In diesem Ordner suchen').attrs.onChange({ target: { value: 'png' } }))
+  assert.equal(await press('Delete', {}), false)
+  await point('D.png')
+  assert.deepEqual(marked(), ['D.png'])
+  assert.equal(await press('Delete', {}), true)
+  assert.ok(question())
+  assert.deepEqual(requests, [])
+})
+
+const dragItems = async (source, dest, keys = {}, external = false) => {
+  const section = () => nodes((node) => node.tag === 'section' && node.attrs.onDrop)[0]
+  const dataTransfer = {
+    types: [], items: [], clearData() { this.types = [] },
+    setData(type, data) {
+      this.types.push(type)
+      assert.ok(!data.includes('/mnt/'), 'keine Pfade nach außen')
+    },
+  }
+  const item = (name) => ({ closest: (selector) => selector === '[data-entry]' ? { dataset: { entry: name } } : null })
+  if (!external) {
+    assert.equal(typeof section().attrs.onDragStart, 'function')
+    await act(async () => section().attrs.onDragStart(event({ dataTransfer, target: item(source) })))
+  } else dataTransfer.types.push('application/x-oraos-selection')
+  await act(async () => section().attrs.onDrop(event({ dataTransfer, target: item(dest), ...keys })))
+}
+
+test('Explorer – Ziehen auf einen Ordner verschiebt nur nach Bestätigung', async () => {
+  await many()
+  await point('D.png')
+  await point('E.txt', { ctrlKey: true })
+  await dragItems('E.txt', 'B')
+  assert.deepEqual(requests, [])
+  assert.ok(question())
+  await click(find('button', 'Verschieben'))
+  assert.deepEqual(requests.map(({ body }) => body), [
+    { path: '/mnt/a/Fotos/D.png', destination: '/mnt/a/Fotos/B' },
+    { path: '/mnt/a/Fotos/E.txt', destination: '/mnt/a/Fotos/B' },
+  ])
+})
+
+test('Explorer – Strg beim Ziehen kopiert ohne die Zwischenablage zu ersetzen', async () => {
+  await point('Urlaub')
+  await press('c')
+  await dragItems('bild.png', 'Urlaub', { ctrlKey: true })
+  await tick()
+  assert.deepEqual(copies(), ['/mnt/a/Fotos/bild.png → /mnt/a/Fotos/Urlaub'])
+  await visit('/mnt/a/Briefe')
+  await paste()
+  assert.deepEqual(copies().slice(1), ['/mnt/a/Fotos/Urlaub → /mnt/a/Briefe'])
+})
+
+test('Explorer – kein Ablegen auf sich selbst oder aus fremden Fenstern', async () => {
+  await dragItems('Urlaub', 'Urlaub')
+  await dragItems('bild.png', 'Urlaub', {}, true)
+  assert.deepEqual(requests, [])
+  assert.ok(!question())
+})
+
+test('Explorer – bei einem Namenskonflikt nur den Rest erneut verschieben', async () => {
+  await press('a')
+  await press('x')
+  await visit('/mnt/a/Briefe')
+  await press('v')
+  reply = ({ body }) => body.path.endsWith('bild.png') && { status: 409, json: { error: { code: 'name_taken', message: 'Name belegt' } } }
+  await click(find('button', 'Verschieben'))
+  assert.ok(seen('Name belegt').length)
+  reply = undefined
+  await press('v')
+  await click(find('button', 'Verschieben'))
+  assert.deepEqual(requests.map(({ body }) => body.path), ['/mnt/a/Fotos/Urlaub', '/mnt/a/Fotos/bild.png', '/mnt/a/Fotos/bild.png'])
+})
+
+test('Explorer – über das Kontextmenü direkt in einen Unterordner kopieren', async () => {
+  await point('bild.png')
+  await press('c')
+  await context('Urlaub')
+  await click(find('button', 'In diesen Ordner einfügen'))
+  await tick()
+  assert.deepEqual(copies(), ['/mnt/a/Fotos/bild.png → /mnt/a/Fotos/Urlaub'])
+})
+
+test('Explorer – Einfügen in einen Unterordner fragt nach dem Ausschneiden nach und vermeidet Selbstbezüge', async () => {
+  await point('Urlaub')
+  await press('x')
+  await context('Urlaub')
+  assert.equal(buttons('In diesen Ordner verschieben …').length, 0)
+  await click(find('button', 'Kopieren'))
+  await point('bild.png')
+  await press('x')
+  await context('Urlaub')
+  await click(find('button', 'In diesen Ordner verschieben …'))
+  assert.deepEqual(requests, [])
+  await click(find('button', 'Verschieben'))
+  assert.deepEqual(requests.map(({ body }) => body), [{ path: '/mnt/a/Fotos/bild.png', destination: '/mnt/a/Fotos/Urlaub' }])
+  assert.equal(await press('v'), false)
+})
+
+test('Explorer – Ziehen auf einen anderen Speicherbereich kopiert, die Quelle bleibt erhalten', async () => {
+  answers['/files/roots?usb=1'].data.roots.push({ path: '/mnt/a/Fotos/Urlaub', name: 'SSD', kind: 'single' })
+  await redraw()
+  await dragItems('bild.png', 'Urlaub')
+  await tick()
+  assert.deepEqual(copies(), ['/mnt/a/Fotos/bild.png → /mnt/a/Fotos/Urlaub'])
+  assert.ok(requests.every(({ call }) => call === '/files/copy-jobs'))
 })

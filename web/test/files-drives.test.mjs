@@ -40,7 +40,7 @@ const de = (text) => text
 const en = (_, text) => text
 const SYS = '/srv/oraos-system/Files'
 const OWN = '/srv/oraos-disk/Files'
-const root = (kind, path, name, over) => ({ kind, path, name, totalBytes: 1000e9, availableBytes: 700e9, ...over })
+const root = (kind, path, name, over) => ({ kind, path, name, totalBytes: 0, availableBytes: 0, ...over })
 const data = root('system', '/DATA', 'Systemplatte')
 const own = root('single', OWN, 'SSD')
 const sys = root('system', SYS, 'Systemplatte')
@@ -125,7 +125,21 @@ const page = (roots, search = '', favorites = []) => {
 const at = (path) => '?path=' + encodeURIComponent(path)
 const on = (path) => '?drive=' + encodeURIComponent(path)
 
-for (const lang of ['de', 'en']) test(`die Seitenleiste zeigt nur Namen und führt auf die Platte (${lang})`, () => {
+test('Speicherplatz je Platte nach dem Umzug von /DATA, auch bei voller Platte und fehlender Größe', () => {
+  const roots = [
+    onDrive,
+    { ...ownMoved, totalBytes: 1e12, availableBytes: 700e9 },
+    { ...sys, totalBytes: 256e9, availableBytes: 42.5e9 },
+    { ...tank, totalBytes: 8e12, availableBytes: 0 },
+    { ...stick, totalBytes: 32e9, availableBytes: 12e9 },
+  ]
+  const labels = () => page(roots, on(OWN)).drives.map((a) => a.label)
+  assert.deepEqual(labels(), ['Systemplatte 42,5 GB frei von 256 GB', 'SSD 700 GB frei von 1 TB', 'tank 0 B frei von 8 TB', 'stick 12 GB frei von 32 GB'])
+  net.lang = 'en'
+  assert.deepEqual(labels(), ['System disk 42.5 GB free of 256 GB', 'SSD 700 GB free of 1 TB', 'tank 0 B free of 8 TB', 'stick 12 GB free of 32 GB'])
+})
+
+for (const lang of ['de', 'en']) test(`ohne Größenangabe zeigt die Seitenleiste nur Namen und führt auf die Platte (${lang})`, () => {
   net.lang = lang
   const disk = lang === 'de' ? 'Systemplatte' : 'System disk'
   const list = (roots) => page(roots, at('/mnt/tank')).drives.map(({ label, to }) => [label, to])

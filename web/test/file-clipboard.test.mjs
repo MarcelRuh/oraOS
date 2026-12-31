@@ -21,7 +21,7 @@ test('Kopierbar ist, was der Server annimmt', () => {
 
 test('Strg und Cmd wirken gleich, andere Kombinationen bleiben beim Browser', () => {
   for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
-    assert.deepEqual(['a', 'c', 'v', 'C', 'x', 'k'].map((key) => press(key, mod)), ['all', 'copy', 'paste', 'copy', undefined, undefined])
+    assert.deepEqual(['a', 'c', 'v', 'C', 'x', 'k'].map((key) => press(key, mod)), ['all', 'copy', 'paste', 'copy', 'cut', undefined])
     assert.equal(press('c', { ...mod, shiftKey: true }), undefined)
     assert.equal(press('v', { ...mod, altKey: true }), undefined)
     assert.equal(press('v', { ...mod, defaultPrevented: true }), undefined)

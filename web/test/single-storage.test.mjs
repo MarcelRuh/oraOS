@@ -164,25 +164,29 @@ const files = (roots, path = '/DATA', entries = []) => {
   try { return show(FilesPage, {}) } finally { location.search = '' }
 }
 
-for (const lang of ['de', 'en']) test(`Dateien: die Laufwerksliste zeigt die Namen ohne Zusatzzeilen (${lang})`, () => {
+for (const lang of ['de', 'en']) test(`Dateien: die Laufwerksliste zeigt Name und Speicherplatz vor und nach dem Umzug (${lang})`, () => {
   net.lang = lang
   const drive = single({ kind: 'single' })
   const local = root({ path: '/srv/oraos-system/Files' })
-  const system = lang === 'de' ? 'Systemplatte' : 'System disk'
-  const labels = (html, query) => [...new Set(linksOf(html).filter((a) => a.to === '/files?' + query).map((a) => a.label))]
+  const system = lang === 'de' ? 'Systemplatte 150 GB frei von 200 GB' : 'System disk 150 GB free of 200 GB'
+  const ssd = lang === 'de' ? 'SSD 700 GB frei von 1 TB' : 'SSD 700 GB free of 1 TB'
+  const labels = (html, query) => {
+    const places = html.match(/<nav aria-label="(?:Orte|Places)".*?<\/nav>/s)[0]
+    return linksOf(places).filter((a) => a.to === '/files?' + query).map((a) => a.label)
+  }
   const before = files([root(), drive])
   assert.deepEqual(labels(before, 'path=%2FDATA'), [system])
-  assert.deepEqual(labels(before, 'path=' + encodeURIComponent(drive.path)), ['SSD'])
+  assert.deepEqual(labels(before, 'path=' + encodeURIComponent(drive.path)), [ssd])
   const usb = { name: 'USB-Backup', kind: 'usb', path: '/mnt/oraos/temp-backup-21a3501d38c7' }
   const after = files([local, ...onDrive(), usb], drive.path)
   assert.deepEqual(labels(after, 'path=' + encodeURIComponent(usb.path)), [usb.name])
   assert.doesNotMatch(text(after), /USB-Laufwerke verbindest du|Connect USB drives/)
   assert.deepEqual(labels(after, 'path=' + encodeURIComponent(local.path)), [system])
-  assert.deepEqual(labels(after, 'drive=' + encodeURIComponent(drive.path)), ['SSD'])
+  assert.deepEqual(labels(after, 'drive=' + encodeURIComponent(drive.path)), [ssd])
   assert.doesNotMatch(text(after), /Außerhalb von|Outside \/DATA|SSD · (Eigene Dateien|My files)|AppData und mehr|Open AppData and more/)
   const returned = files([root(), local, drive])
   assert.deepEqual(labels(returned, 'drive=' + encodeURIComponent(local.path)), [system])
-  assert.deepEqual(labels(returned, 'path=' + encodeURIComponent(drive.path)), ['SSD'])
+  assert.deepEqual(labels(returned, 'path=' + encodeURIComponent(drive.path)), [ssd])
 })
 
 test('jede Platte zählt auf der Startseite genau einmal', () => {

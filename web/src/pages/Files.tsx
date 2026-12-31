@@ -28,6 +28,7 @@ import { PreviewDialog } from './files/Preview'
 import { LinksDialog, ShareLinkDialog } from './files/ShareLinks'
 import { ToolsDialog } from './files/Tools'
 import { VersionsDialog } from './files/Versions'
+import { useEntrySelection, type EntryBindings } from './files/useEntrySelection'
 import './files-motion.css'
 
 type Entry = S['FileEntry']
@@ -97,6 +98,7 @@ const tabPath = (href: string) => param(href, 'path')
 // Eine Platte mit mehreren Ordnern hat eine eigene Übersicht. Ihre Adresse nennt den
 // letzten davon: Er bleibt, auch wenn /DATA umzieht.
 const driveHref = ({ folders }: Drive) => (folders.length > 1 ? '/files?drive=' + enc(folders[folders.length - 1].path) : hrefFor(folders[0].path))
+const driveSpace = ({ folders }: Drive) => folders.find((r) => r.totalBytes > 0)
 
 // firstHref: womit „Dateien“ beginnt. Nie auf einem Laufwerk, das jederzeit verschwinden kann.
 function firstHref(roots: Root[], drives: Drive[]) {
@@ -420,11 +422,14 @@ function uploadSummary(items: UploadItem[], t: T) {
 
 /* ---------------------------------------------------------------- Zwischenablage */
 
+const DRAG_TYPE = 'application/x-oraos-selection'
 type Clip = ReturnType<typeof useClipboard>
 
 // useClipboard gilt für alle Tabs und beide Seiten dieses Fensters.
 function useClipboard(roots: Loaded<RootsResponse>, usbSeen: Root[], task: RefObject<CopyWatch | null>) {
   const [items, setItems] = useState<string[]>([])
+  const [cut, setCut] = useState(false)
+  const dragged = useRef<{ paths: string[]; root: string; movable: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [ended, setEnded] = useState(false)
   // Ausgeworfenes ist endgültig vergessen: Steckt es wieder, kann es etwas anderes sein.
@@ -443,8 +448,13 @@ function useClipboard(roots: Loaded<RootsResponse>, usbSeen: Root[], task: RefOb
     ended,
     setBusy,
     setEnded,
-    paste: (dest: string) => void task.current?.start(dest, items),
-    copy: (paths: string[]) => {
+    getSource: () => dragged.current,
+    setSource: (source: typeof dragged.current) => { dragged.current = source },
+    paste: (dest: string, paths = items) => void task.current?.start(dest, paths),
+    cut,
+    moved: (paths: string[], done: number) => setItems((current) => current === paths ? current.slice(done) : current),
+    copy: (paths: string[], move = false) => {
+      setCut(move)
       setItems(paths)
       task.current?.dismiss()
     },
@@ -716,13 +726,14 @@ function ConflictDialog({ path, dest, conflict: { kind, replaceToken }, changed,
 }
 
 // ClipBar steht unter dem Inhalt, damit beim Markieren nichts unter dem Zeiger verrutscht.
-function ClipBar({ marking, marked, hidden, clip, canPaste, onAll, onCopy, onPaste, onUnmark, onClear, t }: {
+function ClipBar({ marking, marked, hidden, clip, canPaste, onAll, onCopy, onActions, onPaste, onUnmark, onClear, t }: {
   marking: boolean
   marked: number
   hidden: number
   clip: Clip
   canPaste: boolean
   onAll: () => void
+  onActions: () => void
   onCopy: () => void
   onPaste: () => void
   onUnmark: () => void
@@ -744,17 +755,20 @@ function ClipBar({ marking, marked, hidden, clip, canPaste, onAll, onCopy, onPas
               <span className="@md/clip:hidden">{t('Alle', 'All')}</span>
               <span className="@max-md/clip:hidden">{t('Alle markieren', 'Select all')}</span>
             </Button>
-            <Button size="sm" variant="primary" icon="copy" className="shrink-0" disabled={!marked} onClick={onCopy}>{t('Kopieren', 'Copy')}</Button>
+            <Button size="sm" variant="primary" icon="copy" className="shrink-0" aria-label={t('Kopieren', 'Copy')} disabled={!marked} onClick={onCopy}>
+              <span className="@max-[22rem]/clip:hidden">{t('Kopieren', 'Copy')}</span>
+            </Button>
+            {marked > 0 && <IconButton icon="more" label={t('Aktionen für Auswahl', 'Selection actions')} aria-haspopup="dialog" onClick={onActions} />}
             <IconButton icon="x" label={t('Markierung aufheben', 'Clear selection')} onClick={onUnmark} />
           </>
         ) : (
           <>
             <Icon name="copy" className="ml-2 size-4 shrink-0 text-stone-500 dark:text-stone-400" />
             <p className="min-w-0 flex-1 truncate font-medium">
-              <span className="font-normal text-stone-600 @max-md/clip:sr-only dark:text-stone-400">{t('Zwischenablage: ', 'Clipboard: ')}</span>
+              <span className="font-normal text-stone-600 @max-md/clip:sr-only dark:text-stone-400">{clip.cut ? t('Ausgeschnitten · ', 'Cut · ') : t('Zwischenablage: ', 'Clipboard: ')}</span>
               {clipName(clip.items, t)}
             </p>
-            <Button size="sm" variant="primary" className="shrink-0" busy={clip.busy} disabled={clip.busy || !canPaste} onClick={onPaste}>{t('Hier einfügen', 'Paste here')}</Button>
+            <Button size="sm" variant="primary" className="shrink-0" busy={clip.busy} disabled={clip.busy || !canPaste} onClick={onPaste}>{clip.cut ? t('Hierher verschieben', 'Move here') : t('Hier einfügen', 'Paste here')}</Button>
             <IconButton icon="x" label={t('Zwischenablage leeren', 'Clear clipboard')} onClick={onClear} />
           </>
         )}
@@ -815,23 +829,16 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
   const [drag, setDrag] = useState(false)
   const [note, setNote] = useState('')
   const [said, setSaid] = useState('')
-  const [marks, setMarks] = useState<ReadonlySet<string>>(new Set())
   // Auswahlmodus: Ein Tipp auf einen Eintrag markiert ihn, statt ihn zu öffnen.
   const [marking, setMarking] = useState(false)
   const unmark = () => {
-    setMarks(new Set())
+    selection.reset()
     setMarking(false)
   }
   // Dialoge, Hinweise und Markiertes gelten nur für den Ordner, in dem sie entstanden sind.
   const loc = trashMode ? TRASH_HREF : overview ? driveHref(overview) : cur ? hrefFor(cur) : ''
   const place = ejected ? '' : loc
   const [shownPlace, setShownPlace] = useState(place)
-  if (shownPlace !== place) {
-    setShownPlace(place)
-    setDialog(null)
-    setNote('')
-    unmark()
-  }
   const [drawer, setDrawer] = useState(false)
   const [order, setOrder] = useState<SortMode>(readOrder)
   const [view, setViewState] = useState<ViewMode>(readView)
@@ -869,9 +876,24 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
     const query = text.toLocaleLowerCase()
     return query ? entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : entries
   }, [entries, text])
-  const marked = useMemo(() => entries.filter((entry) => marks.has(entry.name) && canCopy(entry)), [entries, marks])
+  const selection = useEntrySelection({
+    scroller, entries: shown, grid: view === 'grid', marking,
+    enabled: !!data && !trashMode && !dialog && !drawer,
+    onActions: (entry, multiple) => setDialog(multiple ? { kind: 'selection' } : { kind: 'actions', entry }),
+  })
+  const { marks, mark, bindings } = selection
+  if (shownPlace !== place) {
+    setShownPlace(place)
+    setDialog(null)
+    setNote('')
+    unmark()
+  }
+  const marked = marks.size ? entries.filter((entry) => marks.has(entry.name) && canCopy(entry)) : []
   // Was inzwischen fehlt, ist auch dann nicht mehr markiert, wenn der Name wieder auftaucht.
-  if (data && marked.length !== marks.size) setMarks(new Set(marked.map((entry) => entry.name)))
+  if (data && marked.length !== marks.size) selection.reset(new Set(marked.map((entry) => entry.name)))
+  const hidden = text ? marked.length - shown.filter((entry) => marks.has(entry.name)).length : 0
+  const canChange = marked.length > 0 && !hidden && marked.every((entry) => !entry.protected)
+  if (dialog?.kind === 'pasteMove' && dialog.paths !== clip.items) setDialog(null)
   const home = root ? hrefFor(root.path) : first
   const favByPath = new Map(favs.map((f) => [f.path, f]))
   const fav = favByPath.get(cur)
@@ -884,7 +906,7 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
   // Ein verschwundenes Ziel darf später nicht ungefragt wieder vorgeschlagen werden.
   if (dialog?.kind === 'move' && dialog.dest !== destination) setDialog(null)
   const amount = trashMode ? trash.data && count(trash.data.items.length, t) : data && count(data.entries.length, t, data.truncated)
-  const usage = overview ? overview.folders[0] : root
+  const usage = overview ? driveSpace(overview) : root
   const picked = dialog && 'entry' in dialog ? dialog.entry.name : ''
   // Nur ein neuer Ordner oder eine andere Darstellung bewegt sich, kein Nachladen.
   const scene = trashMode ? (trash.data ? TRASH_HREF : '') : overview ? view + ' ' + overview.folders.map((r) => r.path).join('\0') : data ? view + ' ' + data.path : ''
@@ -957,22 +979,30 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
 
   const reloadAll = () => (overview ? void roots.reload() : updatePanes())
 
-  const mark = (name: string) => {
-    const next = new Set(marks)
-    if (!next.delete(name)) next.add(name)
-    setMarks(next)
-  }
   // Mit einem Filter kommt nur dazu, was zu sehen ist.
   const markAll = () => {
     const next = new Set([...marks, ...shown.filter(canCopy).map((entry) => entry.name)])
-    setMarks(next)
+    selection.reset(next)
     setSaid(t(`${next.size} markiert`, `${next.size} selected`))
   }
-  const copy = (list: Entry[]) => {
+  const copy = (list: Entry[], cut = false) => {
     const paths = list.map((entry) => join(cur, entry.name))
-    clip.copy(paths)
+    clip.copy(paths, cut)
     unmark()
+    if (cut) {
+      setSaid(t(`${clipName(paths, t)} ausgeschnitten.`, `Cut ${clipName(paths, t)}.`))
+      return
+    }
     setSaid(t(`${clipName(paths, t)} kopiert. Öffne den Zielordner und füge dort ein.`, `Copied ${clipName(paths, t)}. Open the target folder and paste there.`))
+  }
+  const paste = (dest = cur) => {
+    if (!clip.items.length || !canWrite || clip.busy) return
+    if (clip.cut) setDialog({ kind: 'pasteMove', paths: clip.items, dest })
+    else clip.paste(dest)
+  }
+  const remove = () => {
+    if (!canChange) return
+    setDialog(marked.length === 1 ? { kind: 'delete', entry: marked[0] } : { kind: 'trashMany', paths: marked.map((entry) => join(cur, entry.name)) })
   }
   // Der gedrückte Knopf verschwindet mit seiner Leiste, der Fokus bleibt im Inhalt.
   const settled = (run: () => void) => {
@@ -982,19 +1012,38 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
   const front = useContext(WindowActive)
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const key = clipKey(e)
-    if (!key || !front || !active || trashMode || dialog || drawer || document.querySelector('dialog[open]')) return
+    if (e.defaultPrevented || e.isComposing || !front || !active || trashMode || dialog || drawer || document.querySelector('dialog[open]')) return
     // Nur hier oder wenn nichts Bestimmtes den Fokus hat, sonst gehört die Taste jemand anderem.
     if (e.target instanceof HTMLElement && !e.target.contains(area.current) && !e.target.closest('[data-files]')) return
-    if (key === 'all') {
+    if (!key) {
+      const field = e.target instanceof HTMLElement ? e.target : null
+      if (field && !field.contains(area.current) && !area.current?.contains(field)) return
+      if (field?.closest('input:not([type="checkbox"]), textarea, select, [contenteditable], button:not([data-open]), a:not([data-open])')) return
+      const mod = e.ctrlKey || e.metaKey
+      const plain = !mod && !e.shiftKey && !e.altKey
+      const focused = field?.closest<HTMLElement>('[data-entry]')?.dataset.entry
+      if (e.key === 'F2' && plain && canChange && marked.length === 1) {
+        setDialog({ kind: 'rename', entry: marked[0] })
+      } else if (e.key === 'Delete' && plain && canChange) {
+        if (!e.repeat) remove()
+      } else if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n' && canWrite) {
+        setDialog({ kind: 'mkdir' })
+      } else if (e.altKey && !mod && !e.shiftKey && e.key === 'ArrowUp' && root && cur !== root.path) {
+        goTo(hrefFor(parentOf(cur)))
+      } else if (e.key === 'Enter' && plain && !field?.closest('[data-open]') && marked.length === 1 && !hidden) {
+        entryEl(marked[0].name)?.querySelector<HTMLElement>('[data-open]')?.click()
+      } else if ((e.key === ' ' && field?.closest('input')) || !selection.navigate(e, focused)) return
+    } else if (key === 'all') {
       if (!shown.some(canCopy)) return
       markAll()
-    } else if (key === 'copy') {
+    } else if (key === 'copy' || key === 'cut') {
       // Markierter Text geht vor.
       if (!marked.length || String(document.getSelection() ?? '')) return
-      copy(marked)
+      if (key === 'cut' && !canChange) return
+      copy(marked, key === 'cut')
     } else if (key === 'paste') {
       if (!clip.items.length || !canWrite) return
-      if (!e.repeat) void clip.paste(cur)
+      if (!e.repeat) paste()
     } else {
       if (!marking && !marked.length) return
       unmark()
@@ -1013,9 +1062,57 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
     onAdd(dir, files)
   }
 
+  // Beide Ansichten teilen die Quelle. In die Browser-Zwischenablage
+  // gelangen weder Pfade noch Download-Links.
+  const dropTarget = useRef<HTMLElement | null>(null)
+  const indicate = (next: HTMLElement | null) => {
+    if (dropTarget.current === next) return
+    dropTarget.current?.removeAttribute('data-drop')
+    next?.setAttribute('data-drop', '')
+    dropTarget.current = next
+  }
+  const startDrag = (e: DragEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement
+    const name = target.closest<HTMLElement>('[data-entry]')?.dataset.entry
+    const entry = shown.find((item) => item.name === name)
+    const selected = entry && marks.has(entry.name)
+    if (!root || !entry || !canCopy(entry) || marking || (selected && hidden) ||
+        target.closest('label, input, button:not([data-open]), a:not([data-open])')) {
+      e.preventDefault()
+      return
+    }
+    if (!selected) selection.reset(new Set([entry.name]))
+    const items = selected ? marked : [entry]
+    const movable = items.every((item) => !item.protected)
+    clip.setSource({ paths: items.map((item) => join(cur, item.name)), root: root.path, movable })
+    e.dataTransfer.clearData()
+    e.dataTransfer.setData(DRAG_TYPE, '1')
+    e.dataTransfer.effectAllowed = movable ? 'copyMove' : 'copy'
+  }
+  const localDrop = (e: DragEvent<HTMLElement>) => {
+    const source = clip.getSource()
+    if (!source || !canWrite || !root || rootFor(source.paths[0], rootList)?.path !== source.root) return
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-entry]')
+    const item = row && shown.find((entry) => entry.name === row.dataset.entry)
+    if (item?.kind === 'dir' && item.link) return
+    const folder = item?.kind === 'dir'
+    const dest = folder ? join(cur, item.name) : cur
+    if (dest === parentOf(source.paths[0]) || source.paths.some((p) => p === dest || dest.startsWith(p + '/'))) return
+    const copy = e.ctrlKey || e.metaKey || !source.movable || rootFor(dest, rootList)?.path !== source.root
+    if (copy && clip.busy) return
+    return { dest, copy, paths: source.paths, highlight: folder ? row : e.currentTarget }
+  }
   const onDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault()
     setDrag(false)
+    indicate(null)
+    if (e.dataTransfer.types?.includes(DRAG_TYPE)) {
+      const drop = localDrop(e)
+      clip.setSource(null)
+      if (drop?.copy) clip.paste(drop.dest, drop.paths)
+      else if (drop) setDialog({ kind: 'dropMove', paths: drop.paths, dest: drop.dest })
+      return
+    }
     if (!canWrite) return
     const files: File[] = []
     let skipped = 0
@@ -1186,21 +1283,49 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
           tabIndex={-1}
           aria-label={trashMode ? t('Papierkorb', 'Trash') : t(`Ordnerinhalt: ${title}`, `Folder contents: ${title}`)}
           className="files-area relative min-h-0 flex-1 overflow-hidden"
+          onDragStart={startDrag}
+          onDragEnd={() => {
+            clip.setSource(null)
+            indicate(null)
+          }}
           onDragOver={(e) => {
+            if (e.dataTransfer.types.includes(DRAG_TYPE)) {
+              const drop = localDrop(e)
+              indicate(drop?.highlight ?? null)
+              if (drop) {
+                e.preventDefault()
+                e.dataTransfer.dropEffect = drop.copy ? 'copy' : 'move'
+              }
+              return
+            }
             if (!canWrite || !e.dataTransfer.types.includes('Files')) return
             e.preventDefault()
             e.dataTransfer.dropEffect = 'copy'
             setDrag(true)
           }}
           onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false)
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              indicate(null)
+              setDrag(false)
+            }
           }}
           onDrop={onDrop}
         >
           <p role="status" className="sr-only">
             {ejected ? ejectedTitle(ejected, t) : said}
           </p>
-          <div key={loc} ref={scroller} className="scroll-thin h-full overflow-y-auto">
+          <div
+            key={loc}
+            ref={scroller}
+            className={cx('scroll-thin relative h-full overflow-y-auto', view === 'list' && shown.length > 0 && 'pointer-fine:pl-3')}
+            onPointerDown={selection.pointerDown}
+            onContextMenu={(e) => {
+              if (!canWrite || (e.target as Element).closest('[data-entry], thead, a, button, input')) return
+              e.preventDefault()
+              unmark()
+              setDialog({ kind: 'background' })
+            }}
+          >
             {trashMode ? (
               <TrashView trash={trash} onChanged={reloadAll} onDialog={setDialog} />
             ) : (
@@ -1268,8 +1393,8 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
                 )}
                 {data && data.entries.length === 0 && <DropHint onPick={pick} t={t} />}
                 {data && data.entries.length > 0 && shown.length === 0 && <p className="px-4 py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>}
-                {data && shown.length > 0 && view === 'grid' && <EntryGrid dir={data.path} entries={shown} favs={favByPath} favBusy={favBusy} onFav={toggleFav} onDialog={setDialog} picked={picked} gone={gone} marks={marks} marking={marking} onMark={mark} />}
-                {data && shown.length > 0 && view === 'list' && <EntryTable dir={data.path} entries={shown} favs={favByPath} favBusy={favBusy} onFav={toggleFav} onDialog={setDialog} picked={picked} gone={gone} marks={marks} marking={marking} onMark={mark} />}
+                {data && shown.length > 0 && view === 'grid' && <EntryGrid dir={data.path} entries={shown} favs={favByPath} favBusy={favBusy} onFav={toggleFav} onDialog={setDialog} picked={picked} gone={gone} marks={marks} marking={marking} onMark={mark} bindings={bindings} />}
+                {data && shown.length > 0 && view === 'list' && <EntryTable dir={data.path} entries={shown} favs={favByPath} favBusy={favBusy} onFav={toggleFav} onDialog={setDialog} picked={picked} gone={gone} marks={marks} marking={marking} onMark={mark} bindings={bindings} />}
               </>
             )}
           </div>
@@ -1289,12 +1414,13 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
           <ClipBar
             marking={marking}
             marked={marked.length}
-            hidden={text ? marked.length - shown.filter((entry) => marks.has(entry.name)).length : 0}
+            hidden={hidden}
             clip={clip}
             canPaste={canWrite}
             onAll={markAll}
             onCopy={() => settled(() => copy(marked))}
-            onPaste={() => void clip.paste(cur)}
+            onActions={() => setDialog(!hidden && marked.length === 1 ? { kind: 'actions', entry: marked[0] } : { kind: 'selection' })}
+            onPaste={() => paste()}
             onUnmark={() => settled(unmark)}
             onClear={() => settled(clip.clear)}
             t={t}
@@ -1315,9 +1441,69 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
         </footer>
       </div>
 
+      {dialog?.kind === 'selection' && (
+        <Modal open onClose={closeDialog} title={t('Auswahl', 'Selection')}>
+          <p className="font-semibold">{count(marked.length, t)}</p>
+          <div className="-mx-2 space-y-0.5">
+            <button type="button" className={actionRow} disabled={!marked.length} onClick={() => { copy(marked); closeDialog() }}>
+              <Icon name="copy" className="size-5" />{t('Auswahl kopieren', 'Copy selection')}
+            </button>
+            <button type="button" className={actionRow} disabled={!canChange} onClick={() => { copy(marked, true); closeDialog() }}>
+              <Icon name="cut" className="size-5" />{t('Ausschneiden', 'Cut')}
+            </button>
+            <button type="button" className={cx(actionRow, 'text-red-700! dark:text-red-300!')} disabled={!canChange} onClick={remove}>
+              <Icon name="trash" className="size-5" />{t('Löschen …', 'Delete …')}
+            </button>
+          </div>
+          {!canChange && <p className="text-sm">{hidden ? t('Die Auswahl enthält ausgeblendete Elemente. Hebe den Filter auf oder markiere neu.', 'Some selected items are hidden. Clear the filter or select again.') : t('Geschützte Einträge können nur kopiert werden.', 'Protected items can only be copied.')}</p>}
+        </Modal>
+      )}
+      {dialog?.kind === 'background' && (
+        <Modal open onClose={closeDialog} title={title}>
+          <div className="-mx-2 space-y-0.5">
+            <button type="button" className={actionRow} disabled={!canWrite} onClick={() => setDialog({ kind: 'mkdir' })}>
+              <Icon name="folderPlus" className="size-5" />{t('Neuer Ordner', 'New folder')}
+            </button>
+            <button type="button" className={actionRow} disabled={!clip.items.length || clip.busy || !canWrite} onClick={() => { closeDialog(); paste() }}>
+              <Icon name="copy" className="size-5" />{t('Hier einfügen', 'Paste here')}
+            </button>
+            <button type="button" className={actionRow} disabled={!shown.some(canCopy)} onClick={() => { markAll(); closeDialog() }}>
+              <Icon name="check" className="size-5" />{t('Alle markieren', 'Select all')}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {(dialog?.kind === 'pasteMove' || dialog?.kind === 'dropMove' || dialog?.kind === 'trashMany') && (
+        <BatchDialog paths={dialog.paths} dest={dialog.kind === 'trashMany' ? undefined : dialog.dest} roots={rootList} onClose={closeDialog} onFinish={(done, warning) => {
+          const { paths } = dialog
+          if (dialog.kind === 'pasteMove') clip.moved(paths, done)
+          else if (parentOf(paths[0]) === cur) selection.reset(new Set(paths.slice(done).map(baseName)))
+          if (warning) {
+            setNote(t(`${done} von ${paths.length} erledigt. Stopp bei „${baseName(paths[done])}“. ${warning}`, `${done} of ${paths.length} completed. Stopped at “${baseName(paths[done])}”. ${warning}`))
+            scroller.current?.scrollTo?.(0, 0)
+          } else {
+            setNote('')
+            setSaid(dialog.kind !== 'trashMany' ? t('Auswahl verschoben.', 'Selection moved.') : t('Auswahl in den Papierkorb verschoben.', 'Selection moved to trash.'))
+          }
+          if (done) void roots.reload()
+          closeDialog()
+        }} />
+      )}
       {dialog?.kind === 'mkdir' && <NameDialog mode="mkdir" dir={cur} onClose={closeDialog} onDone={(name) => settle(name)} />}
       {dialog?.kind === 'actions' && (
-        <ActionsDialog destination={canWrite ? destination : undefined} dir={cur} entry={dialog.entry} fav={favByPath.has(join(cur, dialog.entry.name))} favBusy={!!favBusy} shareable={!usbPath} onFav={toggleFav} onCopy={() => copy([dialog.entry])} onDialog={setDialog} onClose={closeDialog} />
+        <ActionsDialog
+          destination={canWrite ? destination : undefined}
+          dir={cur}
+          entry={dialog.entry}
+          fav={favByPath.has(join(cur, dialog.entry.name))}
+          favBusy={!!favBusy}
+          shareable={!usbPath}
+          onFav={toggleFav}
+          onCopy={(cut) => copy([dialog.entry], cut)}
+          clipboard={canWrite && !clip.busy && clip.items.length ? { paths: clip.items, cut: clip.cut, paste } : undefined}
+          onDialog={setDialog}
+          onClose={closeDialog}
+        />
       )}
       {dialog?.kind === 'move' && destination === dialog.dest && (
         <MoveDialog dir={cur} name={dialog.entry.name} dest={dialog.dest} onClose={closeDialog} onDone={() => {
@@ -1376,7 +1562,11 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
   )
 }
 
-type Dialog = { kind: 'move'; entry: Entry; dest: string } | { kind: 'mkdir' | 'empty' | 'links' | 'tools' } | { kind: 'actions' | 'rename' | 'delete' | 'preview' | 'share' | 'versions'; entry: Entry } | { kind: 'purge'; item: TrashItem }
+type Dialog =
+  | { kind: 'selection' | 'background' }
+  | { kind: 'trashMany'; paths: string[] }
+  | { kind: 'pasteMove' | 'dropMove'; paths: string[]; dest: string }
+  | { kind: 'move'; entry: Entry; dest: string } | { kind: 'mkdir' | 'empty' | 'links' | 'tools' } | { kind: 'actions' | 'rename' | 'delete' | 'preview' | 'share' | 'versions'; entry: Entry } | { kind: 'purge'; item: TrashItem }
 
 /* ---------------------------------------------------------------- Seitenleiste */
 
@@ -1410,9 +1600,18 @@ function Sidebar({
   const { lang } = usePrefs()
   const driveItem = (drive: Drive) => {
     const look = rootIcon[drive.kind]
+    const space = driveSpace(drive)
     return (
       <li key={drive.folders[0].path}>
-        <NavItem to={driveHref(drive)} icon={look.icon} tone={look.tone} label={drive.label} active={open === drive && !favs.some((f) => f.path === active)} onNav={onNav} />
+        <NavItem
+          to={driveHref(drive)}
+          icon={look.icon}
+          tone={look.tone}
+          label={drive.label}
+          sub={space && `${bytes(space.availableBytes, lang)} ${t('frei von', 'free of')} ${bytes(space.totalBytes, lang)}`}
+          active={open === drive && !favs.some((f) => f.path === active)}
+          onNav={onNav}
+        />
       </li>
     )
   }
@@ -1990,14 +2189,14 @@ const kindText = (e: Entry, t: T) => (e.kind === 'dir' ? t('Ordner', 'Folder') :
 const smallBtn =
   'ora-press relative grid size-8 place-items-center rounded-md bg-white/95 text-stone-600 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 shadow-sm ring-1 ring-stone-200 hover:text-brand-600 dark:bg-card/95 dark:text-stone-300 dark:ring-ora-purple/30 dark:hover:text-brand-400'
 
-type EntryProps = { dir: string; entries: Entry[]; favs: Map<string, Fav>; favBusy: string; onFav: FavToggle; onDialog: (d: Dialog) => void; picked: string; gone: string; marks: ReadonlySet<string>; marking: boolean; onMark: (name: string) => void }
+type EntryProps = { dir: string; entries: Entry[]; favs: Map<string, Fav>; favBusy: string; onFav: FavToggle; onDialog: (d: Dialog) => void; picked: string; gone: string; bindings: EntryBindings; marks: ReadonlySet<string>; marking: boolean; onMark: (name: string, shift?: boolean) => void }
 
 // Mark: das Kästchen eines Eintrags. Im Auswahlmodus reicht seine Fläche über den ganzen Eintrag.
-function Mark({ name, on, className, onMark }: { name: string; on: boolean; className: string; onMark: (name: string) => void }) {
+function Mark({ name, on, className, onMark }: { name: string; on: boolean; className: string; onMark: (name: string, shift?: boolean) => void }) {
   const { t } = usePrefs()
   return (
     <label className={cx('cursor-pointer', className)}>
-      <input type="checkbox" className="size-5 shrink-0 cursor-pointer accent-brand-600" aria-label={t(`„${name}“ markieren`, `Select “${name}”`)} checked={on} onChange={() => onMark(name)} />
+      <input type="checkbox" className="size-5 shrink-0 cursor-pointer accent-brand-600" aria-label={t(`„${name}“ markieren`, `Select “${name}”`)} checked={on} onChange={(event) => onMark(name, (event.nativeEvent as MouseEvent | undefined)?.shiftKey)} />
     </label>
   )
 }
@@ -2027,7 +2226,7 @@ function DriveFolders({ folders, view }: { folders: Root[]; view: ViewMode }) {
   )
 }
 
-function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone, marks, marking, onMark }: EntryProps) {
+function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone, marks, marking, onMark, bindings }: EntryProps) {
   const { t, lang } = usePrefs()
   // Nur das selbst gewählte „Sparsam“ verzichtet auf Vorschaubilder, nicht das automatische.
   const pictures = (useEnergy() !== 'eco' || isAutoEco()) && !savesData()
@@ -2049,17 +2248,17 @@ function EntryGrid({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone,
           (picked === e.name || marks.has(e.name)) && 'bg-brand-500/10 ring-1 ring-brand-500/40',
         )
         return (
-          <li key={e.name} data-entry={e.name} data-leaving={gone === e.name || undefined} className={cx('files-entry group relative', marking && !canCopy(e) && 'pointer-events-none opacity-50')}>
+          <li key={e.name} data-entry={e.name} {...bindings(e)} data-leaving={gone === e.name || undefined} className={cx('files-entry group relative', marking && !canCopy(e) && 'pointer-events-none opacity-50')}>
             {e.kind === 'dir' ? (
-              <Link to={hrefFor(p)} className={cls} title={e.name}>
+              <Link data-open draggable={false} to={hrefFor(p)} className={cls} title={e.name}>
                 {body}
               </Link>
             ) : e.kind === 'file' && canPreview(e.name) ? (
-              <button type="button" aria-haspopup="dialog" className={cx(cls, 'w-full')} title={t(`„${e.name}“ ansehen`, `Preview “${e.name}”`)} onClick={() => onDialog({ kind: 'preview', entry: e })}>
+              <button data-open type="button" aria-haspopup="dialog" className={cx(cls, 'w-full')} title={t(`„${e.name}“ ansehen`, `Preview “${e.name}”`)} onClick={() => onDialog({ kind: 'preview', entry: e })}>
                 {body}
               </button>
             ) : e.kind === 'file' ? (
-              <a href={downloadUrl(p)} download={e.name} className={cls} title={t(`„${e.name}“ herunterladen`, `Download “${e.name}”`)}>
+              <a data-open draggable={false} href={downloadUrl(p)} download={e.name} className={cls} title={t(`„${e.name}“ herunterladen`, `Download “${e.name}”`)}>
                 {body}
               </a>
             ) : (
@@ -2170,7 +2369,7 @@ function StarButton({ on, name, small, disabled, onClick }: { on: boolean; name:
   )
 }
 
-function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone, marks, marking, onMark }: EntryProps) {
+function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone, marks, marking, onMark, bindings }: EntryProps) {
   const { t, lang } = usePrefs()
   const box = !marking && !marks.size && '[@media(hover:none)]:hidden'
   return (
@@ -2201,7 +2400,7 @@ function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone
           const icon: IconName = e.kind === 'dir' ? (look?.icon ?? 'folder') : 'file'
           const tone = e.kind === 'dir' ? (look?.tone ?? 'text-ora-purple dark:text-[#a98bff]') : e.kind === 'file' ? kindTone[kindOf(extOf(e.name))].icon : 'text-stone-400'
           return (
-            <tr key={e.name} data-entry={e.name} data-leaving={gone === e.name || undefined} className={cx('files-entry files-row border-t border-stone-200/70 hover:bg-white/70 dark:border-ora-purple/10 dark:hover:bg-white/[0.04]', (picked === e.name || marks.has(e.name)) && 'bg-brand-500/10', marking && !canCopy(e) && 'pointer-events-none opacity-50')}>
+            <tr key={e.name} data-entry={e.name} {...bindings(e)} data-leaving={gone === e.name || undefined} className={cx('files-entry files-row border-t border-stone-200/70 hover:bg-white/70 dark:border-ora-purple/10 dark:hover:bg-white/[0.04]', (picked === e.name || marks.has(e.name)) && 'bg-brand-500/10', marking && !canCopy(e) && 'pointer-events-none opacity-50')}>
               <td className="relative w-full max-w-0 py-1.5 pr-3 pl-4">
                 <div className="flex min-w-0 items-center gap-3">
                   {canCopy(e) ? (
@@ -2213,11 +2412,12 @@ function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-2">
                       {e.kind === 'dir' ? (
-                        <Link to={hrefFor(p)} className="truncate font-medium pointer-coarse:after:absolute pointer-coarse:after:inset-0 hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                        <Link data-open draggable={false} to={hrefFor(p)} className="truncate font-medium pointer-coarse:after:absolute pointer-coarse:after:inset-0 hover:text-brand-600 hover:underline dark:hover:text-brand-400">
                           {e.name}
                         </Link>
                       ) : e.kind === 'file' && canPreview(e.name) ? (
                         <button
+                          data-open
                           type="button"
                           aria-haspopup="dialog"
                           title={t(`„${e.name}“ ansehen`, `Preview “${e.name}”`)}
@@ -2227,7 +2427,7 @@ function EntryTable({ dir, entries, favs, favBusy, onFav, onDialog, picked, gone
                           {e.name}
                         </button>
                       ) : e.kind === 'file' ? (
-                        <a href={downloadUrl(p)} download={e.name} className="truncate pointer-coarse:after:absolute pointer-coarse:after:inset-0 hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                        <a data-open draggable={false} href={downloadUrl(p)} download={e.name} className="truncate pointer-coarse:after:absolute pointer-coarse:after:inset-0 hover:text-brand-600 hover:underline dark:hover:text-brand-400">
                           {e.name}
                         </a>
                       ) : (
@@ -2484,14 +2684,89 @@ function NameDialog({ mode, dir, entry, onClose, onDone }: { mode: 'mkdir' | 're
   )
 }
 
+// Mehrere Einträge werden nacheinander über die gleichen, geprüften Endpunkte
+// bearbeitet. Bei einem Fehler bleiben der aktuelle und alle folgenden erhalten.
+function BatchDialog({ paths, dest, roots, onClose, onFinish }: {
+  paths: string[]
+  dest?: string
+  roots: Root[]
+  onClose: () => void
+  onFinish: (done: number, warning: string) => void
+}) {
+  const { t } = usePrefs()
+  const [progress, setProgress] = useState<number | null>(null)
+  const busy = progress !== null
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const from = parentOf(paths[0])
+  const blocked = !dest ? '' : rootFor(from, roots)?.path !== rootFor(dest, roots)?.path
+    ? t('Verschieben geht nur im selben Speicherbereich. Nutze zum Übertragen „Kopieren“.', 'Move within the same storage area. Use Copy to transfer to another drive.')
+    : from === dest || paths.some((p) => p === dest || dest.startsWith(p + '/'))
+      ? t('Wähle einen anderen Zielordner außerhalb der Auswahl.', 'Choose another destination outside the selection.')
+      : ''
+  const run = async () => {
+    if (busy || blocked) return
+    let done = 0
+    try {
+      for (const path of paths) {
+        if (!mounted.current) return
+        setProgress(done)
+        if (dest) await api.post('/files/move', { path, destination: dest })
+        else await api.post('/files/delete', { path })
+        done++
+      }
+      if (mounted.current) onFinish(done, '')
+    } catch (e) {
+      if (mounted.current) onFinish(done, errorText(e))
+    } finally {
+      if (done) updatePanes()
+    }
+  }
+  return (
+    <Modal open onClose={onClose} closeDisabled={busy} title={dest ? t('Auswahl verschieben', 'Move selection') : t('Auswahl löschen', 'Delete selection')} footer={
+      <>
+        <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
+        {!blocked && <Button variant={dest ? 'primary' : 'danger'} busy={busy} onClick={run}>{dest ? t('Verschieben', 'Move') : t('In den Papierkorb', 'Move to trash')}</Button>}
+      </>
+    }>
+      <p className="font-semibold" role="status">{busy ? t(`${progress} von ${paths.length} erledigt`, `${progress} of ${paths.length} completed`) : count(paths.length, t)}</p>
+      <ul className="scroll-thin max-h-32 overflow-auto text-sm [overflow-wrap:anywhere]">
+        {paths.map((path) => <li key={path}>{baseName(path)}</li>)}
+      </ul>
+      <Place label={t('Von', 'From')} path={from} />
+      {dest && <Place label={t('Nach', 'To')} path={dest} />}
+      {blocked ? <Alert tone="warn">{blocked}</Alert> : (
+        <p className="text-sm">{dest ? t('Bestehende Dateien bleiben erhalten.', 'Existing files are kept.') : t('Alle ausgewählten Ordner samt Inhalt und alle ausgewählten Dateien kommen in den Papierkorb.', 'All selected folders, their contents and the selected files will be moved to the trash.')}</p>
+      )}
+    </Modal>
+  )
+}
+
+const actionRow =
+    'ora-press flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-stone-800 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-brand-500 disabled:opacity-40 dark:text-stone-100 dark:hover:bg-white/[0.06]'
+
 // ActionsDialog: Aktionsblatt für Touch-Geräte. Große Ziele (min. 48 px),
 // gefährliche Aktion zuletzt und farblich abgesetzt.
 // Freigabelinks gelten dauerhaft und passen deshalb nicht zu USB (shareable).
-function ActionsDialog({ dir, entry, fav, favBusy, shareable, onFav, onCopy, onDialog, onClose, destination }: { destination?: string; dir: string; entry: Entry; fav: boolean; favBusy: boolean; shareable: boolean; onFav: FavToggle; onCopy: () => void; onDialog: (d: Dialog) => void; onClose: () => void }) {
+function ActionsDialog({ dir, entry, fav, favBusy, shareable, onFav, onCopy, clipboard, onDialog, onClose, destination }: {
+  destination?: string
+  dir: string
+  entry: Entry
+  fav: boolean
+  favBusy: boolean
+  shareable: boolean
+  onFav: FavToggle
+  onCopy: (cut?: boolean) => void
+  clipboard?: { paths: string[]; cut: boolean; paste: (dest: string) => void }
+  onDialog: (d: Dialog) => void
+  onClose: () => void
+}) {
   const { t } = usePrefs()
   const p = join(dir, entry.name)
-  const row =
-    'ora-press flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-stone-800 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-brand-500 disabled:opacity-40 dark:text-stone-100 dark:hover:bg-white/[0.06]'
+  const row = actionRow
   return (
     <Modal open onClose={onClose} title={t('Aktionen', 'Actions')}>
       <div className="space-y-1">
@@ -2505,6 +2780,14 @@ function ActionsDialog({ dir, entry, fav, favBusy, shareable, onFav, onCopy, onD
               <Icon name="folder" className="size-5 text-stone-500 dark:text-stone-400" />
               {t('Öffnen', 'Open')}
             </Link>
+          </li>
+        )}
+        {entry.kind === 'dir' && !entry.link && clipboard && !clipboard.paths.some((path) => path === p || p.startsWith(path + '/')) && (
+          <li>
+            <button type="button" className={row} onClick={() => { onClose(); clipboard.paste(p) }}>
+              <Icon name={clipboard.cut ? 'cut' : 'copy'} className="size-5 text-stone-500 dark:text-stone-400" />
+              {clipboard.cut ? t('In diesen Ordner verschieben …', 'Move into this folder…') : t('In diesen Ordner einfügen', 'Paste into this folder')}
+            </button>
           </li>
         )}
         {entry.kind === 'file' && (
@@ -2570,6 +2853,14 @@ function ActionsDialog({ dir, entry, fav, favBusy, shareable, onFav, onCopy, onD
         )}
         {!entry.protected && (
           <>
+            {canCopy(entry) && (
+              <li>
+                <button type="button" className={row} onClick={() => { onCopy(true); onClose() }}>
+                  <Icon name="cut" className="size-5 text-stone-500 dark:text-stone-400" />
+                  {t('Ausschneiden', 'Cut')}
+                </button>
+              </li>
+            )}
             {destination && destination !== dir && destination !== p && !destination.startsWith(p + '/') && (entry.kind === 'file' || entry.kind === 'dir') && (
               <li>
                 <button type="button" className={row} onClick={() => onDialog({ kind: 'move', entry, dest: destination })}>
