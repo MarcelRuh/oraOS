@@ -60,11 +60,14 @@ anderen Datenträger.
   bleiben erhalten. Betriebssystem, Docker-Images, alte App-Pfade außerhalb
   von `/DATA`, ZFS-Pools und individuell gewählte externe Ordner bleiben am
   bisherigen Ort.
-- Nach erfolgreichem Umzug öffnet **Dateien → SSD** bei einem Laufwerk
-  namens „SSD“ den Ordner `/DATA`. Dort findest du **AppData** und die
-  weiteren Standardordner. Die bisherige Ablage auf demselben Laufwerk
-  erreichst du unter **SSD · Eigene Dateien**. Ein dort selbst angelegter
-  Ordner mit dem Namen „AppData“ bleibt davon getrennt.
+- Nach dem Umzug erscheint jedes Laufwerk einmal. Auf einer Platte namens
+  „SSD“ findest du die Standardordner unter **Dateien → SSD → DATA** und
+  die App-Daten unter **DATA → AppData**. **SSD → Files** öffnet die
+  bisherige Ablage für eigene Dateien. Ein dort selbst angelegter Ordner
+  „AppData“ bleibt getrennt.
+- **Dateien → Systemplatte** öffnet jetzt eine eigene Ablage auf der
+  Systemplatte (`/srv/oraos-system/Files`). Sie ist anfangs leer. Wenn du
+  dort Dateien ablegst, sichere sie zusätzlich zu `/DATA`.
 - Kontrolliere nach dem Start den Status im Speicherfenster und öffne deine
   Apps und Dateien. Die bisherige Kopie bleibt verdeckt auf der Systemplatte
   und belegt dort weiterhin Platz. Änderungen werden nicht zurückgespiegelt.
@@ -85,8 +88,9 @@ anderen Datenträger.
    von Prüfsummen und Metadaten schaltet es auf die Systemplatte um.
    Dateien, die du auf dem Einzellaufwerk gelöscht hast, bleiben gelöscht.
 4. Prüfe den Status unter **Speicher** und die Dateien auf der Systemplatte.
-   Unter **Dateien → Systemplatte** findest du wieder `/DATA` samt AppData.
-   Der Laufwerksname öffnet wieder den separaten Dateibereich.
+   Unter **Dateien → Systemplatte → DATA** findest du wieder **AppData**.
+   **Systemplatte → Files** enthält weiterhin deine dort abgelegten Dateien.
+   Das Einzellaufwerk öffnet wieder seinen eigenen Dateibereich.
    Die Kopie auf dem Einzellaufwerk und der vorherige Stand auf der
    Systemplatte bleiben erhalten. Sie belegen weiterhin Platz und werden
    nicht synchronisiert. Auch ein erneuter Wechsel ist möglich.

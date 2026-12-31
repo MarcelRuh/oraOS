@@ -70,6 +70,10 @@ Eingeschaltet wartet Hintergrundarbeit, wenn einer dieser Werte überschritten i
 
 ## Home
 
+Die **RAM-Belegung** zeigt den belegten und den verfügbaren Arbeitsspeicher. Wenn der ZFS-Lesecache (ARC) mindestens ein Prozent des gesamten RAM ausmacht und in den belegten Bereich passt, siehst du seinen Anteil schraffiert. Tippe auf die Angabe zum ZFS-Cache, um die Erklärung zu öffnen. Der Cache ist schon im belegten RAM enthalten. Wie viel davon ZFS kurzfristig freigibt, hängt von der Auslastung ab.
+
+Die Spitzenwerte für CPU und Netzwerk beziehen sich auf den gerade angezeigten Verlauf.
+
 - **Neue Karten:** Übertragungen, Sicherungen und Platz für weitere Apps. Platz und Breite änderst du wie bei allen Karten im Bearbeiten-Modus.
 - **Übertragungen:** Laufende Aufträge und der Dateiabgleich an einer Stelle.
 - **Sicherungen:** Grün heißt, dass die letzte Prüfung geklappt hat und höchstens einen Monat alt ist. Gelb heißt, dass eine Prüfung fehlt oder veraltet ist. Rot heißt, dass sie fehlgeschlagen ist. Die Ampel sagt nicht, ob jede App eine Sicherung hat.

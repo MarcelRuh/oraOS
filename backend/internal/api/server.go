@@ -393,6 +393,7 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/files/upload", s.fileAdmin(s.handleFileUpload))
 	s.handle("POST /api/v1/files/copy-jobs", s.fileAdmin(s.handleFileCopyJob))
 	s.handle("POST /api/v1/files/copy-jobs/{id}/answer", s.fileAdmin(s.handleFileCopyAnswer))
+	s.handle("POST /api/v1/files/copy-jobs/{id}/cancel", s.fileAdmin(s.handleFileCopyCancel))
 	s.handle("POST /api/v1/files/copy", s.fileAdmin(s.handleFileCopy))
 	s.handle("POST /api/v1/files/move", s.fileAdmin(s.handleFileMove))
 	s.handle("POST /api/v1/files/rename", s.fileAdmin(s.handleFileRename))

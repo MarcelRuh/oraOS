@@ -101,7 +101,7 @@ func (s *Service) CreateLink(ctx context.Context, a plans.Actor, p, password str
 	if !expires.After(now.Add(time.Minute)) || expires.After(now.Add(MaxLinkAge)) {
 		return Link{}, "", svc.Bad("link_expiry", "Das Ablaufdatum muss in der Zukunft und höchstens ein Jahr entfernt liegen.")
 	}
-	f, _, err := s.Open(ctx, p)
+	f, _, err := s.Open(withSystemFiles(ctx), p)
 	if err != nil {
 		return Link{}, "", err
 	}
@@ -282,7 +282,7 @@ func (s *Service) openShared(ctx context.Context, l storedLink) (*SharedFile, er
 	if err := s.linkOwner(ctx, l); err != nil {
 		return nil, err
 	}
-	f, fi, err := s.Open(ctx, l.Path)
+	f, fi, err := s.Open(withSystemFiles(ctx), l.Path)
 	if err != nil {
 		var se *svc.Error
 		if errors.As(err, &se) && se.Code == "folder_offline" {

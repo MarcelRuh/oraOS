@@ -144,6 +144,10 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 		s.zfsFailed(w, r, err)
 		return
 	}
+	if len(usage) == 0 {
+		writeJSON(w, http.StatusOK, poolsResponse{Pools: []poolDTO{}, ZFSAvailable: true})
+		return
+	}
 	st, err := s.Run.Run(ctx, sysexec.ZpoolStatusJSON())
 	if err != nil {
 		s.zfsFailed(w, r, err)
@@ -158,7 +162,7 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 	// Nutzbarer Platz: Wurzel-Dataset je Pool (used+available). Fehler hier
 	// sind nicht schlimm – dann bleibt es bei der Rohgröße aus zpool list.
 	roots := map[string]zfs.Dataset{}
-	if ds, err := s.Run.Run(ctx, sysexec.ZfsListAll()); err == nil {
+	if ds, err := s.Run.Run(ctx, sysexec.ZfsListPoolSpace()); err == nil {
 		if list, err := zfs.ParseDatasets(ds.Stdout); err == nil {
 			for _, d := range list {
 				if d.Name == d.Pool {

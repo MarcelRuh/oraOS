@@ -272,7 +272,7 @@ func run(args []string) int {
 		PoolStatus: runner,
 		SystemRoot: filepath.Dir(appsSvc.SystemDir),
 		LegacyRoot: appsSvc.LegacySystemDir,
-		Datasets:   storageSvc.Datasets,
+		Datasets:   storageSvc.FileDatasets,
 		Snapshots:  storageSvc.Snapshots,
 		HostPath:   appsSvc.HostPath,
 		Protected:  appsSvc.DataDirs,

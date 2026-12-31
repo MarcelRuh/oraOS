@@ -19,10 +19,11 @@ import { Link, LocalNavigation, navigate, useQuery } from '../lib/router'
 import { bytes, dateTime } from '../lib/format'
 import { Alert, Badge, Button, cx, Empty, ErrorText, IconButton, Input, Loading, Modal, Spinner, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
+import { CopyCancel } from '../components/CopyCancel'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
 import { canCopy, clipKey } from '../lib/fileClipboard'
-import { copyCounts, copyPercent, copyWatch, IDLE, type CopyEnd, type CopyState, type CopyWatch, type PasteAnswer, type PasteQuestion } from '../lib/fileCopy'
-import { baseName, dataDriveName, dataLocation, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, usbRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
+import { canCancelCopy, copyCounts, copyPercent, copyWatch, IDLE, type CopyEnd, type CopyState, type CopyWatch, type PasteAnswer, type PasteQuestion } from '../lib/fileCopy'
+import { baseName, dataDriveName, driveOf, favLook, favPlace, fileDrives, join, parentOf, placeName, rootFor, rootIcon, usbRoots, type Drive, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
 import { PreviewDialog } from './files/Preview'
 import { LinksDialog, ShareLinkDialog } from './files/ShareLinks'
 import { ToolsDialog } from './files/Tools'
@@ -90,8 +91,31 @@ function saveView(v: ViewMode) {
 
 type FileTab = { id: number; href: string }
 
-function tabPath(href: string) {
-  return new URLSearchParams(href.split('?')[1]).get('path') ?? ''
+const param = (href: string, name: string) => new URLSearchParams(href.split('?')[1]).get(name) ?? ''
+const tabPath = (href: string) => param(href, 'path')
+
+// Eine Platte mit mehreren Ordnern hat eine eigene Übersicht. Ihre Adresse nennt den
+// letzten davon: Er bleibt, auch wenn /DATA umzieht.
+const driveHref = ({ folders }: Drive) => (folders.length > 1 ? '/files?drive=' + enc(folders[folders.length - 1].path) : hrefFor(folders[0].path))
+
+// firstHref: womit „Dateien“ beginnt. Nie auf einem Laufwerk, das jederzeit verschwinden kann.
+function firstHref(roots: Root[], drives: Drive[]) {
+  const drive = drives.find((d) => d.kind !== 'usb')
+  const other = roots.find((r) => r.kind !== 'usb')
+  return drive ? driveHref(drive) : other ? hrefFor(other.path) : ''
+}
+
+// locate: was eine Adresse zeigt – einen echten Ordner oder die Übersicht einer Platte.
+// Die Übersicht hat keinen Pfad, also gibt es dort auch nichts zu lesen oder zu schreiben.
+function locate(href: string, roots: Root[], drives: Drive[]): { path: string; overview?: Drive } {
+  if (href === TRASH_HREF) return { path: '' }
+  const to = tabPath(href) || param(href, 'drive') ? href : firstHref(roots, drives)
+  const wanted = param(to, 'drive')
+  if (!wanted) return { path: tabPath(to) }
+  const drive = driveOf(wanted, drives)
+  if (drive && drive.folders.length > 1) return { path: '', overview: drive }
+  // Fehlt die Platte, sagt es ihr Ordner. Eine andere tritt nie an ihre Stelle.
+  return { path: roots.length ? wanted : '' }
 }
 
 // Hauptordner samt eingehängter USB-Laufwerke, einmal für alle Tabs. Sie kommen und
@@ -145,7 +169,10 @@ export function FilesPage() {
   const [usbSeen, setUsbSeen] = useState<Root[]>([])
   if (mounted.some((r) => !usbSeen.includes(r))) setUsbSeen([...mounted, ...usbSeen.filter((r) => !mounted.some((now) => now.path === r.path))])
   const q = useQuery('path')
-  const href = useQuery('view') === 'trash' ? TRASH_HREF : q ? hrefFor(q) : '/files'
+  const disk = useQuery('drive')
+  const href = useQuery('view') === 'trash' ? TRASH_HREF : q ? hrefFor(q) : disk ? '/files?drive=' + enc(disk) : '/files'
+  const rootList = roots.data?.roots ?? []
+  const drives = fileDrives(rootList, t)
   const [tabs, setTabs] = useState<FileTab[]>([{ id: 1, href }])
   const [active, setActive] = useState(1)
   const [split, setSplit] = useState(false)
@@ -214,11 +241,21 @@ export function FilesPage() {
 
   const tabName = (href: string) => {
     if (href === TRASH_HREF) return t('Papierkorb', 'Trash')
-    const path = tabPath(href)
-    const moved = roots.data?.roots.find((r) => r.path === path && r.dataDrive)
-    if (moved) return rootLabel(moved, t)
+    const { path, overview } = locate(href, rootList, drives)
+    if (overview) return overview.label
+    if (href === '/files') return t('Dateien', 'Files')
     // Der Einhängepunkt eines USB-Laufwerks endet auf eine Kennung, sein Name nicht.
-    return usbSeen.find((r) => r.path === path)?.name || baseName(path) || t('Dateien', 'Files')
+    const root = [...rootList, ...usbSeen].find((r) => r.path === path)
+    return root ? placeName(root, drives, t) : baseName(path) || t('Dateien', 'Files')
+  }
+  // Heißen zwei offene Ordner gleich, sagen ihre Tabs auch, wo sie liegen.
+  const tabLabel = (tab: FileTab) => {
+    const label = tabName(tab.href)
+    const home = (href: string) => rootFor(tabPath(href), [...rootList, ...usbSeen])
+    const root = home(tab.href)
+    if (!root || root.path === tabPath(tab.href)) return label
+    const twin = tabs.some((peer) => tabName(peer.href) === label && home(peer.href)?.path !== root.path)
+    return twin ? `${placeName(root, drives, t)} · ${label}` : label
   }
 
   return (
@@ -237,7 +274,7 @@ export function FilesPage() {
                 onClick={() => enter(tab)}
               >
                 <Icon name={tab.href === TRASH_HREF ? 'trash' : 'folder'} className="size-4 shrink-0" />
-                <span className="truncate">{tabName(tab.href)}</span>
+                <span className="truncate">{tabLabel(tab)}</span>
               </button>
             ))}
           </div>
@@ -245,7 +282,7 @@ export function FilesPage() {
         <nav ref={nav} className={cx('scroll-thin flex min-w-0 scroll-px-1 items-center gap-1 overflow-x-auto p-1', split && '@max-3xl/files:hidden')} aria-label={t('Offene Ordner', 'Open folders')}>
           {tabs.map((tab, i) => {
             const path = tabPath(tab.href)
-            const label = tabName(tab.href)
+            const label = tabLabel(tab)
             const on = tab.id === active
             const at = split ? views.indexOf(tab.id) : -1
             return (
@@ -321,7 +358,7 @@ export function FilesPage() {
               onFocusCapture={() => enter(tab)}
             >
               <LocalNavigation value={(to) => local(tab.id, to)}>
-                <FilePane roots={roots} usbSeen={usbSeen} clip={clip} active={tab.id === active} other={split ? tabs.find((peer) => peer.id !== tab.id && views.includes(peer.id))?.href : undefined} compact={split} q={tabPath(tab.href)} trashMode={tab.href === TRASH_HREF} onAdd={(dir, files) => enqueue.current?.(dir, files)} />
+                <FilePane roots={roots} drives={drives} usbSeen={usbSeen} clip={clip} active={tab.id === active} other={split ? tabs.find((peer) => peer.id !== tab.id && views.includes(peer.id))?.href : undefined} compact={split} href={tab.href} onAdd={(dir, files) => enqueue.current?.(dir, files)} />
               </LocalNavigation>
             </div>
           ))}
@@ -453,7 +490,7 @@ function CopyTask({ ref, name, onBusy, onEnded, onDone }: {
   const reply = sent && sent.id === question?.id ? sent : undefined
   return (
     <>
-      <PasteStatus state={state} name={name} onRetry={watch.start} onClose={watch.dismiss} />
+      <PasteStatus state={state} name={name} onRetry={watch.start} onCancel={watch.cancel} onClose={watch.dismiss} />
       {question && <ConflictDialog key={question.id} {...question} busy={!!reply?.busy} error={reply?.error} onAnswer={(answer) => void watch.reply(answer)} />}
     </>
   )
@@ -465,10 +502,11 @@ const PASTED_MS = 8000
 const PASTE_LINE = 'flex min-h-12 items-center gap-3 border-t border-stone-200/80 px-4 py-1.5 text-sm dark:border-ora-purple/15'
 
 // PasteStatus: Erfolg verschwindet von selbst, Fehler bleiben, bis jemand sie schließt.
-function PasteStatus({ state: { live, end, stale }, name, onRetry, onClose }: {
+function PasteStatus({ state: { live, end, stale }, name, onRetry, onCancel, onClose }: {
   state: CopyState
   name: (dir: string) => string
   onRetry: (dest: string, paths: string[]) => void
+  onCancel: (id: string) => Promise<void>
   onClose: () => void
 }) {
   const { t } = usePrefs()
@@ -509,7 +547,13 @@ function PasteStatus({ state: { live, end, stale }, name, onRetry, onClose }: {
     <div className="scroll-thin min-h-0 overflow-y-auto">
       {/* Angesagt werden Anfang und Ende, nicht jeder einzelne Eintrag. */}
       <div role="status">
-        {live && <p className="sr-only">{t(`Kopieren nach „${name(live.status.dest)}“ läuft`, `Copying to “${name(live.status.dest)}”`)}</p>}
+        {live && (
+          <p className="sr-only">
+            {live.status.phase === 'stopping'
+              ? t(`Kopieren nach „${name(live.status.dest)}“ wird abgebrochen`, `Cancelling copying to “${name(live.status.dest)}”`)
+              : t(`Kopieren nach „${name(live.status.dest)}“ läuft`, `Copying to “${name(live.status.dest)}”`)}
+          </p>
+        )}
         {good && (
           <div className={PASTE_LINE}>
             {made > 0 ? <Icon name="check" className="size-5 shrink-0 text-emerald-700 dark:text-emerald-300" /> : <Icon name="info" className="size-5 shrink-0 text-stone-500 dark:text-stone-400" />}
@@ -521,7 +565,7 @@ function PasteStatus({ state: { live, end, stale }, name, onRetry, onClose }: {
           </div>
         )}
       </div>
-      {live && <CopyProgress live={live} stale={stale} dest={name(live.status.dest)} />}
+      {live && <CopyProgress live={live} stale={stale} dest={name(live.status.dest)} onCancel={onCancel} />}
       {end && !good && (
         <Alert tone="crit" className="mx-3 my-2" title={title}>
           {!!result?.failed.length && (
@@ -548,33 +592,49 @@ function PasteStatus({ state: { live, end, stale }, name, onRetry, onClose }: {
   )
 }
 
-function CopyProgress({ live: { job, status }, stale, dest }: { live: NonNullable<CopyState['live']>; stale: boolean; dest: string }) {
+function CopyProgress({ live: { job, status }, stale, dest, onCancel }: {
+  live: NonNullable<CopyState['live']>
+  stale: boolean
+  dest: string
+  onCancel: (id: string) => Promise<void>
+}) {
   const { t, lang } = usePrefs()
   const rates = useJobRates(useMemo(() => job && { jobs: [job] }, [job]))
   const { phase, path } = status
   const name = path && baseName(path)
   const percent = job && copyPercent(job)
-  const title = phase === 'waiting'
-    ? t(`Kopieren nach „${dest}“ wartet auf deine Entscheidung`, `Copying to “${dest}” is waiting for your decision`)
-    : phase === 'scanning' || !name
-      ? t(`Kopieren nach „${dest}“ wird vorbereitet`, `Preparing to copy to “${dest}”`)
-      : t(`„${name}“ wird nach „${dest}“ kopiert`, `Copying “${name}” to “${dest}”`)
+  const stopping = phase === 'stopping'
+  const title = stopping
+    ? t(`Kopieren nach „${dest}“ wird abgebrochen`, `Cancelling copying to “${dest}”`)
+    : phase === 'waiting'
+      ? t(`Kopieren nach „${dest}“ wartet auf deine Entscheidung`, `Copying to “${dest}” is waiting for your decision`)
+      : phase === 'scanning' || !name
+        ? t(`Kopieren nach „${dest}“ wird vorbereitet`, `Preparing to copy to “${dest}”`)
+        : t(`„${name}“ wird nach „${dest}“ kopiert`, `Copying “${name}” to “${dest}”`)
   const facts = [...copyCounts(status, t), job && jobPace(job, rates[job.id], lang)].filter(Boolean).join(' · ')
   const hint = stale
-    ? t('Keine Verbindung. Der Server kopiert ohne den Browser weiter.', 'No connection. The server keeps copying without the browser.')
-    : job && t('Läuft auf dem Server weiter, der Browser kann geschlossen werden.', 'Runs on the server, you can close the browser.')
+    ? stopping
+      ? t('Keine Verbindung. Der Abbruch läuft auf dem Server weiter.', 'No connection. The server keeps cancelling without the browser.')
+      : t('Keine Verbindung. Der Server kopiert ohne den Browser weiter.', 'No connection. The server keeps copying without the browser.')
+    : stopping
+      ? t('Die unfertige Kopie wird entfernt, der Browser kann geschlossen werden.', 'The unfinished copy is being removed, you can close the browser.')
+      : job && t('Läuft auf dem Server weiter, der Browser kann geschlossen werden.', 'Runs on the server, you can close the browser.')
   return (
     <div className={PASTE_LINE}>
       {phase === 'waiting' ? <Icon name="alert" className="size-5 shrink-0 text-amber-800 dark:text-amber-300" /> : <Spinner className="size-5 shrink-0" />}
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex gap-3">
-          <p className="min-w-0 flex-1 truncate" title={path || undefined}>{title}</p>
-          {percent !== undefined && <span className="shrink-0 tabular-nums">{percent} %</span>}
+      {/* Ist es schmal, rückt der Knopf unter den Text, die Rückfrage braucht immer die ganze Zeile. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-52 flex-1 space-y-1">
+          <div className="flex gap-3">
+            <p className="min-w-0 flex-1 truncate" title={(!stopping && path) || undefined}>{title}</p>
+            {percent !== undefined && <span className="shrink-0 tabular-nums">{percent} %</span>}
+          </div>
+          {/* Ohne value bewegt sich der Balken nur: Beim Vorbereiten steht der Umfang noch nicht fest. */}
+          <progress className="bar block w-full" max={100} value={percent} aria-label={t('Fortschritt', 'Progress')} />
+          {facts && <p className="text-xs text-stone-600 tabular-nums dark:text-stone-400">{facts}</p>}
+          {hint && <p className="text-xs text-stone-600 dark:text-stone-400">{hint}</p>}
         </div>
-        {/* Ohne value bewegt sich der Balken nur: Beim Vorbereiten steht der Umfang noch nicht fest. */}
-        <progress className="bar block w-full" max={100} value={percent} aria-label={t('Fortschritt', 'Progress')} />
-        {facts && <p className="text-xs text-stone-600 tabular-nums dark:text-stone-400">{facts}</p>}
-        {hint && <p className="text-xs text-stone-600 dark:text-stone-400">{hint}</p>}
+        {job && canCancelCopy(status) && <CopyCancel key={job.id} onCancel={() => onCancel(job.id)} />}
       </div>
     </div>
   )
@@ -705,9 +765,11 @@ function ClipBar({ marking, marked, hidden, clip, canPaste, onAll, onCopy, onPas
 
 // Tiefer hinein kommt von rechts, zurück hinauf von links, alles andere von unten.
 function shift(from: string, to: string) {
-  const [a, b] = [from, to].map((scene) => scene.slice(scene.indexOf('/')).replace(/\/$/, '') + '/')
-  if (a === b) return 'translateY(6px)'
-  return b.startsWith(a) ? 'translateX(14px)' : a.startsWith(b) ? 'translateX(-14px)' : 'translateY(6px)'
+  // Die Übersicht einer Platte steht für alle ihre Ordner.
+  const [a, b] = [from, to].map((scene) => scene.slice(scene.indexOf('/')).split('\0').map((path) => path.replace(/\/$/, '') + '/'))
+  const holds = (outer: string[], inner: string[]) => inner.length === 1 && outer.some((path) => inner[0].startsWith(path))
+  if (a.join() === b.join()) return 'translateY(6px)'
+  return holds(a, b) ? 'translateX(14px)' : holds(b, a) ? 'translateX(-14px)' : 'translateY(6px)'
 }
 
 // So lange blendet ein gelöschter oder wiederhergestellter Eintrag aus (files-motion.css).
@@ -719,17 +781,15 @@ function updatePanes(dir?: string) {
   document.dispatchEvent(new CustomEvent('oraos:files-changed', { detail: dir }))
 }
 
-function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, other }: { roots: Loaded<RootsResponse>; usbSeen: Root[]; clip: Clip; active: boolean; other?: string; q:string; trashMode:boolean; compact:boolean; onAdd: Uploads['add'] }) {
+function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, other }: { roots: Loaded<RootsResponse>; drives: Drive[]; usbSeen: Root[]; clip: Clip; active: boolean; other?: string; href: string; compact: boolean; onAdd: Uploads['add'] }) {
   const { t, lang } = usePrefs()
   const goTo = useContext(LocalNavigation) ?? navigate
   const rootList = roots.data?.roots ?? []
   const favs = roots.data?.favorites ?? []
-  // Ohne Pfad geht es nie auf ein Laufwerk, das jederzeit verschwinden kann.
-  const start = rootList.find((r) => r.kind !== 'usb')?.path
-  const cur = trashMode ? '' : q || start || ''
+  const trashMode = href === TRASH_HREF
+  const { path: cur, overview } = locate(href, rootList, drives)
+  const first = firstHref(rootList, drives)
   const root = rootFor(cur, rootList)
-  // Ganz oben in der eigenen Ablage führt ein Link zu /DATA auf demselben Laufwerk.
-  const dataRoot = root?.kind === 'single' && root.dataDrive && cur === root.path ? rootList.find((r) => r.kind === 'system' && r.dataDrive) : undefined
   // Ausgeworfen: Der Ort bleibt stehen, aber ohne alten Inhalt und ohne Aktionen.
   // Steckt das Laufwerk wieder, lädt der Ordner neu.
   const usb = rootFor(cur, usbSeen)
@@ -763,7 +823,8 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
     setMarking(false)
   }
   // Dialoge, Hinweise und Markiertes gelten nur für den Ordner, in dem sie entstanden sind.
-  const place = trashMode ? TRASH_HREF : ejected ? '' : cur
+  const loc = trashMode ? TRASH_HREF : overview ? driveHref(overview) : cur ? hrefFor(cur) : ''
+  const place = ejected ? '' : loc
   const [shownPlace, setShownPlace] = useState(place)
   if (shownPlace !== place) {
     setShownPlace(place)
@@ -784,7 +845,6 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
   const [back, setBack] = useState(false)
 
   // Eigener Verlauf für Zurück/Vorwärts (unabhängig von anderen Fenstern)
-  const loc = trashMode ? TRASH_HREF : cur ? hrefFor(cur) : ''
   const [trail, setTrail] = useState<{ list: string[]; i: number }>({ list: [], i: -1 })
   if (loc && trail.list[trail.i] !== loc) {
     const list = [...trail.list.slice(0, trail.i + 1), loc].slice(-50)
@@ -812,19 +872,22 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
   const marked = useMemo(() => entries.filter((entry) => marks.has(entry.name) && canCopy(entry)), [entries, marks])
   // Was inzwischen fehlt, ist auch dann nicht mehr markiert, wenn der Name wieder auftaucht.
   if (data && marked.length !== marks.size) setMarks(new Set(marked.map((entry) => entry.name)))
-  const home = root?.path ?? start
+  const home = root ? hrefFor(root.path) : first
   const favByPath = new Map(favs.map((f) => [f.path, f]))
   const fav = favByPath.get(cur)
-  const title = trashMode ? t('Papierkorb', 'Trash') : fav ? favView(fav, rootList, t).label : drive && cur === drive.path ? rootLabel(drive, t) : cur ? baseName(cur) : t('Dateien', 'Files')
+  // Hat die Platte mehrere Ordner, heißt jeder wie dort. Wo er liegt, sagt die Pfadleiste.
+  const top = drive && cur === drive.path ? ((driveOf(cur, drives)?.folders.length ?? 0) > 1 ? baseName(cur) : placeName(drive, drives, t)) : ''
+  const title = trashMode ? t('Papierkorb', 'Trash') : overview ? overview.label : top || (fav ? favPlace(fav, rootList, t).label : cur ? baseName(cur) : t('Dateien', 'Files'))
   const canWrite = !trashMode && !!data
-  const aside = other && other !== TRASH_HREF ? tabPath(other) || start : undefined
+  const aside = other && locate(other, rootList, drives).path
   const destination = aside && rootFor(aside, rootList) ? aside : undefined
   // Ein verschwundenes Ziel darf später nicht ungefragt wieder vorgeschlagen werden.
   if (dialog?.kind === 'move' && dialog.dest !== destination) setDialog(null)
   const amount = trashMode ? trash.data && count(trash.data.items.length, t) : data && count(data.entries.length, t, data.truncated)
+  const usage = overview ? overview.folders[0] : root
   const picked = dialog && 'entry' in dialog ? dialog.entry.name : ''
   // Nur ein neuer Ordner oder eine andere Darstellung bewegt sich, kein Nachladen.
-  const scene = trashMode ? (trash.data ? TRASH_HREF : '') : data ? view + ' ' + data.path : ''
+  const scene = trashMode ? (trash.data ? TRASH_HREF : '') : overview ? view + ' ' + overview.folders.map((r) => r.path).join('\0') : data ? view + ' ' + data.path : ''
   useLayoutEffect(() => {
     if (!scene) return
     const from = lastScene.current
@@ -892,7 +955,7 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
       .finally(() => setFavBusy(''))
   }
 
-  const reloadAll = () => updatePanes()
+  const reloadAll = () => (overview ? void roots.reload() : updatePanes())
 
   const mark = (name: string) => {
     const next = new Set(marks)
@@ -968,8 +1031,10 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
   const sidebar = (onNav?: () => void) => (
     <Sidebar
       roots={rootList}
+      drives={drives}
       favs={favs}
       active={trashMode ? 'trash' : cur}
+      open={overview ?? driveOf(root?.path, drives)}
       trashBytes={trash.data?.totalBytes}
       favBusy={favBusy}
       onFav={toggleFav}
@@ -1092,7 +1157,7 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
               />
               <IconButton icon="folderPlus" label={t('Neuer Ordner', 'New folder')} className="@max-2xl/bar:hidden" disabled={!canWrite} onClick={() => setDialog({ kind: 'mkdir' })} />
               <IconButton icon="storage" label={t('Werkzeuge: Größen, Duplikate, Umbenennen', 'Tools: sizes, duplicates, rename')} className="@max-2xl/bar:hidden" disabled={!data} onClick={() => setDialog({ kind: 'tools' })} />
-              <IconButton icon="refresh" label={t('Neu laden', 'Reload')} className="@max-2xl/bar:hidden" disabled={!cur} onClick={reloadAll} />
+              <IconButton icon="refresh" label={t('Neu laden', 'Reload')} className="@max-2xl/bar:hidden" disabled={!loc} onClick={reloadAll} />
               <ViewOptions
                 view={view}
                 onView={setView}
@@ -1103,7 +1168,7 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
                   { icon: 'folderPlus', name: t('Neuer Ordner', 'New folder'), run: () => setDialog({ kind: 'mkdir' }), off: !canWrite },
                   { icon: 'star', name: fav ? t('Aus Favoriten entfernen', 'Remove from favorites') : t('Zu Favoriten hinzufügen', 'Add to favorites'), run: () => toggleFav(cur, !fav), off: !data || !!favBusy },
                   { icon: 'storage', name: t('Werkzeuge', 'Tools'), run: () => setDialog({ kind: 'tools' }), off: !data },
-                  { icon: 'refresh', name: t('Neu laden', 'Reload'), run: reloadAll, off: !cur },
+                  { icon: 'refresh', name: t('Neu laden', 'Reload'), run: reloadAll, off: !loc },
                 ]}
                 t={t}
               />
@@ -1152,8 +1217,8 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
                     <Empty icon="disk" title={ejectedTitle(ejected, t)}>
                       <p>{t('Sobald es wieder verbunden ist, erscheint der Inhalt hier von selbst.', 'Its contents reappear here as soon as it is connected again.')}</p>
                       <div className="mt-4 flex flex-wrap justify-center gap-2">
-                        {start && (
-                          <Button size="sm" icon="back" onClick={() => goTo(hrefFor(start))}>
+                        {first && (
+                          <Button size="sm" icon="back" onClick={() => goTo(first)}>
                             {t('Zum Anfang', 'Back to start')}
                           </Button>
                         )}
@@ -1164,7 +1229,7 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
                     </Empty>
                   </div>
                 )}
-                {roots.data && !start && !drive && (
+                {roots.data && !first && !drive && (
                   <div className="p-4">
                     <Empty icon="folder" title={t('Keine Ordner verfügbar', 'No folders available')}>
                       {t('Lege unter „Speicher“ einen Speicherbereich an.', 'Create a storage pool under “Storage”.')}
@@ -1176,12 +1241,13 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
                     <Loading />
                   </div>
                 )}
+                {overview && <DriveFolders folders={overview.folders} view={view} />}
                 {listing.error && (
                   <div className="space-y-3 p-4">
                     <Alert tone="crit">{listing.error}</Alert>
                     <Button size="sm" icon="refresh" onClick={() => void listing.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
-                    {home && cur !== home && (
-                      <Button size="sm" icon="back" onClick={() => goTo(hrefFor(home))}>
+                    {home && loc !== home && (
+                      <Button size="sm" icon="back" onClick={() => goTo(home)}>
                         {t('Zum Anfang', 'Back to start')}
                       </Button>
                     )}
@@ -1199,13 +1265,6 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
                       </Alert>
                     )}
                   </div>
-                )}
-                {dataRoot && (
-                  <p className="px-4 pt-2 text-sm">
-                    <Link to={hrefFor(dataRoot.path)} className="inline-flex min-h-11 items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-400">
-                      {t('AppData und mehr in /DATA öffnen', 'Open AppData and more in /DATA')} <Icon name="arrow" className="size-4 shrink-0" />
-                    </Link>
-                  </p>
                 )}
                 {data && data.entries.length === 0 && <DropHint onPick={pick} t={t} />}
                 {data && data.entries.length > 0 && shown.length === 0 && <p className="px-4 py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>}
@@ -1250,9 +1309,9 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
               <span className="truncate">{t('Gelöschtes bleibt hier, bis du den Papierkorb leerst.', 'Deleted items stay here until you empty the trash.')}</span>
             </p>
           ) : (
-            cur && <PathBar key={cur} path={cur} root={drive} t={t} />
+            loc && <PathBar key={loc} path={cur} root={drive} drive={overview ?? driveOf(drive?.path, drives)} t={t} />
           )}
-          {!trashMode && root && <UsageChip root={root} />}
+          {usage && <UsageChip root={usage} />}
         </footer>
       </div>
 
@@ -1323,8 +1382,10 @@ type Dialog = { kind: 'move'; entry: Entry; dest: string } | { kind: 'mkdir' | '
 
 function Sidebar({
   roots,
+  drives,
   favs,
   active,
+  open,
   trashBytes,
   favBusy,
   onFav,
@@ -1334,8 +1395,10 @@ function Sidebar({
   t,
 }: {
   roots: Root[]
+  drives: Drive[]
   favs: Fav[]
   active: string
+  open?: Drive
   trashBytes?: number
   favBusy: string
   onFav: FavToggle
@@ -1345,21 +1408,11 @@ function Sidebar({
   t: T
 }) {
   const { lang } = usePrefs()
-  const activeRoot = active === 'trash' ? undefined : rootFor(active, roots)
-  const driveItem = (r: Root) => {
-    const look = rootIcon[r.kind]
-    const free = r.totalBytes > 0 && t(`${bytes(r.availableBytes, lang)} frei`, `${bytes(r.availableBytes, lang)} free`)
+  const driveItem = (drive: Drive) => {
+    const look = rootIcon[drive.kind]
     return (
-      <li key={r.path}>
-        <NavItem
-          to={hrefFor(r.path)}
-          icon={look.icon}
-          tone={look.tone}
-          label={rootLabel(r, t)}
-          sub={dataLocation(r, t) ?? ([r.kind === 'usb' && 'USB', r.dataDrive && r.path, free].filter(Boolean).join(' · ') || undefined)}
-          active={activeRoot?.path === r.path && !favs.some((f) => f.path === active)}
-          onNav={onNav}
-        />
+      <li key={drive.folders[0].path}>
+        <NavItem to={driveHref(drive)} icon={look.icon} tone={look.tone} label={drive.label} active={open === drive && !favs.some((f) => f.path === active)} onNav={onNav} />
       </li>
     )
   }
@@ -1396,7 +1449,7 @@ function Sidebar({
       {roots.length > 0 && (
         <NavGroup title={t('Favorisiert', 'Favorites')}>
           {favs.map((f) => {
-            const look = favView(f, roots, t)
+            const look = favPlace(f, roots, t)
             return (
               <li key={f.path} className="group/fav relative">
                 <NavItem to={hrefFor(f.path)} icon={look.icon} tone={look.tone} label={look.label} active={active === f.path} onNav={onNav} className="pr-10" />
@@ -1424,7 +1477,7 @@ function Sidebar({
 
       {roots.length > 0 && (
         <NavGroup title={t('Speicher', 'Storage')}>
-          {storageRoots(roots).map(driveItem)}
+          {drives.filter((drive) => drive.kind !== 'usb').map(driveItem)}
         </NavGroup>
       )}
 
@@ -1442,13 +1495,7 @@ function Sidebar({
           </Link>
         }
       >
-        {usbRoots(roots).map(driveItem)}
-        <li className="px-2.5 text-xs leading-relaxed text-stone-600 dark:text-stone-400">
-          {t(
-            'USB-Laufwerke verbindest du unter „Speicher“ bei „Externe Speicher“, weitere Datenträger unter „Datenträger“.',
-            'Connect USB drives under “Storage” in “External storage”, other disks under “Disks”.',
-          )}
-        </li>
+        {drives.filter((drive) => drive.kind === 'usb').map(driveItem)}
       </NavGroup>
     </nav>
   )
@@ -1593,7 +1640,8 @@ function ViewSwitch({ value, onChange, t }: { value: ViewMode; onChange: (v: Vie
 }
 
 // PathBar zeigt den Pfad als Brotkrumen; der Stift macht daraus ein Eingabefeld.
-function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T }) {
+// Hat die Platte mehrere Ordner, steht sie vor dem Ordner und führt zur Übersicht.
+function PathBar({ path, root, drive, t }: { path: string; root: Root | undefined; drive: Drive | undefined; t: T }) {
   const goTo = useContext(LocalNavigation) ?? navigate
   const [edit, setEdit] = useState(false)
   const [value, setValue] = useState(path)
@@ -1607,9 +1655,14 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
     const seen = new ResizeObserver(end)
     seen.observe(el)
     return () => seen.disconnect()
-  }, [path, edit, root?.path]) // das Laufwerk kommt nach dem Pfad und ändert die Einträge
+  }, [path, edit, root?.path, drive?.folders.length]) // das Laufwerk kommt nach dem Pfad und ändert die Einträge
   const parts = root ? path.slice(root.path.length).split('/').filter(Boolean) : []
-  const items = root ? [{ label: rootLabel(root, t), to: root.path }, ...parts.map((p, i) => ({ label: p, to: join(root.path, parts.slice(0, i + 1).join('/')) }))] : [{ label: path, to: path }]
+  const several = drive && drive.folders.length > 1
+  const items = [
+    ...(several ? [{ label: drive.label, to: driveHref(drive) }] : []),
+    ...(root ? [{ label: several ? baseName(root.path) : placeName(root, drive ? [drive] : [], t), to: hrefFor(root.path) }] : path ? [{ label: path, to: hrefFor(path) }] : []),
+    ...(root ? parts.map((p, i) => ({ label: p, to: hrefFor(join(root.path, parts.slice(0, i + 1).join('/'))) })) : []),
+  ]
   return (
     <>
       <IconButton icon="edit" label={edit ? t('Pfadeingabe schließen', 'Close path input') : t('Pfad eingeben', 'Enter path')} aria-pressed={edit} onClick={() => setEdit((v) => !v)} />
@@ -1618,9 +1671,9 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
           className="min-w-0 flex-1"
           onSubmit={(e) => {
             e.preventDefault()
-            const v = value.trim().replace(/\/+$/, '') || '/'
+            const v = value.trim()
             setEdit(false)
-            goTo(hrefFor(v))
+            if (v || path) goTo(hrefFor(v.replace(/\/+$/, '') || '/'))
           }}
         >
           <Input
@@ -1654,7 +1707,7 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
                       {it.label}
                     </span>
                   ) : (
-                    <Link to={hrefFor(it.to)} className="max-w-40 truncate rounded-sm px-1 py-1 text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 dark:text-stone-400 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400">
+                    <Link to={it.to} className="max-w-40 truncate rounded-sm px-1 py-1 text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 dark:text-stone-400 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400">
                       {it.label}
                     </Link>
                   )}
@@ -1946,6 +1999,31 @@ function Mark({ name, on, className, onMark }: { name: string; on: boolean; clas
     <label className={cx('cursor-pointer', className)}>
       <input type="checkbox" className="size-5 shrink-0 cursor-pointer accent-brand-600" aria-label={t(`„${name}“ markieren`, `Select “${name}”`)} checked={on} onChange={() => onMark(name)} />
     </label>
+  )
+}
+
+// DriveFolders: die Hauptordner einer Platte. Es sind echte Orte, die an verschiedenen
+// Stellen liegen – deshalb nur Links, keine Einträge zum Umbenennen oder Löschen.
+function DriveFolders({ folders, view }: { folders: Root[]; view: ViewMode }) {
+  const grid = view === 'grid'
+  return (
+    <ul className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1.5 p-3 sm:p-4' : undefined}>
+      {folders.map((r) => (
+        <li key={r.path} className={grid ? undefined : 'border-b border-stone-200/70 dark:border-ora-purple/10'}>
+          <Link
+            to={hrefFor(r.path)}
+            className={
+              grid
+                ? 'files-tile flex h-full flex-col items-center gap-1.5 rounded-xl px-2 pt-3 pb-2.5 text-center transition-colors hover:bg-white/80 hover:shadow-sm dark:hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-brand-500'
+                : 'flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium hover:bg-white/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500 dark:hover:bg-white/[0.04]'
+            }
+          >
+            {grid ? <FolderArt /> : <Icon name="folder" className="size-5 shrink-0 text-ora-purple dark:text-[#a98bff]" />}
+            <span className={grid ? 'line-clamp-2 w-full text-sm leading-snug font-medium break-words' : 'truncate'}>{baseName(r.path)}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   )
 }
 

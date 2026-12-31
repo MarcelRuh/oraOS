@@ -11,6 +11,7 @@ package files
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -36,7 +37,7 @@ import (
 	"oraos/internal/sysexec"
 )
 
-// SystemPath ist der angezeigte Pfad des Datenordners auf der Systemplatte.
+// SystemPath bleibt beim Umzug auf ein Einzellaufwerk unverändert.
 const SystemPath = "/DATA"
 
 // MaxEntries begrenzt die Einträge, die für einen Ordner geliefert werden.
@@ -63,7 +64,8 @@ type Service struct {
 	USBMounts func() []external.USBMount
 	// SystemRoot ist der Ordner /DATA auf dem Rechner (im Entwicklermodus
 	// unter devfs). Er wird als „/DATA“ angezeigt.
-	SystemRoot string
+	SystemRoot  string
+	systemFiles os.FileInfo // geprüfte Ablage auf der Systemplatte, unabhängig von /DATA
 	// LegacyRoot ist der App-Datenordner aus oraOS 0.3 (nur wenn vorhanden).
 	LegacyRoot string
 	// Datasets liefert die ZFS-Datasets; ihre Einhängepunkte werden zu
@@ -185,12 +187,18 @@ func within(p, root string) bool {
 }
 
 type usbAccess struct{}
+type systemFilesAccess struct{}
 
-// WithUSB erlaubt Wechseldatenträger nur im angemeldeten Dateimanager.
+// WithUSB ergänzt im angemeldeten Dateimanager Systemablage und Wechseldatenträger.
 // Ohne diese Freigabe bleiben z. B. App-Ordner, VMs und öffentliche Links
 // auf dauerhafte Speicher beschränkt.
 func WithUSB(ctx context.Context) context.Context {
-	return context.WithValue(ctx, usbAccess{}, true)
+	return context.WithValue(withSystemFiles(ctx), usbAccess{}, true)
+}
+
+// Dauerhafte Freigabelinks dürfen auf die Systemablage, aber nie auf USB zeigen.
+func withSystemFiles(ctx context.Context) context.Context {
+	return context.WithValue(ctx, systemFilesAccess{}, true)
 }
 
 // Roots liefert die freigegebenen Hauptordner für die aktuelle Auswahl.
@@ -289,8 +297,18 @@ func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset,
 			}
 		}
 	}
-	if showSystem {
-		add(Root{Path: SystemPath, Name: systemName, Kind: RootSystem, DataDrive: dataDrive, host: filepath.Clean(s.SystemRoot)})
+	// /DATA zuerst, solange es selbst zur Systemplatte gehört.
+	data := Root{Path: SystemPath, Name: systemName, Kind: RootSystem, DataDrive: dataDrive, host: filepath.Clean(s.SystemRoot)}
+	if showSystem && dataDrive == "" {
+		add(data)
+	}
+	if s.systemFiles != nil && ctx.Value(systemFilesAccess{}) == true {
+		if fi, err := s.systemFilesInfo(false); err == nil && os.SameFile(fi, s.systemFiles) {
+			add(Root{Path: systemFilesPath, Name: "Systemplatte", Kind: RootSystem, host: s.host(systemFilesPath)})
+		}
+	}
+	if showSystem && dataDrive != "" {
+		add(data)
 	}
 	if extra != nil {
 		add(*extra)
@@ -319,7 +337,7 @@ func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset,
 			}
 			mp := path.Clean(d.Mountpoint)
 			mounts[mp] = true
-			if systemMount(mp) {
+			if systemMount(mp) || (s.systemFiles != nil && (within(mp, path.Dir(systemFilesPath)) || mp == "/srv")) {
 				continue
 			}
 			r := Root{Path: mp, Name: d.Name, Kind: RootPool, host: filepath.Clean(s.host(mp))}
@@ -500,6 +518,9 @@ func (r Root) offlineAt(f *os.File, shown, rest string) bool {
 
 // List liefert den Inhalt eines Ordners (Ordner zuerst, dann nach Name).
 func (s *Service) List(ctx context.Context, p string) (Listing, error) {
+	if err := ctx.Err(); err != nil {
+		return Listing{}, err
+	}
 	r, rel, err := s.resolve(ctx, p)
 	if err != nil {
 		return Listing{}, err
@@ -519,7 +540,13 @@ func (s *Service) List(ctx context.Context, p string) (Listing, error) {
 	dirHost := realDir(d, filepath.Join(r.host, filepath.FromSlash(rel)))
 	out := Listing{Path: display(r, rel), Root: r, Entries: []Entry{}}
 	for {
+		if err := ctx.Err(); err != nil {
+			return Listing{}, err
+		}
 		batch, err := d.ReadDir(256)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return Listing{}, mapErr(err)
+		}
 		for _, de := range batch {
 			if reserved(de.Name()) || temporaryEntry(de.Name()) {
 				continue
@@ -534,18 +561,40 @@ func (s *Service) List(ctx context.Context, p string) (Listing, error) {
 			break
 		}
 	}
-	sort.Slice(out.Entries, func(i, j int) bool {
-		a, b := out.Entries[i], out.Entries[j]
-		if (a.Kind == KindDir) != (b.Kind == KindDir) {
-			return a.Kind == KindDir
+	if err := ctx.Err(); err != nil {
+		return Listing{}, err
+	}
+	if len(out.Entries) > 1 {
+		keys := make([]string, len(out.Entries))
+		for i := range out.Entries {
+			keys[i] = strings.ToLower(out.Entries[i].Name)
 		}
-		la, lb := strings.ToLower(a.Name), strings.ToLower(b.Name)
-		if la != lb {
-			return la < lb
-		}
-		return a.Name < b.Name
-	})
+		sort.Sort(listOrder{out.Entries, keys})
+	}
 	return out, nil
+}
+
+// Jeden Namen nur einmal in Kleinbuchstaben umwandeln. Die Schlüssel
+// werden nach der Sortierung frei, auch wenn die Liste noch gebraucht wird.
+type listOrder struct {
+	entries []Entry
+	keys    []string
+}
+
+func (l listOrder) Len() int { return len(l.entries) }
+func (l listOrder) Swap(i, j int) {
+	l.entries[i], l.entries[j] = l.entries[j], l.entries[i]
+	l.keys[i], l.keys[j] = l.keys[j], l.keys[i]
+}
+func (l listOrder) Less(i, j int) bool {
+	a, b := &l.entries[i], &l.entries[j]
+	if (a.Kind == KindDir) != (b.Kind == KindDir) {
+		return a.Kind == KindDir
+	}
+	if l.keys[i] != l.keys[j] {
+		return l.keys[i] < l.keys[j]
+	}
+	return a.Name < b.Name
 }
 
 func entry(root *os.Root, rel string, de fs.DirEntry, dirDev uint64, dirHost string, prot map[string]string) Entry {

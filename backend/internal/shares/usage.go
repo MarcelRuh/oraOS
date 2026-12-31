@@ -91,7 +91,7 @@ func (s *Service) Usage(ctx context.Context) (Usage, error) {
 	if err != nil {
 		return Usage{}, err
 	}
-	ds, err := s.Storage.Datasets(ctx)
+	ds, err := s.Storage.FileDatasets(ctx)
 	if err != nil {
 		return Usage{}, err
 	}

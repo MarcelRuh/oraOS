@@ -1031,7 +1031,7 @@ func (s *Service) defaultPool(ctx context.Context) string {
 		return SystemDisk
 	}
 	if s.Storage != nil {
-		if all, err := s.Storage.Datasets(ctx); err == nil {
+		if all, err := s.Storage.FileDatasets(ctx); err == nil {
 			for _, d := range all {
 				if d.Kind == "pool" {
 					return d.Name
@@ -1953,7 +1953,7 @@ func (s *Service) renderCustom(ctx context.Context, a plans.Actor, app store.App
 		return nil, err
 	}
 	roots := []string{hostMount}
-	if all, err := s.Storage.Datasets(ctx); err == nil {
+	if all, err := s.Storage.FileDatasets(ctx); err == nil {
 		for _, d := range all {
 			if d.Kind == "folder" && filepath.IsAbs(d.Mountpoint) {
 				roots = append(roots, s.hostPath(d.Mountpoint))

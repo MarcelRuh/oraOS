@@ -1,8 +1,8 @@
 import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import type { S } from '../api/client'
+import { api, type S } from '../api/client'
 import { grouped, jobAppId, jobIssue, recentJobs, seenKey, targetFor } from '../lib/activity'
 import { useEvents } from '../lib/events'
-import { copyPercent, copyText } from '../lib/fileCopy'
+import { canCancelCopy, copyPercent, copyStatus, copyText, requestCopyCancel, stoppingJob } from '../lib/fileCopy'
 import { isActive, percentDone, phaseText, type SyncView } from '../lib/fileSync'
 import { dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
@@ -13,6 +13,7 @@ import { jobPace, paceText, syncPace, uploadPace, useJobRates, useSyncRate } fro
 import { useApi, useInterval } from '../lib/useApi'
 import { wasCancelled } from '../lib/jobActions'
 import { Transfers } from '../lib/windowActive'
+import { CopyCancel } from './CopyCancel'
 import { Icon } from './icons'
 import { InstallActions } from './InstallActions'
 import { IssueDetails } from './IssueDetails'
@@ -33,6 +34,8 @@ export function ActivityCenter({ className }: { className: string }) {
   const panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState(() => readSeen(key))
+  // Der Kopierauftrag, dessen Abbruch der Server angenommen hat.
+  const [stopping, setStopping] = useState('')
   const channel = useContext(Transfers)
   const transfer = useSyncExternalStore(channel.subscribe, channel.read, channel.read)
   const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=32')
@@ -110,7 +113,7 @@ export function ActivityCenter({ className }: { className: string }) {
       detail: p ? t(`${p.done} von ${p.total} geprüft`, `${p.done} of ${p.total} checked`) : t('Läuft', 'Running'),
       percent: p && p.total > 0 ? Math.floor(100 * p.done / p.total) : undefined })
   }
-  const all = jobs.data?.jobs ?? []
+  const all = (jobs.data?.jobs ?? []).map(j => j.id === stopping ? stoppingJob(j) : j)
   const running = all.filter(j => j.state === 'running' || j.state === 'queued')
   for (const j of [...running, ...recentJobs(all)]) {
     const live = j.state === 'running' || j.state === 'queued'
@@ -135,9 +138,18 @@ export function ActivityCenter({ className }: { className: string }) {
   const hide = () => panel.current?.hidePopover()
   const title = t('Aktivitätszentrum', 'Activity centre')
   const label = [title, active.length && t(`${active.length} aktiv`, `${active.length} active`), unseen && t(`${unseen} neu`, `${unseen} new`)].filter(Boolean).join(' · ')
-  const actions = (r: Activity, className: string) => r.job && (
-    <InstallActions job={r.job} name={r.label} className={cx('space-y-2', className)} onRetry={() => void jobs.reload()} onCancel={() => void jobs.reload()} />
-  )
+  const cancelCopy = async (id: string) => {
+    if (await requestCopyCancel(api, id)) setStopping(id)
+    await jobs.reload()
+  }
+  const actions = (r: Activity, className: string) => {
+    const { job } = r
+    const own = job && r.live && copyStatus(job)
+    if (own) return canCancelCopy(own) && <CopyCancel key={job.id} className={className} onCancel={() => cancelCopy(job.id)} />
+    return job && (
+      <InstallActions job={job} name={r.label} className={cx('space-y-2', className)} onRetry={() => void jobs.reload()} onCancel={() => void jobs.reload()} />
+    )
+  }
   const render = (r: Activity) => r.issue ? (
     <li key={r.id}>
       <details className="activity-group">
@@ -186,6 +198,7 @@ export function ActivityCenter({ className }: { className: string }) {
       <h2 className="px-3 pt-2 text-xl font-bold tracking-tight" id={id+'-title'}>{title}</h2>
       {error && <p className="px-3 py-2 text-sm text-red-700 dark:text-red-300" role="status">{t('Stand möglicherweise veraltet.', 'Status may be outdated.')} {error}</p>}
       <p className="activity-caption" role="status">{active.length ? t(`${active.length} aktiv`, `${active.length} active`) : jobs.loading || checks.loading || update.loading ? t('Wird geladen …', 'Loading …') : error ? t('Status unvollständig', 'Partial status') : t('Keine laufenden Vorgänge', 'No active tasks')}</p>
+      <p className="sr-only" role="status">{running.some(j => copyStatus(j)?.phase === 'stopping') && t('Kopieren wird abgebrochen', 'Cancelling copying')}</p>
       <ul>{active.map(render)}</ul>
       {!!finished.length && <details open={!active.length}><summary className="activity-caption cursor-pointer">{t('Zuletzt', 'Recent')} ({finished.length})</summary><ul>{finished.map(render)}</ul></details>}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 border-t border-current/15 px-3 pt-2">

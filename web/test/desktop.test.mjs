@@ -68,6 +68,19 @@ test('Weniger Bewegung gilt sofort, auch für eine laufende Bewegung', () => {
   media.matches = false
 })
 
+test('Außerhalb des sichtbaren Ausschnitts entfällt die Bewegung', () => {
+  const at = (top, bottom) => ({ getBoundingClientRect: () => ({ top, bottom }), animate: () => 'läuft' })
+  globalThis.innerHeight = 800
+  try {
+    assert.equal(play(at(100, 200), [], 100, 'linear'), 'läuft')
+    assert.equal(play(at(-50, 10), [], 100, 'linear'), 'läuft', 'angeschnitten')
+    assert.equal(play(at(801, 900), [], 100, 'linear'), undefined, 'darunter')
+    assert.equal(play(at(-90, -1), [], 100, 'linear'), undefined, 'darüber')
+  } finally {
+    delete globalThis.innerHeight
+  }
+})
+
 test('Laufwerksschalter behalten die sichtbare Beschriftung mit Zuordnung und Typ', () => {
   const disks = [{ devPath: '/dev/sdb', sizeBytes: 4e12, role: 'in_use', pool: 'Daten', rotational: true }]
   const rack = renderToStaticMarkup(createElement(DriveRack, { disks }))

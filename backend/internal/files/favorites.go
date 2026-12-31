@@ -254,7 +254,7 @@ func favoriteOf(r Root, rel string) Favorite {
 	if rel == "." {
 		f.Name = r.Name
 	}
-	if r.Kind == RootSystem {
+	if r.Kind == RootSystem && r.Path == SystemPath {
 		for _, d := range DefaultFolders {
 			if rel == d.Dir {
 				f.Key = d.Key
@@ -267,12 +267,14 @@ func favoriteOf(r Root, rel string) Favorite {
 	return f
 }
 
-// EnsureDefaults legt beim ersten Start die Systemplatte und die
-// Standardordner an. Danach nie wieder – wer einen Ordner löscht, bekommt
-// ihn nicht ungefragt zurück.
+// EnsureDefaults prüft beim Start die Systemablage. Die Standardordner
+// unter /DATA werden nur einmal angelegt, damit gelöschte Ordner wegbleiben.
 func (s *Service) EnsureDefaults(ctx context.Context) error {
 	if !filepath.IsAbs(s.SystemRoot) {
 		return nil
+	}
+	if err := s.prepareSystemFiles(); err != nil {
+		s.log().Warn("Eigene Ablage auf der Systemplatte nicht verfügbar", "err", err)
 	}
 	if s.Store != nil {
 		if _, ok, err := s.Store.Setting(ctx, defaultFoldersKey); err != nil || ok {

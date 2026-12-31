@@ -199,7 +199,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeBadRequest, "limit muss zwischen 1 und 200 liegen.")
 		return
 	}
-	jobs, err := s.Store.RecentJobs(r.Context(), int(limit), r.URL.Query().Get("includeActive") == "true")
+	jobs, err := s.Store.JobSummaries(r.Context(), int(limit), r.URL.Query().Get("includeActive") == "true", mustSession(r).UserID)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -213,7 +213,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 
 // GET /jobs/{id}
 func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
-	j, err := s.Store.JobByID(r.Context(), r.PathValue("id"))
+	j, err := s.Store.VisibleJob(r.Context(), r.PathValue("id"), mustSession(r).UserID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "job_not_found", "Diesen Auftrag gibt es nicht.")
 		return

@@ -18,6 +18,21 @@ func ZfsListAll() Cmd {
 	return mustCmd(Zfs, time.Minute, "list", "--json", "--json-int", "-p", "-t", "filesystem", "-o", zfsListProps)
 }
 
+// ZfsListFiles beschränkt die laufende Pfadprüfung auf Mounts, Art und Platz.
+func ZfsListFiles() Cmd {
+	return mustCmd(Zfs, time.Minute, "list", "--json", "--json-int", "-p", "-t", "filesystem", "-o", "name,used,available,mountpoint,mounted,org.oraos:kind")
+}
+
+// ZfsListPoolSpace liefert die für den nutzbaren Platz benötigten Werte.
+func ZfsListPoolSpace() Cmd {
+	return mustCmd(Zfs, time.Minute, "list", "--json", "--json-int", "-p", "-t", "filesystem", "-o", "name,used,available")
+}
+
+// ZfsListSnapshotNames liefert nur Namen zum Zählen je Dataset.
+func ZfsListSnapshotNames() Cmd {
+	return mustCmd(Zfs, 2*time.Minute, "list", "--json", "--json-int", "-p", "-t", "snapshot", "-o", "name")
+}
+
 // ZfsListSnapshots liefert alle Schnappschüsse.
 func ZfsListSnapshots() Cmd {
 	return mustCmd(Zfs, 2*time.Minute, "list", "--json", "--json-int", "-p", "-t", "snapshot", "-o", "name,used,creation")

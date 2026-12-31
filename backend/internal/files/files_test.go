@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -319,6 +320,45 @@ func TestValidName(t *testing.T) {
 	} {
 		if ValidName(name) != ok {
 			t.Errorf("ValidName(%q) = %v", name, !ok)
+		}
+	}
+}
+
+func TestListStopAndOrder(t *testing.T) {
+	e := newEnv(t)
+	for _, n := range []string{"ÄPFEL", "Äpfel", "Buch", "Buch.txt", "Buch.TXT"} {
+		write(t, filepath.Join(e.data, n), "")
+	}
+	list, err := e.s.List(t.Context(), "/DATA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, en := range list.Entries {
+		names = append(names, en.Name)
+	}
+	if strings.Join(names, " ") != "AppData Buch Buch.TXT Buch.txt ÄPFEL Äpfel" {
+		t.Fatal(names)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := e.s.List(ctx, "/DATA"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Abbruch: %v", err)
+	}
+}
+
+func BenchmarkListMixedCase(b *testing.B) {
+	d := b.TempDir()
+	s := &Service{SystemRoot: d}
+	for i := range 1000 {
+		if err := os.WriteFile(filepath.Join(d, fmt.Sprintf("Meine_Fotos_Familie_%04d.JPG", i)), nil, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for b.Loop() {
+		list, err := s.List(b.Context(), "/DATA")
+		if err != nil || len(list.Entries) != 1000 {
+			b.Fatal(err)
 		}
 	}
 }

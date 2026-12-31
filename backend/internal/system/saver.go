@@ -1,9 +1,12 @@
 package system
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -251,17 +254,38 @@ func (s *Service) cores() int {
 }
 
 func (s *Service) arc() (size, least uint64) {
-	for l := range strings.Lines(readTrim(s.proc("spl/kstat/zfs/arcstats"))) {
-		f := strings.Fields(l)
-		if len(f) != 3 {
+	file, err := os.Open(s.proc("spl/kstat/zfs/arcstats"))
+	if err != nil {
+		return 0, 0
+	}
+	defer file.Close()
+	// Diese beiden Zähler genügen auch beim regelmäßigen Abtasten der Auslastung.
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if !bytes.HasPrefix(line, []byte("size")) && !bytes.HasPrefix(line, []byte("c_min")) {
 			continue
 		}
-		switch f[0] {
-		case "size":
-			size, _ = strconv.ParseUint(f[2], 10, 64)
-		case "c_min":
-			least, _ = strconv.ParseUint(f[2], 10, 64)
+		fields := bytes.Fields(line)
+		if len(fields) != 3 {
+			continue
 		}
+		n, err := strconv.ParseUint(string(fields[2]), 10, 64)
+		if err != nil {
+			continue
+		}
+		switch string(fields[0]) {
+		case "size":
+			size = n
+		case "c_min":
+			least = n
+		}
+		if size > 0 && least > 0 {
+			break
+		}
+	}
+	if scanner.Err() != nil {
+		return 0, 0
 	}
 	return size, least
 }

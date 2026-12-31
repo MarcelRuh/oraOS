@@ -165,7 +165,7 @@ func ParseDatasets(b []byte) ([]Dataset, error) {
 	if raw.OutputVersion == nil {
 		return nil, errors.New("zfs-list-Ausgabe ohne output_version")
 	}
-	var out []Dataset
+	out := make([]Dataset, 0, len(raw.Datasets))
 	for key, e := range raw.Datasets {
 		if e == nil {
 			return nil, fmt.Errorf("zfs-list: Dataset %q leer", key)
@@ -200,13 +200,34 @@ func ParseDatasets(b []byte) ([]Dataset, error) {
 
 // ParseSnapshots liest `zfs list --json --json-int -p -t snapshot -o name,used,creation`.
 func ParseSnapshots(b []byte) ([]Snapshot, error) {
+	return parseSnapshots(b, nil)
+}
+
+// SnapshotCounts zählt je Dataset, ohne eine sortierte Ergebnisliste anzulegen.
+func SnapshotCounts(b []byte) (map[string]int, error) {
+	counts := make(map[string]int)
+	if _, err := parseSnapshots(b, counts); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
+
+func parseSnapshots(b []byte, counts map[string]int) ([]Snapshot, error) {
 	b = bytes.TrimSpace(b)
 	if len(b) == 0 || bytes.Equal(b, []byte("no datasets available")) {
 		return nil, nil
 	}
+	// Feste Felder sparen eine Property-Map pro Schnappschuss.
+	type snapshotEntry struct {
+		Name       string `json:"name"`
+		Properties struct {
+			Used     prop `json:"used"`
+			Creation prop `json:"creation"`
+		} `json:"properties"`
+	}
 	var raw struct {
-		OutputVersion json.RawMessage          `json:"output_version"`
-		Datasets      map[string]*rawListEntry `json:"datasets"`
+		OutputVersion json.RawMessage           `json:"output_version"`
+		Datasets      map[string]*snapshotEntry `json:"datasets"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, fmt.Errorf("zfs-list-Ausgabe nicht lesbar: %w", err)
@@ -214,7 +235,10 @@ func ParseSnapshots(b []byte) ([]Snapshot, error) {
 	if raw.OutputVersion == nil {
 		return nil, errors.New("zfs-list-Ausgabe ohne output_version")
 	}
-	out := make([]Snapshot, 0, len(raw.Datasets))
+	var out []Snapshot
+	if counts == nil {
+		out = make([]Snapshot, 0, len(raw.Datasets))
+	}
 	for key, e := range raw.Datasets {
 		if e == nil {
 			return nil, fmt.Errorf("zfs-list: Schnappschuss %q leer", key)
@@ -227,10 +251,14 @@ func ParseSnapshots(b []byte) ([]Snapshot, error) {
 		if !ok || ds == "" || label == "" {
 			continue
 		}
+		if counts != nil {
+			counts[ds]++
+			continue
+		}
 		out = append(out, Snapshot{
 			Name: name, Dataset: ds, Label: label,
-			UsedBytes:   e.get("used").uint(),
-			CreatedUnix: int64(e.get("creation").uint()),
+			UsedBytes:   e.Properties.Used.Value.uint(),
+			CreatedUnix: int64(e.Properties.Creation.Value.uint()),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

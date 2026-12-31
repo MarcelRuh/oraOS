@@ -123,9 +123,9 @@ export function paceText(d: JobDownload | undefined, lang: Lang): string {
   return [amount, pace].filter(Boolean).join(' · ')
 }
 
-/** Beim Vorbereiten steht der Umfang noch nicht fest, bei einer offenen Frage ruht das Kopieren. */
+/** Beim Vorbereiten steht der Umfang noch nicht fest, bei einer offenen Frage ruht das Kopieren, beim Abbrechen wird aufgeräumt. */
 const copyPace = ({ phase, bytes: received, totalBytes: total }: CopyStatus, rate: number | undefined): JobDownload | undefined =>
-  phase === 'scanning' || !(total > 0) ? undefined : { received, total, ...(phase === 'copying' && timed(Math.max(0, total - received), rate)) }
+  phase === 'scanning' || phase === 'stopping' || !(total > 0) ? undefined : { received, total, ...(phase === 'copying' && timed(Math.max(0, total - received), rate)) }
 
 /** Downloads und Kopien mit Bytes und Tempo, sonst die Restzeit aus dem beobachteten Fortschritt. */
 export function jobPace(job: Pick<S['Job'], 'kind' | 'state' | 'progress' | 'result'>, rate: number | undefined, lang: Lang): string {

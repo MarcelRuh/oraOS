@@ -483,7 +483,7 @@ func (s *Service) removeRestoreTests(ctx context.Context) {
 		bases = append(bases, s.SystemDir)
 	}
 	if s.Storage != nil {
-		if all, err := s.Storage.Datasets(ctx); err == nil {
+		if all, err := s.Storage.FileDatasets(ctx); err == nil {
 			for _, d := range all {
 				if d.Kind == "pool" && filepath.IsAbs(d.Mountpoint) {
 					bases = append(bases, s.hostPath(d.Mountpoint))

@@ -2525,11 +2525,11 @@ paths:
       tags: [files]
       operationId: getFileRoots
       summary: Freigegebene Hauptordner des Dateien-Moduls (nur Admin)
-      description: /DATA, der alte App-Datenordner aus oraOS 0.3, Einzellaufwerke und Pools. Optional auch die von oraOS eingehängten USB-Laufwerke.
+      description: /DATA, der alte App-Datenordner aus oraOS 0.3, Einzellaufwerke und Pools. Der Dateimanager zeigt zusätzlich die getrennte Systemablage nach einem Umzug von /DATA und eingehängte USB-Laufwerke.
       parameters:
         - name: usb
           in: query
-          description: Mit 1 zusätzlich USB-Laufwerke anzeigen. Mit only nur USB-Laufwerke abfragen (leere Favoritenliste). Für dauerhafte Ordnerauswahlen weglassen.
+          description: Mit 1 die Systemablage und USB-Laufwerke einbeziehen. Mit only nur USB-Laufwerke abfragen (leere Favoritenliste). Für dauerhafte Ordnerauswahlen weglassen.
           schema: { type: string, enum: ["1", "only"] }
       responses:
         "200":
@@ -2850,6 +2850,22 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/JobStarted" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/copy-jobs/{id}/cancel:
+    post:
+      tags: [files]
+      operationId: cancelFileCopy
+      summary: Eigenen Kopierauftrag abbrechen
+      description: Fertig eingefügte Einträge bleiben erhalten. Die unfertige Kopie des aktuellen Eintrags einschließlich aller Unterordner wird verworfen. Den Abschluss über den Auftrag abfragen.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Abbruch angefordert }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /files/copy-jobs/{id}/answer:
     post:
@@ -6088,7 +6104,7 @@ components:
       description: Nur für den Auftraggeber. Bei einem Konflikt wartet der Auftrag bis zu 30 Minuten. Das Endergebnis steht in der Einzelabfrage.
       required: [phase, dest, path, total, done, copied, failedCount, bytes, totalBytes]
       properties:
-        phase: { type: string, enum: [scanning, copying, waiting, finished] }
+        phase: { type: string, enum: [scanning, copying, waiting, stopping, finished] }
         dest: { type: string }
         path: { type: string }
         total: { type: integer }
@@ -6305,6 +6321,7 @@ components:
         cpuPercent: { type: number }
         load: { type: array, items: { type: number }, description: 1, 5 und 15 Minuten }
         memUsedBytes: { type: integer }
+        zfsArcBytes: { type: integer, minimum: 0, description: "Größe des ZFS-Lesecaches (ARC) in Bytes, sofern verfügbar. Getrennt ausgewiesen und nicht zusätzlich zum RAM-Verbrauch zu zählen." }
         memTotalBytes: { type: integer }
         swapUsedBytes: { type: integer }
         swapTotalBytes: { type: integer }

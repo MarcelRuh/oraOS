@@ -29,9 +29,15 @@ reduced?.addEventListener?.('change', () => {
 })
 export const lessMotion = () => !!reduced?.matches
 
-/** Einmalige Bewegung zu einem neuen Messwert. Entfällt bei „weniger Bewegung“, im Sparmodus und verdeckt. */
+// Karten unterhalb des sichtbaren Ausschnitts zeigen neue Werte ohne Bewegung.
+function onScreen(el: Element): boolean {
+  const box = el.getBoundingClientRect?.()
+  return !box || (box.bottom >= 0 && box.top <= innerHeight)
+}
+
+/** Einmalige Bewegung zu einem neuen Messwert. Entfällt bei „weniger Bewegung“, im Sparmodus, verdeckt und außerhalb des Bildschirms. */
 export function play(el: Element | null, frames: Keyframe[], duration: number, easing: string): Animation | undefined {
-  if (!el || lessMotion() || getEnergy() === 'eco' || el.checkVisibility?.() === false) return undefined
+  if (!el || lessMotion() || getEnergy() === 'eco' || el.checkVisibility?.() === false || !onScreen(el)) return undefined
   return el.animate?.(frames, { id: LIVE, duration, easing })
 }
 

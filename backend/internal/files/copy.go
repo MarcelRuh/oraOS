@@ -74,8 +74,10 @@ func (s *Service) copyOne(ctx context.Context, a plans.Actor, p, dest string, op
 	defer release()
 	x := fileCopy{s: s, opt: opts, usb: r.Kind == RootUSB, measure: m}
 	result, err := x.run(ctx, t, r, d, dest, host)
-	if result.Conflict == nil && !x.scanning() {
-		s.audit(ctx, a, "files.copy", err, map[string]any{"from": p, "to": result.Path, "replace": opts.OnConflict == "replace"})
+	// Der Hintergrundauftrag protokolliert seinen Abbruch einmal für die
+	// Auswahl. Eine bereits veröffentlichte Kopie bleibt ein Erfolg.
+	if result.Conflict == nil && !x.scanning() && !(m != nil && errors.Is(err, context.Canceled)) {
+		s.audit(context.WithoutCancel(ctx), a, JobCopy, err, map[string]any{"from": p, "to": result.Path, "replace": opts.OnConflict == "replace"})
 	}
 	return result, mapErr(err)
 }
@@ -92,6 +94,7 @@ type copyMeasure struct {
 	destDev, destIno, srcMount, destMount uint64
 	size                                  int64
 	written                               func(int)
+	buffer                                *copyBuffer
 }
 
 func (m *copyMeasure) matches(t *target, r Root, parent unix.Stat_t) bool {
@@ -106,7 +109,8 @@ type fileCopy struct {
 	s       *Service
 	usb     bool
 	parent  unix.Stat_t
-	buf     []byte
+	buffer  *copyBuffer
+	pending []*os.File
 }
 
 // Erst den vollständigen Eintrag im Ziel-Dateisystem aufbauen, dann mit
@@ -142,7 +146,12 @@ func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest,
 			return CopyResult{}, fileChanged()
 		}
 	}
-	x.buf = make([]byte, 128*1024)
+	if x.measure != nil {
+		x.buffer = x.measure.buffer
+	}
+	if x.buffer == nil {
+		x.buffer = new(copyBuffer)
+	}
 	tmp := fmt.Sprintf(".oraos-upload-%x.part", randBytes())
 	if err := unix.Mkdirat(dfd, tmp, 0700); err != nil {
 		return CopyResult{}, err
@@ -165,6 +174,9 @@ func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest,
 		}
 	}()
 	if err := x.entry(ctx, int(t.dir.Fd()), fd, t.name, t.st, 0); err != nil {
+		return CopyResult{}, x.flush(err)
+	}
+	if err := ctx.Err(); err != nil {
 		return CopyResult{}, err
 	}
 	prot := x.s.protected(ctx, r)
@@ -194,6 +206,9 @@ func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest,
 				return unix.EEXIST
 			}
 			return protectedErr(reason)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		return unix.Renameat2(fd, t.name, dfd, candidate, unix.RENAME_NOREPLACE)
 	}
@@ -283,7 +298,7 @@ func (x *fileCopy) entry(ctx context.Context, src, dst int, name string, st unix
 	if dir {
 		err = x.folder(ctx, in, dst, name, depth)
 	} else {
-		err = x.file(ctx, in, dst, name, st.Size)
+		err = x.file(ctx, in, dst, name, st.Size, depth > 0)
 	}
 	if err != nil {
 		return err
@@ -306,6 +321,9 @@ func (x *fileCopy) folder(ctx context.Context, in *os.File, dst int, name string
 		defer out.Close()
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		names, err := in.Readdirnames(128)
 		if err != nil && err != io.EOF {
 			return err
@@ -329,6 +347,9 @@ func (x *fileCopy) folder(ctx context.Context, in *os.File, dst int, name string
 	if x.scanning() {
 		return nil
 	}
+	if err := x.flush(ctx.Err()); err != nil {
+		return err
+	}
 	if !x.usb {
 		if err := x.s.adoptDir(dst, name, &x.parent); err != nil {
 			return err
@@ -337,23 +358,33 @@ func (x *fileCopy) folder(ctx context.Context, in *os.File, dst int, name string
 	return out.Sync()
 }
 
-func (x *fileCopy) file(ctx context.Context, in *os.File, dst int, name string, size int64) error {
+func (x *fileCopy) file(ctx context.Context, in *os.File, dst int, name string, size int64, nested bool) error {
 	fd, err := unix.Openat(dst, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return err
 	}
 	out := os.NewFile(uintptr(fd), name)
-	var writer io.Writer = out
+	writer := copyWriter{out: out}
 	if x.measure != nil {
-		writer = copyWriter{out, x.measure.written}
+		writer.written = x.measure.written
 	}
-	err = copyExact(writer, cancelReader{ctx, in}, size, x.buf)
+	err = x.buffer.transfer(ctx, &writer, in, size)
+	if err == nil {
+		err = ctx.Err()
+	}
 	// Wie beim Datei-Abgleich bestimmt bei USB das externe Dateisystem die Rechte.
 	if err == nil && !x.usb && x.s.Chown {
 		err = out.Chown(int(x.parent.Uid), int(x.parent.Gid))
 	}
 	if err == nil && !x.usb {
 		err = out.Chmod(os.FileMode(x.parent.Mode&0666 | 0600))
+	}
+	if err == nil && nested && size <= smallFileLimit {
+		x.pending = append(x.pending, out)
+		if len(x.pending) < syncGroup {
+			return nil
+		}
+		return x.flush(ctx.Err())
 	}
 	if err == nil {
 		err = out.Sync()
@@ -362,15 +393,4 @@ func (x *fileCopy) file(ctx context.Context, in *os.File, dst int, name string, 
 		err = cerr
 	}
 	return err
-}
-
-type copyWriter struct {
-	out     io.Writer
-	written func(int)
-}
-
-func (w copyWriter) Write(p []byte) (int, error) {
-	n, err := w.out.Write(p)
-	w.written(n)
-	return n, err
 }

@@ -17,7 +17,7 @@ func (s *Server) jobFor(r *http.Request, j store.Job) jobDTO {
 		if j.State == store.JobDone || j.State == store.JobFailed {
 			out.Message = "" // Etwaige Rückfragen sind bereits erledigt.
 		}
-		out.Result = files.CopyJobView(j, mustSession(r).UserID, r.PathValue("id") != "")
+		out.Result = s.Files.CopyJobView(j, mustSession(r).UserID, r.PathValue("id") != "")
 	}
 	if s.Apps != nil && j.Kind == apps.JobInstall && j.State == "failed" {
 		if until := s.Apps.RetryUntil(j.ID, mustSession(r).UserID); until > 0 {

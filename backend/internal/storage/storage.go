@@ -133,7 +133,11 @@ func NoZFS(err error) bool {
 }
 
 func (s *Service) rawDatasets(ctx context.Context) ([]zfs.Dataset, error) {
-	res, err := s.Run.Run(ctx, sysexec.ZfsListAll())
+	return s.readDatasets(ctx, sysexec.ZfsListAll())
+}
+
+func (s *Service) readDatasets(ctx context.Context, cmd sysexec.Cmd) ([]zfs.Dataset, error) {
+	res, err := s.Run.Run(ctx, cmd)
 	if NoZFS(err) {
 		return nil, nil
 	}
@@ -170,15 +174,23 @@ func (s *Service) LXCInUse(ctx context.Context, pool string) bool {
 	return false
 }
 
-func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
-	res, err := s.Run.Run(ctx, sysexec.ZfsListSnapshots())
+func (s *Service) snapshotData(ctx context.Context, cmd sysexec.Cmd) ([]byte, error) {
+	res, err := s.Run.Run(ctx, cmd)
 	if NoZFS(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, svc.Failed("Die Schnappschüsse konnten nicht gelesen werden.", err)
 	}
-	sn, err := zfs.ParseSnapshots(res.Stdout)
+	return res.Stdout, nil
+}
+
+func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
+	data, err := s.snapshotData(ctx, sysexec.ZfsListSnapshots())
+	if err != nil {
+		return nil, err
+	}
+	sn, err := zfs.ParseSnapshots(data)
 	if err != nil {
 		return nil, svc.Internal("Die Schnappschüsse konnten nicht gelesen werden.", err)
 	}
@@ -188,7 +200,7 @@ func (s *Service) rawSnapshots(ctx context.Context) ([]zfs.Snapshot, error) {
 // Mounts liefert je Dataset den Pfad, leer solange es nicht eingehängt ist. Anders als Datasets meldet es auch
 // fehlendes ZFS als Fehler (siehe NoZFS).
 func (s *Service) Mounts(ctx context.Context) (map[string]string, error) {
-	res, err := s.Run.Run(ctx, sysexec.ZfsListAll())
+	res, err := s.Run.Run(ctx, sysexec.ZfsListFiles())
 	if err != nil {
 		return nil, err
 	}
@@ -210,19 +222,34 @@ func (s *Service) Mounts(ctx context.Context) (map[string]string, error) {
 	return out, nil
 }
 
+// FileDatasets liefert aktuelle Pfade, Art und Platz für Dateizugriffe.
+// Kein Mount-Cache: Ausgehängte Datasets müssen sofort gesperrt bleiben.
+// Für Quoten, Kompression, Freigaben und Schnappschüsse Datasets verwenden.
+func (s *Service) FileDatasets(ctx context.Context) ([]Dataset, error) {
+	raw, err := s.readDatasets(ctx, sysexec.ZfsListFiles())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Dataset, 0, len(raw))
+	for _, d := range raw {
+		out = append(out, toDataset(d, 0, nil))
+	}
+	return out, nil
+}
+
 // Datasets listet alle Ordner aller Pools.
 func (s *Service) Datasets(ctx context.Context) ([]Dataset, error) {
 	raw, err := s.rawDatasets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	snaps, err := s.rawSnapshots(ctx)
+	data, err := s.snapshotData(ctx, sysexec.ZfsListSnapshotNames())
 	if err != nil {
 		return nil, err
 	}
-	count := map[string]int{}
-	for _, sn := range snaps {
-		count[sn.Dataset]++
+	count, err := zfs.SnapshotCounts(data)
+	if err != nil {
+		return nil, svc.Internal("Die Schnappschüsse konnten nicht gelesen werden.", err)
 	}
 	var shares map[string][]string
 	if s.ShareNames != nil {
@@ -232,7 +259,6 @@ func (s *Service) Datasets(ctx context.Context) ([]Dataset, error) {
 	for _, d := range raw {
 		out = append(out, toDataset(d, count[d.Name], shares[d.Name]))
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 

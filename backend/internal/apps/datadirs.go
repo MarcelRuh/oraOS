@@ -39,7 +39,7 @@ func (s *Service) DataDirs(ctx context.Context) map[string]string {
 		}
 		if mounts == nil {
 			mounts = map[string]string{}
-			if ds, err := s.Storage.Datasets(ctx); err == nil {
+			if ds, err := s.Storage.FileDatasets(ctx); err == nil {
 				for _, d := range ds {
 					mounts[d.Name] = d.Mountpoint
 					if d.Mountpoint == "" {

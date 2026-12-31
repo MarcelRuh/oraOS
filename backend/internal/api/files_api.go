@@ -261,6 +261,17 @@ func (s *Server) handleFileCopyJob(w http.ResponseWriter, r *http.Request) {
 	s.jobAccepted(w, r)(s.Files.StartCopy(r.Context(), actorOf(r), req.Paths, req.Destination, notify))
 }
 
+func (s *Server) handleFileCopyCancel(w http.ResponseWriter, r *http.Request) {
+	if !s.filesReady(w) {
+		return
+	}
+	if err := s.Files.CancelCopy(mustSession(r).UserID, r.PathValue("id")); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleFileCopyAnswer(w http.ResponseWriter, r *http.Request) {
 	var req files.CopyAnswer
 	if !s.filesReady(w) || !decodeJSON(w, r, &req) {

@@ -208,6 +208,19 @@ test('Kopieren: Vorbereitung ohne Prozent, eine offene Entscheidung fällt auf',
   for (const html of both(copyJob({ phase: 'waiting' }))) assert.ok(html.includes('Entscheidung nötig: „Film.mkv“ gibt es schon'))
 })
 
+test('Kopieren: Abbrechen lässt sich nur der eigene Auftrag, auch wartend, und nur einmal', () => {
+  for (const [lang, button, stopping] of [['de', 'Kopieren abbrechen', 'Wird abgebrochen'], ['en', 'Cancel copying', 'Cancelling']]) {
+    net.lang = lang
+    for (const own of [copyJob({}), copyJob({ phase: 'waiting' }), copyJob({ phase: 'scanning' }, { state: 'queued' })]) assert.ok(both(own)[1].includes(button), own.result.copy.phase)
+    for (const other of [copyJob(undefined), copyJob({ phase: 'finished' }, { state: 'done', finishedAt: '2026-12-28T10:05:00Z' })]) assert.ok(!both(other)[1].includes(button))
+    for (const [i, html] of both(copyJob({ phase: 'stopping' })).entries()) {
+      assert.ok(html.includes(stopping))
+      assert.ok(!html.includes(button), 'kein zweiter Abbruch')
+      assert.doesNotMatch(html, /<progress[^>]* value=|42 MB|NaN|undefined/, `${i}: kein geschätzter Fortschritt`)
+    }
+  }
+})
+
 test('Kopieren: Das Ende nennt Abbruch und Fehler, auch ohne Ergebnisdaten', () => {
   const ended = (copy, extra) => both(copyJob(copy, { finishedAt: '2026-12-28T10:05:00Z', ...extra }))[1]
   assert.match(ended({ phase: 'finished' }, { state: 'done' }), /Abgeschlossen/)

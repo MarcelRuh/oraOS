@@ -28,6 +28,17 @@ export function sample(s: Stats): Sample {
 
 export const memPercent = (s: Stats) => (s.memTotalBytes > 0 ? (s.memUsedBytes / s.memTotalBytes) * 100 : 0)
 
+// Unter Linux zählt der ZFS-Cache schon zum belegten Speicher. arc ist deshalb ein Teil von used:
+// weder dazuzählen noch abziehen, denn ZFS gibt davon nur einen Teil und nicht immer sofort frei.
+// Ohne arc: kein ZFS, ein kaum genutzter Cache oder ein Wert, der nicht zu used passt (z. B. der des Hosts im Container).
+export function memory(s: Stats) {
+  const total = Math.max(0, s.memTotalBytes)
+  const used = Math.min(total, Math.max(0, s.memUsedBytes))
+  const arc = s.zfsArcBytes
+  const known = arc !== undefined && arc > 0 && arc >= total * 0.01 && arc <= used
+  return { total, used, available: total - used, arc: known ? arc : undefined, level: grade(memPercent(s), 90, 95) }
+}
+
 export function hottest(s: Stats): number | undefined {
   return s.temps.length ? Math.max(...s.temps.map((x) => x.celsius)) : undefined
 }

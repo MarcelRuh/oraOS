@@ -298,6 +298,13 @@ angenommen hat, kannst du den Browser schließen. Im **Aktivitätszentrum**
 und in **Dateien** siehst du nach der Anmeldung wieder den Fortschritt.
 Der Server muss bis zum Abschluss laufen. Ein Neustart unterbricht die Kopie.
 
+In **Dateien** oder im **Aktivitätszentrum** kannst du deinen laufenden
+Kopierauftrag abbrechen. Bestätige den Abbruch und warte, bis oraOS ihn
+als abgebrochen anzeigt. Die Quelle und fertig eingefügte Einträge bleiben
+erhalten. Hast du einen ganzen Ordner markiert, verwirft oraOS die noch
+unfertige Kopie dieses Ordners samt Inhalt. Das Aufräumen kann bei vielen
+Dateien etwas dauern.
+
 Bei einem Namenskonflikt wartet der Auftrag bis zu 30 Minuten auf deine
 Antwort in **Dateien**. Danach bleiben ausstehende Einträge unkopiert.
 Bereits abgeschlossene Kopien bleiben erhalten. Bei gleichen Namen kannst

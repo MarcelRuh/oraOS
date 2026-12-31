@@ -206,3 +206,44 @@ func TestCopyJobDecisions(t *testing.T) {
 		})
 	}
 }
+
+func TestCopyJobCancel(t *testing.T) {
+	e, dir := toolsEnv(t)
+	e.call("POST", copyJobsURL+"/unknown/cancel", nil, 401, nil)
+	e.setup()
+	put(t, dir, map[string]string{"Fotos/a": "123", "b": "neu", "Ziel/b": "alt", "c": "456"})
+	start := func(paths ...string) string {
+		var j executeResponse
+		e.call("POST", copyJobsURL, map[string]any{"paths": paths, "destination": "/DATA/Ziel"}, 202, &j)
+		return j.JobID
+	}
+	id := start("/DATA/Fotos", "/DATA/b", "/DATA/c")
+	q := waitCopy(t, e, id, "waiting", "").Result.Copy.Question
+	cancel := copyJobsURL + "/" + id + "/cancel"
+	e.call("POST", cancel, nil, 403, nil, noCSRF)
+	e.call("POST", copyJobsURL+"/unknown/cancel", nil, 409, nil)
+	e.call("POST", cancel, nil, 204, nil)
+	j := waitCopy(t, e, id, "finished", "")
+	c := j.Result.Copy
+	o := c.Outcome
+	if j.State != "done" || !j.Result.Cancelled || c.Question != nil || c.Done != 1 || c.Bytes != 3 ||
+		o == nil || len(o.Made) != 1 || o.Made[0] != "/DATA/Ziel/Fotos" || len(o.Left) != 0 ||
+		len(o.Stopped) != 2 || o.Stopped[0] != "/DATA/b" || o.Stopped[1] != "/DATA/c" {
+		t.Fatalf("Abbruch: %+v, %+v", j, o)
+	}
+	for name, want := range map[string]string{"Fotos/a": "123", "Ziel/Fotos/a": "123", "b": "neu", "Ziel/b": "alt", "c": "456"} {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
+			t.Fatalf("%s: %q, %v", name, got, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Ziel/c")); !os.IsNotExist(err) {
+		t.Fatalf("Rest der Auswahl wurde kopiert: %v", err)
+	}
+	// Ein verspäteter Klick aus einem anderen Tab darf nicht den nächsten Auftrag abbrechen.
+	next := start("/DATA/b")
+	waitCopy(t, e, next, "waiting", "")
+	e.call("POST", cancel, nil, 409, nil)
+	e.call("POST", copyJobsURL+"/"+id+"/answer", map[string]string{"id": q.ID, "choice": "replace"}, 409, nil)
+	e.call("POST", copyJobsURL+"/"+next+"/cancel", nil, 204, nil)
+	waitCopy(t, e, next, "finished", "")
+}

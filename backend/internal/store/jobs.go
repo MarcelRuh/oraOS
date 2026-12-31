@@ -32,8 +32,18 @@ type Job struct {
 	FinishedAt int64           `json:"finishedAt,omitempty"`
 }
 
-const jobCols = `id, kind, state, progress, message, COALESCE(plan_id, ''), COALESCE(user_id, 0),
-	result, error, created_at, COALESCE(started_at, 0), COALESCE(finished_at, 0)`
+const (
+	jobStart = `id, kind, state, progress, message, COALESCE(plan_id, ''), COALESCE(user_id, 0), `
+	jobEnd   = `, error, created_at, COALESCE(started_at, 0), COALESCE(finished_at, 0)`
+	jobCols  = jobStart + "result" + jobEnd
+
+	// Pfade fremder Kopieraufträge schon bei der Abfrage ausblenden.
+	visibleResult = `CASE WHEN kind <> 'files.copy' THEN result
+		WHEN user_id IS NULL OR user_id <= 0 OR user_id <> ? THEN '' `
+	detailCols  = jobStart + visibleResult + `ELSE result END` + jobEnd
+	summaryCols = jobStart + visibleResult + `WHEN json_valid(result)
+		THEN json_remove(result, '$.copy.outcome') ELSE '' END` + jobEnd
+)
 
 func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
@@ -81,6 +91,16 @@ func (s *Store) JobByID(ctx context.Context, id string) (Job, error) {
 	return scanJob(s.db.QueryRowContext(ctx, "SELECT "+jobCols+" FROM jobs WHERE id = ?", id))
 }
 
+// VisibleJob liest Einzelheiten einer Kopie nur für den Auftraggeber.
+func (s *Store) VisibleJob(ctx context.Context, id string, userID int64) (Job, error) {
+	return scanJob(s.db.QueryRowContext(ctx, "SELECT "+detailCols+" FROM jobs WHERE id = ?", userID, id))
+}
+
+// JobSummaries lässt die oft große Liste kopierter Dateien in der Datenbank.
+func (s *Store) JobSummaries(ctx context.Context, limit int, includeActive bool, userID int64) ([]Job, error) {
+	return s.recentJobs(ctx, limit, includeActive, summaryCols, userID)
+}
+
 // ListJobs liefert die neuesten Aufträge.
 func (s *Store) ListJobs(ctx context.Context, limit int) ([]Job, error) {
 	return s.RecentJobs(ctx, limit, false)
@@ -88,17 +108,21 @@ func (s *Store) ListJobs(ctx context.Context, limit int) ([]Job, error) {
 
 // RecentJobs kann längere Aufträge auch jenseits der letzten Ergebnisse liefern.
 func (s *Store) RecentJobs(ctx context.Context, limit int, includeActive bool) ([]Job, error) {
+	return s.recentJobs(ctx, limit, includeActive, jobCols)
+}
+
+func (s *Store) recentJobs(ctx context.Context, limit int, includeActive bool, cols string, args ...any) ([]Job, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	q := "SELECT " + jobCols + " FROM jobs "
+	q := "SELECT " + cols + " FROM jobs "
 	const order = "ORDER BY created_at DESC, rowid DESC"
 	if includeActive {
 		q += "WHERE state IN ('queued','running') OR rowid IN (SELECT rowid FROM jobs " + order + " LIMIT ?) " + order
 	} else {
 		q += order + " LIMIT ?"
 	}
-	rows, err := s.db.QueryContext(ctx, q, limit)
+	rows, err := s.db.QueryContext(ctx, q, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}

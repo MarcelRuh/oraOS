@@ -35,7 +35,7 @@ import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { CurveMask, HealthPill, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
-import { HISTORY, health as sysHealth, hottest, memPercent, nics, useEnergy, useLiveStats, type HomePools, type Sample } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, memory, nics, useEnergy, useLiveStats, type HomePools, type Live, type Sample, type Stats } from '../lib/liveStats'
 import { homeDrives, homeTotal, type SingleView } from '../lib/singleStorage'
 import './dashboard-motion.css'
 
@@ -143,34 +143,20 @@ const accent = {
 
 const pill = 'inline-flex max-w-full items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs font-semibold ring-1 ring-stone-900/10 dark:bg-white/[0.06] dark:ring-white/10'
 
-// Begrüßung mit dem Ora-Puls: Zustand, Kennzahlen und die lebende CPU-Linie.
-function Hero({ pools, info, active }: { pools?: S['Pool'][]; info: Loaded<S['SystemInfo']>; active: boolean }) {
+type LiveProps = { pools?: S['Pool'][]; active: boolean }
+
+// Begrüßung mit dem Ora-Puls. Jede Messung zeichnet nur Zustand, Kennzahlen und Verläufe neu, nicht den Kopf.
+function Hero({ pools, info, active }: LiveProps & { info: Loaded<S['SystemInfo']> }) {
   const { t, lang } = usePrefs()
   const { user } = useSession()
   const now = useNow()
-  const { s, hist, health, error } = useLiveStats(pools, active, 'home')
-  // CPU-Kachel und Verlauf färben nur nach Systemlast – ein Pool-Problem steht in der Pille.
-  const load = health.reason === 'pool' ? sysHealth(s, hist).level : health.level
-  const net = hist.at(-1)
-  const temp = s ? hottest(s) : undefined
-  const showHealth = !!s || health.reason === 'pool'
   return (
     <section aria-labelledby="home-hello" className="glass ora-overview relative isolate overflow-hidden rounded-3xl">
       <Horizon className="ora-horizon" />
       <div className="ora-stagger flex flex-col gap-5 p-4 pb-0 @sm:p-5 @sm:pb-0 @xl:gap-6 @xl:p-7 @xl:pb-0">
         <div className="flex items-center justify-between gap-3 @xl:gap-6">
           <div className="min-w-0">
-            {showHealth ? (
-              <HealthPill health={health} className={cx(pill, healthText[health.level], health.level !== 'ok' && 'hover:bg-white dark:hover:bg-white/10 pointer-coarse:min-h-11')}>
-                <PulseDot level={health.level} />
-                <span className="truncate">{healthLabel(health, t)}</span>
-              </HealthPill>
-            ) : (
-              <p className={cx(pill, 'text-stone-600 dark:text-stone-300')}>
-                <span aria-hidden="true" className="size-2 rounded-full bg-stone-400" />
-                <span className="truncate">{error || t('Verbinde …', 'Connecting …')}</span>
-              </p>
-            )}
+            <HeroState pools={pools} active={active} />
             <h1 id="home-hello" className="mt-3 text-2xl font-semibold tracking-[-0.035em] text-balance wrap-anywhere @xl:text-[2.125rem] @xl:leading-tight">
               {greeting(now.getHours(), t)}, {user.name}
             </h1>
@@ -190,46 +176,156 @@ function Hero({ pools, info, active }: { pools?: S['Pool'][]; info: Loaded<S['Sy
             {clock(now, lang)}
           </p>
         </div>
-
-        <dl className="ora-metrics grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-4">
-          <Stat
-            icon="cpu"
-            label={t('Prozessor', 'CPU')}
-            value={s ? percent(s.cpuPercent, lang) : '–'}
-            sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : blank}
-            tone={accent[load]}
-          />
-          <Stat
-            icon="memory"
-            tone="text-violet-700 dark:text-violet-300"
-            label={t('Arbeitsspeicher', 'Memory')}
-            value={s ? percent(memPercent(s), lang) : '–'}
-            sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : blank}
-          />
-          <Stat
-            icon="network"
-            tone="text-sky-700 dark:text-sky-300"
-            label={t('Netzwerk', 'Network')}
-            value={net ? `↓ ${rate(net.rx, lang)}` : '–'}
-            sub={net ? `↑ ${rate(net.tx, lang)}` : blank}
-          />
-          {temp !== undefined ? (
-            <Stat icon="temperature" tone="text-red-700 dark:text-red-300" label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
-          ) : (
-            <Stat icon="clock" tone="text-emerald-700 dark:text-emerald-300" label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
-          )}
-        </dl>
+        <HeroMetrics pools={pools} active={active} />
       </div>
+      <HeroTrends pools={pools} active={active} />
+    </section>
+  )
+}
 
-      <div className="mx-4 my-3 flex items-center gap-1 @sm:mx-5 @xl:mx-7 @xl:my-4 @xl:gap-3">
-        <span className="shrink-0 text-xs font-medium text-stone-600 dark:text-stone-400">
-          {t('CPU-Verlauf', 'CPU history')}
-        </span>
-        <div className="ora-trace relative h-11 min-w-0 flex-1 @xl:h-14">
-          <Pulse hist={hist} level={load} className="absolute inset-0 size-full" />
+function HeroState({ pools, active }: LiveProps) {
+  const { t } = usePrefs()
+  const { s, health, error } = useLiveStats(pools, active, 'home')
+  if (!s && health.reason !== 'pool')
+    return (
+      <p className={cx(pill, 'text-stone-600 dark:text-stone-300')}>
+        <span aria-hidden="true" className="size-2 rounded-full bg-stone-400" />
+        <span className="truncate">{error || t('Verbinde …', 'Connecting …')}</span>
+      </p>
+    )
+  return (
+    <HealthPill health={health} className={cx(pill, healthText[health.level], health.level !== 'ok' && 'hover:bg-white dark:hover:bg-white/10 pointer-coarse:min-h-11')}>
+      <PulseDot level={health.level} />
+      <span className="truncate">{healthLabel(health, t)}</span>
+    </HealthPill>
+  )
+}
+
+// CPU-Kachel und Verlauf färben nur nach Systemlast – ein Pool-Problem steht in der Pille.
+const loadLevel = ({ s, hist, health }: Live) => (health.reason === 'pool' ? sysHealth(s, hist).level : health.level)
+
+function HeroMetrics({ pools, active }: LiveProps) {
+  const { t, lang } = usePrefs()
+  const live = useLiveStats(pools, active, 'home')
+  const { s, hist } = live
+  const net = hist.at(-1)
+  const temp = s ? hottest(s) : undefined
+  return (
+    <dl className="ora-metrics grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-4">
+      <Stat
+        icon="cpu"
+        label={t('Prozessor', 'CPU')}
+        value={s ? percent(s.cpuPercent, lang) : '–'}
+        sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : blank}
+        tone={accent[loadLevel(live)]}
+      />
+      <Stat
+        icon="memory"
+        tone="text-violet-700 dark:text-violet-300"
+        label={t('Arbeitsspeicher', 'Memory')}
+        value={s ? percent(memPercent(s), lang) : '–'}
+        sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : blank}
+      />
+      <Stat
+        icon="network"
+        tone="text-sky-700 dark:text-sky-300"
+        label={t('Netzwerk', 'Network')}
+        value={net ? `↓ ${rate(net.rx, lang)}` : '–'}
+        sub={net ? `↑ ${rate(net.tx, lang)}` : blank}
+      />
+      {temp !== undefined ? (
+        <Stat icon="temperature" tone="text-red-700 dark:text-red-300" label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
+      ) : (
+        <Stat icon="clock" tone="text-emerald-700 dark:text-emerald-300" label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
+      )}
+    </dl>
+  )
+}
+
+function HeroTrends({ pools, active }: LiveProps) {
+  const { t, lang } = usePrefs()
+  const live = useLiveStats(pools, active, 'home')
+  const { s, hist } = live
+  return (
+    <div className="ora-trends mx-4 my-3 grid gap-x-3 gap-y-2 @sm:mx-5 @xl:mx-7 @xl:my-5 @2xl:grid-cols-2">
+      <MemoryTrend s={s} />
+      <div className="min-w-0">
+        <TrendHead label={t('CPU-Verlauf', 'CPU history')} value={hist.length > 0 && `${t('Spitze', 'Peak')} ${percent(Math.max(...hist.map((h) => h.cpu)), lang)}`} />
+        <div className="ora-trace relative h-9 @xl:h-11">
+          <Pulse hist={hist} level={loadLevel(live)} className="absolute inset-0 size-full" />
         </div>
       </div>
-    </section>
+    </div>
+  )
+}
+
+function TrendHead({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-stone-600 dark:text-stone-300">
+      <span className="font-medium">{label}</span>
+      <span className="tabular-nums">{value || blank}</span>
+    </p>
+  )
+}
+
+const memTone = {
+  ok: 'text-violet-600 dark:text-violet-400',
+  warn: 'text-amber-700 dark:text-amber-300',
+  crit: 'text-red-700 dark:text-red-400',
+}
+
+const fillAt = (share: number) => `translateX(${share - 100}%)`
+
+// Füllt die Leiste bis share Prozent. Bewegt wird nur die Lage, kleine Schwankungen setzen sich ohne Bewegung.
+function Fill({ share, className }: { share: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const shown = useRef(0)
+  useLayoutEffect(() => {
+    const from = shown.current
+    if (Math.abs(share - from) < 0.5) return
+    shown.current = share
+    play(ref.current, [{ transform: fillAt(from) }, { transform: fillAt(share) }], 700, 'cubic-bezier(0.35, 0, 0.2, 1)')
+  }, [share])
+  return <span ref={ref} className={className} style={{ transform: fillAt(share) }} />
+}
+
+// Belegter Arbeitsspeicher als Leiste. Mit ZFS ist der Cache schraffiert – als Teil des Belegten, nicht zusätzlich.
+export function MemoryTrend({ s }: { s?: Stats }) {
+  const { t, lang } = usePrefs()
+  const m = s && s.memTotalBytes > 0 ? memory(s) : undefined
+  const arc = m?.arc !== undefined ? bytes(m.arc, lang) : undefined
+  const share = (n: number) => (m ? (n / m.total) * 100 : 0)
+  const [used, total] = [bytes(m?.used, lang), bytes(m?.total, lang)]
+  const text = t(`${used} von ${total} belegt`, `${used} of ${total} used`) + (arc ? t(`, davon ${arc} ZFS-Cache`, `, including ${arc} of ZFS cache`) : '')
+  return (
+    <div className="min-w-0">
+      <TrendHead label={t('RAM-Belegung', 'Memory use')} value={m && t(`${bytes(m.available, lang)} verfügbar`, `${bytes(m.available, lang)} available`)} />
+      <div
+        className={cx('ora-mem', memTone[m?.level ?? 'ok'])}
+        {...(m ? { role: 'meter', 'aria-label': t('Belegter Arbeitsspeicher', 'Memory in use'), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(share(m.used)), 'aria-valuetext': text } : { 'aria-hidden': true })}
+      >
+        {m && <Fill share={share(m.used)} className={arc && 'ora-hatch'} />}
+        {m?.arc !== undefined && <Fill share={share(m.used - m.arc)} className="ora-mem-top" />}
+      </div>
+      {arc && (
+        <details className="ora-arc group text-xs text-stone-600 dark:text-stone-300">
+          {/* Der Fokusrahmen liegt am Inhalt: Die größere Tippfläche ragt in die Nachbarzeilen, der Rahmen soll keinen Text schneiden. */}
+          <summary className="group/arc flex w-fit cursor-pointer list-none items-center py-1 outline-none pointer-coarse:-my-2 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-1.5 rounded-sm outline-offset-1 outline-(color:--focus-ring) group-focus-visible/arc:outline-2">
+              <span aria-hidden="true" className={cx('ora-hatch size-3 shrink-0 rounded-[0.1875rem]', memTone[m?.level ?? 'ok'])} />
+              <span className="tabular-nums">{t(`davon ${arc} ZFS-Cache`, `includes ${arc} of ZFS cache`)}</span>
+              <Icon name="chevron" className="size-3.5 shrink-0 rotate-90 transition-transform duration-200 group-open:-rotate-90" />
+            </span>
+          </summary>
+          <p className="max-w-prose pb-1 leading-5 text-pretty">
+            {t(
+              'ZFS hält häufig gelesene Daten im Arbeitsspeicher, damit sie schneller wieder da sind. Brauchen Apps mehr Platz, gibt ZFS meist einen Teil davon ab, aber nicht immer sofort. Deshalb zählt der Cache hier als belegt und nicht als verfügbar.',
+              'ZFS keeps frequently read data in memory so it loads faster next time. When apps need more room, ZFS usually gives some of it back, but not always right away. That is why the cache counts as used here, not as available.',
+            )}
+          </p>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -374,9 +470,10 @@ function NetworkWidget({ active }: { active: boolean }) {
           <p className="font-semibold tabular-nums">↑ {rate(now.tx, lang)}</p>
         </div>
       </div>
-      <div className="mt-3">
-        <NetChart hist={hist} />
-      </div>
+      <p className="mt-3 text-xs text-stone-600 tabular-nums dark:text-stone-400">
+        {t('Spitze im Verlauf', 'Peak in this chart')} {rate(Math.max(0, ...hist.map((h) => Math.max(h.rx, h.tx))), lang)}
+      </p>
+      <NetChart hist={hist} />
       {list.length > 0 && (
         <ul className="mt-3 space-y-1 border-t border-stone-900/10 pt-3 text-xs dark:border-white/10">
           {list.map((n) => (

@@ -165,6 +165,9 @@ func (x *fileCopy) replace(ctx context.Context, src, dst *target, stage int, des
 		if ref("", now) != ref("", dst.st) || now.Ctim != dst.st.Ctim || now.Mode != dst.st.Mode {
 			return fileChanged()
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := unix.Renameat2(stage, name, idfd, name, unix.RENAME_NOREPLACE); err != nil {
 			return err
 		}

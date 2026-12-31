@@ -2465,7 +2465,7 @@ export interface paths {
         };
         /**
          * Freigegebene Hauptordner des Dateien-Moduls (nur Admin)
-         * @description /DATA, der alte App-Datenordner aus oraOS 0.3, Einzellaufwerke und Pools. Optional auch die von oraOS eingehängten USB-Laufwerke.
+         * @description /DATA, der alte App-Datenordner aus oraOS 0.3, Einzellaufwerke und Pools. Der Dateimanager zeigt zusätzlich die getrennte Systemablage nach einem Umzug von /DATA und eingehängte USB-Laufwerke.
          */
         get: operations["getFileRoots"];
         put?: never;
@@ -2764,6 +2764,26 @@ export interface paths {
         put?: never;
         /** Auswahl serverseitig kopieren (ein aktiver Auftrag je Benutzer) */
         post: operations["startFileCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/copy-jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Eigenen Kopierauftrag abbrechen
+         * @description Fertig eingefügte Einträge bleiben erhalten. Die unfertige Kopie des aktuellen Eintrags einschließlich aller Unterordner wird verworfen. Den Abschluss über den Auftrag abfragen.
+         */
+        post: operations["cancelFileCopy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6006,7 +6026,7 @@ export interface components {
         /** @description Nur für den Auftraggeber. Bei einem Konflikt wartet der Auftrag bis zu 30 Minuten. Das Endergebnis steht in der Einzelabfrage. */
         FileCopyStatus: {
             /** @enum {string} */
-            phase: "scanning" | "copying" | "waiting" | "finished";
+            phase: "scanning" | "copying" | "waiting" | "stopping" | "finished";
             dest: string;
             path: string;
             total: number;
@@ -6220,6 +6240,8 @@ export interface components {
             /** @description 1 */
             load: number[];
             memUsedBytes: number;
+            /** @description Größe des ZFS-Lesecaches (ARC) in Bytes, sofern verfügbar. Getrennt ausgewiesen und nicht zusätzlich zum RAM-Verbrauch zu zählen. */
+            zfsArcBytes?: number;
             memTotalBytes: number;
             swapUsedBytes: number;
             swapTotalBytes: number;
@@ -11738,7 +11760,7 @@ export interface operations {
     getFileRoots: {
         parameters: {
             query?: {
-                /** @description Mit 1 zusätzlich USB-Laufwerke anzeigen. Mit only nur USB-Laufwerke abfragen (leere Favoritenliste). Für dauerhafte Ordnerauswahlen weglassen. */
+                /** @description Mit 1 die Systemablage und USB-Laufwerke einbeziehen. Mit only nur USB-Laufwerke abfragen (leere Favoritenliste). Für dauerhafte Ordnerauswahlen weglassen. */
                 usb?: "1" | "only";
             };
             header?: never;
@@ -12239,6 +12261,28 @@ export interface operations {
                     "application/json": components["schemas"]["JobStarted"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    cancelFileCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Abbruch angefordert */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

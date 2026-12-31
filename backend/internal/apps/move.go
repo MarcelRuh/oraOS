@@ -245,7 +245,7 @@ func (s *Service) MoveTargets(ctx context.Context, a plans.Actor, id string) (Mo
 		s.disk.mu.Unlock()
 	}
 
-	sets, err := s.Storage.Datasets(ctx)
+	sets, err := s.Storage.FileDatasets(ctx)
 	if err != nil {
 		return MovePlan{}, err
 	}

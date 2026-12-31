@@ -13,6 +13,44 @@
   animation: none;
 }
 
+/* Unter den Kennzahlen: links der Arbeitsspeicher, rechts der CPU-Verlauf, bündig mit den Spalten darüber. */
+@container (min-width: 42rem) {
+  .ora-trends > div + div {
+    padding-left: clamp(0.75rem, 2cqw, 2rem);
+  }
+}
+.ora-mem {
+  position: relative;
+  overflow: hidden;
+  height: 0.625rem;
+  margin-block: 0.375rem 0.25rem;
+  border-radius: 99rem;
+  background: rgb(28 25 23 / 0.1);
+  forced-color-adjust: none;
+}
+.dark .ora-mem {
+  background: rgb(255 255 255 / 0.1);
+}
+.ora-mem > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.ora-mem > span:not(.ora-hatch) {
+  background: currentColor;
+}
+/* Schraffur statt zweiter Farbe: Der Cache gehört zum Belegten und bleibt ohne Farbsehen erkennbar. */
+.ora-hatch {
+  background: repeating-linear-gradient(-45deg, currentColor 0 2px, color-mix(in srgb, currentColor 28%, transparent) 2px 5px);
+  forced-color-adjust: none;
+}
+.ora-mem > .ora-mem-top {
+  box-shadow: 0 0 0 2px #fff;
+}
+.dark .ora-mem > .ora-mem-top {
+  box-shadow: 0 0 0 2px #1b1e39;
+}
+
 @keyframes ora-open-light {
   from { opacity: 0; }
 }
@@ -44,8 +82,24 @@
 
   /* Wechselt die Systemlast ihre Stufe, läuft die Farbe der Linie weich über. */
   .ora-home .ora-pulse,
-  .ora-home .ora-pulse stop {
+  .ora-home .ora-pulse stop,
+  .ora-mem {
     transition: color 500ms ease-out, stop-color 500ms ease-out;
+  }
+
+  /* Die Erklärung zum ZFS-Cache klappt weich auf. Browser ohne ::details-content zeigen sie sofort. */
+  .ora-arc {
+    interpolate-size: allow-keywords;
+  }
+  .ora-arc::details-content {
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+    transition: height 220ms var(--ease-ora), opacity 220ms ease-out, content-visibility 220ms allow-discrete;
+  }
+  .ora-arc[open]::details-content {
+    height: auto;
+    opacity: 1;
   }
 }
 

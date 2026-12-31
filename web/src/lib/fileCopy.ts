@@ -17,10 +17,31 @@ const isLive = (job: Pick<Job, 'state'>) => job.state === 'queued' || job.state 
 /** Den Stand gibt es nur beim eigenen Auftrag. */
 export const copyStatus = (job: Pick<Job, 'kind' | 'result'>) => (job.kind === COPY_JOB ? job.result?.copy : undefined)
 
-/** Solange der Umfang nicht feststeht, wären 0 % geraten. */
+/** Wird schon abgebrochen, räumt der Server nur noch auf. */
+export const canCancelCopy = (copy: CopyStatus) => copy.phase !== 'stopping' && copy.phase !== 'finished'
+
+/** Der Abbruch ist angenommen: Bis der Server das selbst meldet, gilt sein älterer Stand nicht mehr. */
+export function stoppingJob(job: Job): Job {
+  const copy = copyStatus(job)
+  if (!copy || !isLive(job)) return job
+  return { ...job, result: { ...job.result, copy: { ...copy, phase: 'stopping', question: undefined } } }
+}
+
+/** true: Der Abbruch ist angefordert. false: Der Auftrag ist nicht mehr aktiv, es gilt sein neuer Stand. */
+export async function requestCopyCancel(net: Pick<typeof api, 'post'>, id: string): Promise<boolean> {
+  try {
+    await net.post(`/files/copy-jobs/${enc(id)}/cancel`)
+    return true
+  } catch (e) {
+    if (httpStatus(e) === 409) return false
+    throw e
+  }
+}
+
+/** Solange der Umfang nicht feststeht, wären 0 % geraten. Beim Abbrechen geht es nicht mehr voran. */
 export function copyPercent(job: Job): number | undefined {
   const copy = copyStatus(job)
-  if (job.state !== 'running' || (copy ? copy.phase === 'scanning' : !job.progress)) return undefined
+  if (job.state !== 'running' || (copy ? copy.phase === 'scanning' || copy.phase === 'stopping' : !job.progress)) return undefined
   return Math.floor(job.progress * 100)
 }
 
@@ -41,7 +62,7 @@ export function copyText(job: Job, pace: string, t: T): { label: string; detail:
     ? [name ? t(`Entscheidung nötig: „${name}“ gibt es schon`, `Decision needed: “${name}” already exists`) : t('Entscheidung nötig', 'Decision needed'), ...copyCounts(copy, t)]
     : isLive(job)
       ? [
-          job.state === 'queued' || copy?.phase === 'scanning' ? t('Wird vorbereitet', 'Preparing') : name ? t(`„${name}“`, `“${name}”`) : t('Wird kopiert', 'Copying'),
+          copy?.phase === 'stopping' ? t('Wird abgebrochen', 'Cancelling') : job.state === 'queued' || copy?.phase === 'scanning' ? t('Wird vorbereitet', 'Preparing') : name ? t(`„${name}“`, `“${name}”`) : t('Wird kopiert', 'Copying'),
           ...(copy ? copyCounts(copy, t) : []),
           pace,
           copy && t('Browser kann geschlossen werden', 'You can close the browser'),
@@ -118,6 +139,9 @@ export function copyWatch(net: Net, show: (state: CopyState) => void) {
   // Antworten auf Anfragen aus einem früheren Abschnitt zählen nicht mehr.
   let turn = 0
   let answered = ''
+  // Der Auftrag, dessen Abbruch gerade hinausgeht, und der, bei dem er angenommen ist.
+  let cancelling = ''
+  let stopping = ''
   let loading: Promise<void> | undefined
   let finding: Promise<boolean> | undefined
   const known = new Set<string>()
@@ -130,7 +154,8 @@ export function copyWatch(net: Net, show: (state: CopyState) => void) {
     turn++
     put({ live: undefined, sent: undefined, stale: false, end })
   }
-  const follow = (job: Job) => {
+  const follow = (next: Job) => {
+    const job = next.id === stopping ? stoppingJob(next) : next
     known.add(job.id)
     if (state.end?.unsure) put({ end: undefined })
     if (!isLive(job)) return finish(copyEnd(job, state.live?.status.dest ?? '', true))
@@ -244,6 +269,22 @@ export function copyWatch(net: Net, show: (state: CopyState) => void) {
       answered = id
       if (state.sent?.id === id) put({ sent: undefined })
       if (state.live?.status.question?.id === id) put({ live: { ...state.live, status: { ...state.live.status, phase: 'copying', question: undefined } } })
+      await check()
+    },
+    // Gilt nur für den Auftrag, bei dem bestätigt wurde. Wie es ausgeht, sagt erst sein Ergebnis.
+    async cancel(id: string) {
+      if (cancelling === id || stopping === id || state.live?.job?.id !== id) return
+      cancelling = id
+      try {
+        if (await requestCopyCancel(net, id)) {
+          stopping = id
+          if (state.live?.job?.id === id) follow(state.live.job)
+        }
+      } finally {
+        cancelling = ''
+      }
+      // Eine Abfrage von vor dem Abbruch kennt ihn noch nicht.
+      await loading
       await check()
     },
   }

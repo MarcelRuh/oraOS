@@ -106,7 +106,7 @@ func (s *Server) forecasts(ctx context.Context, h *reportHistory) []poolForecast
 	if s.Files != nil {
 		roots, sets, err = s.Files.RootInventory(ctx)
 	} else {
-		sets, err = s.Storage.Datasets(ctx)
+		sets, err = s.Storage.FileDatasets(ctx)
 	}
 	if err != nil {
 		s.Log.Debug("Platzprognose: Speicher teilweise nicht lesbar", "err", err)

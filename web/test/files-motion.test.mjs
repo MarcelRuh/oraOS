@@ -9,7 +9,7 @@ import ts from 'typescript'
 
 const stubs = {
   '/lib/prefs.tsx': 'export const usePrefs = () => ({ t: (de) => de, lang: "de", theme: "light", setTheme() {} }); export const useT = () => usePrefs().t',
-  '/lib/session.tsx': 'export const useSession = () => ({ isAdmin: true })',
+  '/lib/session.tsx': 'export const useSession = () => ({ isAdmin: true, user: { id: 1, name: "test" } })',
   '/lib/useApi.ts': 'export const useApi = (path) => globalThis.answerFor(path); export const useInterval = (fn, ms, active = true) => globalThis.onInterval(fn, ms, active)',
 }
 const compilerOptions = { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, jsxFactory: 'draw', jsxFragmentFactory: 'draw' }
@@ -195,6 +195,12 @@ function copyService(call, body) {
     advance(active)
     return new Response(null, { status: 204 })
   }
+  if (/^\/files\/copy-jobs\/.*\/cancel$/.test(call)) {
+    if (!active || call !== `/files/copy-jobs/${active.id}/cancel`) return problem('copy_expired', 'Dieser Kopierauftrag ist nicht mehr aktiv.')
+    active.copy.phase = 'stopping'
+    delete active.copy.question
+    return new Response(null, { status: 204 })
+  }
   if (call.startsWith('/jobs?')) return Response.json({ jobs: service.jobs.map((job) => jobView(job)) })
   const job = call.startsWith('/jobs/') && service.jobs.find(({ id }) => call === '/jobs/' + id)
   if (job) return Response.json(jobView(job, true))
@@ -256,6 +262,7 @@ const ready = (data) => ({ data, loading: false, reload: async () => {} })
 
 const { createRoot } = await import('react-dom/client')
 const { FilesPage } = await import('../src/pages/Files.tsx')
+const { ActivityCenter } = await import('../src/components/ActivityCenter.tsx')
 const { ExternalStorage } = await import('../src/pages/ExternalStorage.tsx')
 const { UploadActivity, WindowActive } = await import('../src/lib/windowActive.ts')
 const { setSession } = await import('../src/api/client.ts')
@@ -480,10 +487,10 @@ const openStick = async (dir = STICK, ...entries) => {
   await visit(dir)
 }
 
-test('Ein USB-Laufwerk steht mit Namen und „USB“ unter „Extern“, nur „Dateien“ fragt danach', async () => {
+test('Ein USB-Laufwerk steht nur mit seinem Namen unter „Extern“, nur „Dateien“ fragt danach', async () => {
   await drives(pool, stick)
   assert.equal(nodes((node) => node.tag === 'a' && node.attrs.href === '/files?path=' + encodeURIComponent(STICK)).length, 1)
-  assert.deepEqual(seen('temp-backup', 'USB · 500 B frei'), ['temp-backup', 'USB · 500 B frei'])
+  assert.deepEqual(seen('temp-backup', 'USB · ', '500 B frei', '90 B frei'), ['temp-backup'])
   await openStick(STICK, file('sicherung.tar'))
   assert.equal(find('h1').own.trim(), 'temp-backup')
   assert.equal(nodes((node) => node.own === 'temp-backup-21a3501d38c7').length, 0, 'Tab und Pfadleiste nennen den Namen')
@@ -504,57 +511,124 @@ test('Ohne Pfad öffnet sich nie ein USB-Laufwerk', async () => {
   assert.deepEqual(seen('start.txt'), ['start.txt'])
 })
 
-// Umzug von /DATA: Beide Orte liegen auf demselben Laufwerk und bleiben unterscheidbar.
+// Umzug von /DATA: Beide Ordner liegen auf demselben Laufwerk und bleiben unterscheidbar.
 const OWN = '/srv/oraos-disk/Files'
 const moved = [
   { path: '/DATA', name: 'SSD · /DATA', kind: 'system', dataDrive: 'SSD', totalBytes: 1000, availableBytes: 700 },
   { path: OWN, name: 'SSD', kind: 'single', dataDrive: 'SSD', totalBytes: 1000, availableBytes: 700 },
+  { path: '/srv/oraos-system/Files', name: 'Systemplatte', kind: 'system', totalBytes: 300, availableBytes: 200 },
 ]
+const SSD = '/files?drive=' + encodeURIComponent(OWN)
+const open = (to) => act(async () => {
+  goto(null, '', to)
+  dispatchEvent(new Event('oraos:navigate'))
+})
 const crumbs = () => nodes((node) => node.tag === 'nav' && node.attrs['aria-label'] === 'Pfad').length && nodes((node) => (node.tag === 'span' && node.attrs['aria-current'] === 'page') || (node.tag === 'a' && /max-w-40/.test(node.attrs.className ?? ''))).map((node) => node.own.trim())
-const toData = () => nodes((node) => node.tag === 'a' && node.own.trim() === 'AppData und mehr in /DATA öffnen')
+const crumb = (name) => nodes((node) => node.tag === 'a' && /max-w-40/.test(node.attrs.className ?? '') && node.own.trim() === name)[0]
+const headings = () => nodes((node) => node.tag === 'h1').map((node) => node.own.trim()).sort()
+const leads = (path) => nodes((node) => node.tag === 'a' && node.attrs.href === '/files?path=' + encodeURIComponent(path) && !/max-w-40/.test(node.attrs.className ?? ''))
+const follow = (node) => act(async () => node.attrs.onClick(event({ button: 0 })))
+const bothPlaces = (...own) => Object.assign(answers, Object.fromEntries([listing('/DATA', folder('AppData')), listing('/DATA/AppData', file('daten.txt')), listing(OWN, ...own), listing(OWN + '/AppData', file('eigen.txt'))]))
 
-test('Nach dem Umzug öffnet „Dateien“ /DATA als „SSD“ samt AppData, die eigene Ablage bleibt ein anderer Ort', async () => {
-  Object.assign(answers, Object.fromEntries([listing('/DATA', folder('AppData')), listing('/DATA/AppData', file('daten.txt')), listing(OWN, folder('AppData')), listing(OWN + '/AppData', file('eigen.txt'))]))
+test('Die SSD zeigt DATA und Files, darunter geht es getrennt weiter und über die Brotkrumen zurück', async () => {
+  bothPlaces(folder('AppData'))
   await drives(...moved)
-  await act(async () => {
-    goto(null, '', '/files')
-    dispatchEvent(new Event('oraos:navigate'))
-  })
-  assert.equal(find('h1').own.trim(), 'SSD')
+  await open(SSD)
+  assert.deepEqual(headings(), ['SSD'])
+  assert.deepEqual(crumbs(), ['SSD'])
+  assert.deepEqual([leads('/DATA').length, leads(OWN).length], [1, 1])
+  await follow(leads('/DATA')[0])
+  assert.equal(place.search, '?path=%2FDATA')
   assert.ok(find('button', /Aktionen.*AppData|AppData.*Aktionen/))
   await visit('/DATA/AppData')
-  assert.deepEqual(crumbs().sort(), ['AppData', 'SSD'])
+  assert.deepEqual(crumbs().sort(), ['AppData', 'DATA', 'SSD'])
   assert.deepEqual(seen('daten.txt', 'eigen.txt'), ['daten.txt'])
-  await visit(OWN)
-  assert.equal(find('h1').own.trim(), 'SSD · Eigene Dateien')
-  assert.ok(tabs()[0].attrs['aria-label']?.includes('SSD · Eigene Dateien') || seen('SSD · Eigene Dateien').length)
+  await follow(crumb('DATA'))
+  assert.deepEqual(headings(), ['DATA'])
+  await follow(crumb('SSD'))
+  assert.equal('/files' + place.search, SSD)
+  await follow(leads(OWN)[0])
+  assert.deepEqual(headings(), ['Files'])
   await visit(OWN + '/AppData')
-  assert.deepEqual(crumbs().sort(), ['AppData', 'SSD · Eigene Dateien'])
+  assert.deepEqual(crumbs().sort(), ['AppData', 'Files', 'SSD'])
   assert.deepEqual(seen('daten.txt', 'eigen.txt'), ['eigen.txt'])
+  // „Zurück“ kennt auch die Übersicht.
+  await click(find('button', 'Zurück'))
+  await click(find('button', 'Zurück'))
+  assert.equal('/files' + place.search, SSD)
 })
 
-test('Offene Tabs nennen nach dem Umzug den Ort statt des Ordnernamens', async () => {
-  Object.assign(answers, Object.fromEntries([listing('/DATA'), listing(OWN)]))
+test('Auf der Platte selbst lässt sich nichts ablegen, einfügen oder anlegen', async () => {
+  bothPlaces()
+  await drives(...moved)
+  await click(find('button', 'Markieren'))
+  await mark('bild.png')
+  await press('c')
+  await open(SSD)
+  for (const name of ['Dateien importieren', 'Neuer Ordner', 'In diesem Ordner suchen']) assert.ok(find('button', name).attrs.disabled, name)
+  assert.equal(buttons(PASTE).filter((node) => !node.attrs.disabled).length, 0)
+  await press('v')
+  const area = nodes((node) => node.attrs.onDrop && node.attrs.onDragOver)[0]
+  await act(async () => area.attrs.onDragOver(event({ dataTransfer: { types: ['Files'], dropEffect: '' } })))
+  await act(async () => area.attrs.onDrop(event({ dataTransfer: { items: [{ kind: 'file', getAsFile: () => new File(['x'], 'neu.txt') }] } })))
+  assert.deepEqual(targets(), [])
+  assert.equal(uploads.length, 0)
+  assert.deepEqual(copies(), [])
+  assert.equal(buttons(/Favoriten/).length, 0, 'kein Stern ohne Ordner')
+  // Neu laden fragt dort die Laufwerke neu ab.
+  loads = {}
+  await click(find('button', 'Neu laden'))
+  assert.equal(loads.Laufwerke, 1)
+})
+
+test('Zwischen Platte und Ordner bewegt sich der Inhalt hinein und hinauf', async () => {
+  bothPlaces()
+  await drives(...moved)
+  await open(SSD)
+  const last = () => moves.filter(({ id }) => id === 'ora-files').at(-1).from
+  await visit(OWN)
+  assert.equal(last(), 'translateX(14px)')
+  await open(SSD)
+  assert.equal(last(), 'translateX(-14px)')
+  await visit('/mnt/a/Fotos')
+  assert.equal(last(), 'translateY(6px)')
+})
+
+test('Offene Tabs nennen nach dem Umzug den Ort statt nur des Ordnernamens', async () => {
+  bothPlaces()
   await drives(...moved)
   await visit('/DATA')
   await click(find('button', 'Neuer Tab'))
   await visit(OWN)
-  assert.ok(find('button', 'Tab 1 „SSD“ schließen'))
-  assert.ok(find('button', 'Tab 2 „SSD · Eigene Dateien“ schließen'))
+  assert.ok(find('button', 'Tab 1 „SSD · DATA“ schließen'))
+  assert.ok(find('button', 'Tab 2 „SSD · Files“ schließen'))
+  await open(SSD)
+  assert.ok(find('button', 'Tab 2 „SSD“ schließen'))
+  await visit('/DATA/AppData')
+  assert.ok(find('button', 'Tab 2 „AppData“ schließen'))
+  // Gleichnamige Ordner an verschiedenen Orten sagen, wo sie liegen.
+  await click(tabs()[0])
+  await visit(OWN + '/AppData')
+  assert.ok(find('button', 'Tab 1 „SSD · Files · AppData“ schließen'))
+  assert.ok(find('button', 'Tab 2 „SSD · DATA · AppData“ schließen'))
 })
 
-test('Der Verweis auf /DATA ist ein Link neben der Liste und bleibt geteilt auf seiner Seite', async () => {
-  Object.assign(answers, Object.fromEntries([listing('/DATA', folder('AppData')), listing(OWN)]))
+test('Geteilt wechselt nur eine Seite, die Platte selbst ist nie ein Ziel zum Verschieben', async () => {
+  bothPlaces(file('eigen.txt'))
   await drives(...moved)
-  await visit(OWN)
-  assert.equal(toData().length, 1, 'auch bei leerer Ablage')
-  assert.equal(buttons(/Aktionen für/).length, 0, 'kein erfundener Eintrag')
+  await open(SSD)
   await click(find('button', 'Ansicht teilen'))
-  assert.equal(toData().length, 2)
-  await act(async () => toData()[1].attrs.onClick(event({ button: 0 })))
-  assert.equal(toData().length, 1, 'nur eine Seite wechselt')
-  assert.deepEqual(nodes((node) => node.tag === 'h1').map((node) => node.own.trim()).sort(), ['SSD', 'SSD · Eigene Dateien'])
-  await visit('/mnt/a/Fotos')
+  assert.deepEqual(headings(), ['SSD', 'SSD'])
+  const offer = () => nodes((node) => node.tag === 'button' && node.own.includes('In den anderen Ordner verschieben'))
+  await follow(leads(OWN)[1])
+  assert.deepEqual(headings(), ['Files', 'SSD'], 'nur eine Seite wechselt')
+  await openActions('eigen.txt')
+  assert.equal(offer().length, 0, 'keine Übersicht und kein anderer Ordner als Ziel')
+  await click(find('button', 'Schließen'))
+  await follow(leads('/DATA')[0])
+  assert.deepEqual(headings(), ['DATA', 'Files'])
+  await openActions('eigen.txt')
+  assert.equal(offer().length, 1)
 })
 
 test('Für Dateien auf USB gibt es keinen dauerhaften Freigabelink', async () => {
@@ -1094,4 +1168,144 @@ test('Eine gescheiterte Antwort bleibt im Dialog, eine veraltete zeigt den neuen
   assert.deepEqual(answered(), ['q1 skip', 'q1 skip'])
   assert.ok(seen('„bild.png“ gibt es schon').length)
   assert.deepEqual(seen('Gerade nicht möglich.'), [])
+})
+
+const CANCEL = 'Kopieren abbrechen'
+const NOW = 'Jetzt abbrechen'
+const GO_ON = 'Weiter kopieren'
+const cancels = () => requests.filter(({ call }) => call.endsWith('/cancel'))
+// cleared: Der Server hat aufgeräumt, made war vorher schon fertig.
+const cleared = (...made) => {
+  const [job] = service.jobs
+  const { copy, work } = job
+  copy.outcome.made = made.map((name) => `${copy.dest}/${name}`)
+  copy.outcome.stopped = work.rest.splice(0).slice(made.length)
+  copy.phase = 'finished'
+  Object.assign(job, { state: 'done', finishedAt: new Date().toISOString() })
+}
+const copying = async () => {
+  service.paused = true
+  await press('a')
+  await press('c')
+  await visit('/mnt/a/Briefe')
+  await paste()
+  Object.assign(service.jobs[0], { progress: 0.4 })
+  Object.assign(service.jobs[0].copy, { phase: 'copying', path: '/mnt/a/Fotos/bild.png', done: 1 })
+  await tick()
+}
+
+test('Kopieren abbrechen fragt nach, nennt die Folgen und zeigt erst am Ende ein Ergebnis', async () => {
+  await copying()
+  await click(find('button', CANCEL))
+  assert.deepEqual(cancels(), [], 'erst die Bestätigung bricht ab')
+  assert.equal(buttons(CANCEL).length, 0)
+  assert.ok(seen('Vollständig eingefügte Elemente bleiben').length)
+  assert.ok(seen('der ganze ausgewählte Ordner').length)
+  assert.equal(find('button', GO_ON).attrs.autoFocus, true, 'vorgewählt ist, was nichts verwirft')
+  await click(find('button', GO_ON))
+  assert.equal(find('button', CANCEL).attrs.autoFocus, true, 'der Fokus kehrt zurück')
+
+  await click(find('button', CANCEL))
+  const escape = event({ key: 'Escape', preventDefault: () => (escape.done = true) })
+  await act(async () => nodes((node) => node.attrs.role === 'group' && node.attrs.onKeyDown).at(-1).attrs.onKeyDown(escape))
+  assert.equal(escape.done, true)
+  assert.equal(buttons(NOW).length, 0)
+
+  // Ein Doppelklick auf den ersten Knopf landet nicht auf der Bestätigung.
+  await act(async () => find('button', CANCEL).attrs.onClick(event({ timeStamp: 1000, detail: 1, clientX: 10, clientY: 10 })))
+  await act(async () => find('button', NOW).attrs.onClick(event({ timeStamp: 1200, detail: 1, clientX: 11, clientY: 10 })))
+  assert.deepEqual(cancels(), [])
+  const now = find('button', NOW)
+  await act(async () => {
+    // Ein schneller, gezielter Klick auf eine andere Stelle gilt sofort.
+    now.attrs.onClick(event({ timeStamp: 1300, detail: 1, clientX: 150, clientY: 50 }))
+    now.attrs.onClick(event({ timeStamp: 1350, detail: 1, clientX: 150, clientY: 50 }))
+    await new Promise(setImmediate)
+  })
+  assert.deepEqual(cancels(), [{ call: '/files/copy-jobs/copy1/cancel', body: {} }])
+
+  for (const again of [tick, reopen]) {
+    await again()
+    assert.ok(seen('Kopieren nach „Briefe“ wird abgebrochen').length)
+    assert.equal(find('progress').attrs.value, undefined)
+    assert.deepEqual([CANCEL, NOW, GO_ON].flatMap(buttons), [])
+    assert.deepEqual(seen('Abgebrochen,'), [], 'noch steht das Ergebnis nicht fest')
+  }
+  cleared('Urlaub')
+  await tick()
+  assert.ok(seen('1 Element nach „Briefe“ kopiert').length)
+  assert.ok(seen('Abgebrochen, 1 Element nicht kopiert.').length)
+  assert.equal(buttons('Erneut versuchen').length, 0)
+  assert.equal(copyPoll, undefined)
+})
+
+test('Ein gescheiterter Abbruch bleibt offen, ein veralteter zeigt das wirkliche Ergebnis', async () => {
+  await copying()
+  await click(find('button', CANCEL))
+  reply = { status: 503, json: { error: { code: 'busy', message: 'Gerade nicht möglich.' } } }
+  await click(find('button', NOW))
+  await tick()
+  assert.ok(seen('Gerade nicht möglich.').length)
+  assert.ok(seen('„bild.png“ wird nach „Briefe“ kopiert').length)
+  reply = undefined
+  // Inzwischen ist alles kopiert.
+  resume()
+  await click(find('button', NOW))
+  await tick()
+  assert.equal(cancels().length, 2)
+  assert.ok(seen('2 Elemente nach „Briefe“ kopiert').length)
+  assert.deepEqual(seen('Abgebrochen', 'Gerade nicht möglich.'), [])
+})
+
+test('Eine offene Bestätigung gilt nicht für den nächsten Auftrag', async () => {
+  await copying()
+  await click(find('button', CANCEL))
+  resume()
+  await tick()
+  service.paused = true
+  copyService('/files/copy-jobs', { paths: ['/mnt/a/Briefe/brief.txt'], destination: '/mnt/a/Fotos' })
+  await reopen()
+  assert.ok(seen('Kopieren nach „Fotos“ wird vorbereitet').length)
+  assert.equal(buttons(NOW).length, 0)
+  assert.equal(buttons(CANCEL).length, 1, 'auch beim Vorbereiten')
+})
+
+test('Im Aktivitätszentrum lässt sich auch ein wartender Auftrag abbrechen', async () => {
+  const JOBS = '/jobs?limit=20&includeActive=true'
+  let loaded = 0
+  const serve = () => (answers[JOBS] = { ...ready({ jobs: service.jobs.map((job) => jobView(job)) }), reload: async () => void loaded++ })
+  service.taken = { 'brief.txt': { kind: 'file', replaceToken: 't' } }
+  copyService('/files/copy-jobs', { paths: ['/mnt/a/Briefe/brief.txt'], destination: '/mnt/a/Fotos' })
+  assert.equal(service.jobs[0].copy.phase, 'waiting')
+  serve()
+  const draw = () => act(async () => root.render(createElement(ActivityCenter, { className: '' })))
+  await draw()
+  await click(find('button', CANCEL))
+  assert.ok(seen('Vollständig eingefügte Elemente bleiben').length)
+  reply = { status: 503, json: { error: { code: 'busy', message: 'Gerade nicht möglich.' } } }
+  await click(find('button', NOW))
+  assert.ok(seen('Gerade nicht möglich.').length)
+  assert.ok(seen('Entscheidung nötig').length)
+  reply = undefined
+  await click(find('button', NOW))
+  assert.deepEqual(cancels().map(({ call }) => call), Array(2).fill('/files/copy-jobs/copy1/cancel'))
+  assert.equal(loaded, 1)
+  // Bis die neue Liste da ist, steht der alte Stand nicht wieder da.
+  assert.ok(seen('Wird abgebrochen').length)
+  assert.deepEqual(seen('Entscheidung nötig'), [])
+  assert.equal(buttons(CANCEL).length, 0)
+
+  // Der nächste Auftrag ist davon unberührt. Ist er schon zu Ende, wird nur neu geladen.
+  cleared()
+  service.taken = {}
+  service.paused = true
+  copyService('/files/copy-jobs', { paths: ['/mnt/a/Briefe/brief.txt'], destination: '/mnt/a/Fotos' })
+  serve()
+  await draw()
+  await click(find('button', CANCEL))
+  resume()
+  await click(find('button', NOW))
+  assert.equal(cancels().at(-1).call, '/files/copy-jobs/copy2/cancel')
+  assert.equal(loaded, 2)
+  assert.deepEqual(seen('Wird abgebrochen'), [])
 })

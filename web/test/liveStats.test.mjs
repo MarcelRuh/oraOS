@@ -38,7 +38,7 @@ globalThis.fetch = () => new Promise((resolve) => { answer = (s) => resolve(Resp
 const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { startEvents } = await import('../src/lib/events.ts')
-const { HISTORY, setEnergy, useLiveHealth, useLiveStats } = await import('../src/lib/liveStats.ts')
+const { HISTORY, health, memory, setEnergy, useLiveHealth, useLiveStats } = await import('../src/lib/liveStats.ts')
 const { useNow } = await import('../src/lib/useNow.ts')
 
 const stats = (cpuPercent, more) => ({ cpuPercent, memTotalBytes: 100, memUsedBytes: 10, temps: [], net: [], ...more })
@@ -274,4 +274,19 @@ test('Die Uhr steht im versteckten Tab und stimmt sofort bei der Rückkehr', asy
   } finally {
     mock.timers.reset()
   }
+})
+
+test('Der ZFS-Cache ist ein Teil des belegten Speichers und ändert weder Verfügbares noch Warnungen', () => {
+  const at = (memUsedBytes, zfsArcBytes) => stats(1, { memTotalBytes: 1000, memUsedBytes, zfsArcBytes })
+  assert.deepEqual(memory(at(700, 300)), { total: 1000, used: 700, available: 300, arc: 300, level: 'ok' })
+  assert.deepEqual(memory(at(700)), { total: 1000, used: 700, available: 300, arc: undefined, level: 'ok' })
+  assert.equal(memory(at(700, 700)).arc, 700)
+  // Kein ZFS, kaum genutzt oder unpassend (etwa der Cache des Hosts in einem Container): nicht zeigen.
+  for (const arc of [0, -5, 9, 701]) assert.equal(memory(at(700, arc)).arc, undefined, String(arc))
+  for (const [used, level] of [[899, 'ok'], [900, 'warn'], [950, 'crit']]) {
+    assert.equal(memory(at(used, 500)).level, level)
+    assert.deepEqual(health(at(used, 500), []), health(at(used), []))
+  }
+  assert.equal(memory(at(1200)).available, 0)
+  assert.deepEqual(memory(stats(1, { memTotalBytes: 0, memUsedBytes: 5, zfsArcBytes: 5 })), { total: 0, used: 0, available: 0, arc: undefined, level: 'ok' })
 })

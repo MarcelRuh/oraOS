@@ -600,3 +600,35 @@ func TestUpdateResult(t *testing.T) {
 		})
 	}
 }
+
+func TestStatsZFSArc(t *testing.T) {
+	s, _, _, _ := newService(t)
+	m := NewSampler(s)
+	for _, tt := range []struct {
+		input string
+		want  uint64
+	}{
+		{"", 0},
+		{"c_min 4 536870912\nsize 4 1610612736\n", 1610612736},
+		{"size 4 -1\nsize_max 4 153\n", 0},
+		{"size 4 92233720368547758080\n", 0},
+	} {
+		if tt.input != "" {
+			write(t, filepath.Dir(s.ProcRoot), "proc/spl/kstat/zfs/arcstats", tt.input)
+		}
+		st := m.Sample()
+		raw, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var dto struct {
+			Arc uint64 `json:"zfsArcBytes"`
+		}
+		if err := json.Unmarshal(raw, &dto); err != nil {
+			t.Fatal(err)
+		}
+		if dto.Arc != tt.want || (tt.want == 0 && strings.Contains(string(raw), "zfsArcBytes")) || st.MemUsedBytes != 3000000*1024 {
+			t.Errorf("arcstats %q: %s", tt.input, raw)
+		}
+	}
+}

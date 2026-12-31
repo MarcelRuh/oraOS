@@ -80,7 +80,7 @@ func (r copyResult) json() json.RawMessage {
 
 // CopyJobView zeigt Pfade und Fragen nur dem Auftraggeber. Alte Fragen
 // eines beim Dienstneustart abgebrochenen Auftrags sind nicht beantwortbar.
-func CopyJobView(j store.Job, userID int64, detail bool) json.RawMessage {
+func (s *Service) CopyJobView(j store.Job, userID int64, detail bool) json.RawMessage {
 	if j.UserID != userID || userID == 0 {
 		return nil
 	}
@@ -91,6 +91,16 @@ func CopyJobView(j store.Job, userID int64, detail bool) json.RawMessage {
 	if j.State == store.JobFailed || j.State == store.JobDone {
 		result.Copy.Phase = "finished"
 		result.Copy.Question = nil
+	} else if s != nil {
+		// Beim Aufräumen ist der letzte gespeicherte Fortschritt noch sichtbar.
+		// Keine veraltete Frage mehr anbieten, auch nach erneutem Anmelden.
+		s.copies.mu.Lock()
+		t := s.copies.active[userID]
+		if t != nil && t.id == j.ID && t.stopping {
+			result.Copy.Phase = "stopping"
+			result.Copy.Question = nil
+		}
+		s.copies.mu.Unlock()
 	}
 	if !detail {
 		result.Copy.Outcome = nil
@@ -109,9 +119,10 @@ type copyTask struct {
 	id     string
 	cancel context.CancelFunc
 	notify func(string)
-	// Nur die Übergabe der aktuellen Frage ist mit copies.mu geschützt.
-	pending *copyQuestion
-	answers chan CopyAnswer
+	// pending und stopping sind durch copies.mu geschützt.
+	stopping bool
+	pending  *copyQuestion
+	answers  chan CopyAnswer
 
 	status  copyStatus
 	outcome copyOutcome
@@ -168,6 +179,21 @@ func (s *Service) StopCopies() {
 	}
 }
 
+// CancelCopy beendet nur den bezeichneten eigenen Auftrag. Der Worker bleibt
+// bis zum Aufräumen registriert, auch wenn der Browser die Anfrage wiederholt.
+func (s *Service) CancelCopy(userID int64, id string) error {
+	s.copies.mu.Lock()
+	defer s.copies.mu.Unlock()
+	t := s.copies.active[userID]
+	if t == nil || t.id != id || s.copies.closed {
+		return svc.Conflict("copy_expired", "Dieser Kopierauftrag ist nicht mehr aktiv.")
+	}
+	t.stopping = true
+	t.pending = nil
+	t.cancel()
+	return nil
+}
+
 func (s *Service) AnswerCopy(userID int64, id string, a CopyAnswer) error {
 	s.copies.mu.Lock()
 	defer s.copies.mu.Unlock()
@@ -201,13 +227,23 @@ func (t *copyTask) run(ctx context.Context, paths []string) {
 	}
 	t.status.Phase, t.status.Path, t.status.Question = "finished", "", nil
 	t.status.Outcome = &t.outcome
-	result := copyResult{Copy: t.status, Cancelled: len(t.outcome.Stopped) > 0}
 	// Eine erneute Auswahl ist sofort möglich, sobald der Abschluss sichtbar ist.
 	jobs := &t.s.copies
 	jobs.mu.Lock()
+	// Ein Dienststopp bleibt ein Fehler. Bereits veröffentlichte Einträge
+	// zählen auch dann, wenn der Abbruch erst unmittelbar danach ankommt.
+	if t.stopping && len(t.outcome.Left) > 0 {
+		t.outcome.Stopped, t.outcome.Left = t.outcome.Left, []string{}
+		message = ""
+	}
+	result := copyResult{Copy: t.status, Cancelled: len(t.outcome.Stopped) > 0}
 	err := t.s.Store.FinishJob(context.Background(), t.id, message == "", result.json(), message)
 	delete(jobs.active, t.actor.UserID)
 	jobs.mu.Unlock()
+	if result.Cancelled {
+		_ = svc.Audit(context.WithoutCancel(ctx), t.s.Store, t.s.log(), t.actor, JobCopy, "cancelled",
+			map[string]any{"jobId": t.id, "copied": t.status.Copied, "stopped": len(t.outcome.Stopped)})
+	}
 	if err != nil {
 		t.s.log().Error("Kopierauftrag abschließen", "id", t.id, "err", err)
 	}
@@ -249,9 +285,13 @@ func (t *copyTask) ask(ctx context.Context, c *CopyConflict, changed bool) strin
 		}
 	}
 	q := &copyQuestion{ID: store.NewID(), Path: t.status.Path, Dest: t.status.Dest, Conflict: c, Changed: changed, More: t.status.Total - t.status.Done - 1}
-	t.status.Phase, t.status.Question = "waiting", q
 	jobs := &t.s.copies
 	jobs.mu.Lock()
+	if t.stopping || jobs.closed {
+		jobs.mu.Unlock()
+		return "interrupted"
+	}
+	t.status.Phase, t.status.Question = "waiting", q
 	t.pending = q
 	jobs.mu.Unlock()
 	defer func() {
@@ -315,6 +355,7 @@ func (t *copyTask) process(ctx context.Context, paths []string) string {
 		c.TotalBytes += m.size
 	}
 	c.Phase = "copying"
+	var buffer copyBuffer
 	for i, p := range paths {
 		c.Path = p
 		if ctx.Err() != nil || t.report(ctx, i == 0) != nil {
@@ -325,6 +366,7 @@ func (t *copyTask) process(ctx context.Context, paths []string) string {
 		before := c.Bytes
 		err := invalid[i]
 		if err == nil {
+			m.buffer = &buffer
 			var choice string
 			choice, err = t.copyEntry(ctx, m)
 			switch choice {

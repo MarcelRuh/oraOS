@@ -84,3 +84,48 @@ export function favView(f: Fav, roots: Root[], t: T): { icon: IconName; tone: st
   if (r) return { ...rootIcon[r.kind], label: rootLabel(r, t) }
   return { icon: 'folder', tone: 'text-ora-purple dark:text-[#a98bff]', label: f.name }
 }
+
+// Drive: eine Festplatte in „Dateien“ mit den Hauptordnern, die wirklich darauf
+// liegen. Nur zum Navigieren – gelesen und geschrieben wird immer in den Ordnern.
+export type Drive = { kind: Root['kind']; label: string; folders: Root[] }
+
+// fileDrives: jede Platte einmal, Systemplatte zuerst, dann Einzellaufwerk, Pools
+// und USB. Liegt /DATA auf dem Einzellaufwerk, gehört es dorthin.
+export function fileDrives(roots: Root[], t: T): Drive[] {
+  const of = (kind: Root['kind']) => roots.filter((r) => r.kind === kind)
+  const alone = (r: Root): Drive => ({ kind: r.kind, label: r.name, folders: [r] })
+  const byName = (a: Root, b: Root) => baseName(a.path).localeCompare(baseName(b.path))
+  const system = of('system').filter((r) => !dataDriveName(r)).sort(byName)
+  const away = of('system').filter(dataDriveName)
+  const singles = of('single').map((own): Drive => {
+    // Ältere Server nennen das Laufwerk nur bei /DATA, dann entscheidet der Name.
+    const data = away.filter((r) => dataDriveName(r) === (r.dataDrive ? own.dataDrive : own.name))
+    return { kind: 'single', label: own.name, folders: [...data, own] }
+  })
+  const lost = away.filter((r) => !singles.some((drive) => drive.folders.includes(r)))
+  return [
+    ...(system.length ? [{ kind: 'system' as const, label: t('Systemplatte', 'System disk'), folders: system }] : []),
+    ...lost.map((r): Drive => ({ kind: 'single', label: dataDriveName(r)!, folders: [r] })),
+    ...singles,
+    ...of('pool').map(alone),
+    ...of('usb').map(alone),
+  ]
+}
+
+export const driveOf = (path: string | undefined, drives: Drive[]) => drives.find((drive) => drive.folders.some((r) => r.path === path))
+
+// placeName: Name eines Hauptordners außerhalb seiner Platte. Hat sie mehrere,
+// steht die Platte davor („SSD · Files“).
+export function placeName(r: Root, drives: Drive[], t: T): string {
+  const drive = driveOf(r.path, drives)
+  if (!drive) return rootLabel(r, t)
+  return drive.folders.length > 1 ? `${drive.label} · ${baseName(r.path)}` : drive.label
+}
+
+// favPlace: wie favView, Hauptordner heißen aber wie in „Dateien“.
+export function favPlace(f: Fav, roots: Root[], t: T): ReturnType<typeof favView> {
+  const root = f.key ? undefined : roots.find((r) => r.path === f.path)
+  if (!root) return favView(f, roots, t)
+  const drives = fileDrives(roots, t)
+  return { ...rootIcon[driveOf(root.path, drives)?.kind ?? root.kind], label: placeName(root, drives, t) }
+}

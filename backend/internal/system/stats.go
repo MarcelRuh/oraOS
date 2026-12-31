@@ -35,6 +35,7 @@ type Stats struct {
 	Load           []float64 `json:"load"`
 	MemUsedBytes   uint64    `json:"memUsedBytes"`
 	MemTotalBytes  uint64    `json:"memTotalBytes"`
+	ZFSArcBytes    uint64    `json:"zfsArcBytes,omitempty"`
 	SwapUsedBytes  uint64    `json:"swapUsedBytes"`
 	SwapTotalBytes uint64    `json:"swapTotalBytes"`
 	UptimeSeconds  int64     `json:"uptimeSeconds"`
@@ -113,6 +114,7 @@ func (m *Sampler) sampleLocked(now time.Time) Stats {
 	}
 	mi := s.meminfo()
 	st.MemTotalBytes = mi["MemTotal"]
+	st.ZFSArcBytes, _ = s.arc()
 	if avail, ok := mi["MemAvailable"]; ok && avail <= st.MemTotalBytes {
 		st.MemUsedBytes = st.MemTotalBytes - avail
 	}
