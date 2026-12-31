@@ -2799,6 +2799,27 @@ paths:
                     type: array
                     items: { type: object, required: [path, size], properties: { path: { type: string }, size: { type: integer, format: int64 } } }
         default: { $ref: "#/components/responses/Error" }
+  /files/copy:
+    post:
+      tags: [files]
+      operationId: copyFile
+      summary: Datei oder Ordner auch zwischen Speicherbereichen kopieren und bei Namenskonflikten nummerieren
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, destination]
+              properties:
+                path: { type: string, description: Vollständiger Quellpfad }
+                destination: { type: string, description: Bestehender Zielordner }
+      responses:
+        "201":
+          description: Vollständiger Pfad der angelegten Kopie
+          content: { application/json: { schema: { $ref: "#/components/schemas/FilePath" } } }
+        default: { $ref: "#/components/responses/Error" }
   /files/move:
     post:
       tags: [files]

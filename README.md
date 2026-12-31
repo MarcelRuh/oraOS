@@ -285,6 +285,12 @@ den du beim Verbinden vergeben hast. Dort kannst du Dateien öffnen,
 hochladen und herunterladen. Öffentliche Freigabelinks sind für diese
 Laufwerke deaktiviert.
 
+Zum Kopieren markierst du in **Dateien** die gewünschten Dateien und
+Ordner, wählst **Kopieren**, öffnest den Zielordner und wählst **Hier einfügen**.
+Das geht auch zwischen USB und internem Speicher. Bei gleichen Namen
+nummeriert oraOS die Kopien, etwa als `Foto (2).jpg`. Warte vor dem
+Auswerfen des Laufwerks, bis der Kopiervorgang abgeschlossen ist.
+
 Bei WebDAV puffert rclone die Sicherung gegebenenfalls vollständig unter
 `/var/cache/oraos-cloud-…`. Plane dafür lokal Platz für das komprimierte
 Archiv plus 1 GiB Reserve ein. oraOS prüft den Platz während des Schreibens.

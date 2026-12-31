@@ -55,6 +55,9 @@ func TestUSBFiles(t *testing.T) {
 	}
 	e.call("GET", api+"/roots?usb=1", nil, 401, nil)
 	e.call("GET", api+"?path="+root, nil, 401, nil)
+	fromUSB := map[string]string{"path": root + "/Fotos", "destination": "/DATA"}
+	toUSB := map[string]string{"path": "/DATA/Fotos", "destination": root}
+	e.call("POST", api+"/copy", fromUSB, 401, nil)
 	e.setup()
 	checkRoots := func(query string, n int) {
 		t.Helper()
@@ -90,6 +93,18 @@ func TestUSBFiles(t *testing.T) {
 		t.Fatalf("Inhalt: %+v", l)
 	}
 	e.call("GET", api+"/download?path="+name, nil, 200, nil)
+	var result struct{ Path string }
+	e.call("POST", api+"/copy", fromUSB, 201, &result)
+	if result.Path != "/DATA/Fotos" {
+		t.Fatalf("USB-Import: %q", result.Path)
+	}
+	e.call("POST", api+"/copy", toUSB, 201, &result)
+	if result.Path != root+"/Fotos (2)" {
+		t.Fatalf("USB-Export: %q", result.Path)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "Fotos (2)", "test.txt")); err != nil || string(b) != "USB" {
+		t.Fatalf("USB-Kopie: %q, %v", b, err)
+	}
 	e.call("POST", api+"/folder", map[string]string{"path": root, "name": "Neu"}, 201, nil)
 	if _, err := os.Stat(filepath.Join(dir, "Neu")); err != nil {
 		t.Fatal(err)
@@ -104,7 +119,18 @@ func TestUSBFiles(t *testing.T) {
 	}
 	e.fail("GET", api+"?path="+root+"/raus", nil, 403, "outside_root")
 	e.fail("GET", api+"?path="+root+"/../../../DATA", nil, 404, "path_not_found")
-	current.Add(1)
+	// Entzug während des Kopierens, nachdem die Datei bereits geöffnet wurde.
+	// Eine nicht mehr verfügbare Quelle darf kein fertiges Ergebnis erzeugen.
+	original := s.Protected
+	s.Protected = func(context.Context) map[string]string {
+		current.Add(1)
+		return nil
+	}
+	e.call("POST", api+"/copy", map[string]string{"path": name, "destination": "/DATA"}, 409, nil)
+	s.Protected = original
+	e.call("GET", api+"/download?path=/DATA/test.txt", nil, 404, nil)
+	e.call("POST", api+"/copy", fromUSB, 404, nil)
+	e.call("POST", api+"/copy", toUSB, 404, nil)
 	checkRoots("?usb=1", 1)
 	e.call("GET", api+"/download?path="+name, nil, 404, nil)
 	current.Store(0)

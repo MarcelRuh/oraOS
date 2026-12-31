@@ -305,7 +305,18 @@ func placeNoReplace(dfd int, tmp, name string) (string, error) {
 // moveNoReplace verschiebt from (in Ordner sfd) als name in Ordner dfd, ohne
 // etwas zu überschreiben; ist name belegt, wird „name (2).ext“ … versucht.
 func moveNoReplace(sfd int, from string, dfd int, name string) (string, error) {
-	ext := path.Ext(name)
+	return tryNames(name, false, func(cand string) error {
+		return renameNoReplaceAt(sfd, from, dfd, cand)
+	})
+}
+
+// tryNames nummeriert Kollisionen vor der Dateiendung. Bei Ordnern
+// bleibt der vollständige Name zusammen, auch wenn er Punkte enthält.
+func tryNames(name string, dir bool, place func(string) error) (string, error) {
+	ext := ""
+	if !dir {
+		ext = path.Ext(name)
+	}
 	base := name[:len(name)-len(ext)]
 	if base == "" {
 		base, ext = name, ""
@@ -318,7 +329,7 @@ func moveNoReplace(sfd int, from string, dfd int, name string) (string, error) {
 				break
 			}
 		}
-		err := renameNoReplaceAt(sfd, from, dfd, cand)
+		err := place(cand)
 		if err == nil {
 			return cand, nil
 		}

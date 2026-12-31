@@ -389,6 +389,7 @@ func (s *Server) register() {
 	s.handle("POST /api/v1/files/folder", s.fileAdmin(s.handleFileMkdir))
 	s.handle("POST /api/v1/files/chunk", s.fileAdmin(s.handleFileChunk))
 	s.handle("POST /api/v1/files/upload", s.fileAdmin(s.handleFileUpload))
+	s.handle("POST /api/v1/files/copy", s.fileAdmin(s.handleFileCopy))
 	s.handle("POST /api/v1/files/move", s.fileAdmin(s.handleFileMove))
 	s.handle("POST /api/v1/files/rename", s.fileAdmin(s.handleFileRename))
 	s.handle("POST /api/v1/files/delete", s.fileAdmin(s.handleFileDelete))

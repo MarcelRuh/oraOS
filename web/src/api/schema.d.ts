@@ -2719,6 +2719,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Datei oder Ordner auch zwischen Speicherbereichen kopieren und bei Namenskonflikten nummerieren */
+        post: operations["copyFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/move": {
         parameters: {
             query?: never;
@@ -11999,6 +12016,36 @@ export interface operations {
                             size: number;
                         }[];
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    copyFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Vollständiger Quellpfad */
+                    path: string;
+                    /** @description Bestehender Zielordner */
+                    destination: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Vollständiger Pfad der angelegten Kopie */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilePath"];
                 };
             };
             default: components["responses"]["Error"];

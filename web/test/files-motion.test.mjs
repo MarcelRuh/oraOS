@@ -111,12 +111,21 @@ globalThis.draw = (type, props, ...children) => {
   return children.length ? createElement(type, props, ...children) : createElement(type, props)
 }
 
-const document = Object.assign(new EventTarget(), { visibilityState: 'visible', activeElement: null, body: {}, nodeType: 9, getElementById: () => null })
+const document = Object.assign(new EventTarget(), {
+  visibilityState: 'visible',
+  activeElement: null,
+  body: {},
+  nodeType: 9,
+  getElementById: () => null,
+  querySelector: (selector) => (selector === 'dialog[open]' && [...live].find((node) => node.tag === 'dialog' && node.element.open)?.element) || null,
+  getSelection: () => selected,
+})
+let selected = '' // markierter Text
 const events = new EventTarget()
 const requests = [] // jede Anfrage an den Server
 const uploads = [] // jede übertragene Datei
 let answers = {} // Antworten der Leseanfragen
-let reply // Antwort auf den nächsten Schreibvorgang
+let reply // Antwort auf Schreibvorgänge, auch als Funktion der Anfrage
 let poll // regelmäßige Abfrage der Laufwerke
 const place = { pathname: '/files', search: '', hash: '', origin: 'http://test' }
 const goto = (_state, _title, to) => {
@@ -150,7 +159,8 @@ Object.assign(globalThis, {
     }
     if (init.method === 'POST') {
       requests.push({ call, body: init.body ? JSON.parse(init.body) : undefined })
-      if (reply) return new Response(JSON.stringify(reply.json), { status: reply.status })
+      const answer = typeof reply === 'function' ? await reply(requests.at(-1)) : reply
+      if (answer) return new Response(JSON.stringify(answer.json), { status: answer.status })
     }
     return Response.json({ csrfToken: 'x', csrf: 'x', token: 'x' })
   },
@@ -172,7 +182,7 @@ const ready = (data) => ({ data, loading: false, reload: async () => {} })
 const { createRoot } = await import('react-dom/client')
 const { FilesPage } = await import('../src/pages/Files.tsx')
 const { ExternalStorage } = await import('../src/pages/ExternalStorage.tsx')
-const { WindowActive } = await import('../src/lib/windowActive.ts')
+const { UploadActivity, WindowActive } = await import('../src/lib/windowActive.ts')
 const source = readFileSync(new URL('../src/pages/Files.tsx', import.meta.url), 'utf8')
 
 const file = (name) => ({ name, kind: 'file', size: 2048, modified: '2026-12-20T10:00:00Z' })
@@ -198,6 +208,7 @@ afterEach(async () => {
   live.clear()
   requests.length = uploads.length = 0
   reply = undefined
+  selected = ''
 })
 
 const nodes = (check) => [...live].filter(check)
@@ -521,4 +532,211 @@ test('„Externe Speicher“ meldet jede Änderung sofort an „Dateien“', asy
   assert.deepEqual(requests.map(({ body }) => body.action), ['eject'])
   assert.deepEqual(loads, { Laufwerke: 1 })
   await act(async () => other.unmount())
+})
+
+/* ---------------------------------------------------------------- Kopieren und Einfügen */
+
+// press drückt eine Taste (mit Strg) und meldet, ob „Dateien“ sie übernommen hat.
+const press = async (key, extra = { ctrlKey: true }) => {
+  const e = Object.assign(new Event('keydown', { cancelable: true }), { key, ...extra })
+  await act(async () => document.dispatchEvent(e))
+  return e.defaultPrevented
+}
+const boxes = () => nodes((node) => node.tag === 'input' && node.attrs.type === 'checkbox')
+const box = (name) => boxes().find((node) => node.attrs['aria-label'] === `„${name}“ markieren`)
+const mark = (name) => act(async () => box(name).attrs.onChange({ target: { checked: !box(name).attrs.checked } }))
+const marked = () => boxes().filter((node) => node.attrs.checked).map((node) => node.attrs['aria-label'].match(/„(.*)“/)[1])
+const buttons = (name) => nodes((node) => node.tag === 'button' && named(name)(node))
+const PASTE = 'Hier einfügen'
+// copied antwortet wie der Server: gleicher Name im Ziel, außer er steht in taken.
+const copied = (...taken) => ({ body: { path, destination } }) => {
+  const name = path.split('/').at(-1)
+  return { status: 200, json: { path: `${destination}/${taken.includes(name) ? name + ' (2)' : name}` } }
+}
+const copies = () => requests.filter(({ call }) => call === '/files/copy').map(({ body }) => `${body.path} → ${body.destination}`)
+
+test('Markieren, Kopieren und mehrfach Einfügen gehen über Ordner und Tabs hinweg', async () => {
+  reply = copied()
+  assert.equal(buttons(PASTE).length, 0)
+  await mark('Urlaub')
+  await mark('bild.png')
+  assert.deepEqual(marked(), ['Urlaub', 'bild.png'])
+  await click(find('button', 'Kopieren'))
+  assert.deepEqual(marked(), [])
+  assert.deepEqual(requests, [], 'Kopieren merkt nur vor')
+  await visit('/mnt/a/Briefe')
+  await click(find('button', PASTE))
+  const all = ['/mnt/a/Fotos/Urlaub → /mnt/a/Briefe', '/mnt/a/Fotos/bild.png → /mnt/a/Briefe']
+  assert.deepEqual(copies(), all)
+  assert.deepEqual(seen('2 Elemente nach „Briefe“ kopiert'), ['2 Elemente nach „Briefe“ kopiert'])
+  await click(find('button', 'Neuer Tab'))
+  await click(find('button', PASTE))
+  assert.deepEqual(copies(), [...all, ...all])
+  await click(find('button', 'Zwischenablage leeren'))
+  assert.equal(buttons(PASTE).length, 0)
+  assert.equal(await press('v'), false)
+})
+
+test('Strg und Cmd mit A, C und V sowie Escape', async () => {
+  reply = copied('bild.png')
+  assert.equal(await press('c'), false, 'ohne Markierung bleibt Strg+C beim Browser')
+  assert.equal(await press('v'), false)
+  assert.equal(await press('Escape', {}), false)
+  assert.equal(await press('a'), true)
+  assert.deepEqual(marked(), ['Urlaub', 'bild.png'])
+  assert.equal(await press('Escape', {}), true)
+  assert.deepEqual(marked(), [])
+  await mark('bild.png')
+  selected = 'Text'
+  assert.equal(await press('c'), false, 'markierter Text geht vor')
+  selected = ''
+  assert.equal(await press('c', { metaKey: true }), true)
+  assert.equal(await press('Escape', {}), false)
+  assert.equal(buttons(PASTE).length, 1, 'Escape leert die Zwischenablage nicht')
+  assert.equal(await press('v', { metaKey: true, repeat: true }), true)
+  assert.deepEqual(copies(), [], 'eine gehaltene Taste fügt nicht ein')
+  assert.equal(await press('v', { metaKey: true }), true)
+  assert.deepEqual(copies(), ['/mnt/a/Fotos/bild.png → /mnt/a/Fotos'])
+  assert.ok(seen('bild.png (2)').length, 'der neue Name wird genannt')
+})
+
+test('Während kopiert wird, löst nichts ein zweites Mal aus und das Fenster bleibt offen', async () => {
+  const reports = []
+  await act(async () => root.render(createElement(UploadActivity.Provider, { value: (on) => reports.push(on) }, createElement(FilesPage))))
+  let answer
+  reply = () => new Promise((done) => (answer = done))
+  await press('a')
+  await press('c')
+  await visit('/mnt/a/Briefe')
+  await press('v')
+  assert.equal(find('button', PASTE).attrs.disabled, true)
+  await press('v')
+  assert.equal(copies().length, 1)
+  assert.deepEqual(reports, [true])
+  const leave = new Event('beforeunload', { cancelable: true })
+  dispatchEvent(leave)
+  assert.equal(leave.defaultPrevented, true)
+  // Weiterarbeiten geht: Der Rest landet trotzdem im Ordner, in dem eingefügt wurde.
+  await visit('/mnt/a/Fotos')
+  for (const name of ['Urlaub', 'bild.png']) await act(async () => answer({ status: 200, json: { path: '/mnt/a/Briefe/' + name } }))
+  assert.deepEqual(copies(), ['/mnt/a/Fotos/Urlaub → /mnt/a/Briefe', '/mnt/a/Fotos/bild.png → /mnt/a/Briefe'])
+  assert.deepEqual(reports, [true, false])
+  assert.equal(find('button', PASTE).attrs.disabled, false)
+})
+
+test('Fehler bleiben stehen, bis sie geschlossen werden, und nur der Rest wird wiederholt', async () => {
+  answers = { ...answers, ...Object.fromEntries([listing('/mnt/a/Fotos', folder('Urlaub'), file('a.txt'), file('b.txt'))]) }
+  await redraw()
+  const good = copied()
+  reply = (request) => (request.body.path.endsWith('a.txt') ? { status: 409, json: { error: { code: 'no_space', message: 'Nicht genug Platz.' } } } : good(request))
+  await press('a')
+  await press('c')
+  await visit('/mnt/a/Fotos/Urlaub')
+  await press('v')
+  assert.deepEqual(copies().length, 2, 'der Ordner selbst wird gar nicht erst angefragt')
+  assert.ok(seen('Nicht genug Platz.').length)
+  assert.ok(seen('nicht in sich selbst').length)
+  reply = good
+  requests.length = 0
+  await click(find('button', 'Erneut versuchen'))
+  assert.deepEqual(copies(), ['/mnt/a/Fotos/a.txt → /mnt/a/Fotos/Urlaub'])
+  assert.deepEqual(seen('Nicht genug Platz.'), [])
+})
+
+test('Ein Bereich zeigt nach dem Einfügen den neuen Inhalt', async () => {
+  reply = copied()
+  await openStick(STICK, file('sicherung.tar'))
+  await mark('sicherung.tar')
+  await press('c')
+  loads = {}
+  await press('v')
+  assert.deepEqual(copies(), [`${STICK}/sicherung.tar → ${STICK}`])
+  assert.equal(loads.Inhalt, 1)
+  assert.ok(loads.Laufwerke, 'der freie Platz stimmt wieder')
+})
+
+test('Nach dem Auswerfen ist nichts mehr markiert und nichts mehr einzufügen', async () => {
+  await openStick(STICK, file('sicherung.tar'), file('foto.jpg'))
+  await mark('sicherung.tar')
+  await press('c')
+  await mark('foto.jpg')
+  await drives(pool)
+  assert.deepEqual(marked(), [])
+  await visit('/mnt/a/Briefe')
+  assert.equal(buttons(PASTE).length, 0)
+  await drives(pool, stick)
+  assert.equal(buttons(PASTE).length, 0, 'auch nicht, wenn es wieder steckt')
+  assert.deepEqual(requests, [])
+})
+
+test('Die Markierung gilt nur für Vorhandenes in diesem Ordner', async () => {
+  await press('a')
+  const old = answers
+  answers = { ...old, ...Object.fromEntries([listing('/mnt/a/Fotos', folder('Urlaub'))]) }
+  await redraw()
+  assert.deepEqual(marked(), ['Urlaub'])
+  answers = old
+  await redraw()
+  assert.deepEqual(marked(), ['Urlaub'], 'ein neuer Eintrag mit altem Namen ist nicht markiert')
+  await visit('/mnt/a/Fotos/Urlaub')
+  await visit('/mnt/a/Fotos')
+  assert.deepEqual(marked(), [])
+})
+
+test('Geschützte Ordner, Verknüpfungen und Spezialdateien lassen sich nicht markieren', async () => {
+  const special = [{ ...folder('apps'), protected: true }, { ...file('verweis'), link: true }, { ...file('sockel'), kind: 'other' }]
+  answers = { ...answers, ...Object.fromEntries([listing('/mnt/a/Fotos', ...special, file('bild.png'))]) }
+  await redraw()
+  assert.deepEqual(special.map(({ name }) => box(name)), [undefined, undefined, undefined])
+  await press('a')
+  assert.deepEqual(marked(), ['bild.png'])
+  await openActions('apps')
+  assert.equal(buttons('Kopieren').length, 1, 'nur der in der Leiste')
+})
+
+test('Dialoge, Papierkorb und verborgene Fenster behalten ihre Tasten', async () => {
+  await press('a')
+  await press('c')
+  await openActions('bild.png')
+  assert.deepEqual([await press('a'), await press('v'), await press('Escape', {})], [false, false, false])
+  await click(find('button', 'Kopieren'))
+  assert.equal(nodes((node) => node.tag === 'dialog').length, 0)
+  assert.ok(seen('„bild.png“ kopiert').length, 'das Aktionsmenü kopiert die eine Datei')
+  await act(async () => {
+    goto(null, '', '/files?view=trash')
+    dispatchEvent(new Event('oraos:navigate'))
+  })
+  assert.deepEqual([await press('a'), await press('v')], [false, false])
+  assert.equal(buttons(PASTE).length, 0)
+  await visit('/mnt/a/Fotos')
+  assert.equal(buttons(PASTE).length, 1)
+  await act(async () => root.render(createElement(WindowActive.Provider, { value: false }, createElement(FilesPage))))
+  assert.deepEqual([await press('a'), await press('v')], [false, false])
+  assert.deepEqual(requests, [])
+})
+
+test('Geteilt wirken die Tasten in der Seite, in der gerade gearbeitet wird', async () => {
+  reply = copied()
+  await click(find('button', 'Ansicht teilen'))
+  await visit('/mnt/a/Briefe')
+  await press('a')
+  assert.deepEqual(marked(), ['brief.txt'])
+  await press('c')
+  const other = panes().find((node) => !node.attrs['data-current'])
+  await act(async () => other.attrs.onPointerDownCapture())
+  await press('v')
+  assert.deepEqual(copies(), ['/mnt/a/Briefe/brief.txt → /mnt/a/Fotos'])
+})
+
+test('Auf Touch führt „Markieren“ sichtbar in die Auswahl und wieder heraus', async () => {
+  await click(find('button', 'Markieren'))
+  assert.equal(find('button', 'Markieren').attrs['aria-pressed'], true)
+  assert.equal(find('button', 'Kopieren').attrs.disabled, true)
+  assert.equal(nodes((node) => node.tag === 'button' && /^Aktionen für/.test(node.attrs['aria-label'] ?? '')).length, 0, 'Tippen markiert nur')
+  await click(find('button', 'Alle markieren'))
+  assert.deepEqual(marked(), ['Urlaub', 'bild.png'])
+  await click(find('button', 'Markierung aufheben'))
+  assert.deepEqual(marked(), [])
+  assert.equal(find('button', 'Markieren').attrs['aria-pressed'], false)
+  await openActions('bild.png')
 })
