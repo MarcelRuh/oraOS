@@ -3,6 +3,7 @@ package mdraid
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -27,11 +28,42 @@ func arrayState(degraded, missing int, action string) string {
 	if missing > 0 || degraded > 0 && !(degraded == 1 && action == "recover") {
 		return "degraded"
 	}
-	switch action {
-	case "recover", "resync", "reshape", "check", "repair":
+	if activeSync(action) {
 		return "syncing"
 	}
 	return "online"
+}
+
+func activeSync(action string) bool {
+	switch action {
+	case "recover", "resync", "reshape", "check", "repair":
+		return true
+	}
+	return false
+}
+
+// A consistency check does not imply a failed disk. Report the operation
+// separately from array health, even if progress is not available yet.
+func (a *Array) readSync(md, action string) {
+	a.SyncAction, a.SyncPercent, a.SyncBytesPerSecond = "", nil, 0
+	if !activeSync(action) {
+		return
+	}
+	a.SyncAction = action
+	done, total, ok := strings.Cut(attr(md+"sync_completed"), "/")
+	if !ok {
+		return
+	}
+	n, errN := strconv.ParseUint(strings.TrimSpace(done), 10, 64)
+	d, errD := strconv.ParseUint(strings.TrimSpace(total), 10, 64)
+	if errN != nil || errD != nil || d == 0 || n > d {
+		return
+	}
+	a.SyncPercent = new(100 * (float64(n) / float64(d)))
+	// Linux md reports a rolling average in KiB/s.
+	if rate, err := strconv.ParseUint(attr(md+"sync_speed"), 10, 64); err == nil && rate <= math.MaxUint64/1024 {
+		a.SyncBytesPerSecond = rate * 1024
+	}
 }
 
 var errIdentity = errors.New("RAID oder zugehörige Laufwerke nicht eindeutig erkannt")
@@ -90,11 +122,7 @@ func (c Config) device(a *Array, fresh bool) (uint64, error) {
 	}
 	if a != nil {
 		a.State = state
-		var n, d uint64
-		if _, e := fmt.Sscanf(attr(md+"sync_completed"), "%d / %d", &n, &d); e == nil && d > 0 && n <= d {
-			pct := 100 * float64(n) / float64(d)
-			a.SyncPercent = &pct
-		}
+		a.readSync(md, action)
 	}
 	return dev, nil
 }

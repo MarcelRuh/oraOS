@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import type { S } from '../api/client'
 import { bytes, percent } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
-import { countProblem, freeRaidName, RAID_LEVELS, raidCapacity, raidLevelLabel, raidNameProblem, raidState, type RaidArray, type RaidLevel } from '../lib/raidStorage'
+import { countProblem, freeRaidName, RAID_LEVELS, raidCapacity, raidLevelLabel, raidNameProblem, raidState, raidSync, type RaidArray, type RaidLevel } from '../lib/raidStorage'
 import { diskLabel } from '../pages/Disks'
 import { Icon } from './icons'
 import { DiskReview } from './PoolWizard'
@@ -14,8 +14,11 @@ const muted = 'text-stone-600 dark:text-stone-400'
 
 export function RaidArrayCard({ array, root }: { array: RaidArray; root?: S['FileRoot'] }) {
   const { t, lang } = usePrefs()
-  const { name, state, members, totalBytes: size, availableBytes: free, syncPercent } = array
+  const { name, state, members, totalBytes: size, availableBytes: free, syncPercent, syncAction, syncBytesPerSecond } = array
   const badge = raidState(array, t)
+  const sync = raidSync(syncAction, t)
+  const speed = syncBytesPerSecond && syncBytesPerSecond > 0 ? `${bytes(syncBytesPerSecond, lang)}/s` : ''
+  const initialSync = state === 'syncing' && (!syncAction || syncAction === 'resync' || syncAction === 'recover')
   const online = state !== 'offline'
   const progress = syncPercent === undefined ? '' : percent(syncPercent, lang)
   return (
@@ -32,13 +35,13 @@ export function RaidArrayCard({ array, root }: { array: RaidArray; root?: S['Fil
         {online && size > 0 && <div className="col-start-1 @lg:col-start-2 @lg:row-start-1"><Capacity space={{ size, free, used: size - free }} /></div>}
         {online && root && <div className="col-start-2 row-span-2 row-start-1 @lg:col-start-3 @lg:row-span-1"><FolderLink root={root} /></div>}
       </div>
-      {online && (state === 'syncing' || progress) && (
+      {online && (state === 'syncing' || syncAction || progress) && (
         <div className="space-y-1.5 text-sm">
           {/* Kein <Bar>: Der färbt hohe Werte als Warnung. */}
-          {progress && <progress className="bar" value={syncPercent} max={100} aria-label={t(`Abgleich ${name}`, `Sync ${name}`)} />}
+          {progress && <progress className="bar" value={syncPercent} max={100} aria-label={`${sync.running} · ${name}`} />}
           <p className={muted}>
-            <span className="font-medium tabular-nums">{t('Abgleich läuft', 'Syncing')}{progress && ` · ${progress}`}.</span>{' '}
-            {t('Der Speicher ist schon nutzbar, voll geschützt ist er erst danach.', 'The storage is already usable, but fully protected only afterwards.')}
+            <span className="font-medium tabular-nums">{[sync.running, progress, speed].filter(Boolean).join(' · ')}.</span>
+            {initialSync && t(' Der Speicher ist schon nutzbar. Bis zum Abschluss kann der Schutz eingeschränkt sein.', ' The storage is already usable. Protection may be reduced until the operation finishes.')}
           </p>
         </div>
       )}

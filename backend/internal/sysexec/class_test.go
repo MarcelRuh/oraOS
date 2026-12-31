@@ -522,3 +522,16 @@ func TestVMCommands(t *testing.T) {
 		t.Fatal("VM-Befehl falsch eingestuft")
 	}
 }
+
+func TestPoolSpaceListsOnlyRoots(t *testing.T) {
+	args := ZfsListPoolSpace().Args()
+	i := slices.Index(args, "-d")
+	if i < 0 || i+1 >= len(args) || args[i+1] != "0" {
+		t.Errorf("pool space walks child datasets: %q", args)
+	}
+	for _, cmd := range []Cmd{ZfsListAll(), ZfsListFiles()} {
+		if slices.Contains(cmd.Args(), "-d") {
+			t.Errorf("missing child datasets: %q", cmd.Args())
+		}
+	}
+}

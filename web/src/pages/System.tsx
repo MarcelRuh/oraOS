@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { navigate, useQuery } from '../lib/router'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
+import { useStatusPoll } from '../lib/useStatusPoll'
 import { checkUi, reloadUi, useUiStale } from '../lib/uiVersion'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
@@ -16,6 +17,7 @@ import { Diagnostics } from './Diagnostics'
 import { Energy } from './Energy'
 import { NetworkTab } from './Network'
 import { PiCard } from '../components/PiHealth'
+import { PackageUpdates } from '../components/PackageUpdates'
 import { PostCheck } from '../components/PostCheck'
 import { SaverCard } from '../components/Saver'
 import { openPower } from '../components/Power'
@@ -231,9 +233,11 @@ function PowerCard() {
 // ---------- Updates ----------
 
 function Update() {
+  const section = useQuery('section')
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <UpdateStatus />
+      <PackageUpdates focus={section === 'packages'} />
       <AutoUpdate />
     </div>
   )
@@ -258,19 +262,7 @@ function UpdateStatus() {
     return () => window.clearTimeout(timer)
   }, [retryAt, waiting, now])
   const { reload } = up
-  useEffect(() => {
-    if (!working) return
-    let stopped = false
-    const poll = async () => {
-      if (document.visibilityState === 'visible') await reload()
-      if (!stopped) timer = window.setTimeout(poll, 5000)
-    }
-    let timer = window.setTimeout(poll, 5000)
-    return () => {
-      stopped = true
-      window.clearTimeout(timer)
-    }
-  }, [working, reload])
+  useStatusPoll(working, reload)
   const stale = useUiStale()
   const done = up.data?.state === 'done'
   // Der Dienst prüft kurz nach dem Neustart. Höchstens zwei Minuten nachsehen;
@@ -446,8 +438,8 @@ function AutoUpdate() {
       )}
       <p className="mt-4 text-sm text-stone-600 dark:text-stone-400">
         {t(
-          'Sicherheits-Updates für das Grundsystem (Debian) installiert oraOS unabhängig davon jede Nacht. Bei der Suche werden keine Daten über dich übertragen.',
-          'Security updates for the base system (Debian) are installed every night regardless. No data about you is transmitted when checking.',
+          'Ist die Suche eingeschaltet, prüft oraOS zum gewählten Termin auch Debian und ZFS. Diese Updates installiert es erst nach deiner Bestätigung. Nur Sicherheits-Updates für Debian kommen unabhängig davon jede Nacht. Bei der Suche werden keine Daten über dich übertragen.',
+          'If checking is turned on, oraOS also checks Debian and ZFS at the chosen time. It only installs these updates after you confirm. Only Debian security updates are installed every night regardless. No data about you is transmitted when checking.',
         )}
       </p>
     </Card>

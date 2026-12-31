@@ -134,6 +134,34 @@ func (s *Server) handleStartUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, st)
 }
 
+func (s *Server) handlePackageStatus(w http.ResponseWriter, _ *http.Request) {
+	if s.Updater == nil {
+		unavailable(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Updater.PackageStatus())
+}
+
+func (s *Server) handleStartPackages(w http.ResponseWriter, r *http.Request) {
+	if s.Updater == nil {
+		unavailable(w)
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+		Plan   string `json:"plan"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	st, err := s.Updater.StartPackages(r.Context(), actorOf(r), in.Action, in.Plan)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, st)
+}
+
 // GET /system/update/schedule
 func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	if s.AutoUpdate == nil {

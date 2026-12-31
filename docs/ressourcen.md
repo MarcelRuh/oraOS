@@ -78,9 +78,19 @@ oraOS setzt beim Start von `orad` und bei Änderungen an den Pools eine gemeinsa
 
 Die wirksame Grenze zeigt `c_max`, die aktuelle Belegung `size` in `/proc/spl/kstat/zfs/arcstats` (jeweils in Bytes). [OpenZFS](https://manpages.debian.org/trixie/zfsutils-linux/zfs.4.en.html#zfs_arc_max) kann nach dem Senken der Grenze bereits belegten Speicher noch halten, bis andere Dienste RAM benötigen.
 
+Für die App-Kapazität und den Sparmodus rechnet oraOS vorsichtig die Hälfte des Caches oberhalb des ZFS-Minimums (`c_min`) zum verfügbaren RAM. Dazu müssen die Werte zusammenpassen und Linux noch verfügbaren Speicher melden. Zeigt der [Linux-Speicherdruck](https://docs.kernel.org/accounting/psi.html) im kurzen Mittel (`full avg10`) gemeinsame Wartezeiten aller aktiven Prozesse, zählt nur noch `MemAvailable`. Ohne diese Kernelstatistik bleibt die bisherige Schätzung erhalten. Die Anzeige auf Home verwendet immer den Wert von Linux.
+
+## Speicher
+
+Die Poolübersicht fragt den nutzbaren Platz direkt am Wurzel-Dateisystem jedes ZFS-Pools ab. Die Ordneransicht erfasst weiterhin alle untergeordneten Dateisysteme.
+
+Bei Linux-RAID siehst du, ob gerade ein Abgleich, eine Konsistenzprüfung, ein Wiederaufbau, eine Reparatur oder ein Umbau läuft. Sobald der Kernel Messwerte liefert, zeigt oraOS den Fortschritt und die [mittlere Geschwindigkeit der letzten 30 Sekunden](https://docs.kernel.org/admin-guide/md.html) an. Eine laufende Prüfung allein sagt nichts über einen Laufwerksausfall aus. Eine vorhandene Warnung über fehlende Laufwerke bleibt sichtbar.
+
 ## Home
 
-Die **RAM-Belegung** zeigt den belegten und den verfügbaren Arbeitsspeicher. Wenn der ZFS-Lesecache (ARC) mindestens ein Prozent des gesamten RAM ausmacht und in den belegten Bereich passt, siehst du seinen Anteil schraffiert. Tippe auf die Angabe zum ZFS-Cache, um die Erklärung zu öffnen. Der Cache ist schon im belegten RAM enthalten. Wie viel davon ZFS kurzfristig freigibt, hängt von der Auslastung ab.
+Die **RAM-Belegung** zeigt belegten und verfügbaren Arbeitsspeicher. Ein schraffierter Bereich markiert den Anteil des ZFS-Lesecaches am belegten RAM. Er erscheint ab 64 MB oder einem Prozent des RAM, je nachdem, was zuerst erreicht ist. Passt der Messwert nicht in den belegten Bereich, blendet oraOS ihn aus.
+
+Tippe auf **ZFS-Cache**, um den übrigen RAM-Verbrauch von Apps und System und die wirksame Cachegrenze zu sehen. Die Trefferquote zeigt, welchen Anteil der Zugriffe der ARC seit der letzten Messung bedienen konnte. Bei vielen neuen Daten kann der Anteil niedrig sein. Im Leerlauf, nach einem Zählerneustart und bei unvollständigen Messungen entfällt die Quote. Null Prozent heißt, dass Zugriffe stattfanden und keiner den ARC traf.
 
 Die Spitzenwerte für CPU und Netzwerk beziehen sich auf den gerade angezeigten Verlauf.
 

@@ -685,6 +685,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Letzte Prüfung der Debian- und ZFS-Pakete (nur Admin) */
+        get: operations["getPackageStatus"];
+        put?: never;
+        /** Paketlisten prüfen oder genau den bestätigten Paketstand installieren (nur Admin) */
+        post: operations["startPackageUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/update/schedule": {
         parameters: {
             query?: never;
@@ -4672,6 +4690,7 @@ export interface components {
             shares: {
                 name: string;
                 dataset: string;
+                folderPath?: string;
                 /** Format: int64 */
                 used: number;
                 /** Format: int64 */
@@ -5924,7 +5943,17 @@ export interface components {
                 totalBytes: number;
                 /** Format: int64 */
                 availableBytes: number;
+                /**
+                 * @description Laufende Linux-RAID-Aktion unabhängig vom Zustand des Verbunds.
+                 * @enum {string}
+                 */
+                syncAction?: "recover" | "resync" | "reshape" | "check" | "repair";
                 syncPercent?: number;
+                /**
+                 * Format: int64
+                 * @description Mittlere Geschwindigkeit der laufenden Aktion in Byte pro Sekunde, soweit bekannt.
+                 */
+                syncBytesPerSecond?: number;
             }[];
         };
         SingleStorageView: {
@@ -6267,6 +6296,10 @@ export interface components {
             memUsedBytes: number;
             /** @description Größe des ZFS-Lesecaches (ARC) in Bytes, sofern verfügbar. Getrennt ausgewiesen und nicht zusätzlich zum RAM-Verbrauch zu zählen. */
             zfsArcBytes?: number;
+            /** @description Wirksame ARC-Obergrenze in Bytes (c_max), sofern verfügbar. */
+            zfsArcMaxBytes?: number;
+            /** @description ARC-Trefferquote im letzten Messintervall. Entfällt ohne Zugriffe oder vergleichbare Zähler. */
+            zfsArcHitPercent?: number;
             memTotalBytes: number;
             swapUsedBytes: number;
             swapTotalBytes: number;
@@ -6286,6 +6319,24 @@ export interface components {
             hostname?: string;
             timezone?: string;
             wizardDone?: boolean;
+        };
+        PackageStatus: {
+            /** @enum {string} */
+            state: "idle" | "checking" | "ready" | "installing" | "done" | "failed" | "disabled";
+            packages: {
+                name: string;
+                /** @description Leer für neue Abhängigkeiten. */
+                current: string;
+                version: string;
+                zfs: boolean;
+            }[];
+            /** Format: date-time */
+            checkedAt?: string;
+            plan?: string;
+            held?: number;
+            rebootRequired: boolean;
+            /** @enum {string} */
+            error?: "check" | "install" | "changed" | "blocked" | "interrupted" | "module" | "busy";
         };
         UpdateStatus: {
             postCheck?: {
@@ -6623,8 +6674,10 @@ export interface components {
         ShareInput: {
             /** @description So heißt das Netzlaufwerk */
             name: string;
-            /** @description Ordner (Dataset), z. B. tank/fotos; existiert er nicht, wird er angelegt */
+            /** @description ZFS-Ordner, z. B. tank/fotos. Wird bei Bedarf angelegt. Bei folderPath leer lassen. */
             dataset: string;
+            /** @description Vorhandener Unterordner aus Dateien auf RAID, Einzellaufwerk oder ZFS. Absoluter Anzeigepfad. */
+            folderPath?: string;
             comment?: string;
             timeMachine?: boolean;
             timeMachineQuotaBytes?: number;
@@ -8416,6 +8469,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getPackageStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startPackageUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "check" | "install";
+                    /** @description Bei install ist die Kennung der angezeigten Vorschau erforderlich. */
+                    plan?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageStatus"];
                 };
             };
             409: components["responses"]["Error"];

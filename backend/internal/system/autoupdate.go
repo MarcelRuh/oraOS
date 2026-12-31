@@ -217,6 +217,7 @@ func (a *AutoUpdater) Run(ctx context.Context, first time.Duration) {
 		case <-t.C:
 		}
 		a.Tick(ctx)
+		a.checkPackagesDue(ctx)
 		t.Reset(time.Minute)
 	}
 }

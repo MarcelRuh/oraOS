@@ -1,11 +1,13 @@
 // Netzlaufwerke (Samba): anlegen, Zugriff regeln, Adresse kopieren.
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
 import { bytesToGb, gbToBytes } from '../lib/format'
-import { Alert, Badge, Button, Card, CopyText, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, TextField, Toggle } from '../components/ui'
+import { suggestName, targetInput, targetOf, type SharedFolder, type ShareTarget } from '../lib/shareFolders'
+import { FOLDER_TONE, FolderPicker } from '../components/FolderPicker'
+import { Alert, Badge, Button, Card, CopyText, cx, Empty, ErrorText, Field, Loading, Modal, PageHeader, Select, TextField, Toggle } from '../components/ui'
 import { Icon } from '../components/icons'
 
 type Access = S['ShareAccess']
@@ -13,8 +15,8 @@ type Access = S['ShareAccess']
 export function SharesPage() {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
-  const shares = useApi<{ shares: S['Share'][] }>('/shares')
-  const [edit, setEdit] = useState<S['Share'] | 'new' | null>(null)
+  const shares = useApi<{ shares: SharedFolder[] }>('/shares')
+  const [edit, setEdit] = useState<SharedFolder | 'new' | null>(null)
   const [del, setDel] = useState<S['Share'] | null>(null)
   const list = shares.data?.shares ?? []
 
@@ -35,7 +37,7 @@ export function SharesPage() {
       {shares.error && <Alert tone="crit">{shares.error}</Alert>}
       {shares.data && list.length === 0 && (
         <Empty icon="share" title={t('Noch keine Netzlaufwerke', 'No network drives yet')}>
-          {isAdmin ? t('Lege zuerst unter „Speicher → Ordner“ einen Ordner an und gib ihn dann hier frei.', 'First create a folder under “Storage → Folders”, then share it here.') : t('Für dich ist noch nichts freigegeben.', 'Nothing has been shared with you yet.')}
+          {isAdmin ? t('Wähle einen Ordner auf deinem RAID, Laufwerk oder Pool und gib ihn hier frei.', 'Choose a folder on your RAID, drive or pool and share it here.') : t('Für dich ist noch nichts freigegeben.', 'Nothing has been shared with you yet.')}
         </Empty>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -50,7 +52,7 @@ export function SharesPage() {
   )
 }
 
-function ShareCard({ share, admin, onEdit, onDelete }: { share: S['Share']; admin: boolean; onEdit: () => void; onDelete: () => void }) {
+function ShareCard({ share, admin, onEdit, onDelete }: { share: SharedFolder; admin: boolean; onEdit: () => void; onDelete: () => void }) {
   const { t } = usePrefs()
   return (
     <Card
@@ -71,11 +73,20 @@ function ShareCard({ share, admin, onEdit, onDelete }: { share: S['Share']; admi
     >
       <div className="space-y-3">
         {share.comment && <p className="text-sm text-stone-600 dark:text-stone-400">{share.comment}</p>}
-        <div className="flex flex-wrap gap-2">
-          {share.guest && <Badge tone="warn">{t('Ohne Anmeldung', 'No login')}</Badge>}
-          {share.timeMachine && <Badge tone="info">Time Machine</Badge>}
-          <Badge>{share.dataset}</Badge>
-        </div>
+        {(share.guest || share.timeMachine || !share.folderPath || !share.path) && (
+          <div className="flex flex-wrap gap-2">
+            {share.guest && <Badge tone="warn">{t('Ohne Anmeldung', 'No login')}</Badge>}
+            {share.timeMachine && <Badge tone="info">Time Machine</Badge>}
+            {share.folderPath ? !share.path && <Badge tone="warn">{t('Nicht erreichbar', 'Unavailable')}</Badge> : <Badge>{share.dataset}</Badge>}
+          </div>
+        )}
+        {share.folderPath && (
+          <p className="flex items-start gap-2">
+            <Icon name="folder" className={cx('size-4 shrink-0', FOLDER_TONE)} />
+            <span className="sr-only">{t('Ordner:', 'Folder:')}</span>
+            <span className="min-w-0 font-mono text-xs break-all">{share.folderPath}</span>
+          </p>
+        )}
         <div className="space-y-2">
           <p className="text-xs font-semibold text-stone-500 uppercase">Mac / Linux</p>
           <CopyText text={share.url} mono />
@@ -104,14 +115,15 @@ function HowTo() {
   )
 }
 
-function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onClose: () => void; onSaved: () => void }) {
+function ShareModal({ share, onClose, onSaved }: { share: SharedFolder | null; onClose: () => void; onSaved: () => void }) {
   const { t } = usePrefs()
   const ds = useApi<{ datasets: S['Dataset'][] }>('/datasets')
   const users = useApi<{ users: S['Account'][] }>('/users')
   const groups = useApi<{ groups: S['Group'][] }>('/groups')
-  const datasets = (ds.data?.datasets ?? []).filter((d) => d.kind === 'folder' || d.kind === 'pool')
+  const datasets = (ds.data?.datasets ?? []).filter((d) => d.kind === 'folder')
   const [name, setName] = useState(share?.name ?? '')
-  const [dataset, setDataset] = useState(share?.dataset ?? '')
+  const [suggested, setSuggested] = useState('')
+  const [target, setTarget] = useState(() => targetOf(share))
   const [comment, setComment] = useState(share?.comment ?? '')
   const [guest, setGuest] = useState(share?.guest ?? false)
   const [tm, setTm] = useState(share?.timeMachine ?? false)
@@ -119,15 +131,24 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
   const [access, setAccess] = useState<Access[]>(share?.access ?? [{ kind: 'everyone', level: 'write' }])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const loadError = ds.error || users.error || groups.error
-  const ready = ds.data && users.data && groups.data && !loadError
-  const chosen = dataset || datasets[0]?.name || ''
+  // Ordner lassen sich auch ohne ZFS freigeben: Eine fehlende Dataset-Liste sperrt nur Datasets.
+  const loadError = users.error || groups.error
+  const ready = (ds.data || ds.error) && users.data && groups.data && !loadError
+  const targetOk = target.mode === 'folder' ? target.folder !== '' : datasets.some((d) => d.name === target.dataset)
   const nameOk = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,47}$/.test(name)
+
+  // Der Vorschlag folgt dem Ordner, bis jemand den Namen selbst ändert.
+  const choose = (next: Partial<ShareTarget>, path: string) => {
+    setTarget({ ...target, ...next })
+    if (name && name !== suggested) return
+    setName(suggestName(path))
+    setSuggested(suggestName(path))
+  }
 
   const save = async () => {
     setBusy(true)
     setErr('')
-    const body: S['ShareInput'] = { name, dataset: chosen, comment, guest, timeMachine: tm, timeMachineQuotaBytes: tm ? gbToBytes(tmQuota) : 0, access }
+    const body: S['ShareInput'] = { name, ...targetInput(target, share), comment, guest, timeMachine: tm, timeMachineQuotaBytes: tm ? gbToBytes(tmQuota) : 0, access }
     try {
       if (share) await api.put(`/shares/${share.id}`, body)
       else await api.post('/shares', body)
@@ -165,7 +186,7 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
       footer={
         <>
           <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-          <Button variant="primary" busy={busy} disabled={!ready || !nameOk || !datasets.some((d) => d.name === chosen)} onClick={() => void save()}>
+          <Button variant="primary" busy={busy} disabled={!ready || !nameOk || !targetOk} onClick={() => void save()}>
             {t('Speichern', 'Save')}
           </Button>
         </>
@@ -174,43 +195,22 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
       {loadError ? (
         <Alert tone="crit">
           <p>{loadError}</p>
-          <Button icon="refresh" onClick={() => { void ds.reload(); void users.reload(); void groups.reload() }}>
+          <Button icon="refresh" onClick={() => { void users.reload(); void groups.reload() }}>
             {t('Erneut versuchen', 'Try again')}
           </Button>
         </Alert>
       ) : !ready ? (
         <Loading />
-      ) : datasets.length === 0 ? (
-        <Alert tone="info">{t('Es gibt noch keinen Ordner. Lege zuerst unter „Speicher → Ordner“ einen an.', 'There is no folder yet. Create one under “Storage → Folders” first.')}</Alert>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField
-              label={t('Name im Netzwerk', 'Name on the network')}
-              value={name}
-              maxLength={48}
-              onChange={(e) => setName(e.target.value)}
-              error={name && !nameOk ? t('Buchstaben, Ziffern, Leerzeichen, - und _ (max. 48).', 'Letters, digits, spaces, - and _ (max. 48).') : undefined}
-              data-autofocus={!share || undefined}
-            />
-            <Field label={t('Ordner', 'Folder')} htmlFor="share-ds">
-              <Select
-                id="share-ds"
-                value={chosen}
-                onChange={(e) => {
-                  setDataset(e.target.value)
-                  if (!name) setName(e.target.value.split('/').pop() ?? '')
-                }}
-              >
-                {chosen && !datasets.some((d) => d.name === chosen) && <option value={chosen} disabled>{t(`${chosen} (nicht verfügbar)`, `${chosen} (unavailable)`)}</option>}
-                {datasets.map((d) => (
-                  <option key={d.name} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+          <TargetField target={target} saved={share} datasets={datasets} error={ds.error} onRetry={() => void ds.reload()} onMode={(mode) => setTarget({ ...target, mode })} onChoose={choose} />
+          <TextField
+            label={t('Name im Netzwerk', 'Name on the network')}
+            value={name}
+            maxLength={48}
+            onChange={(e) => setName(e.target.value)}
+            error={name && !nameOk ? t('Buchstaben, Ziffern, Leerzeichen, - und _ (max. 48).', 'Letters, digits, spaces, - and _ (max. 48).') : undefined}
+          />
           <TextField label={t('Beschreibung (optional)', 'Description (optional)')} value={comment} maxLength={120} onChange={(e) => setComment(e.target.value)} />
 
           <div className="space-y-2">
@@ -262,6 +262,90 @@ function ShareModal({ share, onClose, onSaved }: { share: S['Share'] | null; onC
         </>
       )}
     </Modal>
+  )
+}
+
+// TargetField: was freigegeben wird – ein Ordner aus „Dateien“ oder, wenn es
+// welche gibt, ein ganzes ZFS-Dataset.
+function TargetField({ target, saved, datasets, error, onRetry, onMode, onChoose }: { target: ShareTarget; saved: SharedFolder | null; datasets: S['Dataset'][]; error: string; onRetry: () => void; onMode: (mode: ShareTarget['mode']) => void; onChoose: (next: Partial<ShareTarget>, path: string) => void }) {
+  const { t } = usePrefs()
+  const id = useId()
+  const [pick, setPick] = useState(false)
+  const modes: { id: ShareTarget['mode']; label: string; hint: string }[] = [
+    { id: 'folder', label: t('Ordner', 'Folder'), hint: t('Unterordner auf RAID, Laufwerk oder Pool', 'Subfolder on a RAID, drive or pool') },
+    { id: 'dataset', label: t('Ganzes ZFS-Dataset', 'Whole ZFS dataset'), hint: t('Eigener Speicherbereich aus „Speicher → Ordner“', 'Separate storage area from “Storage → Folders”') },
+  ]
+  const offline = !!saved?.folderPath && !saved.path && target.folder === saved.folderPath
+  return (
+    <div className="space-y-3">
+      {(datasets.length > 0 || target.mode === 'dataset') && (
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">{t('Was möchtest du freigeben?', 'What do you want to share?')}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {modes.map((m) => (
+              <label key={m.id} className="flex cursor-pointer items-start gap-3 rounded-md px-3 py-3 text-sm ring-1 ring-stone-200 hover:bg-stone-50 has-checked:ring-2 has-checked:ring-brand-500/60 has-focus-visible:ring-2 has-focus-visible:ring-brand-500 dark:ring-ora-purple/20 dark:hover:bg-ora-purple/10">
+                <input type="radio" name={`${id}-mode`} value={m.id} className="mt-0.5 size-4 shrink-0 accent-brand-600" checked={target.mode === m.id} onChange={() => onMode(m.id)} />
+                <span className="min-w-0">
+                  <span className="block font-medium">{m.label}</span>
+                  <span className="block text-xs text-stone-500 dark:text-stone-400">{m.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {target.mode === 'folder' ? (
+        <div className="space-y-1.5">
+          <p id={`${id}-label`} className="text-sm font-medium">{t('Ordner', 'Folder')}</p>
+          <div className="flex flex-wrap items-center gap-2 rounded-md p-2 pl-3 ring-1 ring-stone-200 dark:ring-ora-purple/20">
+            <Icon name="folder" className={cx('size-4 shrink-0', FOLDER_TONE)} />
+            <span id={`${id}-path`} className={cx('min-w-0 flex-1 text-sm', target.folder ? 'font-mono break-all' : 'text-stone-500 dark:text-stone-400')}>
+              {target.folder || t('Noch kein Ordner gewählt', 'No folder chosen yet')}
+            </span>
+            <Button icon="folder" aria-describedby={`${id}-label ${id}-path`} autoFocus={!saved} data-autofocus={!saved || undefined} onClick={() => setPick(true)}>
+              {target.folder ? t('Ändern', 'Change') : t('Ordner wählen', 'Choose folder')}
+            </Button>
+          </div>
+          {target.folder && target.folder !== saved?.folderPath && (
+            <p className="text-xs text-stone-600 dark:text-stone-400">
+              {t('oraOS passt Eigentümer und Rechte des gewählten Ordners für Samba an. Die Rechte vorhandener Dateien und Unterordner bleiben erhalten.', 'oraOS sets ownership and permissions on the selected folder for Samba. Existing files and subfolders keep their permissions.')}
+            </p>
+          )}
+          {offline && <Alert tone="warn">{t('Der Speicher mit diesem Ordner ist gerade nicht erreichbar. Das Ziel bleibt gespeichert.', 'The storage with this folder is currently unavailable. The target stays saved.')}</Alert>}
+        </div>
+      ) : (
+        <Field label={t('ZFS-Dataset', 'ZFS dataset')} htmlFor={`${id}-ds`}>
+          <Select id={`${id}-ds`} value={target.dataset} onChange={(e) => onChoose({ dataset: e.target.value }, e.target.value)}>
+            {!target.dataset && <option value="" disabled>{t('Bitte wählen …', 'Please choose …')}</option>}
+            {target.dataset && !datasets.some((d) => d.name === target.dataset) && <option value={target.dataset} disabled>{t(`${target.dataset} (nicht verfügbar)`, `${target.dataset} (unavailable)`)}</option>}
+            {datasets.map((d) => (
+              <option key={d.name} value={d.name}>
+                {d.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      {error && (
+        <Alert tone="warn" title={t('ZFS-Datasets konnten nicht geladen werden', 'ZFS datasets could not be loaded')}>
+          <p>{error}</p>
+          <Button size="sm" icon="refresh" onClick={onRetry}>
+            {t('Erneut versuchen', 'Try again')}
+          </Button>
+        </Alert>
+      )}
+      {pick && (
+        <FolderPicker
+          purpose="share"
+          value={target.folder || undefined}
+          onClose={() => setPick(false)}
+          onPick={(folder) => {
+            onChoose({ folder }, folder)
+            setPick(false)
+          }}
+        />
+      )}
+    </div>
   )
 }
 

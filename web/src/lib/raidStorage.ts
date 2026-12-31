@@ -58,10 +58,21 @@ export const raidPlan = (name: string, level: RaidLevel, disks: S['Disk'][]): { 
 export const raidHealth = (arrays: RaidArray[]) =>
   arrays.map(({ name, state }) => ({ name, health: state === 'degraded' ? 'DEGRADED' : state === 'offline' ? 'UNAVAIL' : 'ONLINE' }))
 
-export function raidState(a: Pick<RaidArray, 'state'>, t: T): { tone: Tone; text: string } {
+// Bei einer Routineprüfung bleibt der Zustand des Verbunds maßgeblich.
+export function raidSync(action: RaidArray['syncAction'], t: T) {
+  switch (action) {
+    case 'check': return { short: t('Prüfung', 'Checking'), running: t('Konsistenzprüfung läuft', 'Checking consistency') }
+    case 'recover': return { short: t('Wiederaufbau', 'Rebuilding'), running: t('Wiederaufbau läuft', 'Rebuilding') }
+    case 'repair': return { short: t('Reparatur', 'Repairing'), running: t('Reparatur läuft', 'Repairing') }
+    case 'reshape': return { short: t('Umbau', 'Reshaping'), running: t('RAID wird umgebaut', 'Reshaping array') }
+    default: return { short: t('Abgleich', 'Syncing'), running: t('Abgleich läuft', 'Syncing') }
+  }
+}
+
+export function raidState(a: Pick<RaidArray, 'state' | 'syncAction'>, t: T): { tone: Tone; text: string } {
   switch (a.state) {
     case 'online': return { tone: 'ok', text: t('In Ordnung', 'Healthy') }
-    case 'syncing': return { tone: 'info', text: t('Abgleich', 'Syncing') }
+    case 'syncing': return { tone: 'info', text: raidSync(a.syncAction, t).short }
     case 'degraded': return { tone: 'warn', text: t('Eingeschränkt', 'Degraded') }
     case 'offline': return { tone: 'crit', text: t('Nicht verbunden', 'Not connected') }
   }

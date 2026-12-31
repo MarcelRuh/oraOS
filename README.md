@@ -52,7 +52,19 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
   Passwort oder eine Wiederherstellung der Einstellungen entfernt alle
   betroffenen Passkeys. Die Anmeldung an Samba nutzt weiter das Passwort.
 - **Freigaben & Benutzer** – Netzlaufwerke für Windows, macOS und Linux
-  (Samba), Time Machine, eigene Konten mit Rechten.
+  (Samba), Time Machine, eigene Konten mit Rechten. Beim Anlegen und
+  Bearbeiten kannst du einen vorhandenen Unterordner auf einem Linux-RAID,
+  Einzellaufwerk oder ZFS-Speicher auswählen. Für `raid5/Medien/Filme`
+  legst du den Ordner zum Beispiel unter „Dateien“ an und wählst ihn unter
+  „Freigaben“ als Ziel aus. Damit gibst du nur `Filme` samt Inhalt frei.
+  Ganze ZFS-Ordner kannst du wie bisher auswählen oder neu anlegen.
+
+  oraOS setzt Eigentümer und Zugriffsrechte für Samba am ausgewählten
+  Ordner. Elternordner und vorhandene Inhalte behalten ihre bisherigen
+  Dateirechte. Diese können den Zugriff über Samba einschränken.
+  Ist das Laufwerk offline oder wird der Ordner verschoben, wird das
+  Netzlaufwerk beim nächsten Abgleich deaktiviert. Nach einem Umzug
+  wählst du den neuen Pfad beim Bearbeiten aus.
 - **[Eigene Domains und HTTPS](#eigene-domains-und-https)** – Apps über einen
   gemeinsamen HTTPS-Port mit eigenen Zertifikaten oder Let's Encrypt aufrufen.
 
@@ -435,6 +447,11 @@ Fehlt dort die ISO, nimm die letzte ISO aus der
 [Release-Liste](https://github.com/MarcelRuh/oraOS/releases) und aktualisiere
 oraOS nach der Installation unter **System → Updates**.
 
+**Bei einer Viruswarnung** lass die Datei ungeöffnet und starte auch nicht von der ISO.
+Notiere Dateiname, SHA-256, Scanner und Fundname. Bei einer Warnung für einen Link
+ist die geprüfte URL wichtig. Eine gültige Signatur und die passende Prüfsumme
+bestätigen die Herkunft der Datei. Sie schließen Schadsoftware nicht aus.
+
 ### Variante 1: Neuinstallation mit der ISO für Intel- und AMD-PCs (amd64)
 
 1. Die ISO und die zugehörigen Dateien `.iso.sha256` und `.iso.sha256.sig`
@@ -456,32 +473,41 @@ Secure Boot bitte ausschalten oder den Schlüssel freigeben – Einzelheiten in
 
 Für ARM benötigst du ein Release mit dem Paket `oraos_X.Y.Z_arm64.deb`. Die PC-ISO ist für amd64 bestimmt.
 
+**Installer vor dem Start prüfen.** Kopiere [release.pub](backend/internal/system/release.pub)
+aus einer bereits vertrauenswürdigen oraOS-Kopie in einen leeren Ordner.
+Lade `install.sh`, `SHA256SUMS` und `SHA256SUMS.sig` aus demselben
+[Release](https://github.com/MarcelRuh/oraOS/releases/latest) in diesen Ordner.
+Auf einem Server kannst du dafür im Ordner diesen Befehl verwenden.
+
 ```sh
-curl -fsSL https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh | sudo bash
+base=https://github.com/MarcelRuh/oraOS/releases/latest/download
+curl -fsSL --proto '=https' --fail-early -O "$base/install.sh" \
+  -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.sig"
 ```
 
-Frisches Debian ohne `curl`/`sudo`? Dann als root (`su -`):
+Prüfe nach vollständigem Download die Signatur der Liste und den Eintrag für das Skript.
 
 ```sh
-wget -qO- https://github.com/MarcelRuh/oraOS/releases/latest/download/install.sh | bash
+openssl pkeyutl -verify -pubin -inkey release.pub -rawin \
+  -in SHA256SUMS -sigfile SHA256SUMS.sig &&
+  grep -E '^[0-9a-f]{64}  install\.sh$' SHA256SUMS | sha256sum --strict -c -
 ```
+
+Starte `sudo bash ./install.sh` erst, wenn beide Prüfungen erfolgreich waren
+und keine ungeklärte Sicherheitswarnung vorliegt. Als root genügt `bash ./install.sh`.
 
 Das Skript prüft System und Architektur, lädt das Paket aus dem neuesten
 Release, prüft die Ed25519-Signatur und die SHA-256-Prüfsumme, installiert es mit `apt` (samt
 ZFS, Samba, Avahi und Docker aus Debian) und zeigt am Ende Adresse und
-Einrichtungs-Code. Wer das Skript vorher lesen möchte: erst herunterladen,
-ansehen, dann mit `sudo bash install.sh` starten. Optionen (z. B. ohne Docker)
-stehen in [installer/README.md](installer/README.md).
+Einrichtungs-Code. Optionen (z. B. ohne Docker) stehen in [installer/README.md](installer/README.md).
 
-**Signierte Updates ab 0.39.0.** Bei der ersten Installation musst du dem
-Installationsskript vertrauen. Bereits installierte Versionen bis 0.38.0 prüfen
+**Signierte Updates ab 0.39.0.** Bereits installierte Versionen bis 0.38.0 prüfen
 beim Umstieg nur die Prüfsumme. Ab 0.39.0 bricht oraOS auch bei fehlender
 oder ungültiger Signatur ab.
 
-**Manuelle Prüfung.** Besorge `release.pub` aus einer bereits vertrauenswürdigen
-Kopie von [oraOS](backend/internal/system/release.pub). Lege die Dateien eines
-Releases (`SHA256SUMS`, `SHA256SUMS.sig`, `install.sh` und das Paket) in einen
-leeren Ordner. Prüfe dort mit OpenSSL und ersetze X.Y.Z durch die Version.
+**Paket direkt installieren.** Lege das Debian-Paket mit `SHA256SUMS`,
+`SHA256SUMS.sig` aus demselben Release und dem vertrauenswürdigen
+`release.pub` in einen leeren Ordner. Ersetze X.Y.Z durch die Version.
 
 ```sh
 openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig && \
@@ -521,6 +547,27 @@ Maschine mit durchgereichten Festplatten** installieren.
 Installationsskript. Warte, bis Sicherungen und Wiederherstellungen
 abgeschlossen sind. Die Oberfläche blockiert Installation, Neustart und
 Ausschalten, wenn oraOS noch solche Aufträge erkennt.
+
+### Debian und ZFS aktualisieren
+
+Unter **System → Updates** können Admins die verfügbaren Pakete für Debian 13
+und OpenZFS prüfen. Die Vorschau zeigt installierte und neue Versionen,
+neue Abhängigkeiten sowie die Anzahl zurückgehaltener Pakete. Die automatische
+Suche folgt dem oraOS-Zeitplan. Auch bei automatischen oraOS-Updates musst
+du die gemeinsame Paketliste separat bestätigen. Die Debian-Einstellungen für
+automatische Sicherheitsupdates bleiben erhalten.
+
+Sichere wichtige Daten und plane ein Wartungsfenster ein. Dienste können neu
+starten und die Verbindung zur Oberfläche kann kurz abbrechen. Warte das
+Ergebnis ab und starte den Server bei Bedarf selbst neu. Bei einem Fehler
+beim Bau des ZFS-Moduls vor einem Neustart die Kernel-Header und das Journal
+mit `sudo journalctl -u oraos-packages.service` prüfen.
+
+oraOS prüft die Liste unmittelbar vor der Installation erneut. Geänderte
+Vorschläge erfordern eine neue Bestätigung. Pakete aus fremden Quellen,
+Entfernungen oder Downgrades sperren den Plan. Für ZFS muss `contrib`
+verfügbar sein. Die Funktion wechselt weder die Debian-Hauptversion noch
+aktiviert sie neue ZFS-Pool-Funktionen.
 
 ### Unterbrochenes Update reparieren
 

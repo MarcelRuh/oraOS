@@ -50,3 +50,36 @@ func TestInitialSync(t *testing.T) {
 		}
 	}
 }
+
+func TestArraySyncDetails(t *testing.T) {
+	for _, tc := range []struct {
+		action, progress, speed, wantAction string
+		percent                             *float64
+		rate                                uint64
+	}{
+		{"idle", "91 / 100", "123", "", nil, 0},
+		{"frozen", "20 / 100", "123", "", nil, 0},
+		{"unknown", "1 / 2", "123", "", nil, 0},
+		{"check", "0 / 100", "1024", "check", new(0.0), 1 << 20},
+		{"recover", "1 / 8", "2048", "recover", new(12.5), 2 << 20},
+		{"resync", "100/100", "none", "resync", new(100.0), 0},
+		{"repair", "none", "5", "repair", nil, 0},
+		{"reshape", "5 / 4", "5", "reshape", nil, 0},
+		{"resync", "1 / 2 extra", "2", "resync", nil, 0},
+		{"check", "1 / 4", "18446744073709551615", "check", new(25.0), 0},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			dir := t.TempDir() + "/"
+			for name, value := range map[string]string{"sync_completed": tc.progress, "sync_speed": tc.speed} {
+				if err := os.WriteFile(dir+name, []byte(value+"\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a := Array{SyncPercent: new(93.0), SyncAction: "repair", SyncBytesPerSecond: 123}
+			a.readSync(dir, tc.action)
+			if a.SyncAction != tc.wantAction || a.SyncBytesPerSecond != tc.rate || (a.SyncPercent == nil) != (tc.percent == nil) || (tc.percent != nil && *tc.percent != *a.SyncPercent) {
+				t.Errorf("unexpected sync: %+v", a)
+			}
+		})
+	}
+}

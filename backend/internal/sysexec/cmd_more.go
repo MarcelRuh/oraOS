@@ -23,9 +23,10 @@ func ZfsListFiles() Cmd {
 	return mustCmd(Zfs, time.Minute, "list", "--json", "--json-int", "-p", "-t", "filesystem", "-o", "name,used,available,mountpoint,mounted,org.oraos:kind")
 }
 
-// ZfsListPoolSpace liefert die für den nutzbaren Platz benötigten Werte.
+// ZfsListPoolSpace benötigt nur das Wurzel-Dataset jedes Pools.
+// Tiefe 0 vermeidet das Traversieren aller Ordner bei jeder Statusabfrage.
 func ZfsListPoolSpace() Cmd {
-	return mustCmd(Zfs, time.Minute, "list", "--json", "--json-int", "-p", "-t", "filesystem", "-o", "name,used,available")
+	return mustCmd(Zfs, time.Minute, "list", "--json", "--json-int", "-p", "-d", "0", "-t", "filesystem", "-o", "name,used,available")
 }
 
 // ZfsListSnapshotNames liefert nur Namen zum Zählen je Dataset.
@@ -301,7 +302,7 @@ func SystemctlUnit(verb, unit string) (Cmd, error) {
 	args := []string{verb}
 	// Nicht auf das Ende warten: das Update-Skript bzw. der Neustart von
 	// orad selbst würde den Aufruf sonst mitten drin beenden.
-	if (verb == "start" && (unit == "oraos-update.service" || strings.HasPrefix(unit, "oraos-network@"))) || (verb == "restart" && unit == "orad") {
+	if (verb == "start" && (unit == "oraos-update.service" || unit == "oraos-packages.service" || strings.HasPrefix(unit, "oraos-network@"))) || (verb == "restart" && unit == "orad") {
 		args = append(args, "--no-block")
 	}
 	return newCmd(Systemctl, 2*time.Minute, append(args, unit)...)

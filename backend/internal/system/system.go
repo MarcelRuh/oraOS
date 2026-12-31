@@ -208,36 +208,6 @@ func (s *Service) osName() string {
 	return ""
 }
 
-// meminfo liefert Werte aus /proc/meminfo in Byte.
-func (s *Service) meminfo() map[string]uint64 {
-	out := map[string]uint64{}
-	f, err := os.Open(s.proc("meminfo"))
-	if err != nil {
-		return out
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		k, v, ok := strings.Cut(sc.Text(), ":")
-		if !ok {
-			continue
-		}
-		fields := strings.Fields(v)
-		if len(fields) == 0 {
-			continue
-		}
-		n, err := strconv.ParseUint(fields[0], 10, 64)
-		if err != nil {
-			continue
-		}
-		if len(fields) > 1 && fields[1] == "kB" {
-			n *= 1024
-		}
-		out[k] = n
-	}
-	return out
-}
-
 func (s *Service) uptime() int64 {
 	f := strings.Fields(readTrim(s.proc("uptime")))
 	if len(f) == 0 {

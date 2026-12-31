@@ -35,10 +35,11 @@ import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { CurveMask, HealthPill, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
-import { HISTORY, health as sysHealth, hottest, memPercent, memory, nics, useEnergy, useLiveStats, type HomePools, type Live, type PoolState, type Sample, type Stats } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, memory, nics, useEnergy, useLiveStats, type Arc, type HomePools, type Live, type PoolState, type Sample, type Stats } from '../lib/liveStats'
 import { homeDrives, homeTotal, type SingleView } from '../lib/singleStorage'
-import { raidState } from '../lib/raidStorage'
+import { raidState, raidSync } from '../lib/raidStorage'
 import { useRaid } from '../lib/useRaid'
+import { PACKAGES_HREF, packageNotice, type PackageStatus } from '../lib/packageUpdates'
 import './dashboard-motion.css'
 
 type T = (de: string, en: string) => string
@@ -276,7 +277,8 @@ const memTone = {
   crit: 'text-red-700 dark:text-red-400',
 }
 
-const fillAt = (share: number) => `translateX(${share - 100}%)`
+// Auf 0,1 % genau, das ist höchstens ein Bildpunkt: Kleinere Schwankungen lösen kein Neuzeichnen aus.
+const fillAt = (share: number) => `translateX(${(share - 100).toFixed(1)}%)`
 
 // Füllt die Leiste bis share Prozent. Bewegt wird nur die Lage, kleine Schwankungen setzen sich ohne Bewegung.
 function Fill({ share, className }: { share: number; className?: string }) {
@@ -295,7 +297,7 @@ function Fill({ share, className }: { share: number; className?: string }) {
 export function MemoryTrend({ s }: { s?: Stats }) {
   const { t, lang } = usePrefs()
   const m = s && s.memTotalBytes > 0 ? memory(s) : undefined
-  const arc = m?.arc !== undefined ? bytes(m.arc, lang) : undefined
+  const arc = m?.arc && bytes(m.arc.size, lang)
   const share = (n: number) => (m ? (n / m.total) * 100 : 0)
   const [used, total] = [bytes(m?.used, lang), bytes(m?.total, lang)]
   const text = t(`${used} von ${total} belegt`, `${used} of ${total} used`) + (arc ? t(`, davon ${arc} ZFS-Cache`, `, including ${arc} of ZFS cache`) : '')
@@ -307,26 +309,68 @@ export function MemoryTrend({ s }: { s?: Stats }) {
         {...(m ? { role: 'meter', 'aria-label': t('Belegter Arbeitsspeicher', 'Memory in use'), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(share(m.used)), 'aria-valuetext': text } : { 'aria-hidden': true })}
       >
         {m && <Fill share={share(m.used)} className={arc && 'ora-hatch'} />}
-        {m?.arc !== undefined && <Fill share={share(m.used - m.arc)} className="ora-mem-top" />}
+        {m?.arc && <Fill share={share(m.used - m.arc.size)} className="ora-mem-top" />}
       </div>
-      {arc && (
-        <details className="ora-arc group text-xs text-stone-600 dark:text-stone-300">
-          {/* Der Fokusrahmen liegt am Inhalt: Die größere Tippfläche ragt in die Nachbarzeilen, der Rahmen soll keinen Text schneiden. */}
-          <summary className="group/arc flex w-fit cursor-pointer list-none items-center py-1 outline-none pointer-coarse:-my-2 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center gap-1.5 rounded-sm outline-offset-1 outline-(color:--focus-ring) group-focus-visible/arc:outline-2">
-              <span aria-hidden="true" className={cx('ora-hatch size-3 shrink-0 rounded-[0.1875rem]', memTone[m?.level ?? 'ok'])} />
-              <span className="tabular-nums">{t(`davon ${arc} ZFS-Cache`, `includes ${arc} of ZFS cache`)}</span>
-              <Icon name="chevron" className="size-3.5 shrink-0 rotate-90 transition-transform duration-200 group-open:-rotate-90" />
-            </span>
-          </summary>
-          <p className="max-w-prose pb-1 leading-5 text-pretty">
+      {m?.arc && <ZfsCache arc={m.arc} rest={m.used - m.arc.size} tone={memTone[m.level]} />}
+    </div>
+  )
+}
+
+// Zugeklappt eine Zeile, die zugleich die Schraffur erklärt. Aufgeklappt die Aufteilung und, was die Werte bedeuten.
+function ZfsCache({ arc, rest, tone }: { arc: Arc; rest: number; tone: string }) {
+  const { t, lang } = usePrefs()
+  const size = bytes(arc.size, lang)
+  // Im Leerlauf fehlt nur der Anteil. Die Zeile bleibt dann stehen, damit darunter nichts springt.
+  const reads = arc.max !== undefined || arc.hit !== undefined
+  return (
+    <details className="ora-arc group text-xs text-stone-600 dark:text-stone-300">
+      {/* Der Fokusrahmen liegt am Inhalt: Die größere Tippfläche ragt in die Nachbarzeilen, der Rahmen soll keinen Text schneiden. */}
+      <summary className="group/arc flex w-fit cursor-pointer list-none items-center py-1 outline-none pointer-coarse:-my-2 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-1.5 rounded-sm outline-offset-1 outline-(color:--focus-ring) group-hover/arc:text-stone-900 group-focus-visible/arc:outline-2 dark:group-hover/arc:text-white">
+          <span aria-hidden="true" className={cx('ora-hatch size-3 shrink-0 rounded-[0.1875rem]', tone)} />
+          <span className="tabular-nums">{t(`davon ${size} ZFS-Cache`, `includes ${size} of ZFS cache`)}</span>
+          <Icon name="chevron" className="size-3.5 shrink-0 rotate-90 transition-transform duration-200 group-open:-rotate-90" />
+        </span>
+      </summary>
+      <div className="max-w-prose space-y-1.5 pb-1 leading-5 text-pretty">
+        <dl>
+          <CacheRow label={t('Apps und System', 'Apps and system')} value={bytes(rest, lang)} tone={tone} />
+          {arc.max !== undefined && <CacheRow label={t('Höchstgröße des Caches', 'Cache size limit')} value={bytes(arc.max, lang)} />}
+          {reads && <CacheRow label={t('Zuletzt aus dem Cache gelesen', 'Recent reads from cache')} value={arc.hit === undefined ? t('keine Daten', 'no data') : percent(arc.hit, lang)} />}
+        </dl>
+        {arc.note && (
+          <p>
+            {arc.note === 'over'
+              ? t('Der Cache ist gerade größer als vorgesehen. Das ist meist vorübergehend. ZFS kann den Speicher behalten, bis andere Dienste ihn benötigen.', 'The cache is currently above its limit. It can stay above the limit until other services need the memory.')
+              : t('Der Cache ist noch klein. Er wächst, sobald mehr Daten von ZFS gelesen werden.', 'The cache is still small. It grows as more data is read from ZFS.')}
+          </p>
+        )}
+        <p>
+          {t(
+            'ZFS hält häufig gelesene Daten im Arbeitsspeicher, damit sie schneller wieder da sind. Brauchen Apps mehr Platz, gibt ZFS meist einen Teil davon ab, aber nicht immer sofort. Deshalb zählt der Cache hier als belegt und nicht als verfügbar.',
+            'ZFS keeps frequently read data in memory so it loads faster next time. When apps need more room, ZFS usually gives some of it back, but not always right away. That is why the cache counts as used here, not as available.',
+          )}
+        </p>
+        {reads && (
+          <p>
             {t(
-              'ZFS hält häufig gelesene Daten im Arbeitsspeicher, damit sie schneller wieder da sind. Brauchen Apps mehr Platz, gibt ZFS meist einen Teil davon ab, aber nicht immer sofort. Deshalb zählt der Cache hier als belegt und nicht als verfügbar.',
-              'ZFS keeps frequently read data in memory so it loads faster next time. When apps need more room, ZFS usually gives some of it back, but not always right away. That is why the cache counts as used here, not as available.',
+              'Bei vielen neuen Daten ist eine niedrige Trefferquote normal. Wiederholte Zugriffe profitieren besonders vom Cache.',
+              'A low hit rate is normal when reading lots of new data. Repeated reads benefit most from the cache.',
             )}
           </p>
-        </details>
-      )}
+        )}
+      </div>
+    </details>
+  )
+}
+
+// tone: Farbfeld wie der volle Teil der Leiste. Ohne Farbfeld beginnt der Text trotzdem bündig.
+function CacheRow({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span aria-hidden="true" className={cx('size-3 shrink-0 rounded-[0.1875rem] forced-color-adjust-none', tone && 'bg-current', tone)} />
+      <dt className="min-w-0 flex-1">{label}</dt>
+      <dd className="shrink-0 font-medium tabular-nums">{value}</dd>
     </div>
   )
 }
@@ -413,7 +457,8 @@ export function StorageWidget({ pools }: { pools: HomePools }) {
         })}
         {arrays.map((a) => {
           const state = raidState(a, t)
-          const sync = a.syncPercent === undefined ? t('Abgleich läuft', 'Syncing') : `${t('Abgleich', 'Syncing')} ${percent(a.syncPercent, lang)}`
+          const action = raidSync(a.syncAction, t)
+          const sync = a.syncPercent === undefined ? action.running : `${action.short} ${percent(a.syncPercent, lang)}`
           return a.state === 'offline' ? <StorageOffline key={'raid/' + a.name} icon="storage" name={a.name} /> : (
             <StorageRow
               key={'raid/' + a.name}
@@ -422,7 +467,7 @@ export function StorageWidget({ pools }: { pools: HomePools }) {
               used={a.totalBytes - a.availableBytes}
               size={a.totalBytes}
               free={a.availableBytes}
-              note={a.state === 'syncing' || a.syncPercent !== undefined ? sync : undefined}
+              note={a.state === 'syncing' || a.syncAction || a.syncPercent !== undefined ? sync : undefined}
               badge={a.state === 'degraded' ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
             />
           )
@@ -822,7 +867,21 @@ function UpdateBanner() {
   if (!up.data?.available) return null
   return (
     <Alert tone="info" title={t(`Neue Version ${up.data.latest ?? ''} verfügbar`, `New version ${up.data.latest ?? ''} available`)}>
-      <NoticeLink to="/system">{t('Zum Update', 'Go to update')}</NoticeLink>
+      <NoticeLink to="/system?tab=update">{t('Zum Update', 'Go to update')}</NoticeLink>
+    </Alert>
+  )
+}
+
+export function PackageBanner() {
+  const { t } = usePrefs()
+  const packages = useApi<PackageStatus>('/system/packages')
+  useEvents(['packages', 'ws.reconnected'], () => void packages.reload())
+  const notice = packages.data && packageNotice(packages.data, t)
+  if (!notice) return null
+  return (
+    <Alert tone={notice.tone} title={notice.title}>
+      {notice.text && <p>{notice.text}</p>}
+      <NoticeLink to={PACKAGES_HREF}>{notice.link}</NoticeLink>
     </Alert>
   )
 }
@@ -958,6 +1017,7 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
             <PiNotice active={active} />
             <FileSyncNotice active={active} />
             <UpdateBanner />
+            <PackageBanner />
           </div>
         )}
         cards={{

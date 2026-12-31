@@ -105,6 +105,8 @@ type Updater struct {
 	postPending bool
 	mu          sync.Mutex
 	st          UpdateStatus
+	packages    PackageStatus
+	packageWake chan struct{}
 	rel         *release
 	paused      *checkFailure // vom Server verlangte Pause, auch für automatische Abfragen
 }
@@ -117,6 +119,11 @@ func NewUpdater(s *Service, dir string) *Updater {
 	u.st = UpdateStatus{Current: s.Version, State: UpdateIdle}
 	u.loadResult()
 	u.loadPostCheck()
+	u.packageWake = make(chan struct{}, 1)
+	u.packages = u.readPackages()
+	if u.packages.running() {
+		u.packageWake <- struct{}{}
+	}
 	return u
 }
 
@@ -137,6 +144,9 @@ func (u *Updater) set(f func(st *UpdateStatus)) UpdateStatus {
 }
 
 func (u *Updater) busy() bool {
+	if u.packages.running() {
+		return true
+	}
 	switch u.st.State {
 	case UpdateChecking, UpdateDownloading, UpdateInstalling:
 		return true
@@ -209,6 +219,10 @@ func (u *Updater) StartCheck(a plans.Actor) (UpdateStatus, error) {
 		return UpdateStatus{}, svc.Forbidden("forbidden", "Das darf nur ein Administrator.")
 	}
 	u.mu.Lock()
+	if u.packages.running() {
+		u.mu.Unlock()
+		return UpdateStatus{}, svc.Conflict("update_busy", "Debian-Pakete werden gerade geprüft oder installiert.")
+	}
 	if u.busy() {
 		st := u.st
 		u.mu.Unlock()
@@ -478,6 +492,10 @@ func (u *Updater) startInstall(ctx context.Context, a plans.Actor, expected stri
 	if expected != "" && (u.busy() || u.st.Latest != expected || !u.st.Available) {
 		u.mu.Unlock()
 		return UpdateStatus{}, errUpdaterBusy
+	}
+	if u.packages.running() {
+		u.mu.Unlock()
+		return UpdateStatus{}, svc.Conflict("update_busy", "Debian-Pakete werden gerade geprüft oder installiert.")
 	}
 	if u.busy() {
 		st := u.st

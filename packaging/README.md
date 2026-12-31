@@ -13,6 +13,7 @@ in einem frischen Debian-13-Chroot).
 | `deb/orad.default` | `/etc/default/orad` | Einstellungen von orad (bleibt bei Updates erhalten) |
 | `deb/copyright` | `/usr/share/doc/oraos/copyright` | Lizenz (GPL-3.0-only) |
 | `systemd/orad.service` | `/usr/lib/systemd/system/` | Dienst für orad (mit systemd-Härtung) |
+| `systemd/oraos-packages.service`, `update/oraos-packages` | `/usr/lib/systemd/system/`, `/usr/lib/oraos/` | prüft Debian- und ZFS-Pakete und installiert die bestätigte Liste unter der gemeinsamen Update-Sperre |
 | `systemd/oraos-update.service`, `update/oraos-update` | `/usr/lib/systemd/system/`, `/usr/lib/oraos/` | installiert ein von orad geprüftes Update (siehe ARCHITECTURE.md, Abschnitt 13) |
 | `network/ifup-dns.sh`, `network/dhcpcd-dns.sh` | `/etc/network/if-up.d/oraos-dns`, `/usr/lib/dhcpcd/dhcpcd-hooks/21-oraos-dns` | `orad restore-dns` ergänzt fehlende Nameserver in einer von dhcpcd erzeugten Datei aus den statischen Einstellungen der Karte mit der aktiven IPv4-Standardroute. Vorhandene Nameserver, Symlinks und resolvconf haben Vorrang. |
 | `network/if-local.sh` | `/etc/network/if-up.d/oraos-local`, `/etc/network/if-down.d/oraos-local` | Lenkt Antworten lokaler Zusatzadressen im eigenen Subnetz über die jeweilige Karte (Regel 30500, Tabelle 100000 + Schnittstellenindex). Begrenzt ARP bei gemeinsamem Netz auf die beteiligten Karten und nimmt die Änderungen bei ifdown zurück. |
@@ -23,7 +24,7 @@ in einem frischen Debian-13-Chroot).
 | `apt/21oraos-auto-upgrades` | `/etc/apt/apt.conf.d/` | tägliche Sicherheitsupdates von Debian |
 
 **Abhängigkeiten:** `Depends` systemd, passwd, udev, util-linux,
-ca-certificates, samba, avahi-daemon, smartmontools · `Recommends`
+ca-certificates, samba, avahi-daemon, smartmontools, apt, python3-apt · `Recommends`
 zfsutils-linux, zfs-zed, docker.io, docker-cli, docker-compose,
 unattended-upgrades, libnss-mdns. ZFS kommt aus `contrib` und wird von
 `install.sh` bzw. der ISO eingerichtet.

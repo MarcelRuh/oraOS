@@ -27,6 +27,14 @@ test('Gleiche gleichzeitige Abrufe teilen den Transport, spätere laden frisch',
   await third
 })
 
+test('Paketstatus für Updates und Aktivitäten gemeinsam abrufen', async (t) => {
+  const calls = observe(t)
+  const pending = [api.get('/system/packages'), api.get('/system/packages')]
+  assert.equal(calls.length, 1)
+  calls[0].complete()
+  await Promise.all(pending)
+})
+
 test('Abbruch betrifft nur den eigenen Abruf, der letzte beendet die Verbindung', async (t) => {
   const calls = observe(t)
   const a = new AbortController()

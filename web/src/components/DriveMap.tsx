@@ -7,7 +7,7 @@ import { bytes, percent } from '../lib/format'
 import { poolSpace, type Tone } from '../lib/labels'
 import { playMotion } from '../lib/motion'
 import { usePrefs } from '../lib/prefs'
-import { raidLevelLabel, raidState, type RaidArray } from '../lib/raidStorage'
+import { raidLevelLabel, raidState, raidSync, type RaidArray } from '../lib/raidStorage'
 import type { SingleDisk } from '../lib/singleStorage'
 import { hasUsableSpace, poolAccessible, poolLayoutLabel } from '../lib/storageOverview'
 import { Button, IconButton, KV, cx } from './ui'
@@ -122,7 +122,10 @@ function raidMember(d: Drive, raid: RaidArray, t: T): { tone: Tone; short: strin
   const { tone, text: short } = raidState(raid, t)
   switch (raid.state) {
     case 'online': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“ und arbeitet normal.`, `Part of Linux RAID “${name}” and working normally.`) }
-    case 'syncing': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“. Der Abgleich läuft, voll geschützt ist es erst danach.`, `Part of Linux RAID “${name}”. It is syncing and fully protected only afterwards.`) }
+    case 'syncing': {
+      const { running } = raidSync(raid.syncAction, t)
+      return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“. ${running}.`, `Part of Linux RAID “${name}”. ${running}.`) }
+    }
     case 'degraded': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“, in dem ein Laufwerk fehlt oder ausgefallen ist. Prüfe die Gesundheit und sichere deine Daten.`, `Part of Linux RAID “${name}”, in which a drive is missing or has failed. Check its health and back up your data.`) }
     case 'offline': return { tone, short, text: t(`Gehört zum Linux-RAID „${name}“, das gerade nicht erreichbar ist. Formatiere es nicht neu.`, `Part of Linux RAID “${name}”, which is currently unavailable. Do not reformat it.`) }
   }

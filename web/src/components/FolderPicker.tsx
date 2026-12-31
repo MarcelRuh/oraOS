@@ -1,12 +1,14 @@
 // Ordnerauswahl wie in „Dateien“: erst Favoriten und Speicher, dann Ordner
 // für Ordner hinein. Gewählt wird der gerade geöffnete Ordner. Genutzt beim
-// Installieren und Bearbeiten von Apps (geteilte Ordner wie Medien).
+// Installieren und Bearbeiten von Apps (geteilte Ordner wie Medien). Mit
+// purpose="share" für Netzlaufwerke: nur Ordner auf RAID, Einzellaufwerk und Pool.
 import { useState, type ReactNode } from 'react'
 import { api, enc, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
 import { usePrefs } from '../lib/prefs'
 import { bytes } from '../lib/format'
 import { dataLocation, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, type RootsResponse } from '../lib/fileRoots'
+import { canShare, shareRootFor, shareRoots } from '../lib/shareFolders'
 import { Button, cx, ErrorText, IconButton, Input, Loading, Modal } from './ui'
 import { Icon, type IconName } from './icons'
 
@@ -41,7 +43,7 @@ function Heading({ children }: { children: ReactNode }) {
   return <h3 className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-stone-500 uppercase dark:text-stone-400">{children}</h3>
 }
 
-export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpose?: 'sync'; value?: string; title?: string; onPick: (path: string) => void; onClose: () => void }) {
+export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpose?: 'sync' | 'share'; value?: string; title?: string; onPick: (path: string) => void; onClose: () => void }) {
   const { t, lang } = usePrefs()
   const roots = useApi<RootsResponse>('/files/roots')
   const [cur, setCur] = useState(value?.startsWith('/') ? value : '')
@@ -50,11 +52,14 @@ export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpo
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  const rootList = roots.data?.roots ?? []
-  const favs = roots.data?.favorites ?? []
-  const root = cur ? rootFor(cur, rootList) : undefined
+  const share = purpose === 'share'
+  const places = roots.data?.roots ?? []
+  const rootList = share ? shareRoots(places) : places
+  const favs = (roots.data?.favorites ?? []).filter((f) => !share || shareRootFor(f.path, places))
+  const root = !cur ? undefined : share ? shareRootFor(cur, places) : rootFor(cur, places)
   const shown = listing.data && norm(listing.data.path) === norm(cur) ? listing.data : undefined
-  const dirs = (shown?.entries ?? []).filter((e) => e.kind === 'dir' && !e.name.startsWith('.'))
+  const dirs = (shown?.entries ?? []).filter((e) => e.kind === 'dir' && !e.name.startsWith('.') && !(share && (e.link || e.name === 'lost+found')))
+  const allowed = !share || canShare(cur, places)
   const up = !root || norm(cur) === norm(root.path) ? '' : parentOf(cur)
   const parts = root && norm(cur) !== norm(root.path) ? cur.slice(root.path.length).split('/').filter(Boolean) : []
   const crumbs = [
@@ -104,13 +109,15 @@ export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpo
                 </span>
               </>
             ) : (
-              purpose === 'sync'
-                ? t('Öffne den Ordner für den Abgleich.', 'Open the folder to sync.')
-                : t('Öffne den Ordner, den die App nutzen soll.', 'Open the folder the app should use.')
+              share
+                ? t('Öffne den Ordner, den du freigeben willst.', 'Open the folder you want to share.')
+                : purpose === 'sync'
+                  ? t('Öffne den Ordner für den Abgleich.', 'Open the folder to sync.')
+                  : t('Öffne den Ordner, den die App nutzen soll.', 'Open the folder the app should use.')
             )}
           </p>
           <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-          <Button variant="primary" icon="check" disabled={busy || !shown} onClick={() => onPick(norm(cur))}>
+          <Button variant="primary" icon="check" disabled={busy || !shown || !allowed} onClick={() => onPick(norm(cur))}>
             {t('Diesen Ordner wählen', 'Choose this folder')}
           </Button>
         </>
@@ -172,6 +179,11 @@ export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpo
                 </>
               )}
               <Heading>{t('Speicher', 'Storage')}</Heading>
+              {share && rootList.length === 0 && (
+                <p className="px-3 py-2 text-sm text-stone-500 dark:text-stone-400">
+                  {t('Kein RAID, Laufwerk oder Pool verfügbar. Richte zuerst unter „Speicher“ einen ein.', 'No RAID, drive or pool available. Set one up under “Storage” first.')}
+                </p>
+              )}
               <ul>
                 {storageRoots(rootList).map((r) => (
                   <Row
@@ -190,7 +202,9 @@ export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpo
           listing.error ? null : <Loading />
         ) : dirs.length === 0 ? (
           <p className="grid h-full place-items-center p-6 text-center text-sm text-stone-500 dark:text-stone-400">
-            {t('Keine Unterordner. Du kannst diesen Ordner wählen oder einen neuen anlegen.', 'No subfolders. You can choose this folder or create a new one.')}
+            {allowed
+              ? t('Keine Unterordner. Du kannst diesen Ordner wählen oder einen neuen anlegen.', 'No subfolders. You can choose this folder or create a new one.')
+              : t('Noch keine Ordner. Lege einen an, um ihn freizugeben.', 'No folders yet. Create one to share it.')}
           </p>
         ) : (
           <ul>
@@ -207,6 +221,9 @@ export function FolderPicker({ value, title, purpose, onPick, onClose }: { purpo
           </ul>
         )}
       </div>
+      {shown && root && !allowed && dirs.length > 0 && (
+        <p className="text-xs text-stone-500 dark:text-stone-400">{t('Der ganze Speicher lässt sich nicht freigeben. Öffne einen Ordner darin.', 'The whole storage cannot be shared. Open a folder inside it.')}</p>
+      )}
       {shown?.truncated && <p className="text-xs text-stone-500">{t('Es werden nicht alle Ordner angezeigt.', 'Not all folders are shown.')}</p>}
       <ErrorText error={err || (cur ? (shown ? '' : listing.error) : roots.error)} />
     </Modal>

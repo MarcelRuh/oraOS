@@ -75,7 +75,7 @@ func TestARCFromRAIDZ(t *testing.T) {
 	if err != nil || got != 16<<30 || readTrim(s.sys(arcParameter)) != "17179869184" || readTrim(marker) != "17179869184" {
 		t.Fatalf("4×4 TB → %d, err=%v", got, err)
 	}
-	if size, _, _ := s.arc(); size != 60600000000 {
+	if size := s.arc().size; size != 60600000000 {
 		t.Fatal("Tatsächliche Belegung muss unabhängig von der Grenze bleiben")
 	}
 }

@@ -241,6 +241,7 @@ func run(args []string) int {
 	storageSvc := &storage.Service{SMART: smartSvc, Store: st, Run: runner, Disks: scanner, Log: log, Events: hub}
 	shareSvc := &shares.Service{Store: st, Run: runner, Storage: storageSvc, Log: log, Events: hub, Hostname: hostname}
 	if cfg.Dev {
+		shareSvc.Dev = true
 		shareSvc.ConfPath = filepath.Join(cfg.DataDir, "smb-oraos.conf")
 		shareSvc.Prepare = func(string) error { return nil }
 	}
@@ -288,6 +289,7 @@ func run(args []string) int {
 		Store:      st,
 		Log:        log,
 	}
+	shareSvc.Folders = filesSvc.ShareFolders
 	if err := filesSvc.EnsureDefaults(ctx); err != nil {
 		log.Warn("Standardordner auf der Systemplatte nicht angelegt", "err", err)
 	}
@@ -443,7 +445,7 @@ func run(args []string) int {
 	}
 	powerBusy := func(ctx context.Context) string {
 		state := updater.Status().State
-		if state == system.UpdateDownloading || state == system.UpdateInstalling {
+		if state == system.UpdateDownloading || state == system.UpdateInstalling || updater.PackagesRunning() {
 			return "Systemupdate läuft."
 		}
 		return autoUpdate.Busy(ctx)
@@ -482,6 +484,7 @@ func run(args []string) int {
 	// Nach Zeitplan nach einer neuen Version suchen und sie melden oder
 	// installieren (nur die öffentliche Release-Liste, keine Gerätedaten).
 	// Abschaltbar: ORAD_UPDATE_CHECK=off; im Entwicklungsmodus immer aus.
+	go updater.WatchPackages(ctx, notifySvc)
 	go autoUpdate.Run(ctx, 5*time.Minute)
 	go appUpdates.Run(ctx, 10*time.Minute)
 	go appsSvc.RunAutostart(ctx)

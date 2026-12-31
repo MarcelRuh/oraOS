@@ -31,15 +31,29 @@ export function sample(s: Stats): Sample {
 
 export const memPercent = (s: Stats) => (s.memTotalBytes > 0 ? (s.memUsedBytes / s.memTotalBytes) * 100 : 0)
 
+export type Arc = { size: number; max?: number; hit?: number; note?: 'small' | 'over' }
+
+// Der ZFS-Cache, sofern er zum belegten Speicher passt. Sonst undefined: kein ZFS, nur das geladene Modul ohne
+// nennenswerten Inhalt oder ein fremder Wert (z. B. der des Hosts im Container). Ab 64 MB zählt er auch auf Systemen,
+// auf denen das weniger als 1 % ist. max und hit fehlen bei älteren Daten, hit auch im Leerlauf.
+function zfsArc(s: Stats, total: number, used: number): Arc | undefined {
+  const size = s.zfsArcBytes ?? 0
+  if (!(size > 0 && size >= Math.min(total * 0.01, 64e6) && size <= used)) return undefined
+  const limit = s.zfsArcMaxBytes ?? 0
+  const max = limit > 0 && limit <= total ? limit : undefined
+  const rate = s.zfsArcHitPercent
+  const hit = typeof rate === 'number' && rate >= 0 && rate <= 100 ? rate : undefined
+  // Im Betrieb pendelt der Cache knapp um seine Grenze. Erst deutlich darüber gibt es etwas zu erklären.
+  const note = max === undefined ? undefined : size > max * 1.02 ? 'over' : size < total * 0.01 && size < max / 2 ? 'small' : undefined
+  return { size, max, hit, note }
+}
+
 // Unter Linux zählt der ZFS-Cache schon zum belegten Speicher. arc ist deshalb ein Teil von used:
 // weder dazuzählen noch abziehen, denn ZFS gibt davon nur einen Teil und nicht immer sofort frei.
-// Ohne arc: kein ZFS, ein kaum genutzter Cache oder ein Wert, der nicht zu used passt (z. B. der des Hosts im Container).
 export function memory(s: Stats) {
   const total = Math.max(0, s.memTotalBytes)
   const used = Math.min(total, Math.max(0, s.memUsedBytes))
-  const arc = s.zfsArcBytes
-  const known = arc !== undefined && arc > 0 && arc >= total * 0.01 && arc <= used
-  return { total, used, available: total - used, arc: known ? arc : undefined, level: grade(memPercent(s), 90, 95) }
+  return { total, used, available: total - used, arc: zfsArc(s, total, used), level: grade(memPercent(s), 90, 95) }
 }
 
 export function hottest(s: Stats): number | undefined {

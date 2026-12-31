@@ -112,6 +112,7 @@ type Root struct {
 	TotalBytes     uint64 `json:"totalBytes"`
 	AvailableBytes uint64 `json:"availableBytes"`
 	host           string
+	diskID         string // Stabile Zuordnung des Einzellaufwerks für Netzlaufwerke.
 	mountID        uint64 // USB und RAID: bei jedem Zugriff gegen den offenen Deskriptor prüfen.
 	// mounts: Pfade aller Speicherbereiche, wahr = eingehängt.
 	mounts map[string]bool
@@ -296,7 +297,7 @@ func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset,
 				}
 			}
 			if disk.Online {
-				extra = &Root{Path: disk.Path, Name: disk.Name, Kind: RootSingle, DataDrive: dataDrive, host: s.host(disk.Path)}
+				extra = &Root{Path: disk.Path, Name: disk.Name, Kind: RootSingle, diskID: disk.ByID, DataDrive: dataDrive, host: s.host(disk.Path)}
 			}
 		}
 	}

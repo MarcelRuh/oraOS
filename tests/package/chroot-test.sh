@@ -56,7 +56,7 @@ openssl pkey -in "$testkey" -pubout -out "$src/test.pub"
 pub=$(openssl pkey -in "$testkey" -pubout | sed -n '2p')
 sed -i "/^-----BEGIN PUBLIC KEY-----$/ {n;s|.*|$pub|;}" "$src/install.sh"
 openssl pkeyutl -sign -inkey "$testkey" -rawin -in "$src/SHA256SUMS" -out "$src/SHA256SUMS.sig"
-cp "$here/inner.sh" "$src/inner.sh"
+cp "$here/inner.sh" "$here/test-packages.py" "$src/"
 chmod -R a+rX "$src"
 
 echo "→ Chroot in $root (Debian 13, minbase)"

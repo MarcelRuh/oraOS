@@ -186,7 +186,7 @@ async function json<T>(method: string, path: string, body?: Body, signal?: Abort
 // Mehrere Karten und Fenster fragen beim selben Renderdurchlauf dieselben
 // Übersichten ab. Nur diesen Durchlauf bündeln, nie spätere Aktualisierungen.
 const summaries = new Set([
-  '/jobs?limit=20&includeActive=true', '/system/update', '/system/info', '/backup-checks',
+  '/jobs?limit=20&includeActive=true', '/system/update', '/system/packages', '/system/info', '/backup-checks',
   '/apps', '/files/roots', '/pools', '/datasets', '/storage/single', '/storage/raid', '/shares', '/vms',
   '/file-sync', '/notify/channels', '/file-sync/catalog', '/app-backups/settings', '/vm-backups/settings',
 ])

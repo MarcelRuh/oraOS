@@ -38,15 +38,17 @@ type View struct {
 	Arrays    []Array `json:"arrays"`
 }
 type Array struct {
-	Name           string   `json:"name"`
-	Level          string   `json:"level"`
-	State          string   `json:"state"`
-	Members        []string `json:"members"`
-	TotalBytes     uint64   `json:"totalBytes"`
-	AvailableBytes uint64   `json:"availableBytes"`
-	SyncPercent    *float64 `json:"syncPercent,omitempty"`
-	Path           string   `json:"-"`
-	MountID        uint64   `json:"-"`
+	Name               string   `json:"name"`
+	Level              string   `json:"level"`
+	State              string   `json:"state"`
+	Members            []string `json:"members"`
+	TotalBytes         uint64   `json:"totalBytes"`
+	AvailableBytes     uint64   `json:"availableBytes"`
+	SyncAction         string   `json:"syncAction,omitempty"`
+	SyncBytesPerSecond uint64   `json:"syncBytesPerSecond,omitempty"`
+	SyncPercent        *float64 `json:"syncPercent,omitempty"`
+	Path               string   `json:"-"`
+	MountID            uint64   `json:"-"`
 }
 
 var validName = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_-]{0,30}$")
@@ -173,9 +175,9 @@ func (m *Manager) Status() (View, error) {
 	}
 	for _, c := range configs {
 		a := Array{Name: c.Name, Level: c.Level, Members: c.ByIDs, State: "offline"}
+		offline := a
 		if dev, e := c.device(&a, false); e != nil || !c.mounted(&a, dev) {
-			a.State = "offline"
-			a.SyncPercent = nil
+			a = offline
 		}
 		v.Arrays = append(v.Arrays, a)
 	}

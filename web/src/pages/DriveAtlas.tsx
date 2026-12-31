@@ -110,7 +110,7 @@ function SpaceByAccount() {
     {data && <div className="space-y-4 wrap-anywhere">
       {!data.shares.length && <p>{t('Noch keine Freigaben eingerichtet.','No shares configured yet.')}</p>}
       <ul className="grid gap-4 @2xl:grid-cols-2">{data.shares.map(sh => <li key={sh.name}>
-        <strong>{sh.name}</strong> · {sh.dataset}
+        <strong>{sh.name}</strong> · {sh.folderPath || sh.dataset}
         {sh.known ? <>
           <div className="my-1.5 h-1.5 overflow-hidden rounded-full bg-stone-200 dark:bg-white/10"><div className="h-full bg-fuchsia-700 dark:bg-fuchsia-300" style={{width: 100 * sh.used / Math.max(1,sh.used+sh.free) + '%'}} /></div>
           <p className={detail}>{bytes(sh.used,lang)} {t('belegt','used')} · {bytes(sh.free,lang)} {t('frei','free')}</p>

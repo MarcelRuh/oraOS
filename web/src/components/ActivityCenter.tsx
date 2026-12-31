@@ -5,6 +5,7 @@ import { useEvents } from '../lib/events'
 import { canCancelCopy, copyPercent, copyStatus, copyText, requestCopyCancel, stoppingJob } from '../lib/fileCopy'
 import { isActive, percentDone, phaseText, type SyncView } from '../lib/fileSync'
 import { dateTime } from '../lib/format'
+import { PACKAGES_HREF, packageProblem, packagesBusy, type PackageStatus } from '../lib/packageUpdates'
 import { usePrefs } from '../lib/prefs'
 import { Link } from '../lib/router'
 import { useSession } from '../lib/session'
@@ -41,6 +42,7 @@ export function ActivityCenter({ className }: { className: string }) {
   const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=32')
   const jobs = useApi<{ jobs: S['Job'][] }>('/jobs?limit=20&includeActive=true')
   const update = useApi<S['UpdateStatus']>('/system/update')
+  const packages = useApi<PackageStatus>('/system/packages')
   const checks = useApi<S['BackupChecks']>('/backup-checks')
   const sync = useApi<SyncView>('/file-sync')
   const syncing = isActive(sync.data?.status.phase)
@@ -65,12 +67,14 @@ export function ActivityCenter({ className }: { className: string }) {
   function refresh() {
     void jobs.reload()
     void update.reload()
+    void packages.reload()
     void checks.reload()
     void log.reload()
     void sync.reload()
   }
   useEvents(['notification'], () => void log.reload())
   useEvents(['update'], () => void update.reload())
+  useEvents(['packages'], () => void packages.reload())
   const backupDirty = useRef(false)
   useEvents(['backups'], () => { backupDirty.current = true })
   useEvents(['ws.reconnected'], refresh)
@@ -107,6 +111,12 @@ export function ActivityCenter({ className }: { className: string }) {
     }[up.state]
     rows.push({ id: 'update', to: '/system?tab=update', label: 'oraOS Update', detail: state, phase: ['checking', 'downloading', 'installing'].indexOf(up.state) + 1, live: up.state !== 'failed' && up.state !== 'done', failed: !!failure, warning: up.state === 'failed' && !failure })
   }
+  const pk = packages.data
+  const problem = pk && packageProblem(pk, t)
+  if (pk && (problem || packagesBusy(pk) || pk.state === 'done')) {
+    rows.push({ id: 'packages', to: PACKAGES_HREF, label: t('Debian und ZFS', 'Debian and ZFS'), live: packagesBusy(pk), failed: problem?.tone === 'crit', warning: problem?.tone === 'warn',
+      detail: problem?.short ?? (pk.state === 'checking' ? t('Suche läuft', 'Checking') : pk.state === 'installing' ? t('Installation läuft', 'Installing') : t('Installiert', 'Installed')) })
+  }
   if (checks.data?.running) {
     const p = checks.data.progress
     rows.push({ id: 'check', to: '/backup?tab=protection', live: true, label: p?.mode === 'restore' ? t('Testwiederherstellung', 'Trial restore') : t('Sicherungen prüfen', 'Checking backups'),
@@ -134,7 +144,7 @@ export function ActivityCenter({ className }: { className: string }) {
   const active = rows.filter(r => r.live)
   const finished = rows.filter(r => !r.live)
   useInterval(refresh, 6000, open && active.some(r => r.id !== 'upload' && r.id !== 'sync'))
-  const error = jobs.error || checks.error || update.error || log.error
+  const error = jobs.error || checks.error || update.error || packages.error || log.error
   const hide = () => panel.current?.hidePopover()
   const title = t('Aktivitätszentrum', 'Activity centre')
   const label = [title, active.length && t(`${active.length} aktiv`, `${active.length} active`), unseen && t(`${unseen} neu`, `${unseen} new`)].filter(Boolean).join(' · ')
@@ -197,7 +207,7 @@ export function ActivityCenter({ className }: { className: string }) {
       }}>
       <h2 className="px-3 pt-2 text-xl font-bold tracking-tight" id={id+'-title'}>{title}</h2>
       {error && <p className="px-3 py-2 text-sm text-red-700 dark:text-red-300" role="status">{t('Stand möglicherweise veraltet.', 'Status may be outdated.')} {error}</p>}
-      <p className="activity-caption" role="status">{active.length ? t(`${active.length} aktiv`, `${active.length} active`) : jobs.loading || checks.loading || update.loading ? t('Wird geladen …', 'Loading …') : error ? t('Status unvollständig', 'Partial status') : t('Keine laufenden Vorgänge', 'No active tasks')}</p>
+      <p className="activity-caption" role="status">{active.length ? t(`${active.length} aktiv`, `${active.length} active`) : jobs.loading || checks.loading || update.loading || packages.loading ? t('Wird geladen …', 'Loading …') : error ? t('Status unvollständig', 'Partial status') : t('Keine laufenden Vorgänge', 'No active tasks')}</p>
       <p className="sr-only" role="status">{running.some(j => copyStatus(j)?.phase === 'stopping') && t('Kopieren wird abgebrochen', 'Cancelling copying')}</p>
       <ul>{active.map(render)}</ul>
       {!!finished.length && <details open={!active.length}><summary className="activity-caption cursor-pointer">{t('Zuletzt', 'Recent')} ({finished.length})</summary><ul>{finished.map(render)}</ul></details>}

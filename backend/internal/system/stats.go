@@ -2,6 +2,7 @@ package system
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"math"
 	"net"
@@ -30,17 +31,19 @@ type NetRate struct {
 
 // Stats ist die aktuelle Auslastung (GET /system/stats, WebSocket "stats").
 type Stats struct {
-	At             time.Time `json:"at"`
-	CPUPercent     float64   `json:"cpuPercent"`
-	Load           []float64 `json:"load"`
-	MemUsedBytes   uint64    `json:"memUsedBytes"`
-	MemTotalBytes  uint64    `json:"memTotalBytes"`
-	ZFSArcBytes    uint64    `json:"zfsArcBytes,omitempty"`
-	SwapUsedBytes  uint64    `json:"swapUsedBytes"`
-	SwapTotalBytes uint64    `json:"swapTotalBytes"`
-	UptimeSeconds  int64     `json:"uptimeSeconds"`
-	Temps          []Temp    `json:"temps"`
-	Net            []NetRate `json:"net"`
+	At               time.Time `json:"at"`
+	CPUPercent       float64   `json:"cpuPercent"`
+	Load             []float64 `json:"load"`
+	MemUsedBytes     uint64    `json:"memUsedBytes"`
+	MemTotalBytes    uint64    `json:"memTotalBytes"`
+	ZFSArcBytes      uint64    `json:"zfsArcBytes,omitempty"`
+	ZFSArcMaxBytes   uint64    `json:"zfsArcMaxBytes,omitempty"`
+	ZFSArcHitPercent *float64  `json:"zfsArcHitPercent,omitempty"`
+	SwapUsedBytes    uint64    `json:"swapUsedBytes"`
+	SwapTotalBytes   uint64    `json:"swapTotalBytes"`
+	UptimeSeconds    int64     `json:"uptimeSeconds"`
+	Temps            []Temp    `json:"temps"`
+	Net              []NetRate `json:"net"`
 }
 
 type cpuSample struct{ idle, total uint64 }
@@ -54,6 +57,7 @@ type Sampler struct {
 	mu      sync.Mutex
 	at      time.Time
 	cpu     cpuSample
+	arc     arcStats
 	net     map[string]netSample
 	last    Stats
 	hasLast bool
@@ -93,7 +97,7 @@ func (m *Sampler) sampleLocked(now time.Time) Stats {
 		}
 	}
 	secs := now.Sub(m.at).Seconds()
-	addrs := ifAddrs()
+	addrs := ifAddrs(netNow)
 	names := make([]string, 0, len(netNow))
 	for n := range netNow {
 		names = append(names, n)
@@ -114,12 +118,16 @@ func (m *Sampler) sampleLocked(now time.Time) Stats {
 	}
 	mi := s.meminfo()
 	st.MemTotalBytes = mi["MemTotal"]
-	st.ZFSArcBytes, _, _ = s.arc()
+	arc := s.arc()
+	st.ZFSArcBytes = arc.size
+	st.ZFSArcMaxBytes = arc.maximum
+	st.ZFSArcHitPercent = arc.hitPercent(m.arc)
+	m.arc = arc
 	if avail, ok := mi["MemAvailable"]; ok && avail <= st.MemTotalBytes {
 		st.MemUsedBytes = st.MemTotalBytes - avail
 	}
 	st.SwapTotalBytes = mi["SwapTotal"]
-	if free := mi["SwapFree"]; free <= st.SwapTotalBytes {
+	if free, ok := mi["SwapFree"]; ok && free <= st.SwapTotalBytes {
 		st.SwapUsedBytes = st.SwapTotalBytes - free
 	}
 	m.at, m.cpu, m.net = now, cpu, netNow
@@ -206,32 +214,39 @@ func (s *Service) readNet() map[string]netSample {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		name, rest, ok := strings.Cut(sc.Text(), ":")
-		if !ok {
+		key, rest, ok := bytes.Cut(sc.Bytes(), []byte(":"))
+		key = bytes.TrimSpace(key)
+		if !ok || len(key) == 0 || virtualIf(string(key)) {
 			continue
 		}
-		name = strings.TrimSpace(name)
-		if virtualIf(name) {
-			continue
-		}
-		fields := strings.Fields(rest)
+		fields := bytes.Fields(rest)
 		if len(fields) < 9 {
 			continue
 		}
-		rx, _ := strconv.ParseUint(fields[0], 10, 64)
-		tx, _ := strconv.ParseUint(fields[8], 10, 64)
-		out[name] = netSample{rx: rx, tx: tx}
+		rx, rxErr := strconv.ParseUint(string(fields[0]), 10, 64)
+		tx, txErr := strconv.ParseUint(string(fields[8]), 10, 64)
+		if rxErr == nil && txErr == nil {
+			out[string(key)] = netSample{rx: rx, tx: tx}
+		}
 	}
 	return out
 }
 
-func ifAddrs() map[string][]string {
-	out := map[string][]string{}
+// Adressen nur für die angezeigten Schnittstellen abfragen. Insbesondere
+// auf Docker-Hosts vermeiden wir so eine Kernelabfrage pro virtuellem Gerät.
+func ifAddrs(visible map[string]netSample) map[string][]string {
+	if len(visible) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(visible))
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return out
 	}
 	for _, ifc := range ifs {
+		if _, ok := visible[ifc.Name]; !ok {
+			continue
+		}
 		addrs, _ := ifc.Addrs()
 		for _, a := range addrs {
 			if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLinkLocalUnicast() {

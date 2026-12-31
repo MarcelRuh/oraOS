@@ -15,7 +15,7 @@ mkdir -p "$tmp/seed/installer/raspberrypi"
 cp installer/raspberrypi/build-image.sh "$tmp/seed/installer/raspberrypi/"
 mkdir -p "$tmp/seed/tests/package" "$tmp/seed/installer/netinstall"
 cp tests/package/chroot-test.sh "$tmp/seed/tests/package/"
-touch "$tmp/seed/tests/package/inner.sh" "$tmp/seed/installer/netinstall/install.sh"
+touch "$tmp/seed/tests/package/inner.sh" "$tmp/seed/tests/package/test-packages.py" "$tmp/seed/installer/netinstall/install.sh"
 unset ITEMS YES BUILD_DIR DIST_DIR ORAOS_VM_DIR ORAOS_ITEST_DIR
 export TMPDIR="$tmp/scratch" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 repo=$tmp/repo

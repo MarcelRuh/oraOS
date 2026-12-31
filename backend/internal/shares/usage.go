@@ -10,11 +10,12 @@ import (
 )
 
 type Space struct {
-	Name    string `json:"name"`
-	Dataset string `json:"dataset"`
-	Used    uint64 `json:"used"`
-	Free    uint64 `json:"free"`
-	Known   bool   `json:"known"`
+	Name       string `json:"name"`
+	Dataset    string `json:"dataset"`
+	FolderPath string `json:"folderPath,omitempty"`
+	Used       uint64 `json:"used"`
+	Free       uint64 `json:"free"`
+	Known      bool   `json:"known"`
 }
 type AccountSpace struct {
 	Name    string   `json:"name"`
@@ -37,7 +38,7 @@ func summarizeSpace(ds []storage.Dataset, shares []store.Share, users []store.Us
 	}
 	for _, sh := range shares {
 		d, ok := sizes[sh.Dataset]
-		out.Shares = append(out.Shares, Space{Name: sh.Name, Dataset: sh.Dataset, Used: d.UsedBytes, Free: d.AvailableBytes, Known: ok && d.Mountpoint != ""})
+		out.Shares = append(out.Shares, Space{Name: sh.Name, Dataset: sh.Dataset, FolderPath: sh.FolderPath, Used: d.UsedBytes, Free: d.AvailableBytes, Known: ok && d.Mountpoint != ""})
 	}
 	for _, u := range users {
 		if u.Disabled {

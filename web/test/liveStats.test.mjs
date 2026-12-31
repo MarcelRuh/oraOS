@@ -278,9 +278,9 @@ test('Die Uhr steht im versteckten Tab und stimmt sofort bei der Rückkehr', asy
 
 test('Der ZFS-Cache ist ein Teil des belegten Speichers und ändert weder Verfügbares noch Warnungen', () => {
   const at = (memUsedBytes, zfsArcBytes) => stats(1, { memTotalBytes: 1000, memUsedBytes, zfsArcBytes })
-  assert.deepEqual(memory(at(700, 300)), { total: 1000, used: 700, available: 300, arc: 300, level: 'ok' })
+  assert.deepEqual(memory(at(700, 300)), { total: 1000, used: 700, available: 300, arc: { size: 300, max: undefined, hit: undefined, note: undefined }, level: 'ok' })
   assert.deepEqual(memory(at(700)), { total: 1000, used: 700, available: 300, arc: undefined, level: 'ok' })
-  assert.equal(memory(at(700, 700)).arc, 700)
+  assert.equal(memory(at(700, 700)).arc.size, 700)
   // Kein ZFS, kaum genutzt oder unpassend (etwa der Cache des Hosts in einem Container): nicht zeigen.
   for (const arc of [0, -5, 9, 701]) assert.equal(memory(at(700, arc)).arc, undefined, String(arc))
   for (const [used, level] of [[899, 'ok'], [900, 'warn'], [950, 'crit']]) {
@@ -289,4 +289,28 @@ test('Der ZFS-Cache ist ein Teil des belegten Speichers und ändert weder Verfü
   }
   assert.equal(memory(at(1200)).available, 0)
   assert.deepEqual(memory(stats(1, { memTotalBytes: 0, memUsedBytes: 5, zfsArcBytes: 5 })), { total: 0, used: 0, available: 0, arc: undefined, level: 'ok' })
+})
+
+test('Grenze und Anteil des ZFS-Caches gelten nur, wenn sie plausibel sind', () => {
+  const arc = (more, total = 1000) => memory(stats(1, { memTotalBytes: total, memUsedBytes: total * 0.7, zfsArcBytes: 300, ...more })).arc
+  for (const [value, max] of [[undefined, undefined], [0, undefined], [1, 1], [1000, 1000], [1001, undefined]]) assert.equal(arc({ zfsArcMaxBytes: value }).max, max, `max ${value}`)
+  for (const [value, hit] of [[undefined, undefined], [null, undefined], [-1, undefined], [0, 0], [100, 100], [100.1, undefined]]) assert.equal(arc({ zfsArcHitPercent: value }).hit, hit, `hit ${value}`)
+
+  // Knapp über der Grenze pendelt der Cache im normalen Betrieb.
+  for (const [size, note] of [[299, undefined], [306, undefined], [307, 'over']]) assert.equal(arc({ zfsArcBytes: size, zfsArcMaxBytes: 300 }).note, note, String(size))
+
+  // Auf großen Systemen zählt der Cache ab 64 MB statt ab 1 %.
+  const big = (zfsArcBytes, zfsArcMaxBytes) => arc({ zfsArcBytes, zfsArcMaxBytes }, 64e9)
+  assert.equal(big(64e6 - 1), undefined)
+  assert.deepEqual(big(64e6), { size: 64e6, max: undefined, hit: undefined, note: undefined })
+  assert.equal(big(64e6, 8e9).note, 'small')
+  assert.equal(big(640e6, 8e9).note, undefined)
+  // Klein, weil die Grenze klein ist: Er wächst nicht mehr, also auch kein Hinweis darauf.
+  assert.equal(big(500e6, 512e6).note, undefined)
+})
+
+test('Grenze und Anteil des ZFS-Caches lösen nie eine Warnung aus', () => {
+  const s = stats(1, { memTotalBytes: 1000, memUsedBytes: 700, zfsArcBytes: 600, zfsArcMaxBytes: 300, zfsArcHitPercent: 0 })
+  assert.equal(memory(s).level, 'ok')
+  assert.deepEqual(health(s, []), { level: 'ok' })
 })

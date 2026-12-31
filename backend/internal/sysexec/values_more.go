@@ -151,7 +151,7 @@ func (p ComposeProject) File() string { return p.Dir + "/compose.yaml" }
 // Units, die orad über systemctl steuern darf.
 var allowedUnits = map[string]bool{
 	"smbd": true, "nmbd": true, "avahi-daemon": true, "docker": true,
-	"zfs-zed": true, "orad": true, "oraos-update.service": true,
+	"zfs-zed": true, "orad": true, "oraos-update.service": true, "oraos-packages.service": true,
 	"oraos-network@apply.service": true, "oraos-network@rollback.service": true,
 }
 

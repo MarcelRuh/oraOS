@@ -780,6 +780,34 @@ paths:
         "202": { description: Gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /system/packages:
+    get:
+      tags: [system]
+      operationId: getPackageStatus
+      summary: Letzte Prüfung der Debian- und ZFS-Pakete (nur Admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PackageStatus" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [system]
+      operationId: startPackageUpdate
+      summary: Paketlisten prüfen oder genau den bestätigten Paketstand installieren (nur Admin)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action]
+              properties:
+                action: { type: string, enum: [check, install] }
+                plan: { type: string, pattern: '^[a-f0-9]{64}$', description: Bei install ist die Kennung der angezeigten Vorschau erforderlich. }
+      responses:
+        "202": { description: Gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/PackageStatus" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /system/update/schedule:
     get:
       tags: [system]
@@ -4608,6 +4636,7 @@ components:
             properties:
               name: { type: string }
               dataset: { type: string }
+              folderPath: { type: string }
               used: { type: integer, format: int64 }
               free: { type: integer, format: int64 }
               known: { type: boolean }
@@ -5981,7 +6010,9 @@ components:
               members: { type: array, items: { type: string } }
               totalBytes: { type: integer, format: int64 }
               availableBytes: { type: integer, format: int64 }
+              syncAction: { type: string, enum: [recover, resync, reshape, check, repair], description: "Laufende Linux-RAID-Aktion unabhängig vom Zustand des Verbunds." }
               syncPercent: { type: number, minimum: 0, maximum: 100 }
+              syncBytesPerSecond: { type: integer, format: int64, minimum: 0, description: "Mittlere Geschwindigkeit der laufenden Aktion in Byte pro Sekunde, soweit bekannt." }
     SingleStorageView:
       type: object
       required: [system, disks]
@@ -6340,6 +6371,8 @@ components:
         load: { type: array, items: { type: number }, description: 1, 5 und 15 Minuten }
         memUsedBytes: { type: integer }
         zfsArcBytes: { type: integer, minimum: 0, description: "Größe des ZFS-Lesecaches (ARC) in Bytes, sofern verfügbar. Getrennt ausgewiesen und nicht zusätzlich zum RAM-Verbrauch zu zählen." }
+        zfsArcMaxBytes: { type: integer, minimum: 0, description: "Wirksame ARC-Obergrenze in Bytes (c_max), sofern verfügbar." }
+        zfsArcHitPercent: { type: number, minimum: 0, maximum: 100, description: "ARC-Trefferquote im letzten Messintervall. Entfällt ohne Zugriffe oder vergleichbare Zähler." }
         memTotalBytes: { type: integer }
         swapUsedBytes: { type: integer }
         swapTotalBytes: { type: integer }
@@ -6367,6 +6400,26 @@ components:
         hostname: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
         timezone: { type: string }
         wizardDone: { type: boolean }
+    PackageStatus:
+      type: object
+      required: [state, packages, rebootRequired]
+      properties:
+        state: { type: string, enum: [idle, checking, ready, installing, done, failed, disabled] }
+        packages:
+          type: array
+          items:
+            type: object
+            required: [name, current, version, zfs]
+            properties:
+              name: { type: string }
+              current: { type: string, description: Leer für neue Abhängigkeiten. }
+              version: { type: string }
+              zfs: { type: boolean }
+        checkedAt: { type: string, format: date-time }
+        plan: { type: string }
+        held: { type: integer, minimum: 0 }
+        rebootRequired: { type: boolean }
+        error: { type: string, enum: [check, install, changed, blocked, interrupted, module, busy] }
     UpdateStatus:
       type: object
       required: [current, state]
@@ -6722,7 +6775,8 @@ components:
       additionalProperties: false
       properties:
         name: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9 _-]{0,47}$", description: So heißt das Netzlaufwerk }
-        dataset: { type: string, description: "Ordner (Dataset), z. B. tank/fotos; existiert er nicht, wird er angelegt" }
+        dataset: { type: string, description: "ZFS-Ordner, z. B. tank/fotos. Wird bei Bedarf angelegt. Bei folderPath leer lassen." }
+        folderPath: { type: string, maxLength: 4096, description: "Vorhandener Unterordner aus Dateien auf RAID, Einzellaufwerk oder ZFS. Absoluter Anzeigepfad." }
         comment: { type: string, maxLength: 120 }
         timeMachine: { type: boolean }
         timeMachineQuotaBytes: { type: integer, minimum: 0 }

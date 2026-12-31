@@ -27,6 +27,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"oraos/internal/dirperm"
 	"oraos/internal/plans"
 	"oraos/internal/storage"
@@ -46,6 +48,7 @@ type Share struct {
 	ID                    int64               `json:"id"`
 	Name                  string              `json:"name"`
 	Dataset               string              `json:"dataset"`
+	FolderPath            string              `json:"folderPath,omitempty"`
 	Comment               string              `json:"comment"`
 	TimeMachine           bool                `json:"timeMachine"`
 	TimeMachineQuotaBytes int64               `json:"timeMachineQuotaBytes"`
@@ -61,6 +64,7 @@ type Share struct {
 type Input struct {
 	Name                  string              `json:"name"`
 	Dataset               string              `json:"dataset"`
+	FolderPath            string              `json:"folderPath,omitempty"`
 	Comment               string              `json:"comment"`
 	TimeMachine           bool                `json:"timeMachine"`
 	TimeMachineQuotaBytes int64               `json:"timeMachineQuotaBytes"`
@@ -79,10 +83,16 @@ type Service struct {
 	Hostname func() string          // für smb://<name>.local/…
 	Prepare  func(dir string) error // Ordnerrechte setzen; Standard: PrepareDir
 
+	// Folders öffnet vorhandene Unterordner über die Speicherübersicht aus Dateien.
+	Folders func(context.Context) func(string) (*os.File, string, error)
+	// Dev simuliert nur die Bind-Mounts der Ordnerfreigaben.
+	Dev bool
+
 	mu sync.Mutex // schützt Apply und die Felder darunter
 	// loaded: Samba hat die Datei in ihrem jetzigen Stand geladen. Nach dem
 	// Start unbekannt, deshalb lädt das erste Apply immer neu.
-	loaded bool
+	loaded      bool
+	folderPaths map[int64]string // Zuletzt erfolgreich eingebundene Unterordner
 	// synced: Die Datei entspricht der Datenbank und den Ordnern.
 	synced bool
 	// closing: Freigaben, deren bestehende Verbindungen noch zu trennen sind.
@@ -132,7 +142,7 @@ func (s *Service) toShare(sh store.Share, mount string) Share {
 	}
 	h := s.host()
 	return Share{
-		ID: sh.ID, Name: sh.Name, Dataset: sh.Dataset, Comment: sh.Comment,
+		ID: sh.ID, Name: sh.Name, Dataset: sh.Dataset, FolderPath: sh.FolderPath, Comment: sh.Comment,
 		TimeMachine: sh.TimeMachine, TimeMachineQuotaBytes: sh.TMQuota, Guest: sh.Guest,
 		Access: acc, Path: mount,
 		URL:         "smb://" + h + ".local/" + url.PathEscape(sh.Name),
@@ -172,7 +182,11 @@ func (s *Service) List(ctx context.Context, a plans.Actor) ([]Share, error) {
 		if !a.Admin && !visible(sh, a.UserID, mine) {
 			continue
 		}
-		out = append(out, s.toShare(sh, m[sh.Dataset]))
+		mount := m[sh.Dataset]
+		if sh.FolderPath != "" {
+			mount = s.folderPath(sh)
+		}
+		out = append(out, s.toShare(sh, mount))
 	}
 	return out, nil
 }
@@ -206,7 +220,14 @@ func (s *Service) SharesByDataset(ctx context.Context) map[string][]string {
 		return out
 	}
 	for _, sh := range all {
-		out[sh.Dataset] = append(out[sh.Dataset], sh.Name)
+		key := sh.Dataset
+		if sh.FolderPath != "" {
+			key = sh.FolderSource
+			if strings.HasPrefix(key, "/") || strings.HasPrefix(key, "single:") {
+				continue
+			}
+		}
+		out[key] = append(out[key], sh.Name)
 	}
 	return out
 }
@@ -311,8 +332,11 @@ func (s *Service) Save(ctx context.Context, a plans.Actor, id int64, in Input) (
 	if err := s.check(ctx, &in); err != nil {
 		return Share{}, err
 	}
+	var old store.Share
 	if id != 0 {
-		if _, err := s.Store.ShareByID(ctx, id); err != nil {
+		var err error
+		old, err = s.Store.ShareByID(ctx, id)
+		if err != nil {
 			return Share{}, storeErr(err)
 		}
 	}
@@ -321,20 +345,36 @@ func (s *Service) Save(ctx context.Context, a plans.Actor, id int64, in Input) (
 	} else if taken {
 		return Share{}, svc.Conflict("share_exists", "Ein Netzlaufwerk mit diesem Namen gibt es schon.")
 	}
-	d, err := s.dataset(ctx, a, in.Dataset)
-	if err != nil {
-		return Share{}, err
+	sh := store.Share{
+		ID: id, Name: in.Name, Dataset: in.Dataset, FolderPath: in.FolderPath, Comment: in.Comment,
+		TimeMachine: in.TimeMachine, TMQuota: in.TimeMachineQuotaBytes, Guest: in.Guest, Access: in.Access,
 	}
-	if err := s.prepare(d.Mountpoint); err != nil {
-		s.log().Warn("Ordnerrechte nicht gesetzt", "path", d.Mountpoint, "err", err)
+	var mount string
+	if in.FolderPath != "" {
+		if in.Dataset != "" || s.Folders == nil {
+			return Share{}, svc.Bad("invalid_share_folder", "Wähle genau einen Ordner für das Netzlaufwerk.")
+		}
+		// Rechte auch offline ändern können. Beim Speichern desselben Pfads
+		// niemals unbemerkt einen Ersatzordner übernehmen oder umberechtigen.
+		if old.FolderPath == sh.FolderPath {
+			sh.FolderSource, sh.FolderInode = old.FolderSource, old.FolderInode
+		} else if err := s.prepareFolder(ctx, &sh); err != nil {
+			return Share{}, err
+		}
+	} else {
+		d, err := s.dataset(ctx, a, in.Dataset)
+		if err != nil {
+			return Share{}, err
+		}
+		sh.Dataset, mount = d.Name, d.Mountpoint
+		if err := s.prepare(mount); err != nil {
+			s.log().Warn("Ordnerrechte nicht gesetzt", "path", mount, "err", err)
+		}
 	}
 	// Ab hier zu Ende führen, auch wenn der Browser weg ist: Sonst wäre ein
 	// Entzug gespeichert, aber nicht angewendet.
 	ctx = context.WithoutCancel(ctx)
-	sh, err := s.Store.SaveShare(ctx, store.Share{
-		ID: id, Name: in.Name, Dataset: d.Name, Comment: in.Comment,
-		TimeMachine: in.TimeMachine, TMQuota: in.TimeMachineQuotaBytes, Guest: in.Guest, Access: in.Access,
-	})
+	sh, err := s.Store.SaveShare(ctx, sh)
 	if err != nil {
 		s.unsure(err)
 		return Share{}, storeErr(err)
@@ -344,11 +384,17 @@ func (s *Service) Save(ctx context.Context, a plans.Actor, id int64, in Input) (
 		action = "share.create"
 	}
 	_ = svc.Audit(ctx, s.Store, s.log(), a, action, "done", map[string]any{
-		"id": sh.ID, "name": sh.Name, "dataset": sh.Dataset, "guest": sh.Guest, "timeMachine": sh.TimeMachine, "access": sh.Access})
+		"id": sh.ID, "name": sh.Name, "dataset": sh.Dataset, "folderPath": sh.FolderPath, "guest": sh.Guest, "timeMachine": sh.TimeMachine, "access": sh.Access})
 	if err := s.Apply(ctx); err != nil {
 		return Share{}, err
 	}
-	return s.toShare(sh, d.Mountpoint), nil
+	if sh.FolderPath != "" {
+		mount = s.folderPath(sh)
+		if mount == "" && old.FolderPath != sh.FolderPath {
+			return Share{}, svc.Unavailable("share_folder_offline", "Das Netzlaufwerk wurde gespeichert, aber der Ordner konnte nicht eingebunden werden.", nil)
+		}
+	}
+	return s.toShare(sh, mount), nil
 }
 
 // Delete entfernt eine Freigabe. Die Dateien bleiben im Ordner.
@@ -386,6 +432,10 @@ func (s *Service) prepare(dir string) error {
 
 // PrepareDir gibt dem Samba-Konto und seiner Gruppe exklusiv Zugriff (0770, wenn möglich 2770).
 func PrepareDir(dir string) error {
+	return prepareDirAt(unix.AT_FDCWD, dir)
+}
+
+func prepareDirAt(fd int, dir string) error {
 	u, err := user.Lookup(ShareUser)
 	if err != nil {
 		return err
@@ -398,7 +448,7 @@ func PrepareDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	return dirperm.Set(dir, uid, gid, 0o770|os.ModeSetgid)
+	return dirperm.SetAt(fd, dir, uid, gid, 0o770|os.ModeSetgid)
 }
 
 // Apply schreibt die Samba-Konfiguration neu, lässt Samba sie laden und
@@ -417,7 +467,7 @@ func (s *Service) Apply(ctx context.Context) error {
 }
 
 // RunRetry holt nach, was Apply nicht geschafft hat (Samba hat nicht
-// geantwortet, Ordner waren nicht lesbar). Ohne Rückstand tut es nichts.
+// geantwortet, Ordner waren nicht lesbar). Unterordner regelmäßig neu prüfen.
 func (s *Service) RunRetry(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -434,7 +484,7 @@ func (s *Service) RunRetry(ctx context.Context, every time.Duration) {
 func (s *Service) retry(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.synced && s.loaded && len(s.closing) == 0 {
+	if s.synced && s.loaded && len(s.closing) == 0 && len(s.folderPaths) == 0 {
 		return nil
 	}
 	s.retried, s.quiet = true, s.retried
@@ -493,7 +543,7 @@ func (s *Service) apply(ctx context.Context) (changed bool, err error) {
 			mounts = confMounts(before)
 		}
 	}
-	conf, shares, missing, err := s.render(ctx, mounts)
+	conf, shares, missing, folders, err := s.render(ctx, mounts)
 	if err != nil {
 		return false, svc.Internal("", err)
 	}
@@ -519,6 +569,13 @@ func (s *Service) apply(ctx context.Context) (changed bool, err error) {
 		changed = true
 	}
 	s.lastConf = conf
+	s.folderPaths = folders
+	if s.Folders != nil && !s.Dev {
+		if err := cleanFolderMounts(folderBase, conf); err != nil {
+			s.warn("Alte Ordnereinbindung nicht entfernt", "err", err)
+			missing++
+		}
+	}
 	// Fehlt ein Ordner (Pool noch nicht da, nicht eingehängt), sieht RunRetry
 	// weiter nach.
 	s.synced = missing == 0 && (mountErr == nil || shares == 0)
@@ -637,26 +694,34 @@ func writeAtomic(path string, data []byte) error {
 }
 
 // render erzeugt die Samba-Konfiguration aus der Datenbank und zählt die
-// Freigaben (missing: davon ohne Ordner).
-func (s *Service) render(ctx context.Context, mounts map[string]string) (conf []byte, shares, missing int, err error) {
+// Dataset-Freigaben. missing umfasst alle fehlenden Ziele.
+func (s *Service) render(ctx context.Context, mounts map[string]string) (conf []byte, shares, missing int, folders map[int64]string, err error) {
 	all, err := s.Store.ListShares(ctx)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, nil, err
 	}
 	users, err := s.Store.ListUsers(ctx)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, nil, err
 	}
 	groups, err := s.Store.ListGroups(ctx)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, nil, err
 	}
+	mounts = maps.Clone(mounts)
+	if mounts == nil {
+		mounts = map[string]string{}
+	}
+	folders = s.resolveFolders(ctx, all, mounts)
 	for _, sh := range all {
-		if mounts[sh.Dataset] == "" {
+		if sh.FolderPath == "" {
+			shares++
+		}
+		if mounts[shareKey(sh)] == "" {
 			missing++
 		}
 	}
-	return render(all, users, groups, mounts), len(all), missing, nil
+	return render(all, users, groups, mounts), shares, missing, folders, nil
 }
 
 func render(all []store.Share, users []store.User, groups []store.Group, mounts map[string]string) []byte {
@@ -684,9 +749,10 @@ func render(all []store.Share, users []store.User, groups []store.Group, mounts 
 	var b strings.Builder
 	b.WriteString("# Von oraOS erzeugt – bitte nicht von Hand ändern.\n# Änderungen bitte in der oraOS-Oberfläche vornehmen.\n")
 	for _, sh := range all {
-		path := mounts[sh.Dataset]
+		key := shareKey(sh)
+		path := mounts[key]
 		if path == "" {
-			fmt.Fprintf(&b, "\n# %s: Ordner %s ist nicht verfügbar\n", sh.Name, sh.Dataset)
+			fmt.Fprintf(&b, "\n# %s: Ordner %s ist nicht verfügbar\n", sh.Name, key)
 			continue
 		}
 		readers, writers := set(admins), set(admins)
@@ -709,7 +775,7 @@ func render(all []store.Share, users []store.User, groups []store.Group, mounts 
 				}
 			}
 		}
-		fmt.Fprintf(&b, "\n[%s]\n%s%s\n", sh.Name, datasetMark, sh.Dataset)
+		fmt.Fprintf(&b, "\n[%s]\n%s%s\n", sh.Name, datasetMark, key)
 		fmt.Fprintf(&b, "   path = %s\n", path)
 		if sh.Comment != "" {
 			fmt.Fprintf(&b, "   comment = %s\n", sh.Comment)

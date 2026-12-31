@@ -138,3 +138,30 @@ func TestPoliciesChannelsApps(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestShareFolderMigration(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	s, err := Open(ctx, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ausgangslage vor der Ordnerauswahl mit vorhandener Freigabe und Rechten.
+	for _, name := range []string{"folder_path", "folder_source", "folder_inode"} {
+		exec(t, s, "ALTER TABLE shares DROP COLUMN "+name)
+	}
+	exec(t, s, "DELETE FROM schema_migrations WHERE version=4")
+	exec(t, s, "INSERT INTO shares(id,name,dataset,created_at,updated_at) VALUES (10,'Bilder','tank/bilder',0,0)")
+	exec(t, s, "INSERT INTO share_access(share_id,kind,principal_id,level) VALUES (10,'everyone',0,'read')")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(ctx, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sh, err := s.ShareByID(ctx, 10)
+	if err != nil || sh.Name != "Bilder" || sh.Dataset != "tank/bilder" || sh.FolderPath != "" || sh.FolderSource != "" || sh.FolderInode != 0 || len(sh.Access) != 1 || sh.Access[0].Kind != "everyone" || sh.Access[0].Level != "read" {
+		t.Fatalf("Freigabe nach Update: %+v %v", sh, err)
+	}
+}

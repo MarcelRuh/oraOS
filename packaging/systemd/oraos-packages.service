@@ -1,0 +1,11 @@
+# APT und DKMS müssen unabhängig von orad zu Ende laufen können.
+[Unit]
+Description=oraOS Debian- und ZFS-Pakete
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/orad
+Environment=LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+ExecStart=/usr/bin/python3 -I /usr/lib/oraos/oraos-packages
+TimeoutStartSec=infinity

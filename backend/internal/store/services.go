@@ -23,20 +23,23 @@ type ShareAccess struct {
 
 // Share ist eine Netzwerkfreigabe (SMB).
 type Share struct {
-	ID          int64         `json:"id"`
-	Name        string        `json:"name"`
-	Dataset     string        `json:"dataset"`
-	Comment     string        `json:"comment"`
-	TimeMachine bool          `json:"timeMachine"`
-	TMQuota     int64         `json:"timeMachineQuotaBytes"`
-	Guest       bool          `json:"guest"`
-	Access      []ShareAccess `json:"access"`
-	CreatedAt   int64         `json:"createdAt"`
+	ID           int64         `json:"id"`
+	Name         string        `json:"name"`
+	Dataset      string        `json:"dataset"`
+	FolderPath   string        `json:"folderPath,omitempty"`
+	FolderSource string        `json:"-"`
+	FolderInode  int64         `json:"-"`
+	Comment      string        `json:"comment"`
+	TimeMachine  bool          `json:"timeMachine"`
+	TMQuota      int64         `json:"timeMachineQuotaBytes"`
+	Guest        bool          `json:"guest"`
+	Access       []ShareAccess `json:"access"`
+	CreatedAt    int64         `json:"createdAt"`
 }
 
 // ListShares liefert alle Freigaben samt Rechten.
 func (s *Store) ListShares(ctx context.Context) ([]Share, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, dataset, comment, time_machine, tm_quota, guest, created_at
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, dataset, folder_path, folder_source, folder_inode, comment, time_machine, tm_quota, guest, created_at
 		FROM shares ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
@@ -45,7 +48,7 @@ func (s *Store) ListShares(ctx context.Context) ([]Share, error) {
 	idx := map[int64]int{}
 	for rows.Next() {
 		var sh Share
-		if err := rows.Scan(&sh.ID, &sh.Name, &sh.Dataset, &sh.Comment, &sh.TimeMachine, &sh.TMQuota, &sh.Guest, &sh.CreatedAt); err != nil {
+		if err := rows.Scan(&sh.ID, &sh.Name, &sh.Dataset, &sh.FolderPath, &sh.FolderSource, &sh.FolderInode, &sh.Comment, &sh.TimeMachine, &sh.TMQuota, &sh.Guest, &sh.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -112,14 +115,14 @@ func (s *Store) SaveShare(ctx context.Context, sh Share) (Share, error) {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
 		if id == 0 {
-			err = tx.QueryRowContext(ctx, `INSERT INTO shares(name, dataset, comment, time_machine, tm_quota, guest, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, unixepoch(), unixepoch()) RETURNING id`,
-				sh.Name, sh.Dataset, sh.Comment, sh.TimeMachine, sh.TMQuota, sh.Guest).Scan(&id)
+			err = tx.QueryRowContext(ctx, `INSERT INTO shares(name, dataset, folder_path, folder_source, folder_inode, comment, time_machine, tm_quota, guest, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch()) RETURNING id`,
+				sh.Name, sh.Dataset, sh.FolderPath, sh.FolderSource, sh.FolderInode, sh.Comment, sh.TimeMachine, sh.TMQuota, sh.Guest).Scan(&id)
 		} else {
 			var res sql.Result
-			res, err = tx.ExecContext(ctx, `UPDATE shares SET name = ?, dataset = ?, comment = ?, time_machine = ?, tm_quota = ?,
+			res, err = tx.ExecContext(ctx, `UPDATE shares SET name = ?, dataset = ?, folder_path = ?, folder_source = ?, folder_inode = ?, comment = ?, time_machine = ?, tm_quota = ?,
 				guest = ?, updated_at = unixepoch() WHERE id = ?`,
-				sh.Name, sh.Dataset, sh.Comment, sh.TimeMachine, sh.TMQuota, sh.Guest, id)
+				sh.Name, sh.Dataset, sh.FolderPath, sh.FolderSource, sh.FolderInode, sh.Comment, sh.TimeMachine, sh.TMQuota, sh.Guest, id)
 			if err == nil {
 				if n, _ := res.RowsAffected(); n != 1 {
 					return ErrNotFound

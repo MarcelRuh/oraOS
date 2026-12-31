@@ -51,6 +51,23 @@ func TestUpdateCheckRateLimitAPI(t *testing.T) {
 	}
 }
 
+func TestSystemPackagesDev(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	const path = "/api/v1/system/packages"
+	var status struct {
+		State    string
+		Packages []any
+	}
+	e.call("GET", path, nil, http.StatusOK, &status)
+	if status.State != "disabled" || status.Packages == nil {
+		t.Fatalf("Status: %+v", status)
+	}
+	for _, action := range []string{"install", "check"} {
+		e.fail("POST", path, map[string]string{"action": action}, http.StatusForbidden, "dev_mode")
+	}
+}
+
 func TestSystemAPI(t *testing.T) {
 	e := newEnv(t)
 	e.fail("GET", "/api/v1/system/info", nil, http.StatusUnauthorized, "unauthorized")

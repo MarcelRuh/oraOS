@@ -1,0 +1,213 @@
+#!/usr/bin/python3 -I
+"""Ein gemeinsamer, bestätigter Debian-/OpenZFS-Plan. Kein Pool-Upgrade."""
+import datetime
+import fcntl
+from functools import cmp_to_key
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import tempfile
+import traceback
+
+import apt
+import apt_pkg
+
+
+DIRECTORY = Path(os.environ.get("ORAD_DATA_DIR", "/var/lib/oraos")) / "updates"
+STATUS = DIRECTORY / "packages.json"
+REBOOT = Path("/run/oraos-packages-reboot")
+
+
+class Refused(Exception):
+    """Nur diese festen Fehlercodes verlassen das Journal."""
+
+
+def save(result):
+    with tempfile.NamedTemporaryFile(mode="w", dir=DIRECTORY, delete=False) as out:
+        json.dump(result, out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, STATUS)
+
+
+def trusted(version, suite):
+    # Keine Versionssprünge auf das nächste Debian, auch nicht bei "stable".
+    suites = {suite, suite + "-security", suite + "-updates", suite + "-backports"}
+    origins = [o for o in version.origins if o.archive != "now"]
+    return bool(origins) and all(o.trusted and o.codename in suites and
+                                 o.origin in ("Debian", "Debian Backports") for o in origins)
+
+
+def is_zfs(version):
+    return version.source_name == "zfs-linux"
+
+
+def kernel(name):
+    match = re.fullmatch(r"linux-image-([0-9][a-zA-Z0-9.+~-]*)", name)
+    return match[1].removesuffix("-unsigned") if match else ""
+
+
+def target(cache, name):
+    package = cache.get(name)
+    if not package:
+        return None
+    if package.marked_upgrade or package.marked_install:
+        return package.candidate
+    return package.installed
+
+
+def boot_kernels():
+    images = [p.name.removeprefix("vmlinuz-") for p in Path("/boot").glob("vmlinuz-*")]
+    kernels = {platform.release()}
+    if images:
+        kernels.add(max(images, key=cmp_to_key(apt_pkg.version_compare)))
+    return kernels
+
+
+def module_targets(cache, changes):
+    # DKMS kompiliert nur mit passenden Headern. Debian kann neue
+    # Kernel-ABI-Pakete als zusätzliche Abhängigkeit installieren.
+    kernels = {kernel(p.shortname) for p in changes} - {""}
+    zfs = any(is_zfs(p.candidate) for p in changes)
+    # Auch bei weiteren Updates dürfen fehlende Module nach einem früheren
+    # DKMS-Fehler nicht durch einen neuen Neustarthinweis verdeckt werden.
+    installed = cache.get("zfs-dkms")
+    if installed and installed.installed:
+        verify_modules(boot_kernels(), installed.installed.version)
+    if not zfs and not kernels:
+        return set()
+    dkms = target(cache, "zfs-dkms")
+    utils = target(cache, "zfsutils-linux")
+    if not dkms:
+        if utils:
+            raise Refused("blocked")
+        return set()
+    if utils and utils.source_version != dkms.source_version:
+        raise Refused("blocked")
+    if zfs:
+        kernels.update(boot_kernels())
+    for k in kernels:
+        if not target(cache, "linux-headers-" + k) and not (Path("/lib/modules") / k / "build").is_dir():
+            raise Refused("blocked")
+    return kernels
+
+
+def preview(cache, suite):
+    if cache.broken_count or not any(trusted(v, suite) for v in cache["apt"].versions):
+        raise Refused("blocked")
+    for name in ("zfs-dkms", "zfsutils-linux"):
+        if name in cache and cache[name].is_installed and not any(trusted(v, suite) for v in cache[name].versions):
+            raise Refused("blocked")  # z. B. contrib fehlt
+    # Neue Abhängigkeiten zulassen, den Lösungsvorschlag danach vollständig
+    # prüfen. Es wird genau dieser Cache unter der APT-Sperre angewendet.
+    cache.upgrade(dist_upgrade=True)
+    changes = sorted(cache.get_changes(), key=lambda p: p.fullname)
+    if cache.broken_count or cache.delete_count:
+        raise Refused("blocked")
+    packages, hashes = [], []
+    for p in changes:
+        v = p.candidate
+        if (p.shortname == "oraos" or p.marked_delete or p.marked_downgrade or
+                p.marked_reinstall or p._pkg.selected_state == apt_pkg.SELSTATE_HOLD or
+                not v or not trusted(v, suite) or not v.sha256 or
+                (p.installed and apt_pkg.version_compare(v.version, p.installed.version) <= 0)):
+            raise Refused("blocked")
+        packages.append(dict(name=p.name, current=p.installed.version if p.installed else "",
+                             version=v.version, zfs=is_zfs(v)))
+        hashes.append((p.fullname, v.sha256))
+    held = sum(1 for p in cache if p.is_upgradable and p.marked_keep)
+    result = dict(state="ready", packages=packages, held=held,
+                  checkedAt=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    if packages:
+        result["plan"] = hashlib.sha256(json.dumps([packages, hashes], sort_keys=True).encode()).hexdigest()
+    return result, module_targets(cache, changes)
+
+
+def verify_modules(kernels, version):
+    for k in kernels:
+        result = subprocess.run(["/usr/sbin/modinfo", "-k", k, "-F", "version", "zfs"],
+                                stdout=subprocess.PIPE, text=True, check=False)
+        if result.returncode or result.stdout.strip().split("-")[0] != version.split("-")[0]:
+            raise Refused("module")
+
+
+def check_dpkg(error):
+    audit = subprocess.run(["/usr/bin/dpkg", "--audit"], stdout=subprocess.PIPE,
+                           text=True, check=True, timeout=60)
+    if audit.stdout.strip():
+        print(audit.stdout)
+        raise Refused(error)
+
+
+def apply(cache, plan, kernels, request):
+    if not plan.get("plan") or plan["plan"] != request.get("plan") or plan["packages"] != request.get("packages"):
+        raise Refused("changed")
+    if shutil.disk_usage("/").free < max(0, cache.required_space) + cache.required_download + 256 * 1024**2:
+        raise Refused("blocked")
+    if kernels and shutil.disk_usage("/boot").free < 128 * 1024**2:
+        raise Refused("blocked")
+    version = target(cache, "zfs-dkms").version if kernels else ""
+    if not cache.commit(allow_unauthenticated=False):
+        raise Refused("install")
+    check_dpkg("install")
+    cache.open()
+    for change in plan["packages"]:
+        installed = cache[change["name"]].installed
+        if not installed or installed.version != change["version"]:
+            raise Refused("install")
+    if kernels:
+        verify_modules(kernels, version)
+    if any(kernel(p["name"]) or p["name"] == "zfs-dkms" for p in plan["packages"]):
+        REBOOT.touch()
+    return dict(state="done", packages=[], checkedAt=plan["checkedAt"], held=plan["held"])
+
+
+def run(request):
+    suite = platform.freedesktop_os_release().get("VERSION_CODENAME")
+    if suite != "trixie":
+        raise Refused("blocked")
+    # Auch vor dem Installieren noch einmal prüfen, keine veralteten Listen
+    # nach einem Fehler verwenden. Keine Paketnamen aus der Anfrage übernehmen.
+    subprocess.run(["/usr/bin/apt-get", "-q", "--error-on=any", "-o", "Acquire::Retries=1",
+                    "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15",
+                    "update"], check=True, timeout=600)
+    apt_pkg.config.set("Dpkg::Options::", "--force-confdef")
+    apt_pkg.config.set("Dpkg::Options::", "--force-confold")
+    apt_pkg.config.set("Acquire::http::Timeout", "30")
+    apt_pkg.config.set("Acquire::https::Timeout", "30")
+    with apt_pkg.SystemLock():
+        check_dpkg("blocked")
+        with apt.Cache() as cache:
+            plan, kernels = preview(cache, suite)
+            if request["state"] == "checking":
+                return plan
+            return apply(cache, plan, kernels, request)
+
+
+def main():
+    request = json.loads(STATUS.read_text())
+    if request.get("state") not in ("checking", "installing"):
+        raise SystemExit("Kein Paketauftrag")
+    with (DIRECTORY / ".install.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = run(request)
+        except Exception as exc:
+            traceback.print_exc()
+            code = "check" if request["state"] == "checking" else "install"
+            if isinstance(exc, Refused):
+                code = str(exc)
+            elif isinstance(exc, (BlockingIOError, apt.cache.LockFailedException)):
+                code = "busy"
+            result = dict(state="failed", packages=[], error=code)
+        save(result)
+        return int(result["state"] == "failed")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

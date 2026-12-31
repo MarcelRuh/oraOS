@@ -1,14 +1,10 @@
 package system
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"math"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -213,12 +209,19 @@ func (s *Service) pressure() pressure {
 	p.load, p.slowLoad = load[0]/float64(p.cores)*100, load[2]/float64(p.cores)*100
 	p.celsius = cpuTemp(s.temps())
 	mi := s.meminfo()
-	p.total, p.free = mi["MemTotal"], mi["MemAvailable"]
-	// Den ZFS-Zwischenspeicher zählt Linux nicht als verfügbar, obwohl er bei
-	// Bedarf schrumpft. Vorsichtig gerechnet zählt die Hälfte davon.
-	size, least, _ := s.arc()
-	if size > least {
-		p.free = min(p.free+(size-least)/2, p.total)
+	p.total = mi["MemTotal"]
+	available, ok := mi["MemAvailable"]
+	if !ok || available > p.total {
+		return p
+	}
+	p.free = available
+	// Nur den plausiblen Anteil oberhalb von c_min zur Hälfte anrechnen.
+	// Bei fehlendem Minimum oder Überschneidung mit MemAvailable bleibt
+	// allein der Kernelwert maßgeblich.
+	arc := s.arc()
+	if available > 0 && arc.minimum > 0 && arc.size > arc.minimum &&
+		arc.size <= p.total-available && !s.memoryStalled() {
+		p.free += (arc.size - arc.minimum) / 2
 	}
 	return p
 }
@@ -251,45 +254,6 @@ func (s *Service) cores() int {
 		}
 	}
 	return max(n, 1)
-}
-
-func (s *Service) arc() (size, least, most uint64) {
-	file, err := os.Open(s.proc("spl/kstat/zfs/arcstats"))
-	if err != nil {
-		return 0, 0, 0
-	}
-	defer file.Close()
-	// Diese drei Zähler genügen auch beim regelmäßigen Abtasten der Auslastung.
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if !bytes.HasPrefix(line, []byte("size")) && !bytes.HasPrefix(line, []byte("c_m")) {
-			continue
-		}
-		fields := bytes.Fields(line)
-		if len(fields) != 3 {
-			continue
-		}
-		n, err := strconv.ParseUint(string(fields[2]), 10, 64)
-		if err != nil {
-			continue
-		}
-		switch string(fields[0]) {
-		case "size":
-			size = n
-		case "c_min":
-			least = n
-		case "c_max":
-			most = n
-		}
-		if size > 0 && least > 0 && most > 0 {
-			break
-		}
-	}
-	if scanner.Err() != nil {
-		return 0, 0, 0
-	}
-	return size, least, most
 }
 
 func (s *Service) sdSystem() bool {

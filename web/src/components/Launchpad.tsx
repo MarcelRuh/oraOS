@@ -4,7 +4,7 @@
 // Server pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
 //
 //  • Rechtsklick bzw. langes Drücken (Touch) öffnet das Kachelmenü; Apps lassen sich dort
-//    starten, stoppen und neu starten. Im Ordner liegt es hinter „⋯“.
+//    starten, stoppen und neu starten. Im Ordner per Rechtsklick oder „⋯“.
 //  • Eine Kachel, die gerade installiert wird, öffnet den laufenden Schritt.
 //  • Gedrückt halten und ziehen verschiebt eine Kachel (Maus: einfach ziehen).
 //  • Eine Kachel mittig auf eine andere ziehen legt einen Ordner an bzw. legt sie hinein.
@@ -29,7 +29,7 @@ import { playMotion } from '../lib/motion'
 import { appIconUrl } from '../lib/appIcon'
 import { setHomeIcon, useHomeIcons } from '../lib/homeIcons'
 import { TileImageModal, type TileImageTarget } from './TileImage'
-import { Alert, Button, ErrorText, IconButton, Modal, TextField, cx } from './ui'
+import { Alert, Button, ErrorText, Modal, TextField, cx } from './ui'
 import { type TileColor } from './AppIcon'
 import { Icon } from './icons'
 import { useLongPress, type LongPressStart } from '../lib/useLongPress'
@@ -119,9 +119,13 @@ const stateDot: Record<S['App']['state'], string> = {
 const still = () => typeof Element.prototype.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i])
 
+const tileGrid =
+  'grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]'
 const tileCls =
   'group relative flex h-full w-full flex-col items-center gap-2 rounded-2xl px-0.5 pt-3 pb-2 text-center outline-none select-none [-webkit-touch-callout:none] hover:bg-white/50 focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-white/[0.04]'
-const labelCls = 'line-clamp-2 w-full text-xs leading-tight font-semibold hyphens-auto @xl:text-sm'
+const labelCls = 'line-clamp-2 w-full text-xs leading-tight font-semibold hyphens-auto [overflow-wrap:anywhere] @xl:text-sm'
+const tileActionCls =
+  'absolute z-10 grid size-8 place-items-center rounded-full bg-ink text-white shadow-md hover:bg-brand-600 focus-visible:ring-2 focus-visible:ring-brand-500 dark:bg-white dark:text-ink'
 const iconBox = 'size-16 @3xl:size-18'
 // Zeitstempel für das Verweilen am Kachelrand (nur in Ereignissen genutzt, nie beim Rendern).
 const nowMs = () => performance.now()
@@ -174,8 +178,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   const customIcons = useHomeIcons()
   const [job, setJob] = useState<{ id: string; title: string; error?: string } | null>(null)
   const [usageFor, setUsageFor] = useState('')
-  // Geöffneter Ordner; fresh = gerade angelegt bzw. „Umbenennen“ → Name markiert.
-  const [folderOpen, setFolderOpen] = useState<{ id: string; name: string; fresh: boolean } | null>(null)
+  // Neue Ordner und „Umbenennen“ öffnen direkt die Bearbeitung.
+  const [folderOpen, setFolderOpen] = useState<{ id: string; name: string; editing: boolean } | null>(null)
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = (apps.data?.apps ?? []).map((a) => ({ key: 'app:' + a.id, name: a.name, tile: hashColor(a.name), app: a }))
@@ -518,7 +522,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       [...folderList, f],
     )
     setLive(t(`Ordner aus „${nameOf(target)}“ und „${nameOf(key)}“ angelegt.`, `Folder created from “${nameOf(target)}” and “${nameOf(key)}”.`))
-    setFolderOpen({ id: f.id, name: f.name, fresh: true })
+    setFolderOpen({ id: f.id, name: f.name, editing: true })
   }
 
   // endDrag legt die Kachel weich ab und speichert, falls sich etwas geändert hat.
@@ -740,7 +744,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       keysRef.current.map((k) => (k === key ? 'folder:' + f.id : k)),
       [...folderList, f],
     )
-    setFolderOpen({ id: f.id, name: f.name, fresh: true })
+    setFolderOpen({ id: f.id, name: f.name, editing: true })
   }
 
   // takeOut legt ein Element zurück neben den Ordner; ein leerer Ordner verschwindet.
@@ -927,10 +931,10 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
         break
       }
       case 'openfolder':
-        if (f) setFolderOpen({ id: f.id, name: f.name, fresh: false })
+        if (f) setFolderOpen({ id: f.id, name: f.name, editing: false })
         break
       case 'rename':
-        if (f) setFolderOpen({ id: f.id, name: f.name, fresh: true })
+        if (f) setFolderOpen({ id: f.id, name: f.name, editing: true })
         break
       case 'dissolve':
         if (f) dissolve(f.id)
@@ -1021,13 +1025,12 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   }
 
   /* ------------------------------------------------------------ Darstellung */
-  // mini: kleines Symbol für Ordner-Vorschau und Ordner-Liste.
   // iconOf: eigenes Bild vor dem Standardbild der App (Links haben sonst nur den Anfangsbuchstaben).
   const iconOf = (it: Item) => customIcons[it.key] ?? (it.app ? appIconUrl(it.app) : undefined)
-  const mini = (it: Item, letter: string) => {
+  const mini = (it: Item) => {
     const img = iconOf(it)
     if (img) return <img src={img} alt="" loading="lazy" draggable={false} className="size-full object-contain" />
-    return <span className={cx('font-display font-bold text-brand-500', letter)}>{it.name.slice(0, 1).toUpperCase()}</span>
+    return <span className="font-display text-xs font-bold text-brand-500">{it.name.slice(0, 1).toUpperCase()}</span>
   }
 
   const glowSpan = (it: Item) => (
@@ -1074,7 +1077,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
           >
             {kids.slice(0, 4).map((k) => (
               <span key={k.key} className="grid min-h-0 min-w-0 place-items-center overflow-hidden rounded-[28%] bg-white p-0.5 shadow-sm dark:bg-[#14141f]">
-                {mini(k, 'text-xs')}
+                {mini(k)}
               </span>
             ))}
           </span>
@@ -1104,7 +1107,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
             <Icon name="link" className="size-3" />
           </span>
         </span>
-        {!arranging && (
+        {!arranging && !folderOpen?.editing && (
           <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink/85 text-white opacity-0 ring-1 ring-white/25 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
             <Icon name="external" className="size-3" />
           </span>
@@ -1159,7 +1162,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
             <span className={cx('absolute -right-1 -bottom-1 size-3.5 rounded-full ring-2 ring-white dark:ring-ink', stateDot[a.state])} />
             {a.updateAvailable && <span className="absolute -top-1 -left-1 size-3 rounded-full bg-ora-yellow ring-2 ring-white dark:ring-ink" />}
           </span>
-          {open && !arranging && (
+          {open && !arranging && !folderOpen && (
             <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink/85 text-white opacity-0 ring-1 ring-white/25 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
               <Icon name="external" className="size-3" />
             </span>
@@ -1172,8 +1175,33 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     )
   }
 
-  const tile = (it: Item, idx: number) => {
-    if (arranging) {
+  const tileMenuButton = (it: Item, place: 'home' | 'folder') => (
+    <button
+      type="button"
+      aria-haspopup="menu"
+      aria-expanded={menu?.key === it.key}
+      aria-label={t(`Aktionen für „${it.name}“`, `Actions for “${it.name}”`)}
+      title={place === 'folder' ? t('Starten, stoppen, Einstellungen …', 'Start, stop, settings…') : t('Bearbeiten, verschieben oder entfernen', 'Edit, move or remove')}
+      className={cx(
+        tileActionCls,
+        place === 'folder'
+          ? 'top-0 right-0 pointer-fine:opacity-0 pointer-fine:group-hover/cell:opacity-100 pointer-fine:group-focus-within/cell:opacity-100'
+          : 'top-0.5 left-0.5 ring-2 ring-white dark:ring-ink',
+      )}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        menuFrom.current = e.currentTarget
+        const box = place === 'folder' ? e.currentTarget.closest('dialog') : undefined
+        setMenu({ key: it.key, x: box ? r.right : r.left, y: r.bottom + 4, box })
+      }}
+    >
+      <Icon name="more" className="size-4" />
+    </button>
+  )
+
+  const tile = (it: Item, idx: number | 'folder') => {
+    const inFolder = idx === 'folder'
+    if (arranging && !inFolder) {
       const dragging = dragKey === it.key
       return (
         <button
@@ -1197,7 +1225,10 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       )
     }
     const cls = cx(tileCls, 'ora-press', dragKey === it.key && 'scale-[1.08] cursor-grabbing bg-white/85 shadow-2xl shadow-ora-purple/30 dark:bg-white/10')
-    const bind = lp.bind(it.key)
+    // Nur Kacheln auf Home lassen sich im äußeren Raster verschieben.
+    const bind = inFolder
+      ? { onContextMenu: isAdmin && it.app ? (e: MouseEvent<HTMLElement>) => onTileContext(e, it.key) : undefined }
+      : lp.bind(it.key)
     const f = it.folder
     const step = stepOf(it)
     if (f) {
@@ -1209,7 +1240,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
           aria-haspopup="dialog"
           title={t(`Ordner „${it.name}“ – ${about}`, `Folder “${it.name}” – ${about}`)}
           className={cx(cls, 'cursor-pointer')}
-          onClick={() => setFolderOpen({ id: f.id, name: f.name, fresh: false })}
+          onClick={() => setFolderOpen({ id: f.id, name: f.name, editing: false })}
           {...bind}
         >
           {face(it)}
@@ -1258,7 +1289,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       )
     }
     return (
-      <Link to={settingsOf(a)} draggable={false} title={`${a.name} – ${st.text}${upd}`} className={cls} {...bind}>
+      <Link to={settingsOf(a)} onClick={inFolder ? closeFolder : undefined} draggable={false} title={`${a.name} – ${st.text}${upd}`} className={cls} {...bind}>
         {face(it)}
       </Link>
     )
@@ -1295,53 +1326,6 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   // Ordner-Dialog: Inhalt des geöffneten Ordners
   const openF = folderOpen ? folderList.find((f) => f.id === folderOpen.id) : undefined
   const openKids = openF ? openF.items.map((k) => byKey.get(k)).filter((x): x is Item => !!x) : []
-  const rowCls =
-    'ora-press flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1.5 text-left outline-none hover:bg-stone-900/5 focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-white/5'
-  const row = (k: Item) => {
-    const a = k.app
-    const onContextMenu = isAdmin && a ? (e: MouseEvent<HTMLElement>) => onTileContext(e, k.key) : undefined
-    const url = k.link?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
-    const step = stepOf(k)
-    const stats = a && statsOf(a)
-    const sub = k.link ? hostOf(k.link.url) : step ? stepText(step) : a ? appState(a.state, t).text + (stats ? ` · ${stats.cpu} · ${stats.ram}` : '') : ''
-    const inner = (
-      <>
-        <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-[24%] bg-white p-1 ring-1 ring-stone-900/10 dark:bg-[#14141f] dark:ring-ora-purple/30">
-          {mini(k, 'text-base')}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{k.name}</span>
-          <span className="block truncate text-xs text-stone-500 tabular-nums dark:text-stone-400">{sub}</span>
-          {step && <span className="mt-1 flex">{installBar(step)}</span>}
-        </span>
-        {a && <span aria-hidden="true" className={cx('size-2.5 shrink-0 rounded-full', stateDot[a.state])} />}
-        {url && <Icon name="external" className="size-4 shrink-0 text-stone-400" />}
-      </>
-    )
-    if (url) {
-      return (
-        <a href={url} target="_blank" rel="noreferrer noopener" className={rowCls} onContextMenu={onContextMenu} title={t(`${k.name} öffnen (neuer Tab)`, `Open ${k.name} (new tab)`)}>
-          {inner}
-        </a>
-      )
-    }
-    return (
-      <button
-        type="button"
-        className={rowCls}
-        onContextMenu={onContextMenu}
-        aria-haspopup={step ? 'dialog' : undefined}
-        title={step ? t(`${k.name}: Installationsschritt anzeigen`, `${k.name}: show installation step`) : undefined}
-        onClick={() => {
-          if (step && a) return showInstall(a)
-          closeFolder()
-          navigate(a ? settingsOf(a) : '/apps?view=installed')
-        }}
-      >
-        {inner}
-      </button>
-    )
-  }
 
   const menuStep = menu && menuItem ? stepOf(menuItem) : undefined
   const usageApp = usageFor ? apps.data?.apps.find((x) => x.id === usageFor) : undefined
@@ -1403,10 +1387,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
 
       {/* Kacheln */}
       {waiting ? (
-        <ul
-          aria-hidden="true"
-          className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
-        >
+        <ul aria-hidden="true" className={tileGrid}>
           {Array.from({ length: 8 }, (_, i) => (
             <li key={i} className="flex flex-col items-center gap-2 pt-3 pb-2">
               <span className={cx('animate-pulse rounded-[22%] bg-stone-900/10 dark:bg-white/10', iconBox)} />
@@ -1425,7 +1406,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       ) : (
         <ul
           ref={ulRef}
-          className="lp-grid relative grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-x-1 gap-y-3 @md:grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
+          className={cx('lp-grid relative', tileGrid)}
           onPointerDownCapture={(e) => {
             touchRef.current = e.pointerType !== 'mouse'
           }}
@@ -1442,24 +1423,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
               )}
             >
               {tile(it, idx)}
-              {arranging && dragKey !== it.key && (
-                // Beim Anordnen (auch auf Touch): Aktionen über „⋯“ statt Rechtsklick.
-                <button
-                  type="button"
-                  aria-haspopup="menu"
-                  aria-expanded={menu?.key === it.key}
-                  onClick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect()
-                    menuFrom.current = e.currentTarget
-                    setMenu({ key: it.key, x: r.left, y: r.bottom + 4 })
-                  }}
-                  aria-label={t(`Aktionen für „${it.name}“`, `Actions for “${it.name}”`)}
-                  title={t('Bearbeiten, verschieben oder entfernen', 'Edit, move or remove')}
-                  className="absolute top-0.5 left-0.5 z-10 grid size-8 place-items-center rounded-full bg-ink text-white shadow-lg ring-2 ring-white outline-none hover:bg-brand-600 focus-visible:ring-brand-500 dark:bg-white dark:text-ink dark:ring-ink"
-                >
-                  <Icon name="more" className="size-4" />
-                </button>
-              )}
+              {arranging && dragKey !== it.key && tileMenuButton(it, 'home')}
             </li>
           ))}
           {showAdd && (
@@ -1606,13 +1570,20 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
 
       <Modal
         open={!!folderOpen && !!openF}
+        wide={openKids.length > 4}
         onClose={closeFolder}
         title={folderOpen?.name.trim() || t('Ordner', 'Folder')}
         footer={
           <>
-            <Button variant="ghost" icon="x" className="mr-auto" disabled={locked} onClick={() => openF && dissolve(openF.id)}>
-              {t('Auflösen', 'Dissolve')}
-            </Button>
+            {folderOpen?.editing ? (
+              <Button variant="ghost" icon="x" className="mr-auto" disabled={locked} onClick={() => openF && dissolve(openF.id)}>
+                {t('Auflösen', 'Dissolve')}
+              </Button>
+            ) : (
+              <Button variant="ghost" icon="edit" className="mr-auto" onClick={() => folderOpen && setFolderOpen({ ...folderOpen, editing: true })}>
+                {t('Bearbeiten', 'Edit')}
+              </Button>
+            )}
             <Button variant="primary" icon="check" onClick={closeFolder}>
               {t('Fertig', 'Done')}
             </Button>
@@ -1620,47 +1591,53 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
         }
       >
         {folderOpen && openF && (
-          <div className="space-y-4">
-            <form
-              noValidate
-              onSubmit={(e) => {
-                e.preventDefault()
-                closeFolder()
-              }}
-            >
-              <TextField
-                label={t('Name', 'Name')}
-                value={folderOpen.name}
-                maxLength={40}
-                data-autofocus={folderOpen.fresh || undefined}
-                onFocus={(e) => folderOpen.fresh && e.currentTarget.select()}
-                error={folderOpen.name.trim() ? undefined : t('Ohne Namen bleibt der bisherige.', 'Without a name, the previous one is kept.')}
-                onChange={(e) => setFolderOpen({ ...folderOpen, name: e.target.value })}
-              />
-            </form>
-            <ul className="-mx-2 max-h-[50dvh] space-y-0.5 overflow-y-auto px-0.5">
+          <div className="@container space-y-4">
+            {folderOpen.editing && (
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  closeFolder()
+                }}
+              >
+                <TextField
+                  label={t('Name', 'Name')}
+                  value={folderOpen.name}
+                  maxLength={40}
+                  autoFocus
+                  data-autofocus
+                  onFocus={(e) => e.currentTarget.select()}
+                  error={folderOpen.name.trim() ? undefined : t('Ohne Namen bleibt der bisherige.', 'Without a name, the previous one is kept.')}
+                  onChange={(e) => setFolderOpen({ ...folderOpen, name: e.target.value })}
+                />
+              </form>
+            )}
+            <ul className={tileGrid}>
               {openKids.map((k) => (
-                <li key={k.key} className="flex items-center gap-1">
-                  {row(k)}
-                  {isAdmin && k.app && (
-                    <IconButton
-                      icon="more"
-                      label={t(`Aktionen für „${k.name}“`, `Actions for “${k.name}”`)}
-                      title={t('Starten, stoppen, Einstellungen …', 'Start, stop, settings…')}
-                      onClick={(e) => {
-                        const r = e.currentTarget.getBoundingClientRect()
-                        menuFrom.current = e.currentTarget
-                        setMenu({ key: k.key, x: r.right, y: r.bottom + 4, box: e.currentTarget.closest('dialog') })
-                      }}
-                    />
+                <li key={k.key} className="group/cell relative isolate min-w-0">
+                  {tile(k, 'folder')}
+                  {folderOpen.editing ? (
+                    <button
+                      type="button"
+                      aria-label={t(`„${k.name}“ herausnehmen`, `Take “${k.name}” out`)}
+                      title={t('Herausnehmen', 'Take out')}
+                      disabled={locked}
+                      className={cx(tileActionCls, 'top-0 right-0')}
+                      onClick={() => takeOut(openF.id, k.key)}
+                    >
+                      <Icon name="minus" className="size-4" />
+                    </button>
+                  ) : (
+                    isAdmin && k.app && tileMenuButton(k, 'folder')
                   )}
-                  <IconButton icon="minus" label={t(`„${k.name}“ herausnehmen`, `Take “${k.name}” out`)} title={t('Herausnehmen', 'Take out')} onClick={() => takeOut(openF.id, k.key)} />
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              {t('Weitere Kacheln: auf den Ordner ziehen oder per Rechtsklick bzw. langem Drücken → In Ordner legen.', 'More tiles: drag them onto the folder, or right-click / long-press → Move to folder.')}
-            </p>
+            {folderOpen.editing && (
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                {t('Weitere Kacheln: auf den Ordner ziehen oder per Rechtsklick bzw. langem Drücken → In Ordner legen.', 'More tiles: drag them onto the folder, or right-click / long-press → Move to folder.')}
+              </p>
+            )}
           </div>
         )}
       </Modal>

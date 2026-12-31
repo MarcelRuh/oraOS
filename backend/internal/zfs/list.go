@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // PoolUsage sind Größe und Belegung aus `zpool list`.
@@ -60,6 +61,12 @@ func (v *propValue) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	if len(b) > 0 && b[0] == '"' {
+		// encoding/json hat die JSON-Syntax bereits geprüft. Die üblichen
+		// einfachen Werte brauchen keinen zweiten vollständigen Decoder.
+		if len(b) >= 2 && bytes.IndexByte(b, '\\') < 0 && utf8.Valid(b) {
+			*v = propValue(b[1 : len(b)-1])
+			return nil
+		}
 		var s string
 		if err := json.Unmarshal(b, &s); err != nil {
 			return err

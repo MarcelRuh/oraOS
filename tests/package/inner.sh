@@ -60,6 +60,9 @@ getent group kvm >/dev/null || fail "Gruppe kvm fehlt"
 /usr/sbin/orad -version
 docker compose version
 test -x /usr/lib/oraos/oraos-update || fail "oraos-update fehlt"
+test -x /usr/lib/oraos/oraos-packages || fail "Pakethelfer fehlt"
+test -s /usr/lib/systemd/system/oraos-packages.service || fail "Paketdienst fehlt"
+/usr/bin/python3 -I /tmp/oraos/test-packages.py /usr/lib/oraos/oraos-packages || fail "Paketprüfung fehlgeschlagen"
 
 step "postinst: Benutzer und Samba"
 id oraos-share

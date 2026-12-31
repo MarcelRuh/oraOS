@@ -60,7 +60,7 @@ func (s *Service) RunARC(ctx context.Context, identify func(context.Context) (*d
 			} else if target != 0 {
 				// Der Kernel kann einen ungültigen Wert trotz erfolgreichem
 				// Schreiben ignorieren. Nur die wirksame Grenze melden.
-				if _, _, active := s.arc(); active == target {
+				if active := s.arc().maximum; active == target {
 					s.log().Info("ZFS-Cachegrenze angepasst", "bytes", target)
 				} else {
 					s.log().Warn("ZFS-Cachegrenze nicht bestätigt", "soll", target, "ist", active)
@@ -91,7 +91,8 @@ func (s *Service) adjustARC(ctx context.Context, identify func(context.Context) 
 	if inv == nil || !inv.ZFSAvailable || inv.FailClosed || inv.Container != "" || inv.ZFSDataBytes == 0 {
 		return 0, nil
 	}
-	_, minimum, active := s.arc()
+	arc := s.arc()
+	minimum, active := arc.minimum, arc.maximum
 	target := arcLimit(inv.ZFSDataBytes, s.meminfo()["MemTotal"], minimum)
 	if target == 0 || active <= minimum || target == active || (before == "0" && target > active) {
 		return 0, nil

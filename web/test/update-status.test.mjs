@@ -35,6 +35,7 @@ const plain = (html) => html.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]*>/g,
 function show(component, update, props) {
   store.api = {
     '/system/update': { ...base, ...update },
+    '/system/packages': { state: 'ready', packages: [], checkedAt: base.checkedAt, rebootRequired: false },
     '/system/update/schedule': { mode: 'notify', day: 0, time: '04:00', timezone: 'Europe/Berlin', nextRun: 0, last: null },
     '/system/info': { version: '0.80.0', services: [{ name: 'orad', title: 'oraOS', active: true }] },
     '/pools': { pools: [] },

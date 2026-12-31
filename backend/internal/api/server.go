@@ -202,6 +202,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/system/timezones", s.authed(s.handleTimezones))
 	s.handle("GET /api/v1/system/pi", s.admin(s.handlePi))
 	s.handle("GET /api/v1/system/update", s.authed(s.handleUpdateStatus))
+	s.handle("GET /api/v1/system/packages", s.admin(s.handlePackageStatus))
+	s.handle("POST /api/v1/system/packages", s.admin(s.limited(s.planLimit, s.handleStartPackages)))
 	s.handle("GET /api/v1/system/update/schedule", s.admin(s.handleUpdateSchedule))
 	s.handle("PUT /api/v1/system/update/schedule", s.admin(s.limited(s.writeLimit, s.handleSaveUpdateSchedule)))
 	s.handle("GET /api/v1/system/network", s.admin(s.handleNetwork))
