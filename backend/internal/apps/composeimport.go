@@ -14,7 +14,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"golang.org/x/sys/unix"
 	"gopkg.in/yaml.v3"
@@ -26,11 +25,13 @@ import (
 )
 
 type ComposeImportMount struct {
-	Service string `json:"service"`
-	Source  string `json:"source"`
-	Target  string `json:"target"`
+	Service   string `json:"service"`
+	Source    string `json:"source"`
+	Target    string `json:"target"`
+	directory bool   // Benannte Volumes müssen Verzeichnisse sein.
 }
 type ComposeImportPreview struct {
+	Layout      string               `json:"layout"`
 	ComposeFile string               `json:"composeFile"`
 	HasEnv      bool                 `json:"hasEnv"`
 	Services    []string             `json:"services"`
@@ -40,7 +41,8 @@ type ComposeImportPreview struct {
 type composePackage struct {
 	ComposeImportPreview
 	root  *os.Root
-	usb   *os.File
+	dir   *os.File
+	usb   bool
 	input CustomInput
 	app   store.App
 	env   map[string]string
@@ -143,9 +145,7 @@ func (s *Service) openImportDir(ctx context.Context, folder string) (*os.File, u
 
 func (p *composePackage) close() {
 	p.root.Close()
-	if p.usb != nil {
-		p.usb.Close()
-	}
+	p.dir.Close()
 }
 
 func (s *Service) composePackage(ctx context.Context, a plans.Actor, folder, name string) (*composePackage, error) {
@@ -165,13 +165,8 @@ func (s *Service) composePackage(ctx context.Context, a plans.Actor, folder, nam
 		dir.Close()
 		return nil, err
 	}
-	p := &composePackage{root: root, ComposeImportPreview: ComposeImportPreview{Mounts: []ComposeImportMount{}}}
-	if mount != 0 {
-		p.usb = dir
-	} else {
-		defer dir.Close()
-	}
-	if err = p.read(name); err == nil {
+	p := &composePackage{root: root, dir: dir, usb: mount != 0, ComposeImportPreview: ComposeImportPreview{Mounts: []ComposeImportMount{}}}
+	if err = p.read(name, path.Base(folder)); err == nil {
 		p.app, p.env, err = s.customPlan(ctx, a, p.input)
 	}
 	if err == nil {
@@ -189,7 +184,7 @@ func (s *Service) composePackage(ctx context.Context, a plans.Actor, folder, nam
 	if err == nil {
 		var info unix.Stat_t
 		err = unix.Fstat(fd, &info)
-		input, _ := json.Marshal([]any{info.Dev, info.Ino, mount, folder, p.input, p.ComposeFile, p.HasEnv})
+		input, _ := json.Marshal([]any{info.Dev, info.Ino, mount, folder, p.input, p.ComposeImportPreview})
 		p.Revision = fmt.Sprintf("%x", sha256.Sum256(input))
 	}
 	if err != nil {
@@ -199,7 +194,7 @@ func (s *Service) composePackage(ctx context.Context, a plans.Actor, folder, nam
 	return p, nil
 }
 
-func (p *composePackage) read(name string) error {
+func (p *composePackage) read(name, folderName string) error {
 	for _, file := range []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"} {
 		if _, err := p.root.Lstat(file); errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -211,6 +206,11 @@ func (p *composePackage) read(name string) error {
 	}
 	if p.ComposeFile == "" {
 		return invalidPackage("Im Ordner fehlt compose.yaml oder docker-compose.yml.")
+	}
+	for _, file := range []string{"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml"} {
+		if _, err := p.root.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+			return invalidPackage("Die zusätzliche Datei „" + file + "“ kann Einstellungen ändern. Bitte vor dem Import alle Compose-Dateien in einer Konfiguration zusammenführen.")
+		}
 	}
 	raw, err := p.importText(p.ComposeFile, MaxComposeSize)
 	if err != nil {
@@ -243,6 +243,7 @@ func (p *composePackage) read(name string) error {
 	p.Services = sortedKeys(services)
 	definitions, _ := doc["volumes"].(map[string]any)
 	var appID string
+	var bindings []map[string]any
 	for _, service := range p.Services {
 		spec, _ := services[service].(map[string]any)
 		vols, ok := spec["volumes"].([]any)
@@ -266,8 +267,22 @@ func (p *composePackage) read(name string) error {
 			case map[string]any:
 				readOnly, _ = original["read_only"].(bool)
 			}
-			vols[i] = map[string]any{"type": "bind", "source": "${ORAOS_DATA}/import/" + m.Source, "target": m.Target, "read_only": readOnly, "bind": map[string]any{"create_host_path": false}}
+			bind := map[string]any{"type": "bind", "target": m.Target, "read_only": readOnly, "bind": map[string]any{"create_host_path": false}}
+			vols[i] = bind
+			bindings = append(bindings, bind)
 		}
+	}
+	if err := p.detectLayout(folderName); err != nil {
+		return err
+	}
+	for i, bind := range bindings {
+		source := p.Mounts[i].Source
+		f, err := p.open(source)
+		if err != nil {
+			return err
+		}
+		f.Close()
+		bind["source"] = "${ORAOS_DATA}/import/" + p.destination(source)
 	}
 	delete(doc, "volumes")
 	cfg, err := json.Marshal(doc)
@@ -275,21 +290,26 @@ func (p *composePackage) read(name string) error {
 		return invalidPackage("Ungültige Compose-Daten.")
 	}
 	p.input.Compose = string(cfg)
-	return p.checkSources(p.root)
+	return nil
 }
 
-// Bei USB nur auf der geprüften Einhängung lesen, auch bei verschachtelten
-// Datenordnern und wenn der ursprüngliche Pfad inzwischen neu belegt ist.
+// Für die Erkennung und für die Kopie dieselbe geöffnete Quelle verwenden.
+// Bei USB darf auch kein untergeordneter Mount auf ein anderes Laufwerk führen.
 func (p *composePackage) open(rel string) (*os.File, error) {
-	if p.usb == nil {
-		return p.root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	return p.sourceFile(rel, unix.O_RDONLY|unix.O_NONBLOCK)
+}
+
+func (p *composePackage) sourceFile(rel string, flags uint64) (*os.File, error) {
+	how := unix.OpenHow{
+		Flags:   flags | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_BENEATH,
 	}
-	fd, err := safeopen.Open(int(p.usb.Fd()), rel, &unix.OpenHow{
-		Flags:   unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_BENEATH | unix.RESOLVE_NO_XDEV,
-	})
+	if p.usb {
+		how.Resolve |= unix.RESOLVE_NO_XDEV
+	}
+	fd, err := safeopen.Open(int(p.dir.Fd()), rel, &how)
 	if err != nil {
-		return nil, invalidPackage("Die Daten müssen auf dem ausgewählten USB-Laufwerk liegen und lesbar sein.")
+		return nil, invalidPackage("Die Daten müssen im gewählten Ordner liegen und ohne Verweise lesbar sein.")
 	}
 	return os.NewFile(uintptr(fd), rel), nil
 }
@@ -381,7 +401,7 @@ func packageMount(v any, defs map[string]any, appID *string) (ComposeImportMount
 		} else {
 			m.Source = path.Join("binds", source)
 		}
-	case source == "." || strings.HasPrefix(source, "./"):
+	case source == "." || strings.HasPrefix(source, "./") || kind == "bind" && !strings.HasPrefix(source, "~") && fs.ValidPath(source):
 		if kind == "volume" {
 			return m, bad
 		}
@@ -397,21 +417,19 @@ func packageMount(v any, defs map[string]any, appID *string) (ComposeImportMount
 	if strings.Contains(m.Source, "$") || !fs.ValidPath(m.Source) {
 		return m, bad
 	}
+	if m.Source == "data" {
+		return m, invalidPackage("Der ganze Projektordner ist eingebunden. Bitte mit export-compose.py ein Exportpaket erstellen, damit alle Daten enthalten sind.")
+	}
+	m.directory = strings.HasPrefix(m.Source, "volumes/")
 	return m, nil
 }
 
-func (p *composePackage) checkSources(root *os.Root) error {
+func (p *composePackage) checkDestination(root *os.Root) error {
 	for _, m := range p.Mounts {
-		if p.usb != nil && root == p.root {
-			f, err := p.open(m.Source)
-			if err != nil {
-				return err
-			}
-			f.Close()
-		}
-		for part := m.Source; part != "."; part = path.Dir(part) {
+		dst := p.destination(m.Source)
+		for part := dst; part != "."; part = path.Dir(part) {
 			fi, err := root.Lstat(part)
-			if err != nil || !fi.IsDir() && (part != m.Source || !fi.Mode().IsRegular() || strings.HasPrefix(part, "volumes/")) {
+			if err != nil || !fi.IsDir() && (part != dst || !fi.Mode().IsRegular() || m.directory) {
 				return invalidPackage("Daten fehlen oder sind ein Verweis. Bitte „" + m.Source + "“ im Importordner prüfen.")
 			}
 		}
@@ -422,12 +440,12 @@ func (p *composePackage) checkSources(root *os.Root) error {
 // Große Pakete dürfen den Systemspeicher nicht unbemerkt füllen.
 // Auch die zweite Runde prüft die Dateitypen und Verweise erneut.
 func (p *composePackage) walk(ctx context.Context, visit func(string, fs.FileInfo, string) error) error {
-	for _, top := range []string{"data", "volumes", "binds"} {
+	for _, top := range p.copyRoots() {
 		fi, err := p.root.Lstat(top)
-		if errors.Is(err, fs.ErrNotExist) {
+		if p.Layout != projectLayout && errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err != nil || !fi.IsDir() {
+		if err != nil || !fi.IsDir() && !(p.Layout == projectLayout && fi.Mode().IsRegular()) {
 			return invalidPackage("Datenordner fehlt oder ist ein Verweis.")
 		}
 		err = fs.WalkDir(p.root.FS(), top, func(rel string, d fs.DirEntry, walkErr error) error {
@@ -444,7 +462,7 @@ func (p *composePackage) walk(ctx context.Context, visit func(string, fs.FileInf
 			var target string
 			switch {
 			case info.IsDir():
-				if p.usb != nil {
+				if p.usb || p.Layout == projectLayout {
 					dir, err := p.open(rel)
 					if err != nil {
 						return err
@@ -516,7 +534,8 @@ func (p *composePackage) copyData(ctx context.Context, stage string, counter *im
 	var dirs, links []dirMeta
 	asRoot := os.Geteuid() == 0
 	err = p.walk(ctx, func(rel string, info fs.FileInfo, target string) error {
-		h := dataHeader(rel, info)
+		dstRel := p.destination(rel)
+		h := dataHeader(dstRel, info)
 		h.Mode &= 01777
 		var reader io.Reader
 		switch {
@@ -539,7 +558,7 @@ func (p *composePackage) copyData(ctx context.Context, stage string, counter *im
 		default:
 			return invalidPackage("Nicht unterstützte Spezialdatei im Importordner.")
 		}
-		return extractEntry(dst, reader, h, rel, asRoot, &dirs, &links)
+		return extractEntry(dst, reader, h, dstRel, asRoot, &dirs, &links)
 	})
 	if err != nil {
 		return err
@@ -552,7 +571,7 @@ func (p *composePackage) copyData(ctx context.Context, stage string, counter *im
 			return err
 		}
 	}
-	if err := p.checkSources(dst); err != nil {
+	if err := p.checkDestination(dst); err != nil {
 		return err
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {

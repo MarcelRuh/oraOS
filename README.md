@@ -121,7 +121,7 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 ### Sicherung und Wiederherstellung
 
-- **[Apps aus ZimaOS, CasaOS oder Docker Compose übernehmen](docs/compose-import.md)** – Projekt, AppData, eingebundene Ordner und lokale Docker-Volumes als neue App importieren.
+- **[Docker-Compose-Apps aus einem Projektordner oder Exportpaket übernehmen](docs/compose-import.md)** – Projekt, AppData, eingebundene Ordner und lokale Docker-Volumes als neue App importieren.
 
 - **[System → Berichte](docs/berichte.md)** – offene Sicherungen, Speicherprognosen, Einbaupositionen, Wochenberichte und weitere oraOS-Server. **System → Einrichten** führt durch NAS, Medienserver und Smart Home.
 

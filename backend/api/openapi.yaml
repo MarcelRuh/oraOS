@@ -6065,6 +6065,7 @@ components:
       type: object
       required: [composeFile, hasEnv, services, mounts, revision]
       properties:
+        layout: { type: string, enum: [project, package] }
         composeFile: { type: string }
         hasEnv: { type: boolean }
         services: { type: array, items: { type: string } }

@@ -1,8 +1,9 @@
-// Übernahme einer App aus ZimaOS, CasaOS oder Compose: Namen und Prüfergebnis ohne Oberfläche.
+// Übernahme einer App aus einem Docker-Compose-Ordner: Namen und Prüfergebnis ohne Oberfläche.
 import type { S } from '../../api/client'
 import { appSlug } from './compose'
 
-// Antwort der Prüfung. mounts[].source ist ein Pfad im Paket.
+// Antwort der Prüfung. mounts[].source ist der Pfad im gewählten Ordner. layout nennt das erkannte
+// Format: ein gewöhnlicher Projektordner oder ein Paket von export-compose.py. Ältere Server lassen es weg.
 export type ImportPreview = S['ComposeImportPreview']
 
 // Dieselbe Regel wie bei „Eigene App“ (CustomAppInstall.name).

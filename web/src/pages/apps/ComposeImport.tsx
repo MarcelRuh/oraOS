@@ -1,6 +1,6 @@
-// „App übernehmen“: eine App samt Daten aus einem Ordner einrichten, der auf ZimaOS, CasaOS
-// oder einem anderen Compose-Server entstanden ist. Erst prüft der Server den Ordner, dann
-// bestätigt der Admin Quelle und Stillstand der alten App. Vorhandene Apps bleiben unberührt.
+// „App übernehmen“: eine App samt Daten aus einem Docker-Compose-Ordner einrichten, egal von welchem
+// Server. Erst prüft der Server den Ordner, dann bestätigt der Admin Quelle und Stillstand der
+// alten App. Vorhandene Apps bleiben unberührt.
 import { useId, useState, type ReactNode } from 'react'
 import { api, ApiError, errorText, type S } from '../../api/client'
 import { usePrefs } from '../../lib/prefs'
@@ -20,9 +20,9 @@ export function ComposeImport({ taken, onDone }: { taken: string[]; onDone: () =
       <Icon name="upload" className="size-6 shrink-0 text-ora-purple dark:text-[#a98bff]" />
       <div className="min-w-0 flex-1 basis-60">
         <h2 id={title} className="text-sm font-semibold">
-          {t('Von ZimaOS, CasaOS oder Compose umziehen', 'Move from ZimaOS, CasaOS or Compose')}
+          {t('App mit Docker Compose umziehen', 'Move a Docker Compose app')}
         </h2>
-        <p className="text-sm text-stone-600 dark:text-stone-400">{t('Richtet eine App mit Compose-Datei und den mitgebrachten Daten neu ein.', 'Sets up an app with its Compose file and the data in the folder.')}</p>
+        <p className="text-sm text-stone-600 dark:text-stone-400">{t('Richtet eine App von einem anderen Server aus ihrem Projektordner samt Daten neu ein.', 'Sets up an app from another server using its project folder and data.')}</p>
       </div>
       <Button className="@max-lg:w-full" onClick={() => setOpen(true)}>
         {t('App übernehmen', 'Import app')}
@@ -157,7 +157,7 @@ function ImportModal({ taken, onClose, onDone }: { taken: string[]; onClose: () 
             <ImportReview name={name} folder={folder} drive={drive?.name} preview={preview} trusted={trusted} stopped={stopped} busy={!!busy} onTrusted={setTrusted} onStopped={setStopped} />
           ) : (
             <>
-              <p>{t('Wähle den Ordner mit Compose-Datei und Daten. Er kann auf diesem Server oder direkt auf einem externen Laufwerk liegen.', 'Choose the folder with the Compose file and data. It can be on this server or directly on an external drive.')}</p>
+              <p>{t('Wähle den Ordner mit Compose-Datei und Daten einer App. Er kann auf diesem Server oder direkt auf einem externen Laufwerk liegen.', 'Choose the folder with the Compose file and data of one app. It can be on this server or directly on an external drive.')}</p>
               <div className="flex flex-wrap items-center gap-3 rounded-md bg-stone-50 p-3 ring-1 ring-stone-300 dark:bg-ink/60 dark:ring-white/15">
                 <Icon name="folder" className="size-5 shrink-0 text-ora-purple dark:text-[#a98bff]" />
                 <div className="min-w-0 flex-1 basis-40 text-sm wrap-anywhere">
@@ -208,36 +208,60 @@ function ImportModal({ taken, onClose, onDone }: { taken: string[]; onClose: () 
   )
 }
 
-function PackageHelp() {
+export function PackageHelp() {
   const { t } = usePrefs()
-  const rows: [string, string][] = [
-    ['docker-compose.yml', t('Compose-Datei, auch compose.yaml', 'Compose file, compose.yaml works too')],
-    ['.env', t('Variablen, falls vorhanden', 'Variables, if any')],
-    ['data/', t('AppData-Ordner der App', 'AppData folder of the app')],
-    [`volumes/<${t('Name', 'name')}>/`, t('Benannte Docker-Volumes', 'Named Docker volumes')],
-    [`binds/<${t('Pfad', 'path')}>/`, t('Andere Ordner, z. B. binds/DATA/Media', 'Other folders, e.g. binds/DATA/Media')],
+  const volume = `volumes/<${t('Name', 'name')}>/`
+  const formats: [string, string, [string, string][]][] = [
+    [
+      t('Projektordner', 'Project folder'),
+      t('Der Ordner, wie er auf dem alten Server lag. Behalte seinen Namen bei.', 'The folder as it was on the old server. Keep its name.'),
+      [
+        ['docker-compose.yml', t('Compose-Datei, auch compose.yaml', 'Compose file, compose.yaml works too')],
+        ['.env', t('Variablen, falls vorhanden', 'Variables, if any')],
+        ['config/', t('Daten aus ./config, andere Ordner ebenso', 'Data from ./config, same for other folders')],
+        ['mnt/media/', t('Daten aus /mnt/media, andere feste Pfade ebenso', 'Data from /mnt/media, same for other absolute paths')],
+        [volume, t('Inhalt benannter Docker-Volumes', 'Contents of named Docker volumes')],
+      ],
+    ],
+    [
+      t('Exportpaket', 'Export package'),
+      t('Erstellt export-compose.py auf dem alten Server, samt Docker-Volumes.', 'Created by export-compose.py on the old server, including Docker volumes.'),
+      [
+        ['data/', t('Eingebundene Ordner der App', 'Mounted folders of the app')],
+        [`binds/<${t('Pfad', 'path')}>/`, t('Andere feste Pfade in selbst erstellten Paketen, z. B. binds/mnt/media', 'Other absolute paths in packages you put together yourself, e.g. binds/mnt/media')],
+        [volume, t('Benannte Docker-Volumes', 'Named Docker volumes')],
+      ],
+    ],
   ]
   return (
     <Details summary={t('Was gehört in den Ordner?', 'What goes into the folder?')}>
-      <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[max-content_1fr]">
-        {rows.map(([path, text]) => (
-          <div key={path} className="contents">
-            <dt className="font-mono text-xs leading-5">{path}</dt>
-            <dd className="text-stone-600 max-sm:-mt-2 dark:text-stone-400">{text}</dd>
-          </div>
+      <div className="space-y-4">
+        {formats.map(([title, intro, rows]) => (
+          <section key={title} className="space-y-2">
+            <h3 className="font-semibold">{title}</h3>
+            <p className="text-stone-600 dark:text-stone-400">{intro}</p>
+            <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[max-content_1fr]">
+              {rows.map(([path, text]) => (
+                <div key={path} className="contents">
+                  <dt className="font-mono text-xs leading-5">{path}</dt>
+                  <dd className="text-stone-600 max-sm:-mt-2 dark:text-stone-400">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
         ))}
-      </dl>
+      </div>
       <p className="mt-3 text-stone-600 dark:text-stone-400">
         {t(
-          'Stoppe zuerst die Quell-App. Das Exportwerkzeug erstellt den Ordner auf dem alten System. Übertrage ihn geschützt, denn er kann Passwörter enthalten.',
-          'Stop the source app first. The export tool creates the folder on the old system. Transfer it securely as it may contain passwords.',
+          'Stoppe die Quell-App vor dem Kopieren. Übertrage den Ordner geschützt, denn er kann Passwörter enthalten.',
+          'Stop the source app before copying. Transfer the folder securely as it may contain passwords.',
         )}
       </p>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 font-medium text-brand-700 dark:text-brand-400">
-        <a className="inline-flex min-h-11 items-center underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.88.0/docs/compose-import.md" target="_blank" rel="noreferrer noopener">
+        <a className="inline-flex min-h-11 items-center underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.89.0/docs/compose-import.md" target="_blank" rel="noreferrer noopener">
           {t('Anleitung', 'Instructions')}
         </a>
-        <a className="inline-flex min-h-11 items-center underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.88.0/scripts/export-compose.py" target="_blank" rel="noreferrer noopener">
+        <a className="inline-flex min-h-11 items-center underline" href="https://github.com/MarcelRuh/oraOS/blob/v0.89.0/scripts/export-compose.py" target="_blank" rel="noreferrer noopener">
           export-compose.py
         </a>
       </div>
@@ -248,6 +272,9 @@ function PackageHelp() {
 export function ImportReview({ name, folder, drive, preview, trusted, stopped, busy, onTrusted, onStopped }: { name: string; folder: string; drive?: string; preview: ImportPreview; trusted: boolean; stopped: boolean; busy: boolean; onTrusted: (v: boolean) => void; onStopped: (v: boolean) => void }) {
   const { t } = usePrefs()
   const heading = useId()
+  // Ein fehlendes oder unbekanntes Format wird nicht geraten. volumes/ liegt in beiden Formaten gleich und unterscheidet sie nicht.
+  const layout = preview.mounts.some((m) => !m.source.startsWith('volumes/')) ? preview.layout : undefined
+  const format = layout === 'project' ? t('Projektordner', 'Project folder') : layout === 'package' ? t('Exportpaket', 'Export package') : ''
   return (
     <>
       <KV
@@ -256,6 +283,7 @@ export function ImportReview({ name, folder, drive, preview, trusted, stopped, b
           [t('Ordner', 'Folder'), <span className="font-mono wrap-anywhere">{folder}</span>],
           ...(drive ? [[t('Externes Laufwerk', 'External drive'), <span className="wrap-anywhere">{drive}</span>] as [string, ReactNode]] : []),
           [t('Compose-Datei', 'Compose file'), <span className="font-mono wrap-anywhere">{preview.composeFile}</span>],
+          ...(format ? [[t('Erkannt als', 'Detected as'), format] as [string, ReactNode]] : []),
           [t('Variablen', 'Variables'), preview.hasEnv ? t('Aus der .env-Datei', 'From the .env file') : t('Keine .env-Datei', 'No .env file')],
         ]}
       />
@@ -263,6 +291,7 @@ export function ImportReview({ name, folder, drive, preview, trusted, stopped, b
         <h3 id={heading} className="text-sm font-semibold">
           {t('Dienste und ihre Daten', 'Services and their data')}
         </h3>
+        {preview.mounts.length > 0 && <p className="text-xs text-stone-600 dark:text-stone-400">{t('Pfad im gewählten Ordner → Pfad in der App', 'Path in the chosen folder → path inside the app')}</p>}
         <ul className="divide-y divide-stone-200 rounded-md ring-1 ring-stone-200 dark:divide-white/10 dark:ring-white/10">
           {byService(preview).map(({ service, mounts }) => (
             <li key={service} className="space-y-1 px-3 py-2.5 text-sm">

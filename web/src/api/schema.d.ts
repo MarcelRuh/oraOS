@@ -5995,6 +5995,8 @@ export interface components {
             warnings: string[];
         };
         ComposeImportPreview: {
+            /** @enum {string} */
+            layout?: "project" | "package";
             composeFile: string;
             hasEnv: boolean;
             services: string[];
