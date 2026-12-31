@@ -448,7 +448,12 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 		return store.Job{}, err
 	}
 	jobID := job.ID // die Goroutine darf job nicht teilen
-	jctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+	timeout := jobTimeout
+	if kind == JobRestore {
+		// Große App-Daten auf einer USB-Platte können mehrere Stunden benötigen.
+		timeout = 24 * time.Hour
+	}
+	jctx, cancel := context.WithTimeout(context.Background(), timeout)
 	var control *installControl
 	s.mu.Lock()
 	for key, retry := range s.retries {
@@ -2177,6 +2182,11 @@ func (s *Service) rebuild(ctx context.Context, a plans.Actor, app store.App, dir
 			if e, err := ParseEnv(string(b)); err == nil {
 				userEnv = e
 			}
+		}
+		// Compose speichert absolute Bind-Pfade. Nach der Rücksicherung auf
+		// eine andere Platte muss die komplette Unterstruktur erhalten bleiben.
+		if old := userEnv["ORAOS_DATA"]; filepath.IsAbs(old) && filepath.Clean(old) == old && filepath.Base(old) == app.ID && old != dir {
+			raw = movePaths(raw, old, dir)
 		}
 		ports, err := s.renderCustom(ctx, a, app, raw, userEnv, dir)
 		if err != nil {

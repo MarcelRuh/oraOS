@@ -57,7 +57,9 @@ const (
 
 // Service stellt das Dateien-Modul bereit.
 type Service struct {
-	Single    *single.Manager
+	Single interface {
+		Status() (single.View, error)
+	}
 	USBMounts func() []external.USBMount
 	// SystemRoot ist der Ordner /DATA auf dem Rechner (im Entwicklermodus
 	// unter devfs). Er wird als „/DATA“ angezeigt.
@@ -85,6 +87,7 @@ type Service struct {
 	Log        *slog.Logger
 	Now        func() time.Time // nil: time.Now
 
+	copies    copyJobs
 	transfers transferGate
 	uploads   atomic.Int64 // inkl. Wiederherstellung aus einem Snapshot
 	trashMu   sync.Mutex   // Verschieben, Wiederherstellen und endgültiges Löschen ausschließen
@@ -98,6 +101,8 @@ type Root struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
+	// DataDrive verbindet /DATA mit dem separaten Dateibereich desselben aktiven Laufwerks.
+	DataDrive string `json:"dataDrive,omitempty"`
 	// Speicherplatz des Dateisystems bzw. Speicherbereichs (0 = unbekannt).
 	TotalBytes     uint64 `json:"totalBytes"`
 	AvailableBytes uint64 `json:"availableBytes"`
@@ -263,6 +268,7 @@ func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset,
 	}
 	systemName := "Systemplatte"
 	showSystem := filepath.IsAbs(s.SystemRoot)
+	var dataDrive string
 	var extra *Root
 	if s.Single != nil {
 		view, e := s.Single.Status()
@@ -274,14 +280,17 @@ func (s *Service) RootInventory(ctx context.Context) ([]Root, []storage.Dataset,
 			if disk.State == "active" {
 				systemName = disk.Name + " · /DATA"
 				showSystem = showSystem && disk.Online
+				if showSystem {
+					dataDrive = disk.Name
+				}
 			}
 			if disk.Online {
-				extra = &Root{Path: disk.Path, Name: disk.Name, Kind: RootSingle, host: disk.Path}
+				extra = &Root{Path: disk.Path, Name: disk.Name, Kind: RootSingle, DataDrive: dataDrive, host: s.host(disk.Path)}
 			}
 		}
 	}
 	if showSystem {
-		add(Root{Path: SystemPath, Name: systemName, Kind: RootSystem, host: filepath.Clean(s.SystemRoot)})
+		add(Root{Path: SystemPath, Name: systemName, Kind: RootSystem, DataDrive: dataDrive, host: filepath.Clean(s.SystemRoot)})
 	}
 	if extra != nil {
 		add(*extra)

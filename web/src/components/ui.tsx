@@ -1,8 +1,10 @@
 // Gemeinsame Bausteine: Knöpfe, Kacheln, Formularfelder, Dialoge, Hinweise.
 import {
+  createContext,
   useContext,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -64,7 +66,7 @@ export function IconButton({ icon, label, className, ...rest }: ButtonHTMLAttrib
       aria-label={label}
       title={label}
       className={cx(
-        'ora-press inline-flex size-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 disabled:opacity-40 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400',
+        'ora-press inline-flex size-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded-md text-stone-600 hover:bg-stone-200/70 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-stone-300 dark:hover:bg-ora-purple/12 dark:hover:text-brand-400',
         className,
       )}
       {...rest}
@@ -86,7 +88,7 @@ export function Spinner({ className = 'size-5' }: { className?: string }) {
 export function Loading({ label }: { label?: string }) {
   const t = useT()
   return (
-    <div className="flex items-center gap-3 py-10 text-stone-500" role="status">
+    <div className="flex items-center gap-3 py-10 text-stone-600 dark:text-stone-400" role="status">
       <Spinner />
       <span>{label ?? t('Wird geladen …', 'Loading …')}</span>
     </div>
@@ -199,13 +201,23 @@ export function Empty({ icon, title, children }: { icon: IconName; title: string
   )
 }
 
+// Hinweis und Fehler gehören zum Feld mit der id aus htmlFor. Es meldet sie von selbst.
+const FieldMessage = createContext<{ id: string; message: string; invalid: boolean } | null>(null)
+
+function useFieldMessage(id?: string) {
+  const f = useContext(FieldMessage)
+  return f && f.id === id ? { 'aria-describedby': f.message, 'aria-invalid': f.invalid || undefined } : undefined
+}
+
 export function Field({ label, hint, error, children, htmlFor }: { label: string; hint?: ReactNode; error?: string; children: ReactNode; htmlFor?: string }) {
+  const kind = error ? 'error' : hint ? 'hint' : ''
+  const message = useMemo(() => (htmlFor && kind ? { id: htmlFor, message: `${htmlFor}-${kind}`, invalid: kind === 'error' } : null), [htmlFor, kind])
   return (
     <div className="space-y-1.5">
       <label htmlFor={htmlFor} className="block text-sm font-medium">
         {label}
       </label>
-      {children}
+      <FieldMessage value={message}>{children}</FieldMessage>
       {hint && !error && <p id={htmlFor ? `${htmlFor}-hint` : undefined} className="text-xs text-stone-500 dark:text-stone-400">{hint}</p>}
       {error && <p id={htmlFor ? `${htmlFor}-error` : undefined} className="text-xs font-medium text-red-700 dark:text-red-400">{error}</p>}
     </div>
@@ -213,19 +225,19 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
 }
 
 const inputCls =
-  'block w-full min-h-11 rounded-md border-0 bg-white px-3 py-2 text-base ring-1 ring-stone-500/75 transition-shadow placeholder:text-stone-500 focus:shadow-[0_0_0_4px_rgb(255_0_110/0.15)] focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:opacity-60 sm:text-sm dark:bg-ink/70 dark:ring-violet-400/65 dark:placeholder:text-stone-500'
+  'block w-full min-h-11 rounded-md border-0 bg-white px-3 py-2 text-base ring-1 ring-stone-500/75 transition-shadow placeholder:text-stone-500 focus:shadow-[0_0_0_4px_rgb(255_0_110/0.15)] focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:opacity-60 aria-invalid:not-focus:ring-2 aria-invalid:ring-red-600 sm:text-sm dark:bg-ink/70 dark:ring-violet-400/65 dark:placeholder:text-stone-500 dark:aria-invalid:ring-red-400'
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cx(inputCls, className)} {...rest} />
+  return <input className={cx(inputCls, className)} {...useFieldMessage(rest.id)} {...rest} />
 }
 
 export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cx(inputCls, 'font-mono text-sm', className)} {...rest} />
+  return <textarea className={cx(inputCls, 'font-mono text-sm', className)} {...useFieldMessage(rest.id)} {...rest} />
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cx(inputCls, 'pr-8', className)} {...rest}>
+    <select className={cx(inputCls, 'pr-8', className)} {...useFieldMessage(rest.id)} {...rest}>
       {children}
     </select>
   )
@@ -352,8 +364,8 @@ export function Modal({
 export function Details({ summary, children }: { summary: string; children: ReactNode }) {
   return (
     <details className="group rounded-md bg-stone-50 ring-1 ring-stone-200 dark:bg-ink/60 dark:ring-ora-purple/20">
-      <summary className="flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden gap-2 px-4 py-3 text-sm font-medium text-stone-600 dark:text-stone-400">
-        <Icon name="chevron" className="size-4 transition-transform group-open:rotate-90" />
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-4 py-3 text-sm font-medium text-stone-600 transition-colors hover:text-stone-900 dark:text-stone-400 dark:hover:text-white [&::-webkit-details-marker]:hidden">
+        <Icon name="chevron" className="size-4 shrink-0 transition-transform group-open:rotate-90" />
         {summary}
       </summary>
       <div className="px-4 pb-4 text-sm">{children}</div>

@@ -114,44 +114,80 @@ test('Name folgt der Regel des Servers', () => {
   assert.match(lib.nameProblem('', [], en), /Enter a name/)
 })
 
-test('Dateien behält den Namen der Systemplatte und zeigt den Speicherort getrennt', () => {
-  const moved = root({ name: 'SSD · /DATA', totalBytes: 1000 * GB, availableBytes: 700 * GB })
-  const drive = single({ kind: 'single' })
-  const favorite = { path: '/DATA', name: moved.name }
-  for (const current of [root(), moved]) {
-    assert.equal(rootLabel(current, de), 'Systemplatte')
-    assert.equal(rootLabel(current, en), 'System disk')
-    assert.equal(favView(favorite, [current, drive], de).label, 'Systemplatte')
-  }
-  assert.equal(rootLabel(drive, de), 'SSD')
-  assert.equal(dataLocation(root(), de), undefined)
-  assert.equal(dataLocation(drive, de), undefined)
-  assert.equal(dataLocation(moved, de), '/DATA auf „SSD“')
-  assert.equal(dataLocation(moved, en), '/DATA on “SSD”')
-  assert.equal(lib.systemRoom(undefined, moved), undefined)
-  assert.equal(lib.homeDrives(undefined, [moved, drive], de)[0].name, 'SSD')
-  assert.equal(lib.systemStorage([root()], en), 'System disk')
-  assert.equal(lib.systemStorage([moved], de), 'SSD')
-  assert.equal(lib.systemStorage(undefined, de), 'Systemplatte')
+// So meldet der Server die Hauptordner, solange /DATA auf dem verbundenen Laufwerk liegt.
+const onDrive = () => [
+  root({ name: 'SSD · /DATA', dataDrive: 'SSD', totalBytes: 1000 * GB, availableBytes: 700 * GB }),
+  single({ kind: 'single', dataDrive: 'SSD' }),
+]
+
+test('Dateien: nach dem Umzug heißt /DATA wie das Laufwerk, die eigene Ablage bleibt unterscheidbar', () => {
+  const roots = onDrive()
+  const [data, own] = roots
+  assert.deepEqual(roots.map((r) => rootLabel(r, de)), ['SSD', 'SSD · Eigene Dateien'])
+  assert.deepEqual(roots.map((r) => rootLabel(r, en)), ['SSD', 'SSD · My files'])
+  // Favoriten heißen wie der Hauptordner, auch wenn der Server einen anderen Namen dafür kennt.
+  assert.deepEqual(roots.map((r) => favView({ path: r.path, name: 'x' }, roots, de).label), ['SSD', 'SSD · Eigene Dateien'])
+  assert.equal(favView({ path: '/DATA/AppData', name: 'AppData', key: 'appdata' }, roots, de).label, 'AppData')
+  // Der freie Platz gilt für beide zusammen, nur /DATA nennt ihn.
+  assert.equal(dataLocation(data, de), undefined)
+  assert.equal(dataLocation(own, de), 'Außerhalb von /DATA')
+  assert.equal(dataLocation(own, en), 'Outside /DATA')
+  assert.equal(lib.systemRoom(undefined, data), undefined)
+  assert.equal(lib.systemStorage(roots, de), 'SSD')
+  assert.deepEqual(lib.homeDrives(undefined, roots, de).map((d) => d.name), ['SSD'])
   assert.ok(rootIcon.single.icon)
 })
 
-test('Dateien trennt die Links zu /DATA und zur eigenen SSD-Ablage vor und nach dem Umzug', () => {
+test('Dateien: vor dem Umzug und nach dem Rückumzug heißen beide Orte wie bisher', () => {
+  const roots = [root(), single({ kind: 'single' })]
+  assert.deepEqual(roots.map((r) => rootLabel(r, de)), ['Systemplatte', 'SSD'])
+  assert.deepEqual(roots.map((r) => rootLabel(r, en)), ['System disk', 'SSD'])
+  assert.deepEqual(roots.map((r) => dataLocation(r, de)), [undefined, undefined])
+  assert.equal(lib.systemStorage(roots, en), 'System disk')
+  assert.equal(lib.systemStorage(undefined, de), 'Systemplatte')
+})
+
+test('Dateien: ein Server ohne dataDrive ergibt weder „Systemplatte“ noch zwei gleiche Namen', () => {
+  const data = root({ name: 'SSD · /DATA', totalBytes: 1000 * GB, availableBytes: 700 * GB })
+  const roots = [data, single({ kind: 'single' })]
+  assert.deepEqual(roots.map((r) => rootLabel(r, de)), ['SSD · /DATA', 'SSD'])
+  assert.equal(dataLocation(data, de), '/DATA auf „SSD“')
+  assert.equal(dataLocation(data, en), '/DATA on “SSD”')
+  assert.equal(lib.systemRoom(undefined, data), undefined)
+  assert.equal(lib.systemStorage(roots, de), 'SSD')
+})
+
+const linksOf = (html) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gs)].map((m) => ({ to: m[1], label: text(m[2]).trim() }))
+const files = (roots, path = '/DATA', entries = []) => {
+  net.data = { '/files/roots?usb=1': { roots }, ['/files?path=' + encodeURIComponent(path)]: { path, entries } }
+  location.search = '?path=' + encodeURIComponent(path)
+  try { return show(FilesPage, {}) } finally { location.search = '' }
+}
+
+for (const lang of ['de', 'en']) test(`Dateien: „SSD“ führt nach dem Umzug zu /DATA, der freie Platz steht nur einmal da (${lang})`, () => {
+  net.lang = lang
   const drive = single({ kind: 'single' })
-  for (const moved of [false, true]) {
-    const current = moved ? root({ name: 'SSD · /DATA', totalBytes: drive.totalBytes, availableBytes: drive.availableBytes }) : root()
-    net.data = {
-      '/files/roots?usb=1': { roots: [current, drive] },
-      '/files?path=%2FDATA': { path: '/DATA', entries: [], root: current },
-    }
-    const html = show(FilesPage, {})
-    assert.doesNotMatch(text(html), /SSD · \/DATA/)
-    const links = html.match(/<a\b[^>]*>.*?<\/a>/gs) ?? []
-    const label = (path) => text(links.find((a) => a.includes(`href="/files?path=${encodeURIComponent(path)}"`)) ?? '').trim()
-    assert.match(label(drive.path), /^SSD 700 GB frei$/)
-    assert.equal(label(current.path), moved ? 'Systemplatte /DATA auf „SSD“' : 'Systemplatte 150 GB frei')
-    assert.match(text(html), moved ? /SSD 700 GB verfügbar/ : /150 GB verfügbar/)
-  }
+  const at = (html, path) => [...new Set(linksOf(html).filter((a) => a.to === '/files?path=' + encodeURIComponent(path)).map((a) => a.label))]
+  const t = lang === 'de' ? de : en
+  const before = files([root(), drive])
+  assert.deepEqual(at(before, '/DATA'), [t('Systemplatte 150 GB frei', 'System disk 150 GB free')])
+  assert.deepEqual(at(before, drive.path), [t('SSD 700 GB frei', 'SSD 700 GB free')])
+  const after = files(onDrive())
+  assert.deepEqual(at(after, '/DATA'), [t('SSD /DATA · 700 GB frei', 'SSD /DATA · 700 GB free')])
+  assert.deepEqual(at(after, drive.path), [t('SSD · Eigene Dateien Außerhalb von /DATA', 'SSD · My files Outside /DATA')])
+  assert.doesNotMatch(text(after), /Systemplatte|System disk/)
+  assert.match(text(after), /SSD 700 GB (verfügbar|available)/)
+})
+
+for (const lang of ['de', 'en']) test(`Dateien: die eigene Ablage verweist auf AppData in /DATA (${lang})`, () => {
+  net.lang = lang
+  const own = '/srv/oraos-disk/Files'
+  const hint = lang === 'de' ? 'AppData und mehr in /DATA öffnen' : 'Open AppData and more in /DATA'
+  const hints = (html) => linksOf(html).filter((a) => a.label === hint).map((a) => a.to)
+  assert.deepEqual(hints(files(onDrive(), own)), ['/files?path=%2FDATA'])
+  assert.deepEqual(hints(files(onDrive(), own + '/AppData')), [])
+  assert.deepEqual(hints(files(onDrive())), [])
+  assert.deepEqual(hints(files([root(), single({ kind: 'single' })], own)), [])
 })
 
 test('jede Platte zählt auf der Startseite genau einmal', () => {
@@ -197,7 +233,7 @@ for (const lang of ['de', 'en']) test(`jeder Stand sagt, wo die Daten liegen (${
   const cases = [
     [single(), 'ready', /noch auf der Systemplatte|still on the system disk/, /hierher umziehen|Move \/DATA here/],
     [single({ state: 'pending' }), 'pending', /normal weiter nutzen|keep using everything/, /Jetzt neu starten|Restart now/],
-    [single({ state: 'active' }), 'active', /als Kopie auf der Systemplatte|as a copy on the system disk/, /\/DATA öffnen|Open \/DATA/],
+    [single({ state: 'active' }), 'active', /als Kopie auf der Systemplatte|as a copy on the system disk/, /„SSD · Eigene Dateien“ öffnen|Open “SSD · My files”/],
     [single({ state: 'failed', error: 'rsync 23' }), 'failed', /unverändert auf der Systemplatte|unchanged on the system disk/, /erneut versuchen|Try the move again/],
   ]
   for (const [d, state, where, action] of cases) {
@@ -208,6 +244,13 @@ for (const lang of ['de', 'en']) test(`jeder Stand sagt, wo die Daten liegen (${
   }
   assert.match(text(card(view(cases[3][0]))), /rsync 23/)
   for (const i of [1, 2]) assert.doesNotMatch(text(card(view(cases[i][0]))), /umziehen …|Move \/DATA here|erneut|again/)
+})
+
+test('das Ordnersymbol öffnet /DATA, solange es auf dem Laufwerk liegt, die eigene Ablage hat ihren Link', () => {
+  const own = '/files?path=' + encodeURIComponent('/srv/oraos-disk/Files')
+  const to = (over) => linksOf(card(view(single(over)))).map((a) => a.to)
+  for (const over of [{}, { returnPending: true }, { error: 'x' }]) assert.deepEqual(to({ state: 'active', ...over }), ['/files?path=%2FDATA', own], JSON.stringify(over))
+  for (const over of [{}, { state: 'pending' }, { state: 'failed' }, { returned: true }]) assert.deepEqual(to(over), [own], JSON.stringify(over))
 })
 
 test('Richtung: zurück nur vom verbundenen, aktiven Laufwerk, hin wie bisher', () => {
@@ -232,7 +275,7 @@ for (const lang of ['de', 'en']) test(`Rückumzug: jeder Stand sagt, wo die aktu
   net.lang = lang
   const back = /Zurück auf die Systemplatte …|Move back to system disk …/
   const here = /hierher umziehen …|Move \/DATA here …/
-  const open = /\/DATA öffnen|Open \/DATA/
+  const open = /„SSD · Eigene Dateien“ öffnen|Open “SSD · My files”/
   const show = (over) => card(view(single(over)))
 
   const active = text(show({ state: 'active' }))
@@ -244,6 +287,7 @@ for (const lang of ['de', 'en']) test(`Rückumzug: jeder Stand sagt, wo die aktu
   assert.match(text(waiting), /Rückumzug vorgemerkt|Move back scheduled/)
   assert.match(text(waiting), /beim nächsten Neustart auf die Systemplatte zurück|back to the system disk on the next restart/)
   assert.match(text(waiting), /Jetzt neu starten …|Restart now …/)
+  assert.match(text(waiting), open)
   for (const no of [back, here, /erneut|again/]) assert.doesNotMatch(text(waiting), no)
 
   const failed = show({ state: 'active', error: 'Zu wenig Platz' })

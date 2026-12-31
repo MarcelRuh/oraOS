@@ -591,6 +591,10 @@ func (s *Service) PruneBackups(dir, latest string, keep int, skip func(file stri
 // RestoreBackup legt aus einer Sicherung immer eine neue, ausgeschaltete VM
 // an. Sichtbar wird sie erst, wenn alle Dateien vollständig und geprüft sind.
 func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, name string) (VM, error) {
+	return s.RestoreBackupTo(ctx, a, dir, file, name, "")
+}
+
+func (s *Service) RestoreBackupTo(ctx context.Context, a plans.Actor, dir, file, name, storage string) (VM, error) {
 	if err := adminOnly(a); err != nil {
 		return VM{}, err
 	}
@@ -613,6 +617,7 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 		return VM{}, backupErr(err, "Die Sicherung ist nicht lesbar.")
 	}
 	c := ar.Config
+	c.Storage = normalizeStorage(storage)
 	// Eine importierte Kopie darf weder selbst starten noch im LAN erscheinen oder Geräte beanspruchen.
 	c.Autostart, c.StartOrder, c.StartDelay, c.LAN, c.Devices = false, 0, 0, "", ""
 	c.Name = name
@@ -622,7 +627,11 @@ func (s *Service) RestoreBackup(ctx context.Context, a plans.Actor, dir, file, n
 	required := ar.space()
 	v := VM{ID: randomID(8), Config: c, State: "stopped"}
 	v.MAC = macAddress(v.ID)
-	if err := s.beginRestore(v, h.Free, required); err != nil {
+	_, free, err := s.storage(c.Storage, h.Free, true)
+	if err != nil {
+		return VM{}, err
+	}
+	if err := s.beginRestore(v, free, required); err != nil {
 		return VM{}, err
 	}
 	defer s.endSaving()
@@ -648,7 +657,7 @@ func fits(c Config, h Overview) error {
 }
 
 func noRoom() error {
-	return svc.Conflict("vm_space", "Zu wenig Platz für die Dateien der VM und 2 GiB Reserve auf der Systemplatte.")
+	return svc.Conflict("vm_space", "Zu wenig Platz für die Dateien der VM und 2 GiB Reserve auf dem gewählten Speicher.")
 }
 
 func (s *Service) beginRestore(v VM, free, required uint64) error {
@@ -681,7 +690,11 @@ func (s *Service) restore(ctx context.Context, ar *archive, v VM) error {
 }
 
 func (s *Service) restoreGuest(ctx context.Context, ar *archive, v VM, original *VM) error {
-	dir, err := os.MkdirTemp(s.dir, ".create-")
+	root, _, err := s.storage(v.Storage, 0, false)
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(root, ".create-")
 	if err != nil {
 		return err
 	}
@@ -708,17 +721,13 @@ func (s *Service) restoreGuest(ctx context.Context, ar *archive, v VM, original 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	flags := uint(unix.RENAME_NOREPLACE)
+
 	if original != nil {
 		if err := s.unchanged(ctx, *original); err != nil {
 			return err
 		}
-		flags = unix.RENAME_EXCHANGE
 	}
-	if err := unix.Renameat2(unix.AT_FDCWD, dir, unix.AT_FDCWD, filepath.Join(s.dir, v.ID), flags); err != nil {
-		return err
-	}
-	return syncDir(s.dir)
+	return s.publish(dir, v, original != nil)
 }
 
 func syncDir(dir string) error {

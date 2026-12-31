@@ -172,8 +172,16 @@ func (s *Store) ActiveJobs(ctx context.Context) (int, error) {
 // InstallProgress schreibt Messwerte und Fortschritt gemeinsam. Späte
 // Download-Meldungen dürfen abgeschlossene Aufträge nicht mehr ändern.
 func (s *Store) InstallProgress(ctx context.Context, id string, p float64, msg string, data json.RawMessage) error {
+	return s.measuredProgress(ctx, id, "app.install", p, msg, data)
+}
+
+func (s *Store) CopyProgress(ctx context.Context, id string, p float64, msg string, data json.RawMessage) error {
+	return s.measuredProgress(ctx, id, "files.copy", p, msg, data)
+}
+
+func (s *Store) measuredProgress(ctx context.Context, id, kind string, p float64, msg string, data json.RawMessage) error {
 	if !json.Valid(data) || p < 0 || p > 1 {
-		return errors.New("ungültiger Installationsfortschritt")
+		return errors.New("ungültiger Auftragsfortschritt")
 	}
-	return s.jobUpdate(ctx, `UPDATE jobs SET progress = ?, message = ?, result = ? WHERE id = ? AND state = 'running' AND kind = 'app.install'`, p, msg, string(data), id)
+	return s.jobUpdate(ctx, `UPDATE jobs SET progress = ?, message = ?, result = ? WHERE id = ? AND state = 'running' AND kind = ?`, p, msg, string(data), id, kind)
 }

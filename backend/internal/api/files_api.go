@@ -245,19 +245,54 @@ type fileTransferRequest struct {
 	Destination string `json:"destination"`
 }
 
+func (s *Server) handleFileCopyJob(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Paths       []string `json:"paths"`
+		Destination string   `json:"destination"`
+	}
+	if !s.filesReady(w) || !decodeJSON(w, r, &req) {
+		return
+	}
+	notify := func(id string) {
+		if s.Hub != nil {
+			s.Hub.Publish("job", map[string]string{"id": id, "kind": files.JobCopy})
+		}
+	}
+	s.jobAccepted(w, r)(s.Files.StartCopy(r.Context(), actorOf(r), req.Paths, req.Destination, notify))
+}
+
+func (s *Server) handleFileCopyAnswer(w http.ResponseWriter, r *http.Request) {
+	var req files.CopyAnswer
+	if !s.filesReady(w) || !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.Files.AnswerCopy(mustSession(r).UserID, r.PathValue("id"), req); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // POST /files/copy
 func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
-	var req fileTransferRequest
+	var req struct {
+		fileTransferRequest
+		files.CopyOptions
+	}
 	if !s.filesReady(w) || !decodeJSON(w, r, &req) {
 		return
 	}
 	vmCopyDeadline(w)
-	p, err := s.Files.Copy(r.Context(), actorOf(r), req.Path, req.Destination)
+	result, err := s.Files.CopyWithOptions(r.Context(), actorOf(r), req.Path, req.Destination, req.CopyOptions)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"path": p})
+	if result.Conflict != nil {
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	writeJSON(w, http.StatusCreated, result)
 }
 
 // POST /files/move

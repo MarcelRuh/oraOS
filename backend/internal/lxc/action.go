@@ -208,6 +208,11 @@ func (s *Service) prepare(ctx context.Context, q Request) (string, func() error,
 		return "", nil, absent()
 	}
 	x := all[i]
+	if id := singleID(x.Devices["root"]["pool"]); id != "" && q.Action != "force" && q.Action != "stop" {
+		if err := s.ensureSingle(ctx, id, false); err != nil {
+			return "", nil, err
+		}
+	}
 	if q.Action != "backup" {
 		want := "Stopped"
 		switch q.Action {

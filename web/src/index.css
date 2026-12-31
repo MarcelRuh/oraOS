@@ -165,9 +165,11 @@
     /* Kontrollkästchen, Regler und Tipp-Blitz des Browsers in der Hausfarbe */
     accent-color: var(--color-brand-600);
     -webkit-tap-highlight-color: rgb(131 56 236 / 0.16);
+    --focus-ring: var(--color-brand-600);
   }
   html.dark {
     color-scheme: dark;
+    --focus-ring: var(--color-brand-400);
     --text-color-stone-500: #a0adc8;
   }
   body {
@@ -188,10 +190,14 @@
   h3 {
     text-wrap: balance;
   }
+  /* Kein einzelnes Wort in der letzten Zeile. */
+  p {
+    text-wrap: pretty;
+  }
+  /* Nur eine Linie: Ein Schatten würde den des Elements ersetzen. */
   :focus-visible {
-    outline: 2px solid var(--color-ora-pink);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px rgb(255 0 110 / 0.25);
   }
   ::selection {
     background: var(--color-brand-700);
@@ -266,15 +272,14 @@
   box-shadow: 0 0 24px -6px rgb(131 56 236 / 0.55);
 }
 
-/* Karten innerhalb der Fenster */
+/* Karten innerhalb der Fenster. Deckend: Hinter ihnen liegt nur die Fensterfarbe,
+   Unschärfe kostet dort je Karte eine eigene Ebene und ist nicht zu sehen. */
 @utility ora-panel {
-  background-color: rgb(255 255 255 / 0.93);
+  background-color: #fff;
   border: 1px solid rgb(131 56 236 / 0.16);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
   box-shadow: 0 10px 30px -18px rgb(40 20 80 / 0.35);
   &:where(.dark, .dark *) {
-    background-color: rgb(25 34 55 / 0.94);
+    background-color: rgb(24 33 54);
     border-color: rgb(180 196 240 / 0.12);
     box-shadow: 0 10px 24px -16px rgb(2 5 18 / 0.55);
   }
@@ -648,6 +653,7 @@ dialog:not(.launcher)::backdrop {
   }
   .ora-dialog-head { padding-block: 0.5rem; }
   .ora-dialog-head > button, .ora-dialog-actions > button { min-height: 2.75rem; min-width: 2.75rem; }
+  .ora-dialog-actions > button { flex-grow: 1; }
   .ora-dialog-body { padding-block: 1rem; }
   .ora-dialog-body :is(input:not([type=checkbox],[type=radio]), select, textarea) { font-size: 1rem; }
 }
@@ -879,6 +885,47 @@ dialog:not(.launcher)::backdrop {
   }
   [role="switch"][aria-checked="true"] > span {
     background: HighlightText;
+  }
+}
+
+/* Mehr Kontrast (macOS, Android, Windows): Ränder und Nebentexte treten deutlich hervor. */
+@media (prefers-contrast: more) {
+  html:not(.dark) {
+    --color-stone-500: var(--color-stone-700);
+    --text-color-stone-500: var(--color-stone-700);
+    --color-stone-600: var(--color-stone-800);
+    --focus-ring: var(--color-brand-800);
+  }
+  html.dark {
+    --color-stone-400: var(--color-stone-200);
+    --text-color-stone-500: var(--color-stone-200);
+    --focus-ring: var(--color-brand-200);
+  }
+  :is(.ora-panel, .glass, .glass-strong, .ora-dialog):not(:focus-visible) {
+    outline: 1px solid var(--color-stone-600);
+    outline-offset: -1px;
+  }
+  .dark :is(.ora-panel, .glass, .glass-strong, .ora-dialog):not(:focus-visible) {
+    outline-color: var(--color-stone-400);
+  }
+  :focus-visible {
+    outline-width: 3px;
+  }
+}
+
+/* Weniger Transparenz: Leiste, Dock und Menüs werden deckend. */
+@media (prefers-reduced-transparency: reduce) {
+  :is(.glass, .glass-strong) {
+    background-color: rgb(246 249 254);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .dark :is(.glass, .glass-strong) {
+    background-color: rgb(14 21 38);
+  }
+  dialog::backdrop {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 }
 

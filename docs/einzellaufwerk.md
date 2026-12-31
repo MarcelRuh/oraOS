@@ -27,6 +27,23 @@ Sicherung auf einem anderen Datenträger auf.
    Schreibtisch steht es zwischen Systemplatte und Speicherverbünden.
    `/DATA` und AppData bleiben bis zum gesonderten Umzug am bisherigen Ort.
 
+## Virtuelle Maschinen und Container
+
+Unter **Virtualisierung** kannst du das eingerichtete Laufwerk beim Anlegen
+einer VM oder eines LXC-Containers als Speicherort auswählen. Dafür kannst du
+`/DATA` auf der Systemplatte lassen. Die Dateien der Gäste liegen in einem
+geschützten Bereich außerhalb von **Dateien**.
+
+Die virtuelle Platte, die ISO-Kopie und die Snapshots einer VM liegen zusammen
+auf dem gewählten Laufwerk. Für eine vorhandene VM kannst du einen Klon oder
+eine Wiederherstellung aus einer Sicherung auf dem anderen Laufwerk anlegen.
+Ein Umzug von `/DATA` ändert den Speicherort bestehender Gäste nicht.
+LXC-Sicherungen liegen weiterhin auf der Systemplatte.
+
+Fehlt das Laufwerk, schließe die ursprüngliche Platte wieder an, bevor du
+die betroffenen Gäste startest. Sichere wichtige Daten zusätzlich auf einem
+anderen Datenträger.
+
 ## Standardordner umziehen
 
 - Prüfe den freien Platz und sichere deine Daten. Der Umzug betrifft den
@@ -43,6 +60,11 @@ Sicherung auf einem anderen Datenträger auf.
   bleiben erhalten. Betriebssystem, Docker-Images, alte App-Pfade außerhalb
   von `/DATA`, ZFS-Pools und individuell gewählte externe Ordner bleiben am
   bisherigen Ort.
+- Nach erfolgreichem Umzug öffnet **Dateien → SSD** bei einem Laufwerk
+  namens „SSD“ den Ordner `/DATA`. Dort findest du **AppData** und die
+  weiteren Standardordner. Die bisherige Ablage auf demselben Laufwerk
+  erreichst du unter **SSD · Eigene Dateien**. Ein dort selbst angelegter
+  Ordner mit dem Namen „AppData“ bleibt davon getrennt.
 - Kontrolliere nach dem Start den Status im Speicherfenster und öffne deine
   Apps und Dateien. Die bisherige Kopie bleibt verdeckt auf der Systemplatte
   und belegt dort weiterhin Platz. Änderungen werden nicht zurückgespiegelt.
@@ -63,7 +85,8 @@ Sicherung auf einem anderen Datenträger auf.
    von Prüfsummen und Metadaten schaltet es auf die Systemplatte um.
    Dateien, die du auf dem Einzellaufwerk gelöscht hast, bleiben gelöscht.
 4. Prüfe den Status unter **Speicher** und die Dateien auf der Systemplatte.
-   Der separate Dateibereich des Einzellaufwerks bleibt dort verfügbar.
+   Unter **Dateien → Systemplatte** findest du wieder `/DATA` samt AppData.
+   Der Laufwerksname öffnet wieder den separaten Dateibereich.
    Die Kopie auf dem Einzellaufwerk und der vorherige Stand auf der
    Systemplatte bleiben erhalten. Sie belegen weiterhin Platz und werden
    nicht synchronisiert. Auch ein erneuter Wechsel ist möglich.

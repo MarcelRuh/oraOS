@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } 
 import type { S } from '../api/client'
 import { grouped, jobAppId, jobIssue, recentJobs, seenKey, targetFor } from '../lib/activity'
 import { useEvents } from '../lib/events'
+import { copyPercent, copyText } from '../lib/fileCopy'
 import { isActive, percentDone, phaseText, type SyncView } from '../lib/fileSync'
 import { dateTime } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
@@ -116,11 +117,16 @@ export function ActivityCenter({ className }: { className: string }) {
     const issue = jobIssue(j)
     const app = issue && jobAppId(j)
     const cancelled = wasCancelled(j)
-    const step = j.message || j.kind
+    const pace = jobPace(j, rates[j.id], lang)
+    const copying = copyText(j, pace, t)
+    const step = copying?.label ?? (j.message || j.kind)
     const name = app && !step.toLowerCase().includes(app.toLowerCase()) ? `${app} · ${step}` : step
-    rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: name, live, failed: j.state === 'failed' && !cancelled, issue, job: j,
-      detail: j.state === 'queued' ? t('Wartet', 'Queued') : live ? [j.kind, jobPace(j, rates[j.id], lang)].filter(Boolean).join(' · ') : (cancelled ? t('Abgebrochen', 'Cancelled') : j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
-      percent: j.state === 'running' ? Math.floor(j.progress * 100) : undefined })
+    const state = cancelled ? t('Abgebrochen', 'Cancelled') : j.state === 'failed' ? t('Fehlgeschlagen', 'Failed') : t('Abgeschlossen', 'Completed')
+    rows.push({ id: 'job-' + j.id, to: targetFor(j.kind), label: name, live, failed: j.state === 'failed' && !cancelled, warning: copying?.waiting, issue, job: j,
+      detail: live
+        ? copying?.detail ?? (j.state === 'queued' ? t('Wartet', 'Queued') : [j.kind, pace].filter(Boolean).join(' · '))
+        : (copying?.detail || state) + ' · ' + dateTime(j.finishedAt ?? j.createdAt, lang),
+      percent: copying ? copyPercent(j) : j.state === 'running' ? Math.floor(j.progress * 100) : undefined })
   }
   const active = rows.filter(r => r.live)
   const finished = rows.filter(r => !r.live)

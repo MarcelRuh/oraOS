@@ -1733,6 +1733,30 @@ paths:
       responses:
         "204": { description: Gelöscht }
         default: { $ref: "#/components/responses/Error" }
+  /app-backups/import/preview:
+    post:
+      tags: [backups]
+      operationId: previewComposeImport
+      summary: Lokales Compose-Paket und Datenpfade prüfen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [folder, name], additionalProperties: false, properties: { folder: { type: string }, name: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ComposeImportPreview" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /app-backups/import:
+    post:
+      tags: [backups]
+      operationId: importCompose
+      summary: Geprüftes Compose-Paket als neue App übernehmen
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [folder, name, revision], additionalProperties: false, properties: { folder: { type: string }, name: { type: string }, revision: { type: string } } } } }
+      responses:
+        "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /app-backups/restore:
     post:
       tags: [backups]
@@ -2088,6 +2112,7 @@ paths:
                   available: { type: boolean }
                   reason: { type: string }
                   busy: { type: boolean }
+                  singleDisk: { $ref: "#/components/schemas/VirtualizationDisk" }
                   pools: { type: array, items: { type: string } }
                   bridges: { type: array, items: { type: string } }
                   lans:
@@ -2144,7 +2169,7 @@ paths:
                 template: { type: string }
                 cores: { type: integer, minimum: 1, maximum: 64 }
                 memory: { type: integer, minimum: 128, maximum: 131072, description: MiB }
-                disk: { type: integer, minimum: 0, maximum: 2048, description: GiB (lokal immer 0) }
+                disk: { type: integer, minimum: 0, maximum: 2048, description: GiB (Systemplatte und Einzelfestplatte immer 0) }
                 pool: { type: string }
                 network: { type: string, description: "nat, angebotene LAN-Kennung oder Name einer vorhandenen Linux-Brücke" }
                 ip: { type: string, description: "IPv4-Adresse ohne Präfix, im Heimnetz erforderlich" }
@@ -2192,6 +2217,7 @@ paths:
                   maxCpus: { type: integer }
                   maxMemoryMiB: { type: integer }
                   lanInterfaces: { type: array, items: { type: string } }
+                  singleDisk: { $ref: "#/components/schemas/VirtualizationDisk" }
                   freeBytes: { type: integer }
                   items:
                     type: array
@@ -2199,7 +2225,7 @@ paths:
     post:
       operationId: createVM
       tags: [vms]
-      summary: VM mit privater ISO-Kopie auf der Systemplatte anlegen
+      summary: VM mit privater ISO-Kopie auf dem ausgewählten Speicher anlegen
       security: [{sessionCookie: [], csrfHeader: []}]
       requestBody:
         required: true
@@ -2283,6 +2309,7 @@ paths:
               required: [name]
               additionalProperties: false
               properties:
+                storage: { $ref: "#/components/schemas/VMStorage" }
                 name: { type: string, minLength: 1, maxLength: 40 }
       responses:
         "201":
@@ -2386,6 +2413,7 @@ paths:
               properties:
                 folder: { type: string }
                 file: { type: string }
+                storage: { $ref: "#/components/schemas/VMStorage" }
                 name: { type: string, minLength: 1, maxLength: 40 }
       responses:
         "201":
@@ -2799,11 +2827,62 @@ paths:
                     type: array
                     items: { type: object, required: [path, size], properties: { path: { type: string }, size: { type: integer, format: int64 } } }
         default: { $ref: "#/components/responses/Error" }
+  /files/copy-jobs:
+    post:
+      tags: [files]
+      operationId: startFileCopy
+      summary: Auswahl serverseitig kopieren (ein aktiver Auftrag je Benutzer)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [paths, destination]
+              properties:
+                paths: { type: array, items: { type: string }, minItems: 1, maxItems: 10000, uniqueItems: true }
+                destination: { type: string }
+      responses:
+        "202":
+          description: Auftrag angenommen, läuft auch nach Schließen des Browsers weiter
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobStarted" }
+        default: { $ref: "#/components/responses/Error" }
+  /files/copy-jobs/{id}/answer:
+    post:
+      tags: [files]
+      operationId: answerFileCopy
+      summary: Aktuellen Namenskonflikt im eigenen Kopierauftrag beantworten
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, choice]
+              properties:
+                id: { type: string, description: Kennung der aktuellen Frage }
+                choice: { type: string, enum: [keep, replace, skip, stop] }
+                all: { type: boolean }
+      responses:
+        "204": { description: Entscheidung angenommen }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /files/copy:
     post:
       tags: [files]
       operationId: copyFile
-      summary: Datei oder Ordner auch zwischen Speicherbereichen kopieren und bei Namenskonflikten nummerieren
+      summary: Datei oder Ordner kopieren und bei Namenskonflikten nachfragen, nummerieren oder ersetzen
       security: [{ sessionCookie: [], csrfHeader: [] }]
       requestBody:
         required: true
@@ -2815,7 +2894,29 @@ paths:
               properties:
                 path: { type: string, description: Vollständiger Quellpfad }
                 destination: { type: string, description: Bestehender Zielordner }
+                onConflict:
+                  type: string
+                  enum: [ask, keep, replace]
+                  default: keep
+                  description: Bei ask vor dem Kopieren nachfragen, bei keep nummerieren, bei replace den gesamten bisherigen Eintrag in den Papierkorb legen.
+                replaceToken:
+                  type: string
+                  description: Nur bei replace erforderlich und zulässig. Bei verändertem Ziel kann ein neuer Konflikt zurückkommen.
       responses:
+        "200":
+          description: Nichts kopiert. Ein Ersetzen ist nur mit dem zurückgegebenen Token möglich.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conflict]
+                properties:
+                  conflict:
+                    type: object
+                    required: [kind]
+                    properties:
+                      kind: { type: string, enum: [dir, file, other] }
+                      replaceToken: { type: string }
         "201":
           description: Vollständiger Pfad der angelegten Kopie
           content: { application/json: { schema: { $ref: "#/components/schemas/FilePath" } } }
@@ -5126,10 +5227,22 @@ components:
         startOrder: { type: integer, minimum: 0, maximum: 99 }
         startDelay: { type: integer, minimum: 0, maximum: 600, description: Wartezeit in Sekunden vor dem automatischen Start }
         lanInterface: { type: string, description: Leerer Name für NAT oder kabelgebundene Schnittstelle für direkten LAN-Zugriff }
+    VirtualizationDisk:
+      type: object
+      description: Geprüfte, eingehängte Einzelfestplatte für VMs und LXC
+      required: [id, name, freeBytes]
+      properties:
+        id: { type: string, description: Stabile Speicherkennung für storage und pool }
+        name: { type: string }
+        freeBytes: { type: integer }
+    VMStorage:
+      type: string
+      description: Systemplatte (system bzw. fehlend) oder angebotene singleDisk.id. Nur beim Klonen gilt ohne Angabe der Speicherort der Quelle.
     VMConfig:
       type: object
       required: [name, cpus, memoryMiB, diskGiB, iso]
       properties:
+        storage: { $ref: "#/components/schemas/VMStorage" }
         cpuLimit: { $ref: "#/components/schemas/VMLimits/properties/cpuLimit" }
         cpuPriority: { $ref: "#/components/schemas/VMLimits/properties/cpuPriority" }
         name: { type: string, minLength: 1, maxLength: 40 }
@@ -5221,6 +5334,7 @@ components:
         path: { type: string }
         name: { type: string }
         kind: { type: string, enum: [system, legacy, pool, single, usb] }
+        dataDrive: { type: string, description: Name des aktiven Einzellaufwerks bei /DATA und dessen separatem Dateibereich }
         totalBytes: { type: integer, format: int64, description: Gesamter Speicherplatz (0 = unbekannt) }
         availableBytes: { type: integer, format: int64, description: Freier Speicherplatz }
     FileEntry:
@@ -5896,6 +6010,23 @@ components:
         file: { type: string }
         size: { type: integer, format: int64 }
         warnings: { type: array, items: { type: string } }
+    ComposeImportPreview:
+      type: object
+      required: [composeFile, hasEnv, services, mounts, revision]
+      properties:
+        composeFile: { type: string }
+        hasEnv: { type: boolean }
+        services: { type: array, items: { type: string } }
+        mounts:
+          type: array
+          items:
+            type: object
+            required: [service, source, target]
+            properties:
+              service: { type: string }
+              source: { type: string }
+              target: { type: string }
+        revision: { type: string }
     AppBackupInfo:
       type: object
       required: [file, app, name, size, createdAt, installed, encrypted]
@@ -5952,6 +6083,54 @@ components:
                   file: { type: string }
                   size: { type: integer, format: int64 }
                   error: { type: string }
+    FileCopyStatus:
+      type: object
+      description: Nur für den Auftraggeber. Bei einem Konflikt wartet der Auftrag bis zu 30 Minuten. Das Endergebnis steht in der Einzelabfrage.
+      required: [phase, dest, path, total, done, copied, failedCount, bytes, totalBytes]
+      properties:
+        phase: { type: string, enum: [scanning, copying, waiting, finished] }
+        dest: { type: string }
+        path: { type: string }
+        total: { type: integer }
+        done: { type: integer }
+        copied: { type: integer }
+        failedCount: { type: integer }
+        bytes: { type: integer, format: int64 }
+        totalBytes: { type: integer, format: int64 }
+        question:
+          type: object
+          required: [id, path, dest, changed, more, conflict]
+          properties:
+            id: { type: string }
+            path: { type: string }
+            dest: { type: string }
+            changed: { type: boolean }
+            more: { type: integer }
+            conflict:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [dir, file, other] }
+                replaceToken: { type: string }
+        outcome:
+          type: object
+          required: [dest, made, renamed, replaced, skipped, stopped, left, failed]
+          properties:
+            dest: { type: string }
+            made: { type: array, items: { type: string } }
+            renamed: { type: array, items: { type: string } }
+            replaced: { type: array, items: { type: string } }
+            skipped: { type: array, items: { type: string } }
+            stopped: { type: array, items: { type: string } }
+            left: { type: array, items: { type: string } }
+            failed:
+              type: array
+              items:
+                type: object
+                required: [path]
+                properties:
+                  path: { type: string }
+                  error: { type: string }
     Job:
       type: object
       required: [id, kind, state, progress, message, createdAt]
@@ -5981,6 +6160,7 @@ components:
                 total: { type: integer, format: int64 }
                 bytesPerSecond: { type: number }
                 etaSeconds: { type: integer }
+            copy: { $ref: "#/components/schemas/FileCopyStatus" }
             issue: { $ref: "#/components/schemas/AppIssue" }
         error: { type: string }
         createdAt: { type: string, format: date-time }

@@ -55,6 +55,16 @@ func (s *Service) preflight(ctx context.Context, x instance) error {
 		return absent()
 	}
 	name := project + "_" + x.Name
+	if id := singleID(pool); id != "" {
+		dir, err := s.singleSource(id, false)
+		if err != nil {
+			return err
+		}
+		if r.Driver != "dir" || r.Config["source"] != dir {
+			return absent()
+		}
+		return fitsDirectory(ctx, filepath.Join(dir, "containers", name, "rootfs"), budget)
+	}
 	if pool == "oraos-local" && r.Driver == "dir" {
 		return fitsDirectory(ctx, filepath.Join("/var/lib/incus/storage-pools", pool, "containers", name, "rootfs"), budget)
 	}

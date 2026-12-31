@@ -347,10 +347,14 @@ func (s *Service) liveCopy(ctx context.Context, v VM) (string, error) {
 	if err := releaseLive(ctx, sock); err != nil {
 		return "", liveErr(err)
 	}
-	if free := s.probe().Free; free < need {
+	root, free, err := s.storage(v.Storage, s.probe().Free, false)
+	if err != nil {
+		return "", err
+	}
+	if free < need {
 		return "", svc.Conflict("vm_live_space", fmt.Sprintf("Eine laufende VM braucht beim Sichern vorübergehend %d GiB freien VM-Speicher, frei sind %d GiB. Schaffe Platz oder fahre die VM zum Sichern herunter.", (need+gib-1)/gib, free/gib))
 	}
-	stage, err := os.MkdirTemp(s.dir, ".create-")
+	stage, err := os.MkdirTemp(root, ".create-")
 	if err != nil {
 		return "", err
 	}

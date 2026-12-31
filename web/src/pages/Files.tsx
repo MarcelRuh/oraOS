@@ -3,14 +3,15 @@
 // Nur für Admins. Was oraOS selbst verwaltet (Einhängepunkte, Datenordner der
 // Apps), ist geschützt. Aufbau: Seitenleiste (Orte), Kopfzeile, Inhalt, Fußzeile.
 // Vorschau, Freigabelinks und frühere Versionen liegen in files/.
-import { useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, type Ref, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, type Ref, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 import { api, ApiError, enc, errorText, sessionEnd, upload, type S } from '../api/client'
 import { isAutoEco } from '../lib/eco'
 import { useEnergy } from '../lib/liveStats'
 import { Transfers, UploadActivity, WindowActive } from '../lib/windowActive'
 import { transferStatus } from '../lib/activity'
 import { downloadText } from '../lib/download'
-import { speedMeter, uploadBytes, uploadPace } from '../lib/transfers'
+import { useEvents } from '../lib/events'
+import { jobPace, speedMeter, uploadBytes, uploadPace, useJobRates } from '../lib/transfers'
 import { useApi, useInterval, type Loaded } from '../lib/useApi'
 import { playMotion, useMarkerMotion } from '../lib/motion'
 import { usePrefs, type Theme } from '../lib/prefs'
@@ -19,7 +20,8 @@ import { bytes, dateTime } from '../lib/format'
 import { Alert, Badge, Button, cx, Empty, ErrorText, IconButton, Input, Loading, Modal, Spinner, TextField, Toggle } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { CountChip, NavButton, NavGroup, NavItem, SplitLayout } from '../components/SideNav'
-import { canCopy, clipKey, pasteAll, type PasteResult } from '../lib/fileClipboard'
+import { canCopy, clipKey } from '../lib/fileClipboard'
+import { copyCounts, copyPercent, copyWatch, IDLE, type CopyEnd, type CopyState, type CopyWatch, type PasteAnswer, type PasteQuestion } from '../lib/fileCopy'
 import { baseName, dataDriveName, dataLocation, favLook, favView, join, parentOf, rootFor, rootIcon, rootLabel, storageRoots, usbRoots, type Fav, type Root, type RootsResponse } from '../lib/fileRoots'
 import { PreviewDialog } from './files/Preview'
 import { LinksDialog, ShareLinkDialog } from './files/ShareLinks'
@@ -151,7 +153,8 @@ export function FilesPage() {
   const scope = useId()
   const side = split ? tabs.find((tab) => tab.id !== active)?.id : undefined
   const enqueue = useRef<Uploads['add']>(null)
-  const clip = useClipboard(roots, usbSeen)
+  const copying = useRef<CopyWatch>(null)
+  const clip = useClipboard(roots, usbSeen, copying)
   // Auch externe Links und den Verlauf des Browsers im aktiven Tab merken.
   if (tabs.some((tab) => tab.id === active && tab.href !== href)) {
     setTabs(tabs.map((tab) => (tab.id === active ? { ...tab, href } : tab)))
@@ -212,6 +215,8 @@ export function FilesPage() {
   const tabName = (href: string) => {
     if (href === TRASH_HREF) return t('Papierkorb', 'Trash')
     const path = tabPath(href)
+    const moved = roots.data?.roots.find((r) => r.path === path && r.dataDrive)
+    if (moved) return rootLabel(moved, t)
     // Der Einhängepunkt eines USB-Laufwerks endet auf eine Kennung, sein Name nicht.
     return usbSeen.find((r) => r.path === path)?.name || baseName(path) || t('Dateien', 'Files')
   }
@@ -296,7 +301,7 @@ export function FilesPage() {
         </Button>
       </div>
       {/* Eine Meldung darunter nimmt Leiste und Fußzeile nicht den Platz, sie scrollt vorher selbst. */}
-      <div className={cx('group/work relative flex flex-1 flex-col', clip.result ? 'min-h-[min(15rem,60%)]' : 'min-h-0')}>
+      <div className={cx('group/work relative flex flex-1 flex-col', clip.ended ? 'min-h-[min(15rem,60%)]' : 'min-h-0')}>
         <div ref={area} className="flex min-h-0 flex-1 flex-col gap-px bg-stone-200/40 @3xl/files:flex-row dark:bg-ora-purple/5">
           {tabs.map((tab) => (
             <div
@@ -321,15 +326,15 @@ export function FilesPage() {
             </div>
           ))}
         </div>
-        <UploadQueue ref={enqueue} copying={clip.busy} />
+        <UploadQueue ref={enqueue} />
       </div>
-      <PasteStatus job={clip.job} result={clip.result} name={(dir) => tabName(hrefFor(dir))} onRetry={clip.paste} onClose={clip.dismiss} />
+      <CopyTask ref={copying} name={(dir) => tabName(hrefFor(dir))} onBusy={clip.setBusy} onEnded={clip.setEnded} onDone={() => void roots.reload()} />
     </div>
   )
 }
 
 // Fortschrittsmeldungen sollen keine großen Dateilisten neu zeichnen.
-function UploadQueue({ ref, copying }: { ref: Ref<Uploads['add']>; copying: boolean }) {
+function UploadQueue({ ref }: { ref: Ref<Uploads['add']> }) {
   const { t, lang } = usePrefs()
   const uploads = useUploads(updatePanes)
   const report = useContext(UploadActivity)
@@ -345,8 +350,7 @@ function UploadQueue({ ref, copying }: { ref: Ref<Uploads['add']>; copying: bool
   const measured = uploadPace(snapshot)
   useLayoutEffect(() => channel.publish(snapshot), [channel, snapshot])
   useLayoutEffect(() => () => channel.publish(''), [channel])
-  // Auch laufendes Kopieren hält das Fenster offen, sonst bliebe der Rest liegen.
-  const busy = uploads.busy || copying
+  const { busy } = uploads
   useLayoutEffect(() => {
     if (!busy || !report) return
     report(true)
@@ -380,21 +384,12 @@ function uploadSummary(items: UploadItem[], t: T) {
 /* ---------------------------------------------------------------- Zwischenablage */
 
 type Clip = ReturnType<typeof useClipboard>
-type PasteJob = { dest: string; path: string; done: number; total: number }
 
 // useClipboard gilt für alle Tabs und beide Seiten dieses Fensters.
-function useClipboard(roots: Loaded<RootsResponse>, usbSeen: Root[]) {
+function useClipboard(roots: Loaded<RootsResponse>, usbSeen: Root[], task: RefObject<CopyWatch | null>) {
   const [items, setItems] = useState<string[]>([])
-  const [job, setJob] = useState<PasteJob>()
-  const [result, setResult] = useState<PasteResult>()
-  const running = useRef(false)
-  const here = useRef(false)
-  useEffect(() => {
-    here.current = true
-    return () => {
-      here.current = false
-    }
-  }, [])
+  const [busy, setBusy] = useState(false)
+  const [ended, setEnded] = useState(false)
   // Ausgeworfenes ist endgültig vergessen: Steckt es wieder, kann es etwas anderes sein.
   const list = roots.data?.roots
   if (list) {
@@ -405,59 +400,79 @@ function useClipboard(roots: Loaded<RootsResponse>, usbSeen: Root[]) {
     })
     if (kept.length < items.length) setItems(kept)
   }
-  const busy = !!job
-  useEffect(() => {
-    if (!busy) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [busy])
-
-  const paste = async (dest: string, paths = items) => {
-    // Die Sperre greift sofort, der Zustand erst mit dem nächsten Zeichnen.
-    if (running.current || !paths.length) return
-    running.current = true
-    setResult(undefined)
-    const session = sessionEnd()
-    const done = await pasteAll(paths, dest, (path, destination) => api.post<{ path: string }>('/files/copy', { path, destination }).then((made) => made.path), {
-      step: (i) => setJob({ dest, path: paths[i], done: i, total: paths.length }),
-      ended: () => session.aborted || !here.current,
-    })
-    running.current = false
-    setJob(undefined)
-    setResult(done)
-    if (done.made.length) document.dispatchEvent(new CustomEvent('oraos:files-moved', { detail: { dest, name: baseName(done.made[0]) } }))
-    else updatePanes(dest)
-    void roots.reload()
-  }
   return {
     items,
     busy,
-    job,
-    result,
-    paste,
+    ended,
+    setBusy,
+    setEnded,
+    paste: (dest: string) => void task.current?.start(dest, items),
     copy: (paths: string[]) => {
       setItems(paths)
-      setResult(undefined)
+      task.current?.dismiss()
     },
     clear: () => setItems([]),
-    dismiss: () => setResult(undefined),
   }
+}
+
+// CopyTask zeigt den Kopierauftrag des Servers, auch einen, der vor dem Öffnen begann.
+// Wie bei UploadQueue zeichnet sein Sekundentakt keine Dateilisten neu.
+function CopyTask({ ref, name, onBusy, onEnded, onDone }: {
+  ref: Ref<CopyWatch>
+  name: (dir: string) => string
+  onBusy: (busy: boolean) => void
+  onEnded: (ended: boolean) => void
+  onDone: () => void
+}) {
+  const [state, setState] = useState<CopyState>(IDLE)
+  const [watch] = useState(() => copyWatch(api, setState))
+  const { live, end, sent } = state
+  useImperativeHandle(ref, () => watch)
+  useEffect(() => {
+    watch.open()
+    return watch.close
+  }, [watch])
+  useEvents(['job', 'ws.reconnected'], (m) => watch.event(m.type, m.data as Partial<S['Job']> | undefined))
+  useInterval(() => void watch.check(), useContext(WindowActive) ? 1000 : 10_000, !!live?.job)
+
+  const [busy, ended] = [!!live, !!end]
+  useLayoutEffect(() => onBusy(busy), [onBusy, busy])
+  useLayoutEffect(() => onEnded(ended), [onEnded, ended])
+  const refresh = useEffectEvent(({ dest, result }: CopyEnd) => {
+    if (result?.made.length) document.dispatchEvent(new CustomEvent('oraos:files-moved', { detail: { dest, name: baseName(result.made[0]) } }))
+    else updatePanes(dest)
+    // Ersetztes liegt jetzt im Papierkorb.
+    if (result?.replaced.length) updatePanes()
+    onDone()
+  })
+  useEffect(() => {
+    if (end?.fresh) refresh(end)
+  }, [end])
+
+  const question = live?.status.question
+  const reply = sent && sent.id === question?.id ? sent : undefined
+  return (
+    <>
+      <PasteStatus state={state} name={name} onRetry={watch.start} onClose={watch.dismiss} />
+      {question && <ConflictDialog key={question.id} {...question} busy={!!reply?.busy} error={reply?.error} onAnswer={(answer) => void watch.reply(answer)} />}
+    </>
+  )
 }
 
 const clipName = (paths: string[], t: T) => (paths.length === 1 ? t(`„${baseName(paths[0])}“`, `“${baseName(paths[0])}”`) : count(paths.length, t))
 
 const PASTED_MS = 8000
+const PASTE_LINE = 'flex min-h-12 items-center gap-3 border-t border-stone-200/80 px-4 py-1.5 text-sm dark:border-ora-purple/15'
 
 // PasteStatus: Erfolg verschwindet von selbst, Fehler bleiben, bis jemand sie schließt.
-function PasteStatus({ job, result, name, onRetry, onClose }: {
-  job: PasteJob | undefined
-  result: PasteResult | undefined
+function PasteStatus({ state: { live, end, stale }, name, onRetry, onClose }: {
+  state: CopyState
   name: (dir: string) => string
   onRetry: (dest: string, paths: string[]) => void
   onClose: () => void
 }) {
   const { t } = usePrefs()
+  const result = end?.result
   const good = result && !result.failed.length && !result.left.length
   const close = useEffectEvent(onClose)
   useEffect(() => {
@@ -465,61 +480,178 @@ function PasteStatus({ job, result, name, onRetry, onClose }: {
     const timer = setTimeout(() => close(), PASTED_MS)
     return () => clearTimeout(timer)
   }, [good, result])
-  const dest = name(job?.dest ?? result?.dest ?? '')
+  const dest = end ? name(end.dest) : ''
   const made = result?.made.length ?? 0
-  const total = result ? made + result.failed.length + result.left.length : 0
-  const again = result ? [...result.failed.filter((it) => it.error).map((it) => it.path), ...result.left] : []
+  const total = result ? made + result.skipped.length + result.stopped.length + result.failed.length + result.left.length : 0
   const renamed = result?.renamed.length === 1
     ? t(`Der Name war vergeben, die Kopie heißt „${result.renamed[0]}“.`, `The name was taken, the copy is called “${result.renamed[0]}”.`)
     : result?.renamed.length
       ? t(`${count(result.renamed.length, t)} mit neuem Namen, weil der alte vergeben war.`, `${count(result.renamed.length, t)} got a new name because the old one was taken.`)
       : ''
-  const line = 'flex min-h-12 items-center gap-3 border-t border-stone-200/80 px-4 py-1.5 text-sm dark:border-ora-purple/15'
+  const replaced = result?.replaced.length ?? 0
+  const skipped = result?.skipped.length ?? 0
+  const stopped = result?.stopped.length ?? 0
+  const notes = [
+    replaced > 0 && (replaced === 1
+      ? t('1 Element ersetzt, die vorherige Version liegt im Papierkorb.', '1 item replaced, its previous version is in the trash.')
+      : t(`${count(replaced, t)} ersetzt, die vorherigen Versionen liegen im Papierkorb.`, `${count(replaced, t)} replaced, their previous versions are in the trash.`)),
+    renamed,
+    skipped > 0 && t(`${count(skipped, t)} übersprungen.`, `${count(skipped, t)} skipped.`),
+    stopped > 0 && t(`Abgebrochen, ${count(stopped, t)} nicht kopiert.`, `Cancelled, ${count(stopped, t)} not copied.`),
+  ].filter((note): note is string => !!note)
+  const nothing = t(`Nach „${dest}“ wurde nichts kopiert`, `Nothing was copied to “${dest}”`)
+  const title = result
+    ? made ? t(`${made} von ${total} Elementen nach „${dest}“ kopiert`, `Copied ${made} of ${total} items to “${dest}”`) : nothing
+    : end?.id ? t(`Kopieren nach „${dest}“ wurde unterbrochen`, `Copying to “${dest}” was interrupted`)
+    : end?.unsure ? t(`Unklar, ob das Kopieren nach „${dest}“ begonnen hat`, `It is unclear whether copying to “${dest}” started`)
+    : t(`Kopieren nach „${dest}“ wurde nicht gestartet`, `Copying to “${dest}” did not start`)
   return (
     <div className="scroll-thin min-h-0 overflow-y-auto">
       {/* Angesagt werden Anfang und Ende, nicht jeder einzelne Eintrag. */}
       <div role="status">
-        {job && <p className="sr-only">{t(`Kopieren nach „${dest}“ läuft`, `Copying to “${dest}”`)}</p>}
+        {live && <p className="sr-only">{t(`Kopieren nach „${name(live.status.dest)}“ läuft`, `Copying to “${name(live.status.dest)}”`)}</p>}
         {good && (
-          <div className={line}>
-            <Icon name="check" className="size-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+          <div className={PASTE_LINE}>
+            {made > 0 ? <Icon name="check" className="size-5 shrink-0 text-emerald-700 dark:text-emerald-300" /> : <Icon name="info" className="size-5 shrink-0 text-stone-500 dark:text-stone-400" />}
             <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              <p className="font-medium">{t(`${count(made, t)} nach „${dest}“ kopiert`, `Copied ${count(made, t)} to “${dest}”`)}</p>
-              {renamed && <p className="text-stone-600 dark:text-stone-300">{renamed}</p>}
+              <p className="font-medium">{made ? t(`${count(made, t)} nach „${dest}“ kopiert`, `Copied ${count(made, t)} to “${dest}”`) : nothing}</p>
+              {notes.map((note) => <p key={note} className="text-stone-600 dark:text-stone-300">{note}</p>)}
             </div>
             <IconButton icon="x" label={t('Meldung schließen', 'Dismiss message')} onClick={onClose} />
           </div>
         )}
       </div>
-      {job && (
-        <div className={line}>
-          <Spinner className="size-5 shrink-0" />
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="truncate">{t(`„${baseName(job.path)}“ wird nach „${dest}“ kopiert`, `Copying “${baseName(job.path)}” to “${dest}”`)}</p>
-            {job.total > 1 && <progress className="bar" max={job.total} value={job.done} aria-label={t('Fortschritt', 'Progress')} />}
-          </div>
-          {job.total > 1 && <span className="shrink-0 text-stone-600 tabular-nums dark:text-stone-400">{t(`${job.done + 1} von ${job.total}`, `${job.done + 1} of ${job.total}`)}</span>}
-        </div>
-      )}
-      {result && !good && (
-        <Alert tone="crit" className="mx-3 my-2" title={made ? t(`${made} von ${total} Elementen nach „${dest}“ kopiert`, `Copied ${made} of ${total} items to “${dest}”`) : t(`Nach „${dest}“ wurde nichts kopiert`, `Nothing was copied to “${dest}”`)}>
-          <ul className="scroll-thin max-h-[min(8rem,15vh)] overflow-y-auto [overflow-wrap:anywhere]">
-            {result.failed.map((it) => (
-              <li key={it.path}>
-                <span className="line-clamp-1 font-medium break-all" title={baseName(it.path)}>{baseName(it.path)}</span>
-                {it.error ? errorText(it.error) : t('Ein Ordner lässt sich nicht in sich selbst kopieren.', 'A folder cannot be copied into itself.')}
-              </li>
-            ))}
-          </ul>
-          {result.left.length > 0 && <p>{t(`${count(result.left.length, t)} danach nicht mehr versucht.`, `${count(result.left.length, t)} not attempted after that.`)}</p>}
-          {renamed && <p>{renamed}</p>}
+      {live && <CopyProgress live={live} stale={stale} dest={name(live.status.dest)} />}
+      {end && !good && (
+        <Alert tone="crit" className="mx-3 my-2" title={title}>
+          {!!result?.failed.length && (
+            <ul className="scroll-thin max-h-[min(8rem,15vh)] overflow-y-auto [overflow-wrap:anywhere]">
+              {result.failed.map((it) => (
+                <li key={it.path}>
+                  <span className="line-clamp-1 font-medium break-all" title={baseName(it.path)}>{baseName(it.path)}</span>
+                  {it.error || t('Ein Ordner lässt sich nicht in sich selbst kopieren.', 'A folder cannot be copied into itself.')}
+                </li>
+              ))}
+            </ul>
+          )}
+          {end.error && <p>{end.error}</p>}
+          {!result && end.id && <p>{t('Was bis dahin kopiert wurde, ist nicht bekannt. Bitte prüfe den Zielordner, bevor du neu kopierst.', 'It is not known what was copied until then. Please check the destination folder before copying again.')}</p>}
+          {!!result?.left.length && <p>{t(`${count(result.left.length, t)} danach nicht mehr versucht.`, `${count(result.left.length, t)} not attempted after that.`)}</p>}
+          {notes.map((note) => <p key={note}>{note}</p>)}
           <div className="mt-2 -ml-7 flex flex-wrap gap-2">
-            {again.length > 0 && <Button size="sm" onClick={() => onRetry(result.dest, again)}>{t('Erneut versuchen', 'Try again')}</Button>}
+            {end.retry.length > 0 && <Button size="sm" disabled={!!live} onClick={() => onRetry(end.dest, end.retry)}>{t('Erneut versuchen', 'Try again')}</Button>}
             <Button size="sm" onClick={onClose}>{t('Schließen', 'Close')}</Button>
           </div>
         </Alert>
       )}
     </div>
+  )
+}
+
+function CopyProgress({ live: { job, status }, stale, dest }: { live: NonNullable<CopyState['live']>; stale: boolean; dest: string }) {
+  const { t, lang } = usePrefs()
+  const rates = useJobRates(useMemo(() => job && { jobs: [job] }, [job]))
+  const { phase, path } = status
+  const name = path && baseName(path)
+  const percent = job && copyPercent(job)
+  const title = phase === 'waiting'
+    ? t(`Kopieren nach „${dest}“ wartet auf deine Entscheidung`, `Copying to “${dest}” is waiting for your decision`)
+    : phase === 'scanning' || !name
+      ? t(`Kopieren nach „${dest}“ wird vorbereitet`, `Preparing to copy to “${dest}”`)
+      : t(`„${name}“ wird nach „${dest}“ kopiert`, `Copying “${name}” to “${dest}”`)
+  const facts = [...copyCounts(status, t), job && jobPace(job, rates[job.id], lang)].filter(Boolean).join(' · ')
+  const hint = stale
+    ? t('Keine Verbindung. Der Server kopiert ohne den Browser weiter.', 'No connection. The server keeps copying without the browser.')
+    : job && t('Läuft auf dem Server weiter, der Browser kann geschlossen werden.', 'Runs on the server, you can close the browser.')
+  return (
+    <div className={PASTE_LINE}>
+      {phase === 'waiting' ? <Icon name="alert" className="size-5 shrink-0 text-amber-800 dark:text-amber-300" /> : <Spinner className="size-5 shrink-0" />}
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex gap-3">
+          <p className="min-w-0 flex-1 truncate" title={path || undefined}>{title}</p>
+          {percent !== undefined && <span className="shrink-0 tabular-nums">{percent} %</span>}
+        </div>
+        {/* Ohne value bewegt sich der Balken nur: Beim Vorbereiten steht der Umfang noch nicht fest. */}
+        <progress className="bar block w-full" max={100} value={percent} aria-label={t('Fortschritt', 'Progress')} />
+        {facts && <p className="text-xs text-stone-600 tabular-nums dark:text-stone-400">{facts}</p>}
+        {hint && <p className="text-xs text-stone-600 dark:text-stone-400">{hint}</p>}
+      </div>
+    </div>
+  )
+}
+
+// ConflictDialog fragt vor jedem vergebenen Namen. Vorgewählt ist die Wahl, bei der nichts
+// verschwindet, und erst der Knopf bestätigt: Auch ein Doppelklick ersetzt so nichts.
+function ConflictDialog({ path, dest, conflict: { kind, replaceToken }, changed, more, busy, error, onAnswer }: PasteQuestion & {
+  busy: boolean
+  error: string | undefined
+  onAnswer: (answer: PasteAnswer) => void
+}) {
+  const { t } = usePrefs()
+  const id = useId()
+  const [choice, setChoice] = useState<'keep' | 'replace' | 'skip'>('keep')
+  const [all, setAll] = useState(false)
+  const name = baseName(path)
+  const there = kind === 'dir' ? t('Der vorhandene Ordner', 'The existing folder') : kind === 'file' ? t('Die vorhandene Datei', 'The existing file') : t('Der vorhandene Eintrag', 'The existing item')
+  const same = t(`${there} bleibt unverändert.`, `${there} stays as it is.`)
+  const options = [
+    { value: 'keep' as const, label: t('Beide behalten', 'Keep both'), hint: `${t('Die Kopie bekommt eine Nummer im Namen.', 'The copy gets a number in its name.')} ${same}` },
+    ...(replaceToken ? [{
+      value: 'replace' as const,
+      label: t('Ersetzen', 'Replace'),
+      hint: kind === 'dir'
+        ? t(`${there} kommt samt Inhalt in den Papierkorb, die Kopie tritt an seine Stelle. Die Inhalte werden nicht zusammengeführt.`, `${there} and everything in it moves to the trash and the copy takes its place. The contents are not merged.`)
+        : t(`${there} kommt in den Papierkorb, die Kopie tritt an ihre Stelle.`, `${there} moves to the trash and the copy takes its place.`),
+    }] : []),
+    { value: 'skip' as const, label: t('Überspringen', 'Skip'), hint: `${t('Hier wird nichts kopiert.', 'Nothing is copied here.')} ${same}` },
+  ]
+  return (
+    <Modal
+      open
+      onClose={() => onAnswer({ choice: 'stop' })}
+      title={t(`„${name}“ gibt es schon`, `“${name}” already exists`)}
+      footer={
+        <>
+          <Button disabled={busy} onClick={() => onAnswer({ choice: 'stop' })}>{t('Abbrechen', 'Cancel')}</Button>
+          <Button variant={choice === 'replace' ? 'danger' : 'primary'} type="submit" form={id} busy={busy} disabled={busy}>{options.find((it) => it.value === choice)?.label}</Button>
+        </>
+      }
+    >
+      {changed && <Alert tone="warn">{t('Quelle oder Ziel hat sich inzwischen geändert. Bitte wähle neu.', 'The source or destination has changed. Please choose again.')}</Alert>}
+      <Place label={t('Im Ordner', 'In the folder')} path={dest} />
+      <form
+        id={id}
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          onAnswer({ choice, all })
+        }}
+      >
+        <fieldset className="space-y-2">
+          <legend className="mb-1 text-sm font-medium">{t('Was soll passieren?', 'What should happen?')}</legend>
+          {options.map((it) => (
+            <label key={it.value} className="flex min-h-11 items-start gap-3 py-1 text-sm">
+              <input type="radio" name={`${id}-choice`} value={it.value} className="mt-0.5 size-4 shrink-0 accent-brand-600" checked={choice === it.value} data-autofocus={it.value === 'keep' || undefined} aria-describedby={`${id}-${it.value}`} onChange={() => setChoice(it.value)} />
+              <span>
+                <span className="font-medium">{it.label}</span>
+                <span id={`${id}-${it.value}`} className="block text-stone-600 dark:text-stone-400">{it.hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {!replaceToken && <p className="text-sm text-stone-600 dark:text-stone-400">{t('Ersetzen ist hier nicht möglich, etwa bei geschützten Einträgen, unterschiedlichen Typen oder identischen Pfaden.', 'Replace is unavailable here. This can happen with protected items, different types or identical paths.')}</p>}
+        {more > 0 && (
+          <Toggle
+            checked={all}
+            onChange={setAll}
+            label={kind === 'dir' ? t('Auch für weitere vorhandene Ordner', 'Also for other existing folders') : kind === 'file' ? t('Auch für weitere vorhandene Dateien', 'Also for other existing files') : t('Auch für weitere Einträge dieser Art', 'Also for other items of this kind')}
+            hint={t(`Noch nicht geprüft: ${count(more, t)}`, `Not checked yet: ${count(more, t)}`)}
+          />
+        )}
+        <p className="text-xs text-stone-600 dark:text-stone-400">{t('Ohne Antwort endet der Auftrag nach 30 Minuten, der Rest wird dann nicht kopiert.', 'Without an answer the task ends after 30 minutes and the rest is not copied.')}</p>
+        {error && <ErrorText error={error} reveal />}
+      </form>
+    </Modal>
   )
 }
 
@@ -596,6 +728,8 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
   const start = rootList.find((r) => r.kind !== 'usb')?.path
   const cur = trashMode ? '' : q || start || ''
   const root = rootFor(cur, rootList)
+  // Ganz oben in der eigenen Ablage führt ein Link zu /DATA auf demselben Laufwerk.
+  const dataRoot = root?.kind === 'single' && root.dataDrive && cur === root.path ? rootList.find((r) => r.kind === 'system' && r.dataDrive) : undefined
   // Ausgeworfen: Der Ort bleibt stehen, aber ohne alten Inhalt und ohne Aktionen.
   // Steckt das Laufwerk wieder, lädt der Ordner neu.
   const usb = rootFor(cur, usbSeen)
@@ -1066,6 +1200,13 @@ function FilePane({ roots, usbSeen, clip, active, q, trashMode, compact, onAdd, 
                     )}
                   </div>
                 )}
+                {dataRoot && (
+                  <p className="px-4 pt-2 text-sm">
+                    <Link to={hrefFor(dataRoot.path)} className="inline-flex min-h-11 items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-400">
+                      {t('AppData und mehr in /DATA öffnen', 'Open AppData and more in /DATA')} <Icon name="arrow" className="size-4 shrink-0" />
+                    </Link>
+                  </p>
+                )}
                 {data && data.entries.length === 0 && <DropHint onPick={pick} t={t} />}
                 {data && data.entries.length > 0 && shown.length === 0 && <p className="px-4 py-12 text-center text-sm text-stone-500">{t('Nichts gefunden.', 'Nothing found.')}</p>}
                 {data && shown.length > 0 && view === 'grid' && <EntryGrid dir={data.path} entries={shown} favs={favByPath} favBusy={favBusy} onFav={toggleFav} onDialog={setDialog} picked={picked} gone={gone} marks={marks} marking={marking} onMark={mark} />}
@@ -1215,7 +1356,7 @@ function Sidebar({
           icon={look.icon}
           tone={look.tone}
           label={rootLabel(r, t)}
-          sub={dataLocation(r, t) ?? ([r.kind === 'usb' && 'USB', free].filter(Boolean).join(' · ') || undefined)}
+          sub={dataLocation(r, t) ?? ([r.kind === 'usb' && 'USB', r.dataDrive && r.path, free].filter(Boolean).join(' · ') || undefined)}
           active={activeRoot?.path === r.path && !favs.some((f) => f.path === active)}
           onNav={onNav}
         />
@@ -1531,7 +1672,7 @@ function PathBar({ path, root, t }: { path: string; root: Root | undefined; t: T
 function UsageChip({ root }: { root: Root }) {
   const { t, lang } = usePrefs()
   if (!root.totalBytes) return null
-  const drive = root.kind === 'usb' ? 'USB' : dataDriveName(root)
+  const drive = root.kind === 'usb' ? 'USB' : root.dataDrive ?? dataDriveName(root)
   const used = Math.max(0, root.totalBytes - root.availableBytes)
   const share = used / root.totalBytes
   const lit = Math.min(10, Math.max(used > 0 ? 1 : 0, Math.round(share * 10)))

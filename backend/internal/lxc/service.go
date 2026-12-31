@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"oraos/internal/plans"
+	"oraos/internal/single"
 	"oraos/internal/store"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
@@ -80,15 +81,16 @@ type Container struct {
 }
 
 type List struct {
-	Available  bool        `json:"available"`
-	Reason     string      `json:"reason,omitempty"`
-	Busy       bool        `json:"busy"`
-	Pools      []string    `json:"pools"`
-	Bridges    []string    `json:"bridges"`
-	LANs       []LAN       `json:"lans"`
-	Templates  []Template  `json:"templates"`
-	Containers []Container `json:"containers"`
-	Backups    []Backup    `json:"backups"`
+	SingleDisk *single.VirtualDisk `json:"singleDisk,omitempty"`
+	Available  bool                `json:"available"`
+	Reason     string              `json:"reason,omitempty"`
+	Busy       bool                `json:"busy"`
+	Pools      []string            `json:"pools"`
+	Bridges    []string            `json:"bridges"`
+	LANs       []LAN               `json:"lans"`
+	Templates  []Template          `json:"templates"`
+	Containers []Container         `json:"containers"`
+	Backups    []Backup            `json:"backups"`
 }
 
 type instance struct {
@@ -125,7 +127,9 @@ func (x instance) view() Container {
 	d, n := x.Devices["root"], x.Devices["eth0"]
 	c := Container{Name: x.Name, State: x.Status, Running: x.Status == "Running", Pool: strings.TrimPrefix(d["pool"], "oraos-zfs-"),
 		Network: n["parent"], IP: n["ipv4.address"], Template: x.Config["user.oraos.template"], Auto: x.Config["boot.autostart"] == "true", Daily: x.Config["user.oraos.daily"] == "true", Snapshots: []string{}}
-	if c.Pool == "oraos-local" {
+	if id := singleID(d["pool"]); id != "" {
+		c.Pool = id
+	} else if c.Pool == "oraos-local" {
 		c.Pool = "local"
 	}
 	iface := "eth0"
@@ -160,6 +164,7 @@ func (x instance) view() Container {
 }
 
 type Service struct {
+	Single single.VirtualStorage
 	client
 	WithPool            func(string, func() error) error
 	Notify              func(context.Context, string, string, string, string)
@@ -179,7 +184,15 @@ func New(run sysexec.Runner, st *store.Store, log *slog.Logger, dev bool) *Servi
 func (s *Service) Busy() bool { return s.busy.Load() }
 
 func (s *Service) pools(ctx context.Context) []string {
+	return s.poolsFor(ctx, s.Single.Current())
+}
+
+func (s *Service) poolsFor(ctx context.Context, d *single.VirtualDisk) []string {
 	pools := []string{"local"}
+	if d != nil {
+		pools = append(pools, d.ID)
+	}
+	firstZFS := len(pools)
 	if s.run == nil || s.dev {
 		return pools
 	}
@@ -196,7 +209,7 @@ func (s *Service) pools(ctx context.Context) []string {
 			pools = append(pools, name)
 		}
 	}
-	sort.Strings(pools[1:])
+	sort.Strings(pools[firstZFS:])
 	return pools
 }
 
@@ -292,7 +305,8 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		sort.Slice(out.Templates[len(standard):], func(i, j int) bool { return out.Templates[len(standard)+i].ID < out.Templates[len(standard)+j].ID })
 	}
 	out.Available = true
-	out.Pools = s.pools(ctx)
+	out.SingleDisk = s.Single.Current()
+	out.Pools = s.poolsFor(ctx, out.SingleDisk)
 	out.Bridges = bridges()
 	out.LANs = hostLANs().choices
 	var err error
@@ -304,7 +318,8 @@ func (q Request) validate(pools, bridges []string, others []instance) error {
 	if q.Cores < 1 || q.Cores > 64 || q.Memory < 128 || q.Memory > 131072 {
 		return svc.Bad("limits", "Prüfe die Anzahl der Kerne und den Arbeitsspeicher.")
 	}
-	if !slices.Contains(pools, q.Pool) || (q.Pool == "local" && q.Disk != 0) || (q.Pool != "local" && (q.Disk < 2 || q.Disk > 2048)) {
+	dirPool := q.Pool == "local" || single.VirtualUUID(q.Pool) != ""
+	if !slices.Contains(pools, q.Pool) || (dirPool && q.Disk != 0) || (!dirPool && (q.Disk < 2 || q.Disk > 2048)) {
 		return svc.Bad("pool", "Der Speicher oder die Plattengröße ist ungültig.")
 	}
 	if q.Network == "nat" || strings.HasPrefix(q.Network, lanPrefix) {
@@ -321,10 +336,15 @@ func (q Request) validate(pools, bridges []string, others []instance) error {
 }
 func (s *Service) setup(ctx context.Context, q Request, create bool) error {
 	name, driver := "oraos-local", "dir"
-	if q.Pool != "local" {
+	if q.Pool != "local" && single.VirtualUUID(q.Pool) == "" {
 		name, driver = "oraos-zfs-"+q.Pool, "zfs"
 	}
-	ensure := func() error { return s.ensure(ctx, "storage-pools", name, fields{}, driver, create) }
+	ensure := func() error {
+		if single.VirtualUUID(q.Pool) != "" {
+			return s.ensureSingle(ctx, q.Pool, create)
+		}
+		return s.ensure(ctx, "storage-pools", name, fields{}, driver, create)
+	}
 	if create && driver == "zfs" {
 		if s.WithPool == nil {
 			return errors.New("Speichersperre nicht verfügbar")
@@ -353,7 +373,9 @@ func (q Request) spec(config fields, dev devices) object {
 	config["user.oraos.daily"] = strconv.FormatBool(q.Daily)
 	config["user.oraos.template"] = q.Template
 	d := fields{"type": "disk", "path": "/", "pool": "oraos-local"}
-	if q.Pool != "local" {
+	if uuid := single.VirtualUUID(q.Pool); uuid != "" {
+		d["pool"] = singlePrefix + uuid
+	} else if q.Pool != "local" {
 		d["pool"] = "oraos-zfs-" + q.Pool
 		d["size"] = fmt.Sprintf("%dGiB", q.Disk)
 	}

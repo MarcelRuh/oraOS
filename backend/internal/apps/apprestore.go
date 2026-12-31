@@ -527,7 +527,7 @@ func (s *Service) extractBackup(ctx context.Context, dir, file, dataDir string, 
 	return out, err
 }
 
-func extractEntry(root *os.Root, tr *tar.Reader, h *tar.Header, rel string, asRoot bool, dirs, links *[]dirMeta) error {
+func extractEntry(root *os.Root, tr io.Reader, h *tar.Header, rel string, asRoot bool, dirs, links *[]dirMeta) error {
 	switch h.Typeflag {
 	case tar.TypeDir:
 		if err := mkdirAll(root, rel); err != nil {

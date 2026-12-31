@@ -340,6 +340,8 @@ func run(args []string) int {
 	lxcSvc.WithPool = planSvc.WithLXCPool
 	lxcSvc.Notify = notifySvc.Notify
 	vmSvc := vms.New(runner, st, filesSvc, cfg.Dev)
+	vmSvc.Single = planSvc.Single.VirtualDisk
+	lxcSvc.Single = planSvc.Single.VirtualDisk
 	vmSvc.Crypt = backupCrypt
 	folders := &files.FolderJobs{Files: filesSvc, Busy: system.BackgroundBusy, Crypt: backupCrypt, Location: appsSvc.Location, Notify: notifySvc, Context: ctx}
 	ext := external.New(runner, scanner, planSvc.MountUSB, cfg.Dev)

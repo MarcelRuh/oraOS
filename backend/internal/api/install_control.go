@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"oraos/internal/apps"
+	"oraos/internal/files"
 	"oraos/internal/store"
 )
 
@@ -12,6 +13,12 @@ import (
 // Auftragsverlauf abgelegt. Nach Dienstneustart gibt es keinen Knopf mehr.
 func (s *Server) jobFor(r *http.Request, j store.Job) jobDTO {
 	out := toJob(j)
+	if j.Kind == files.JobCopy {
+		if j.State == store.JobDone || j.State == store.JobFailed {
+			out.Message = "" // Etwaige Rückfragen sind bereits erledigt.
+		}
+		out.Result = files.CopyJobView(j, mustSession(r).UserID, r.PathValue("id") != "")
+	}
 	if s.Apps != nil && j.Kind == apps.JobInstall && j.State == "failed" {
 		if until := s.Apps.RetryUntil(j.ID, mustSession(r).UserID); until > 0 {
 			var result map[string]json.RawMessage

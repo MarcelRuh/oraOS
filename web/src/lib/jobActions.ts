@@ -10,7 +10,8 @@ const field = (job: JobLike, key: string): unknown =>
 
 export const canCancel = (job: JobLike): boolean => job.kind === INSTALL && job.state === 'running' && (job.progress ?? 0) < CANCEL_UNTIL
 
-export const wasCancelled = (job: JobLike): boolean => job.state === 'failed' && field(job, 'cancelled') === true
+/** Ein auf Wunsch beendeter Kopierauftrag gilt dem Server als erledigt. */
+export const wasCancelled = (job: JobLike): boolean => (job.state === 'failed' || (job.kind === 'files.copy' && job.state === 'done')) && field(job, 'cancelled') === true
 
 /** Gescheitert, nicht abgebrochen: Nur dann kann es eine Wiederholung geben. */
 export const failedInstall = (job: JobLike): boolean => job.kind === INSTALL && job.state === 'failed' && !wasCancelled(job)

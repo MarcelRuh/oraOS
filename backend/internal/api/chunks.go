@@ -114,6 +114,9 @@ func (c *chunkStore) release(k chunkKey, u *partialUpload) {
 // DrainFiles beendet nach dem HTTP-Shutdown auch pausierte Uploads. Die
 // Schreiber räumen ihre temporären Dateien vor dem Schließen des Stores auf.
 func (s *Server) DrainFiles(ctx context.Context) error {
+	if s.Files != nil {
+		s.Files.StopCopies()
+	}
 	c := &s.chunks
 	c.mu.Lock()
 	c.closed = true

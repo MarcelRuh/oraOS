@@ -113,6 +113,8 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 ### Sicherung und Wiederherstellung
 
+- **[Apps aus ZimaOS, CasaOS oder Docker Compose übernehmen](docs/compose-import.md)** – Projekt, AppData, eingebundene Ordner und lokale Docker-Volumes als neue App importieren.
+
 - **[System → Berichte](docs/berichte.md)** – offene Sicherungen, Speicherprognosen, Einbaupositionen, Wochenberichte und weitere oraOS-Server. **System → Einrichten** führt durch NAS, Medienserver und Smart Home.
 
 - **[Dateiwerkzeuge](docs/dateiwerkzeuge.md)** – Ordnergrößen anzeigen, große Dateien und Duplikate finden, Inhalte vergleichen und mehrere Einträge mit Vorschau umbenennen.
@@ -166,7 +168,9 @@ Eingabe trennt oraOS die Verbindung auch bei laufender Ausgabe.
    lädt die ISO beim Erstellen und prüft sie mit der SHA-256-Prüfsumme des
    Anbieters. Die Installation führst du anschließend in der VM aus.
 2. Vergib einen Namen und prüfe CPU-Kerne, Arbeitsspeicher und Plattengröße.
-   Die virtuelle Platte wird auf der Systemplatte vollständig reserviert.
+   Wähle die Systemplatte oder eine eingerichtete
+   [Einzelfestplatte](docs/einzellaufwerk.md). oraOS reserviert den Platz für
+   die virtuelle Platte vollständig auf dem gewählten Laufwerk.
    Dazu kommen die ISO (bis 16 GiB) und mindestens 2 GiB freier Platz für
    oraOS. Lass den Browser-Tab bis zum Ende des Downloads geöffnet.
 3. Starte die VM und öffne die Konsole. Installiere auf der virtuellen
@@ -210,11 +214,13 @@ fahre ihn in seiner Konsole herunter. Sofortiges Ausschalten kann Daten kosten.
   und gegebenenfalls TPM und UEFI. Beim Zurücksetzen gehen spätere Änderungen
   auf der virtuellen Platte verloren. Name, Netzwerk, Autostart und eingelegte
   ISO bleiben erhalten. Für die Wiederherstellung muss die Platte aus dem
-  Snapshot vorübergehend zusätzlich auf die Systemplatte passen.
+  Snapshot vorübergehend zusätzlich auf das Laufwerk der VM passen.
 
 Snapshots liegen lokal bei der VM und werden mit ihr gelöscht. Sichere
 wichtige Gäste zusätzlich auf einem anderen Datenträger. Beim Wiederherstellen
 eines Backups erhält die neue VM NAT und startet zunächst nur von Hand.
+Beim Klonen und beim Wiederherstellen eines Backups kannst du den Speicherort
+der neuen VM wählen. Das Original bleibt an seinem bisherigen Ort.
 
 Die Karte einer laufenden VM zeigt die CPU-Last und den tatsächlich belegten
 Arbeitsspeicher auf dem Server einschließlich QEMU. Die Balken beziehen sich
@@ -287,8 +293,19 @@ Laufwerke deaktiviert.
 
 Zum Kopieren markierst du in **Dateien** die gewünschten Dateien und
 Ordner, wählst **Kopieren**, öffnest den Zielordner und wählst **Hier einfügen**.
-Das geht auch zwischen USB und internem Speicher. Bei gleichen Namen
-nummeriert oraOS die Kopien, etwa als `Foto (2).jpg`. Warte vor dem
+Das geht auch zwischen USB und internem Speicher. Sobald oraOS den Auftrag
+angenommen hat, kannst du den Browser schließen. Im **Aktivitätszentrum**
+und in **Dateien** siehst du nach der Anmeldung wieder den Fortschritt.
+Der Server muss bis zum Abschluss laufen. Ein Neustart unterbricht die Kopie.
+
+Bei einem Namenskonflikt wartet der Auftrag bis zu 30 Minuten auf deine
+Antwort in **Dateien**. Danach bleiben ausstehende Einträge unkopiert.
+Bereits abgeschlossene Kopien bleiben erhalten. Bei gleichen Namen kannst
+du **Beide behalten** (z. B. `Foto (2).jpg`) oder den Eintrag **überspringen**.
+**Ersetzen** verschiebt die bisherige Datei oder den gesamten bisherigen
+Ordner samt Inhalt in den Papierkorb. Die Ordner werden dabei nicht
+zusammengeführt. Bei geschützten Einträgen, unterschiedlichen Typen oder
+beim Kopieren in denselben Ordner ist Ersetzen gesperrt. Warte vor dem
 Auswerfen des Laufwerks, bis der Kopiervorgang abgeschlossen ist.
 
 Bei WebDAV puffert rclone die Sicherung gegebenenfalls vollständig unter

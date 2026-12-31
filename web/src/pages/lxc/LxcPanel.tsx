@@ -11,7 +11,7 @@ import { LxcIcon } from './LxcIcon'
 import { LxcSnapshots } from './LxcSnapshots'
 import { NameDialog } from './NameDialog'
 import { PanelHead } from './PanelHead'
-import { type Action, type Container, CUSTOM, freeName, isLan, LOCAL, type LxcList, measured, networkLabel, poolLabel, stateView, type Template, templateLabel } from './types'
+import { type Action, type Container, CUSTOM, freeName, isLan, type LxcList, measured, networkLabel, poolLabel, poolMissing, stateView, type Template, templateLabel, unlimited } from './types'
 import { cardId, focusFirst, type Lxc } from './useLxc'
 
 const NEW = 'lxc-new'
@@ -193,10 +193,11 @@ function LxcCard({ ct, list, lxc, onTerminal }: { ct: Container; list: LxcList; 
     </Alert>
   )
   const address = ct.address ? <CopyText text={ct.address} /> : ct.ip || (ct.running ? t('Noch keine Adresse', 'No address yet') : t('Kommt beim Start', 'Assigned at start'))
+  const missing = poolMissing(ct.pool, list)
   const items: [string, ReactNode][] = [
     [t('System', 'System'), templateLabel(ct.template, list.templates)],
     [t('Leistung', 'Resources'), `${ct.cores === 1 ? t('1 Kern', '1 core') : t(`${ct.cores} Kerne`, `${ct.cores} cores`)} · ${memory(ct.memory, lang)}`],
-    [t('Speicher', 'Storage'), ct.pool === LOCAL || ct.disk === 0 ? t(`${poolLabel(ct.pool, t)}, ohne Größengrenze`, `${poolLabel(ct.pool, t)}, no size limit`) : `${ct.disk} GiB · ${poolLabel(ct.pool, t)}`],
+    [t('Speicher', 'Storage'), missing ? poolLabel(ct.pool, list, t) : unlimited(ct.pool) || ct.disk === 0 ? t(`${poolLabel(ct.pool, list, t)}, ohne Größengrenze`, `${poolLabel(ct.pool, list, t)}, no size limit`) : `${ct.disk} GiB · ${poolLabel(ct.pool, list, t)}`],
     [t('Netzwerk', 'Network'), networkLabel(ct.network, t)],
     [t('Adresse', 'Address'), address],
     [t('Automatisch', 'Automatic'), [ct.auto && t('startet mit dem Gerät', 'starts with the device'), ct.daily && t('jede Nacht gesichert', 'backed up every night')].filter(Boolean).join(', ') || t('Nichts', 'Nothing')],
@@ -221,6 +222,7 @@ function LxcCard({ ct, list, lxc, onTerminal }: { ct: Container; list: LxcList; 
       >
         <div className="flex-1 space-y-4">
           <KV items={items} />
+          {missing && <Alert tone="warn">{t('Die Einzelfestplatte dieses Containers ist nicht verfügbar. Schließe sie wieder an, um ihn zu nutzen.', 'The single drive of this container is not available. Reconnect it to use the container.')}</Alert>}
           {ct.running && <Usage ct={ct} />}
           {lxc.failure?.owner === ct.name && dialog === null && <Failure lxc={lxc} onEdit={off && !locked ? () => setDialog('edit') : undefined} />}
         </div>

@@ -9,7 +9,8 @@ import { Alert, Button, Card, Empty, ErrorText, IconButton, Loading, Modal, Text
 import { BackupBadges, BackupCheckButton, BackupCheckDialog, BackupCheckLine, useBackupChecks, type BackupChecks } from '../BackupProtection'
 import { folderPath, SourceField, TargetField, targetMissing, useBackupTargets, type Targets } from '../BackupTarget'
 import { BackupPlanError } from '../BackupPlanError'
-import { isOff, type Vm, type VmList } from './types'
+import { StorageField } from './fields'
+import { isOff, storageError, SYSTEM, type Storages, type Vm, type VmList } from './types'
 
 type Settings = S['VMBackupSettings']
 type Plan = S['VMBackupUpdate']
@@ -139,7 +140,7 @@ export function VmBackups() {
       {s && (
         <>
           <Schedule s={s} items={list.data?.items ?? []} targets={targets} reload={settings.reload} onSaved={settings.set} />
-          <Archives s={s} items={list.data?.items ?? []} targets={targets} reload={reload} />
+          <Archives s={s} items={list.data?.items ?? []} storages={list.data} targets={targets} reload={reload} />
         </>
       )}
     </div>
@@ -261,7 +262,7 @@ function Schedule({ s, items, targets, reload, onSaved }: { s: Settings; onSaved
 
 type Action = { backup: Backup; folder: string; do: 'restore' | 'remove' | 'check' }
 
-function Archives({ s, items, targets, reload }: { s: Settings; items: Vm[]; targets: Targets; reload: () => void }) {
+function Archives({ s, items, storages, targets, reload }: { s: Settings; items: Vm[]; storages?: Storages; targets: Targets; reload: () => void }) {
   const { t } = usePrefs()
   const [path, setPath] = useState<string>()
   const folder = path ?? s.folder
@@ -293,6 +294,7 @@ function Archives({ s, items, targets, reload }: { s: Settings; items: Vm[]; tar
         <ArchiveDialog
           action={action}
           items={items}
+          storages={storages}
           onClose={() => setAction(undefined)}
           done={(msg) => {
             setAction(undefined)
@@ -348,10 +350,12 @@ function BackupList({ folder, running, checks, select }: { folder: string; runni
   )
 }
 
-function ArchiveDialog({ action: { backup: b, folder, do: kind }, items, onClose, done }: { action: Action; items: Vm[]; onClose: () => void; done: (msg: string) => void }) {
+export function ArchiveDialog({ action: { backup: b, folder, do: kind }, items, storages, onClose, done }: { action: Action; items: Vm[]; storages?: Storages; onClose: () => void; done: (msg: string) => void }) {
   const { t, lang } = usePrefs()
   const remove = kind === 'remove'
   const [name, setName] = useState(() => (items.some((vm) => vm.name.toLowerCase() === b.name.toLowerCase()) ? b.name.slice(0, 34).trimEnd() + t(' Kopie', ' Copy') : b.name))
+  const [storage, setStorage] = useState(SYSTEM)
+  const missing = storages ? storageError(storages, storage, t) : ''
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const execute = async () => {
@@ -363,7 +367,7 @@ function ArchiveDialog({ action: { backup: b, folder, do: kind }, items, onClose
         await api.del(`/vm-backups?folder=${enc(folder)}&file=${enc(b.file)}`)
         done(t(`Sicherung von „${b.name}“ gelöscht.`, `Deleted backup of “${b.name}”.`))
       } else {
-        const restored = await api.post<Vm>('/vm-backups/restore', { folder, file: b.file, name: name.trim() })
+        const restored = await api.post<Vm>('/vm-backups/restore', { folder, file: b.file, name: name.trim(), storage })
         done(t(`„${restored.name}“ wurde als ausgeschaltete VM wiederhergestellt.`, `Restored “${restored.name}” as a powered-off VM.`))
       }
     } catch (e) {
@@ -382,7 +386,7 @@ function ArchiveDialog({ action: { backup: b, folder, do: kind }, items, onClose
           <Button onClick={onClose} disabled={busy} data-autofocus={remove || undefined}>
             {t('Abbrechen', 'Cancel')}
           </Button>
-          <Button icon={remove ? 'trash' : 'undo'} variant={remove ? 'danger' : 'primary'} busy={busy} disabled={!remove && !name.trim()} onClick={() => void execute()}>
+          <Button icon={remove ? 'trash' : 'undo'} variant={remove ? 'danger' : 'primary'} busy={busy} disabled={!remove && (!name.trim() || Boolean(missing))} onClick={() => void execute()}>
             {remove ? t('Löschen', 'Delete') : t('Wiederherstellen', 'Restore')}
           </Button>
         </>
@@ -403,6 +407,7 @@ function ArchiveDialog({ action: { backup: b, folder, do: kind }, items, onClose
             )}
           </p>
           <TextField label={t('Name der neuen VM', 'New VM name')} required data-autofocus maxLength={40} disabled={busy} value={name} onChange={(e) => setName(e.target.value)} />
+          {storages && <StorageField id="vm-restore-storage" value={storage} list={storages} disabled={busy} onChange={setStorage} />}
         </>
       )}
       {busy && !remove && <Wait />}

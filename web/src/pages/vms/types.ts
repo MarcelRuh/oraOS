@@ -22,13 +22,47 @@ const MIN_MEMORY = 256
 export const MAX_DISK = 2048
 const GIB = 1024 ** 3
 const ISO_ROOM = 8 // GiB, die eine Vorlage für die Kopie der ISO frei lässt
-const RESERVE = 2 * GIB // bleibt auf der Systemplatte immer frei
+const RESERVE = 2 * GIB // bleibt auf dem Speicher der VM immer frei
 const MAX_ISO = 16 * GIB
 export const MAX_ORDER = 99
 export const MAX_DELAY = 600 // Sekunden
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u
 
 type Tone = 'ok' | 'warn' | 'crit' | 'info' | 'neutral'
+
+// Speicher einer VM: Systemplatte oder die Einzelfestplatte, die der Dienst gerade anbietet.
+// Fehlt die Platte, bleibt die Angabe stehen und gilt als nicht verfügbar, nie als Systemplatte.
+export const SYSTEM = 'system'
+export type Storages = Pick<VmList, 'freeBytes' | 'singleDisk'>
+export const storageOf = (value?: string) => value || SYSTEM
+const diskOf = (l: Storages, storage: string) => (l.singleDisk?.id === storage ? l.singleDisk : undefined)
+
+// freeOn ist undefined, wenn der Speicher nicht verfügbar ist.
+export const freeOn = (l: Storages, storage: string) => (storage === SYSTEM ? l.freeBytes : diskOf(l, storage)?.freeBytes)
+
+export function storageLabel(l: Storages, storage: string, t: T): string {
+  if (storage === SYSTEM) return t('Systemplatte', 'System disk')
+  const disk = diskOf(l, storage)
+  return disk ? t(`Einzelfestplatte „${disk.name}“`, `Single drive “${disk.name}”`) : t('Einzelfestplatte (nicht verfügbar)', 'Single drive (not available)')
+}
+
+// onStorage passt in Sätze: „auf der Systemplatte“ oder „auf „Medien““.
+export function onStorage(l: Storages, storage: string, t: T): string {
+  if (storage === SYSTEM) return t('auf der Systemplatte', 'on the system disk')
+  const disk = diskOf(l, storage)
+  return disk ? t(`auf „${disk.name}“`, `on “${disk.name}”`) : t('auf der Einzelfestplatte', 'on the single drive')
+}
+
+export const storageError = (l: Storages, storage: string, t: T): string =>
+  freeOn(l, storage) === undefined
+    ? t('Die Einzelfestplatte ist nicht verfügbar. Schließe sie wieder an oder wähle einen anderen Speicher.', 'The single drive is not available. Reconnect it or choose another storage.')
+    : ''
+
+// vmOffline: Die Platte, auf der diese VM liegt, fehlt gerade. Umziehen lässt sie sich nicht.
+export const vmOffline = (vm: Vm, l: Storages, t: T): string =>
+  freeOn(l, storageOf(vm.storage)) === undefined
+    ? t('Die Einzelfestplatte dieser VM ist nicht verfügbar. Schließe sie wieder an, um die VM zu nutzen.', 'The single drive of this VM is not available. Reconnect it to use the VM.')
+    : ''
 
 export function stateView(s: VmState, t: T): { label: string; tone: Tone } {
   switch (s) {
@@ -78,8 +112,8 @@ export const profileOf = (vm: Vm): VmTemplate => (vm.template && vm.template in 
 const TEMPLATE_NAMES: Partial<Record<VmTemplate, string>> = { debian13: 'Debian 13', ubuntu2604: 'Ubuntu Server 26.04', almalinux10: 'AlmaLinux 10', windows11: 'Windows 11' }
 export const templateName = (v: VmTemplate, t: T): string => TEMPLATE_NAMES[v] ?? t('Benutzerdefiniert', 'Custom')
 
-// blocked nennt den Grund, wenn das Gerät die Untergrenze der Vorlage nicht schafft.
-export function blocked(v: VmTemplate, l: VmList, t: T, lang: Lang): string {
+// blocked nennt den Grund, wenn das Gerät oder der gewählte Speicher die Untergrenze der Vorlage nicht schafft.
+export function blocked(v: VmTemplate, l: VmList, storage: string, t: T, lang: Lang): string {
   const { min } = TEMPLATES[v]
   if (v === 'custom') return ''
   if (l.maxCpus < min.cpus) return t(`Braucht mindestens ${min.cpus} CPU-Kerne, möglich: ${l.maxCpus}.`, `Needs at least ${min.cpus} CPU cores, available: ${l.maxCpus}.`)
@@ -88,11 +122,15 @@ export function blocked(v: VmTemplate, l: VmList, t: T, lang: Lang): string {
       `Braucht mindestens ${memory(min.memoryMiB, lang)} RAM, möglich: ${memory(l.maxMemoryMiB, lang)}.`,
       `Needs at least ${memory(min.memoryMiB, lang)} of memory, available: ${memory(l.maxMemoryMiB, lang)}.`,
     )
-  if (needed(min.diskGiB, 0) > l.freeBytes)
+  const free = freeOn(l, storage)
+  if (free === undefined) return t('Der gewählte Speicher ist nicht verfügbar.', 'The chosen storage is not available.')
+  if (needed(min.diskGiB, 0) > free) {
+    const where = onStorage(l, storage, t)
     return t(
-      `Braucht mindestens ${bytes(needed(min.diskGiB, 0), lang)} auf der Systemplatte, frei: ${bytes(l.freeBytes, lang)}.`,
-      `Needs at least ${bytes(needed(min.diskGiB, 0), lang)} on the system disk, free: ${bytes(l.freeBytes, lang)}.`,
+      `Braucht mindestens ${bytes(needed(min.diskGiB, 0), lang)} ${where}, frei: ${bytes(free, lang)}.`,
+      `Needs at least ${bytes(needed(min.diskGiB, 0), lang)} ${where}, free: ${bytes(free, lang)}.`,
     )
+  }
   return ''
 }
 
@@ -101,16 +139,16 @@ export function blocked(v: VmTemplate, l: VmList, t: T, lang: Lang): string {
 export type SettingField = 'name' | keyof Size | 'startOrder' | 'startDelay'
 export type Settings = Record<SettingField, string> & { autostart: boolean; lanInterface: string }
 export type IsoSource = 'file' | 'auto' | 'auto:en' | 'link'
-export type Form = Settings & { iso: string; template: VmTemplate; source: IsoSource; link: string }
-export type FormField = SettingField | 'iso' | 'lanInterface'
+export type Form = Settings & { storage: string; iso: string; template: VmTemplate; source: IsoSource; link: string }
+export type FormField = SettingField | 'storage' | 'iso' | 'lanInterface'
 export type FormErrors = Partial<Record<FormField, string>>
-const FIELD_ORDER: FormField[] = ['name', 'iso', 'cpus', 'diskGiB', 'memoryMiB', 'lanInterface', 'startOrder', 'startDelay']
+const FIELD_ORDER: FormField[] = ['storage', 'name', 'iso', 'cpus', 'diskGiB', 'memoryMiB', 'lanInterface', 'startOrder', 'startDelay']
 export const firstError = (e: FormErrors) => FIELD_ORDER.find((f) => e[f])
 
-// suggestion ist der Vorschlag der Vorlage, begrenzt auf das, was das Gerät hergibt.
-export function suggestion(v: VmTemplate, l: VmList): Size {
+// suggestion ist der Vorschlag der Vorlage, begrenzt auf das, was Gerät und Speicher hergeben.
+export function suggestion(v: VmTemplate, l: VmList, storage: string): Size {
   const { min, suggest } = TEMPLATES[v]
-  const free = Math.floor((l.freeBytes - RESERVE) / GIB)
+  const free = Math.floor(((freeOn(l, storage) ?? 0) - RESERVE) / GIB)
   const want = suggest ?? { cpus: 2, memoryMiB: 2048, diskGiB: 32 }
   return {
     cpus: Math.max(min.cpus, Math.min(want.cpus, l.maxCpus)),
@@ -123,8 +161,14 @@ export function sizeFields(s: Size): Pick<Form, keyof Size> {
   return { cpus: String(s.cpus), memoryMiB: String(s.memoryMiB), diskGiB: String(s.diskGiB) }
 }
 
+// withStorage wechselt den Speicher. Eine selbst eingetragene Plattengröße bleibt stehen, der Vorschlag passt sich an.
+export function withStorage(f: Form, storage: string, l: VmList): Form {
+  const size = (s: string) => String(suggestion(f.template, l, s).diskGiB)
+  return { ...f, storage, diskGiB: f.diskGiB === size(f.storage) ? size(storage) : f.diskGiB }
+}
+
 export function initialForm(l: VmList): Form {
-  return { template: 'custom', name: '', iso: '', source: 'file', link: '', autostart: false, startOrder: '0', startDelay: '0', lanInterface: '', ...sizeFields(suggestion('custom', l)) }
+  return { storage: SYSTEM, template: 'custom', name: '', iso: '', source: 'file', link: '', autostart: false, startOrder: '0', startDelay: '0', lanInterface: '', ...sizeFields(suggestion('custom', l, SYSTEM)) }
 }
 
 export function settingsOf(vm: Vm): Settings {
@@ -157,10 +201,10 @@ export function toEdit(f: Settings): VmEdit {
 }
 
 export function toDraft(f: Form): VmDraft {
-  return { template: f.template, ...toEdit(f), iso: f.source === 'file' ? f.iso.trim() : f.source === 'link' ? f.link.trim() : f.source }
+  return { template: f.template, storage: f.storage, ...toEdit(f), iso: f.source === 'file' ? f.iso.trim() : f.source === 'link' ? f.link.trim() : f.source }
 }
 
-// needed = Platz auf der Systemplatte: volle Platte, Kopie der ISO, Reserve.
+// needed = Platz auf dem Speicher der VM: volle Platte, Kopie der ISO, Reserve.
 export const needed = (diskGiB: number, isoBytes: number) => diskGiB * GIB + isoBytes + RESERVE
 
 // nameError gilt für VMs und Snapshots; taken sind die vergebenen Namen.
@@ -201,10 +245,13 @@ export function validateEdit(f: Settings, vm: Vm, l: VmList, t: T, lang: Lang): 
   const d = toEdit(f)
   const e = checkSettings(d, l, { ...TEMPLATES[profileOf(vm)].min, diskGiB: vm.diskGiB }, t, vm.id)
   const more = d.diskGiB - vm.diskGiB
-  if (!e.diskGiB && more > 0 && needed(more, 0) > l.freeBytes)
+  if (e.diskGiB || !(more > 0)) return e
+  const free = freeOn(l, storageOf(vm.storage))
+  if (free === undefined) e.diskGiB = vmOffline(vm, l, t)
+  else if (needed(more, 0) > free)
     e.diskGiB = t(
-      `Zu wenig Platz: Mit 2 GiB Reserve werden weitere ${bytes(needed(more, 0), lang)} gebraucht, frei sind ${bytes(l.freeBytes, lang)}.`,
-      `Not enough space: with a 2 GiB reserve this needs another ${bytes(needed(more, 0), lang)}, ${bytes(l.freeBytes, lang)} are free.`,
+      `Zu wenig Platz: Mit 2 GiB Reserve werden weitere ${bytes(needed(more, 0), lang)} gebraucht, frei sind ${bytes(free, lang)}.`,
+      `Not enough space: with a 2 GiB reserve this needs another ${bytes(needed(more, 0), lang)}, ${bytes(free, lang)} are free.`,
     )
   return e
 }
@@ -222,10 +269,12 @@ export function validate(f: Form, l: VmList, isoBytes: number, t: T, lang: Lang)
     else if (isoBytes > MAX_ISO) e.iso = t('Die ISO-Datei ist größer als 16 GiB.', 'The ISO file is larger than 16 GiB.')
   }
 
-  if (!e.diskGiB && needed(d.diskGiB, isoBytes) > l.freeBytes)
+  const free = freeOn(l, f.storage)
+  if (free === undefined) e.storage = storageError(l, f.storage, t)
+  else if (!e.diskGiB && needed(d.diskGiB, isoBytes) > free)
     e.diskGiB = t(
-      `Zu wenig Platz: Mit ISO-Kopie und 2 GiB Reserve werden ${bytes(needed(d.diskGiB, isoBytes), lang)} gebraucht, frei sind ${bytes(l.freeBytes, lang)}.`,
-      `Not enough space: with the ISO copy and a 2 GiB reserve this needs ${bytes(needed(d.diskGiB, isoBytes), lang)}, ${bytes(l.freeBytes, lang)} are free.`,
+      `Zu wenig Platz: Mit ISO-Kopie und 2 GiB Reserve werden ${bytes(needed(d.diskGiB, isoBytes), lang)} gebraucht, frei sind ${bytes(free, lang)}.`,
+      `Not enough space: with the ISO copy and a 2 GiB reserve this needs ${bytes(needed(d.diskGiB, isoBytes), lang)}, ${bytes(free, lang)} are free.`,
     )
   return e
 }

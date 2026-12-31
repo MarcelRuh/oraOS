@@ -102,7 +102,11 @@ func (s *Service) Edit(ctx context.Context, a plans.Actor, id string, e Edit) (V
 			return VM{}, svc.Conflict("vm_exists", "Dieser Name wird bereits verwendet.")
 		}
 	}
-	if c.Disk > v.Disk && h.Free < uint64(c.Disk-v.Disk)*gib+reserve {
+	_, free, err := s.storage(v.Storage, h.Free, false)
+	if err != nil {
+		return VM{}, err
+	}
+	if c.Disk > v.Disk && free < uint64(c.Disk-v.Disk)*gib+reserve {
 		return VM{}, noRoom()
 	}
 	dir := filepath.Join(s.dir, id)

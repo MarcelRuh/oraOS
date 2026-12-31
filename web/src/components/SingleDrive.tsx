@@ -2,6 +2,7 @@
 // ganz /DATA dorthin und wieder zurück umziehen, jeweils erst beim nächsten Neustart.
 import { useId, useState, type FormEvent } from 'react'
 import { api, errorText, type S } from '../api/client'
+import { rootLabel } from '../lib/fileRoots'
 import { bytes } from '../lib/format'
 import type { Tone } from '../lib/labels'
 import { usePrefs } from '../lib/prefs'
@@ -53,6 +54,9 @@ export function SingleDrive({ view, disks, onSetup, onView }: {
   const state = badge(drive, t)
   const stage = singleStage(drive)
   const offer = moveOffer(drive)
+  // Gilt auch, solange ein Rückumzug nur vorgemerkt oder fehlgeschlagen ist.
+  const holdsData = drive.online && drive.state === 'active'
+  const own = rootLabel({ kind: 'single', name: drive.name, dataDrive: drive.name }, t)
   return (
     <section aria-labelledby={id} data-single={stage} className="ora-panel @container rounded-lg px-4 py-3">
       <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 @lg:grid-cols-[35%_1fr_auto] @2xl:gap-x-5">
@@ -67,7 +71,7 @@ export function SingleDrive({ view, disks, onSetup, onView }: {
             <Capacity space={{ size: drive.totalBytes, free: drive.availableBytes, used: drive.totalBytes - drive.availableBytes }} />
           </div>
           <div className="col-start-2 row-span-2 row-start-1 @lg:col-start-3 @lg:row-span-1">
-            <FolderLink root={{ kind: 'single', name: drive.name, path: drive.path }} />
+            <FolderLink root={{ kind: 'single', name: drive.name, path: holdsData ? '/DATA' : drive.path }} />
           </div>
         </>}
       </div>
@@ -108,12 +112,14 @@ export function SingleDrive({ view, disks, onSetup, onView }: {
             {stage === 'failed' ? t('Umzug erneut versuchen …', 'Try the move again …') : t('/DATA hierher umziehen …', 'Move /DATA here …')}
           </Button>
         )}
-        {offer === 'back' && (
+        {holdsData && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Link to="/files?path=%2FDATA" className="inline-flex min-h-11 items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-400">{t('/DATA öffnen', 'Open /DATA')} <Icon name="arrow" className="size-4" /></Link>
-            <Button size="sm" icon={stage === 'return-failed' ? 'refresh' : undefined} onClick={() => setMoving(offer)}>
-              {stage === 'return-failed' ? t('Rückumzug wiederholen …', 'Try moving back again …') : t('Zurück auf die Systemplatte …', 'Move back to system disk …')}
-            </Button>
+            <Link to={'/files?path=' + encodeURIComponent(drive.path)} className="inline-flex min-h-11 min-w-0 items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-400"><span className="wrap-anywhere">{t(`„${own}“ öffnen`, `Open “${own}”`)}</span> <Icon name="arrow" className="size-4 shrink-0" /></Link>
+            {offer === 'back' && (
+              <Button size="sm" icon={stage === 'return-failed' ? 'refresh' : undefined} onClick={() => setMoving(offer)}>
+                {stage === 'return-failed' ? t('Rückumzug wiederholen …', 'Try moving back again …') : t('Zurück auf die Systemplatte …', 'Move back to system disk …')}
+              </Button>
+            )}
           </div>
         )}
       </div>

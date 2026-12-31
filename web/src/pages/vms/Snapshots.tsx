@@ -6,12 +6,13 @@ import { usePrefs } from '../../lib/prefs'
 import { bytes, dateTime } from '../../lib/format'
 import { Alert, Button, Empty, ErrorText, Loading, Modal, TextField } from '../../components/ui'
 import { ConfirmVm } from './ConfirmVm'
-import { ACTION_ICON, isOff, nameError, type Vm, type VmSnapshot, type VmSnapshots } from './types'
+import { ACTION_ICON, isOff, nameError, onStorage, storageOf, type Storages, type Vm, type VmSnapshot, type VmSnapshots } from './types'
 import { useLeaveWarning } from './useLeaveWarning'
 import { useVmConfirm } from './useVmConfirm'
 
-export function SnapshotsDialog({ vm, onChanged, onClose }: { vm: Vm; onChanged: () => void; onClose: () => void }) {
+export function SnapshotsDialog({ vm, storages, onChanged, onClose }: { vm: Vm; storages: Storages; onChanged: () => void; onClose: () => void }) {
   const { t, lang } = usePrefs()
+  const where = onStorage(storages, storageOf(vm.storage), t)
   const path = `/vms/${enc(vm.id)}/snapshots`
   const list = useApi<VmSnapshots>(path)
   const [name, setName] = useState('')
@@ -131,7 +132,7 @@ export function SnapshotsDialog({ vm, onChanged, onClose }: { vm: Vm; onChanged:
             onChange={(e) => setName(e.target.value)}
             disabled={locked}
             error={checked ? invalid : ''}
-            hint={t('Braucht Platz auf der Systemplatte, je nach Inhalt der VM.', 'Needs space on the system disk, depending on the contents of the VM.')}
+            hint={t(`Braucht Platz ${where}, je nach Inhalt der VM.`, `Needs space ${where}, depending on the contents of the VM.`)}
           />
           <Button type="submit" variant="primary" icon="camera" busy={creating} disabled={!off}>
             {t('Snapshot erstellen', 'Create snapshot')}

@@ -224,6 +224,14 @@ func (s *Service) MoveToTrash(ctx context.Context, a plans.Actor, p string) erro
 }
 
 func (s *Service) moveToTrash(t *target, b trashBase, p string) error {
+	return withTrashSlot(t, b, p, func(idfd int) error {
+		return renameNoReplaceAt(int(t.dir.Fd()), t.name, idfd, t.name)
+	})
+}
+
+// withTrashSlot sichert die Angaben zum Wiederherstellen vor dem Verschieben
+// oder dem atomaren Austausch. Der Aufrufer hält trashMu.
+func withTrashSlot(t *target, b trashBase, p string, put func(int) error) error {
 	base, trash, err := openTrash(b, true)
 	if err != nil {
 		return err
@@ -242,18 +250,13 @@ func (s *Service) moveToTrash(t *target, b trashBase, p string) error {
 		return mapErr(err)
 	}
 	cleanup := func() {
-		_ = unix.Unlinkat(tfd, id+".json", 0)
-		_ = unix.Unlinkat(tfd, id, unix.AT_REMOVEDIR)
+		// Bei einem fehlgeschlagenen Rücktausch den nicht leeren Eintrag
+		// samt Metadaten behalten.
+		if unix.Unlinkat(tfd, id, unix.AT_REMOVEDIR) == nil {
+			_ = unix.Unlinkat(tfd, id+".json", 0)
+		}
 	}
-	kind := KindFile
-	switch t.st.Mode & unix.S_IFMT {
-	case unix.S_IFDIR:
-		kind = KindDir
-	case unix.S_IFREG:
-	default:
-		kind = KindOther
-	}
-	info, _ := json.Marshal(trashInfo{Path: p, Name: t.name, Kind: kind, DeletedAt: time.Now().UTC().Format(time.RFC3339)})
+	info, _ := json.Marshal(trashInfo{Path: p, Name: t.name, Kind: entryKind(t.st), DeletedAt: time.Now().UTC().Format(time.RFC3339)})
 	// Erst die Angaben zum Wiederherstellen sichern, dann die Datei bewegen.
 	if err := writeAt(tfd, id+".json", info); err != nil {
 		cleanup()
@@ -273,7 +276,7 @@ func (s *Service) moveToTrash(t *target, b trashBase, p string) error {
 		return mapErr(err)
 	}
 	defer idDir.Close()
-	if err := renameNoReplaceAt(int(t.dir.Fd()), t.name, idfd, t.name); err != nil {
+	if err := put(idfd); err != nil {
 		cleanup()
 		if errors.Is(err, unix.EXDEV) {
 			return noTrash()

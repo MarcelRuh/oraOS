@@ -140,13 +140,17 @@ func (s *Service) CreateSnapshot(ctx context.Context, a plans.Actor, id, name st
 			return Snapshot{}, svc.Conflict("vm_exists", "Ein Snapshot mit diesem Namen existiert schon.")
 		}
 	}
-	if s.probe().Free < reserve+64<<20 {
+	root, free, err := s.storage(v.Storage, s.probe().Free, false)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if free < reserve+64<<20 {
 		return Snapshot{}, noRoom()
 	}
 	sid := randomID(8)
 	var out Snapshot
 	err = s.audit(ctx, a, v, "snapshot-create", sid, func() error {
-		stage, err := os.MkdirTemp(s.dir, ".create-")
+		stage, err := os.MkdirTemp(root, ".create-")
 		if err != nil {
 			return err
 		}
@@ -221,7 +225,11 @@ func (s *Service) changeSnapshot(ctx context.Context, a plans.Actor, id string, 
 		for _, file := range ar.Files {
 			need += uint64(file.Size)
 		}
-		if h.Free < need {
+		_, free, err := s.storage(v.Storage, h.Free, false)
+		if err != nil {
+			return err
+		}
+		if free < need {
 			return noRoom()
 		}
 		return backupErr(s.restoreGuest(ctx, ar, restored, &v), "Der Snapshot konnte nicht wiederhergestellt werden.")

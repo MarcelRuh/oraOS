@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,73 +20,137 @@ import (
 // Copy kopiert genau einen markierten Eintrag. Der Browser übergibt nur
 // Pfade, die Daten bleiben auch zwischen zwei Laufwerken auf dem Server.
 func (s *Service) Copy(ctx context.Context, a plans.Actor, p, dest string) (string, error) {
+	result, err := s.CopyWithOptions(ctx, a, p, dest, CopyOptions{})
+	return result.Path, err
+}
+
+func (s *Service) CopyWithOptions(ctx context.Context, a plans.Actor, p, dest string, opts CopyOptions) (CopyResult, error) {
+	return s.copyOne(ctx, a, p, dest, opts, nil)
+}
+
+func (s *Service) copyOne(ctx context.Context, a plans.Actor, p, dest string, opts CopyOptions, m *copyMeasure) (CopyResult, error) {
+	switch opts.OnConflict {
+	case "", "keep", "ask", "replace":
+		if (opts.OnConflict == "replace") != (opts.ReplaceToken != "") {
+			return CopyResult{}, svc.Bad("bad_copy_options", "Eine Bestätigung ist nur beim Ersetzen erforderlich.")
+		}
+	default:
+		return CopyResult{}, svc.Bad("bad_copy_options", "Unbekannte Auswahl bei einem Namenskonflikt.")
+	}
 	if path.Clean(p) != p || path.Clean(dest) != dest || within(dest, p) {
-		return "", badCopyDestination()
+		return CopyResult{}, badCopyDestination()
 	}
 	for _, name := range strings.Split(p+"/"+dest, "/") {
 		if temporaryEntry(name) || name == ".zfs" {
-			return "", protectedErr("Interne Ordner und Zwischenstände lassen sich nicht kopieren.")
+			return CopyResult{}, protectedErr("Interne Ordner und Zwischenstände lassen sich nicht kopieren.")
 		}
 	}
 	t, err := s.open(ctx, p, "kopieren")
 	if err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
 	defer t.close()
 	if err := s.guard(ctx, t, false); err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
 	r, d, err := s.directory(ctx, dest)
 	if err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
 	defer d.Close()
 	host := filepath.Join(r.host, strings.TrimPrefix(dest, r.Path))
 	if realDir(d, "") != host || t.host != filepath.Join(t.r.host, t.rel) {
-		return "", protectedErr("Wähle Quelle und Ziel direkt ohne symbolische Links.")
+		return CopyResult{}, protectedErr("Wähle Quelle und Ziel direkt ohne symbolische Links.")
 	}
 	if within(host, t.host) {
-		return "", badCopyDestination()
+		return CopyResult{}, badCopyDestination()
 	}
 	s.uploads.Add(1)
 	defer s.uploads.Add(-1)
 	release, err := s.Transfer(ctx, t.dir, d)
 	if err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
 	defer release()
-	x := fileCopy{s: s, usb: r.Kind == RootUSB, buf: make([]byte, 128*1024)}
-	to, err := x.run(ctx, t, r, d, dest, host)
-	s.audit(ctx, a, "files.copy", err, map[string]any{"from": p, "to": to})
-	return to, mapErr(err)
+	x := fileCopy{s: s, opt: opts, usb: r.Kind == RootUSB, measure: m}
+	result, err := x.run(ctx, t, r, d, dest, host)
+	if result.Conflict == nil && !x.scanning() {
+		s.audit(ctx, a, "files.copy", err, map[string]any{"from": p, "to": result.Path, "replace": opts.OnConflict == "replace"})
+	}
+	return result, mapErr(err)
 }
 
 func badCopyDestination() error {
 	return svc.Bad("bad_destination", "Wähle einen Zielordner außerhalb des zu kopierenden Eintrags.")
 }
 
+// Beim Zählen und Schreiben denselben sicheren Verzeichnislauf verwenden.
+// Vor jedem Versuch die beim Zählen ermittelte Quelle und das Ziel prüfen.
+type copyMeasure struct {
+	source                                fileRef
+	ctime                                 unix.Timespec
+	destDev, destIno, srcMount, destMount uint64
+	size                                  int64
+	written                               func(int)
+}
+
+func (m *copyMeasure) matches(t *target, r Root, parent unix.Stat_t) bool {
+	return m.source == ref("", t.st) && m.ctime == t.st.Ctim && m.destDev == parent.Dev && m.destIno == parent.Ino && m.srcMount == t.r.mountID && m.destMount == r.mountID
+}
+
+func (x *fileCopy) scanning() bool { return x.measure != nil && x.measure.written == nil }
+
 type fileCopy struct {
-	s      *Service
-	usb    bool
-	parent unix.Stat_t
-	buf    []byte
+	measure *copyMeasure
+	opt     CopyOptions
+	s       *Service
+	usb     bool
+	parent  unix.Stat_t
+	buf     []byte
 }
 
 // Erst den vollständigen Eintrag im Ziel-Dateisystem aufbauen, dann mit
 // einem einzigen atomaren Schritt sichtbar machen. Kein Ersetzen bei Rennen.
-func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest, host string) (string, error) {
+func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest, host string) (CopyResult, error) {
 	dfd := int(d.Fd())
 	if err := unix.Fstat(dfd, &x.parent); err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
+	if m := x.measure; m != nil {
+		if x.scanning() {
+			m.source, m.ctime = ref("", t.st), t.st.Ctim
+			m.destDev, m.destIno, m.srcMount, m.destMount = x.parent.Dev, x.parent.Ino, t.r.mountID, r.mountID
+			return CopyResult{}, x.entry(ctx, int(t.dir.Fd()), -1, t.name, t.st, 0)
+		}
+		if !m.matches(t, r, x.parent) {
+			return CopyResult{}, fileChanged()
+		}
+	}
+	dst := &target{r: r, dir: d, parent: x.parent, name: t.name, host: filepath.Join(host, t.name)}
+	if x.opt.OnConflict == "ask" || x.opt.OnConflict == "replace" {
+		if !validPath(path.Join(dest, t.name)) {
+			return CopyResult{}, svc.Bad("bad_path", "Der Zielpfad ist zu lang.")
+		}
+		conflict, err := x.conflict(ctx, t, dst)
+		if err != nil {
+			return CopyResult{}, err
+		}
+		if conflict != nil && (x.opt.OnConflict == "ask" || conflict.ReplaceToken != x.opt.ReplaceToken) {
+			return CopyResult{Conflict: conflict}, nil
+		}
+		if conflict == nil && x.opt.OnConflict == "replace" {
+			return CopyResult{}, fileChanged()
+		}
+	}
+	x.buf = make([]byte, 128*1024)
 	tmp := fmt.Sprintf(".oraos-upload-%x.part", randBytes())
 	if err := unix.Mkdirat(dfd, tmp, 0700); err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
 	stage, fd, err := openSub(dfd, tmp)
 	if err != nil {
 		_ = unix.Unlinkat(dfd, tmp, unix.AT_REMOVEDIR)
-		return "", err
+		return CopyResult{}, err
 	}
 	defer stage.Close()
 	published := false
@@ -100,7 +165,7 @@ func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest,
 		}
 	}()
 	if err := x.entry(ctx, int(t.dir.Fd()), fd, t.name, t.st, 0); err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
 	prot := x.s.protected(ctx, r)
 	// Ein offener Deskriptor kann auch nach dem Trennen noch lesbar sein.
@@ -109,11 +174,11 @@ func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest,
 		if root.Kind == RootUSB {
 			live := x.s.USBRoots(ctx, root.Path)
 			if len(live) != 1 || live[0].mountID != root.mountID {
-				return "", offlineErr()
+				return CopyResult{}, offlineErr()
 			}
 		}
 	}
-	name, err := tryNames(t.name, t.isDir(), func(candidate string) error {
+	place := func(candidate string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -124,18 +189,44 @@ func (x *fileCopy) run(ctx context.Context, t *target, r Root, d *os.File, dest,
 			return offlineErr()
 		}
 		if reason, ok := containsProtected(filepath.Join(host, candidate), prot); ok {
+			var st unix.Stat_t
+			if unix.Fstatat(dfd, candidate, &st, unix.AT_SYMLINK_NOFOLLOW) == nil {
+				return unix.EEXIST
+			}
 			return protectedErr(reason)
 		}
 		return unix.Renameat2(fd, t.name, dfd, candidate, unix.RENAME_NOREPLACE)
-	})
+	}
+	name := t.name
+	switch x.opt.OnConflict {
+	case "ask":
+		err = place(name)
+		if errors.Is(err, unix.EEXIST) {
+			c, checkErr := x.conflict(ctx, t, dst)
+			if checkErr != nil {
+				return CopyResult{}, checkErr
+			}
+			if c != nil {
+				return CopyResult{Conflict: c}, nil
+			}
+		}
+	case "replace":
+		c, replaceErr := x.replace(ctx, t, dst, fd, dest)
+		if c != nil {
+			return CopyResult{Conflict: c}, nil
+		}
+		err = replaceErr
+	default:
+		name, err = tryNames(t.name, t.isDir(), place)
+	}
 	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EOPNOTSUPP) {
-		return "", svc.Conflict("copy_unsupported", "Dieser Speicher unterstützt kein sicheres Einfügen.")
+		return CopyResult{}, svc.Conflict("copy_unsupported", "Dieser Speicher unterstützt kein sicheres Einfügen.")
 	}
 	if err != nil {
-		return "", err
+		return CopyResult{}, err
 	}
 	published = true
-	return path.Join(dest, name), d.Sync()
+	return CopyResult{Path: path.Join(dest, name)}, d.Sync()
 }
 
 func (x *fileCopy) entry(ctx context.Context, src, dst int, name string, st unix.Stat_t, depth int) error {
@@ -182,6 +273,13 @@ func (x *fileCopy) entry(ctx context.Context, src, dst int, name string, st unix
 	if err := check(); err != nil {
 		return err
 	}
+	if !dir && x.scanning() {
+		if st.Size < 0 || st.Size > math.MaxInt64-x.measure.size {
+			return svc.Bad("copy_size", "Die Datenmenge ist zu groß.")
+		}
+		x.measure.size += st.Size
+		return nil
+	}
 	if dir {
 		err = x.folder(ctx, in, dst, name, depth)
 	} else {
@@ -194,14 +292,19 @@ func (x *fileCopy) entry(ctx context.Context, src, dst int, name string, st unix
 }
 
 func (x *fileCopy) folder(ctx context.Context, in *os.File, dst int, name string, depth int) error {
-	if err := unix.Mkdirat(dst, name, 0700); err != nil {
-		return err
+	var out *os.File
+	var err error
+	fd := -1
+	if !x.scanning() {
+		if err := unix.Mkdirat(dst, name, 0700); err != nil {
+			return err
+		}
+		out, fd, err = openSub(dst, name)
+		if err != nil {
+			return err
+		}
+		defer out.Close()
 	}
-	out, fd, err := openSub(dst, name)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
 	for {
 		names, err := in.Readdirnames(128)
 		if err != nil && err != io.EOF {
@@ -223,6 +326,9 @@ func (x *fileCopy) folder(ctx context.Context, in *os.File, dst int, name string
 			break
 		}
 	}
+	if x.scanning() {
+		return nil
+	}
 	if !x.usb {
 		if err := x.s.adoptDir(dst, name, &x.parent); err != nil {
 			return err
@@ -237,7 +343,11 @@ func (x *fileCopy) file(ctx context.Context, in *os.File, dst int, name string, 
 		return err
 	}
 	out := os.NewFile(uintptr(fd), name)
-	err = copyExact(out, cancelReader{ctx, in}, size, x.buf)
+	var writer io.Writer = out
+	if x.measure != nil {
+		writer = copyWriter{out, x.measure.written}
+	}
+	err = copyExact(writer, cancelReader{ctx, in}, size, x.buf)
 	// Wie beim Datei-Abgleich bestimmt bei USB das externe Dateisystem die Rechte.
 	if err == nil && !x.usb && x.s.Chown {
 		err = out.Chown(int(x.parent.Uid), int(x.parent.Gid))
@@ -252,4 +362,15 @@ func (x *fileCopy) file(ctx context.Context, in *os.File, dst int, name string, 
 		err = cerr
 	}
 	return err
+}
+
+type copyWriter struct {
+	out     io.Writer
+	written func(int)
+}
+
+func (w copyWriter) Write(p []byte) (int, error) {
+	n, err := w.out.Write(p)
+	w.written(n)
+	return n, err
 }

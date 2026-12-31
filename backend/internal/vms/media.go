@@ -270,7 +270,7 @@ func (s isoStream) Read(b []byte) (int, error) {
 
 func isoWriteError(err error) error {
 	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
-		return svc.Conflict("vm_space", "Zu wenig Platz zum Speichern der ISO auf der Systemplatte.")
+		return svc.Conflict("vm_space", "Zu wenig Platz zum Speichern der ISO auf dem gewählten Speicher.")
 	}
 	return svc.Internal("Die ISO konnte nicht gespeichert werden.", err)
 }
@@ -317,7 +317,7 @@ func downloadISO(ctx context.Context, client *http.Client, c Config, dest string
 		return "", failure(errors.New("ungültige ISO-Größe"))
 	}
 	if uint64(res.ContentLength) > room {
-		return "", svc.Conflict("vm_space", "Zu wenig Platz für die ISO und 2 GiB Reserve auf der Systemplatte.")
+		return "", svc.Conflict("vm_space", "Zu wenig Platz für die ISO und 2 GiB Reserve auf dem gewählten Speicher.")
 	}
 	file, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {

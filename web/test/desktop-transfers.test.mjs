@@ -183,6 +183,44 @@ test('Übersicht: Upload, Auftrag und Abgleich mit Tempo, deutsch und englisch',
   }
 })
 
+const copyJob = (copy, extra) => ({ id: 'c', kind: 'files.copy', state: 'running', progress: 0.42, message: 'Dateien werden kopiert', createdAt: '2026-12-28T10:00:00Z', result: copy && { copy: { phase: 'copying', dest: '/mnt/a', path: '/mnt/b/Film.mkv', total: 3, done: 1, copied: 1, failedCount: 0, bytes: 42 * MB, totalBytes: 100 * MB, ...copy } }, ...extra })
+const both = (job) => {
+  net.data = { [JOBS]: { jobs: [job] } }
+  return [show('', TransfersBody, { active: true }), show('', ActivityCenter, { className: '' })]
+}
+
+test('Kopieren: Übersicht und Aktivitäten zeigen Umfang, Eintrag und dass der Browser zu darf', () => {
+  for (const [lang, ...texts] of [['de', 'Dateien kopieren', '„Film.mkv“', '1 von 3 Elementen', 'Browser kann geschlossen werden'], ['en', 'Copy files', '“Film.mkv”', '1 of 3 items', 'You can close the browser']]) {
+    net.lang = lang
+    for (const html of both(copyJob({}))) {
+      for (const text of [...texts, '42 MB', '100 MB', '/files']) assert.ok(html.includes(text), `${lang}: ${text}`)
+      assert.match(html, /<progress[^>]* value="42"/)
+      assert.doesNotMatch(html, /NaN|undefined|files\.copy/)
+    }
+  }
+})
+
+test('Kopieren: Vorbereitung ohne Prozent, eine offene Entscheidung fällt auf', () => {
+  for (const html of both(copyJob({ phase: 'scanning', path: '', bytes: 0, totalBytes: 0 }, { progress: 0 }))) {
+    assert.ok(html.includes('Wird vorbereitet'))
+    assert.doesNotMatch(html, /<progress[^>]* value=|0 %/)
+  }
+  for (const html of both(copyJob({ phase: 'waiting' }))) assert.ok(html.includes('Entscheidung nötig: „Film.mkv“ gibt es schon'))
+})
+
+test('Kopieren: Das Ende nennt Abbruch und Fehler, auch ohne Ergebnisdaten', () => {
+  const ended = (copy, extra) => both(copyJob(copy, { finishedAt: '2026-12-28T10:05:00Z', ...extra }))[1]
+  assert.match(ended({ phase: 'finished' }, { state: 'done' }), /Abgeschlossen/)
+  const stopped = copyJob({ phase: 'finished' }, { state: 'done', finishedAt: '2026-12-28T10:05:00Z' })
+  const html = both({ ...stopped, result: { ...stopped.result, cancelled: true } })[1]
+  assert.match(html, /Abgebrochen/)
+  assert.doesNotMatch(html, /Abgeschlossen/)
+  assert.match(ended({ phase: 'finished', failedCount: 2 }, { state: 'failed' }), /2 fehlgeschlagen/)
+  const broken = ended(undefined, { state: 'failed', error: 'Dienst beendet.' })
+  assert.match(broken, /Unvollständig, bitte Ziel prüfen/)
+  assert.doesNotMatch(broken, /NaN|undefined/)
+})
+
 test('Übersicht: Nicht-Admins sehen eigene Uploads, sonst wird nichts abgefragt', () => {
   net.admin = false
   net.data = { [JOBS]: { jobs: [running] }, '/file-sync': { status: sync({ speed: 20 * MB }) } }

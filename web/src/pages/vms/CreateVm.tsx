@@ -1,4 +1,4 @@
-// Neue virtuelle Maschine: Vorlage, Name, ISO-Datei, Ausstattung, Netzwerk und Autostart.
+// Neue virtuelle Maschine: Speicher, Vorlage, Name, ISO-Datei, Ausstattung, Netzwerk und Autostart.
 // Das Anlegen kopiert die ISO und kann dauern; die Anfrage gehört deshalb der
 // Seite, und dieser Dialog lässt sich währenddessen schließen.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -7,7 +7,7 @@ import { bytes } from '../../lib/format'
 import { baseName, parentOf } from '../../lib/fileRoots'
 import { Link } from '../../lib/router'
 import { Alert, Button, cx, ErrorText, Field, Input, Modal, Select, Spinner, TextField } from '../../components/ui'
-import { AutostartFields, HardwareFields, NameField, NetworkField } from './fields'
+import { AutostartFields, HardwareFields, NameField, NetworkField, StorageField } from './fields'
 import { IsoPicker } from './IsoPicker'
 import { TemplateIcon } from './TemplateIcon'
 import {
@@ -16,6 +16,7 @@ import {
   initialForm,
   memory,
   needed,
+  onStorage,
   sizeFields,
   suggestion,
   TEMPLATE_ORDER,
@@ -23,6 +24,7 @@ import {
   templateName,
   toDraft,
   validate,
+  withStorage,
   type Form,
   type IsoSource,
   type VmDraft,
@@ -80,7 +82,7 @@ export function CreateVm({
   }
   const choose = (v: VmTemplate) => {
     clearError()
-    setForm((p) => ({ ...p, template: v, source: v === 'custom' ? 'file' : v === 'windows11' && lang === 'en' ? 'auto:en' : 'auto', ...sizeFields(suggestion(v, list)) }))
+    setForm((p) => ({ ...p, template: v, source: v === 'custom' ? 'file' : v === 'windows11' && lang === 'en' ? 'auto:en' : 'auto', ...sizeFields(suggestion(v, list, p.storage)) }))
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -123,13 +125,24 @@ export function CreateVm({
         }
       >
         <form id="vm-create" ref={formRef} noValidate onSubmit={submit} className="space-y-4">
+          <StorageField
+            id={PREFIX + 'storage'}
+            value={form.storage}
+            list={list}
+            disabled={creating}
+            first
+            onChange={(storage) => {
+              clearError()
+              setForm((p) => withStorage(p, storage, list))
+            }}
+          />
           <fieldset disabled={creating}>
             <legend className="mb-1.5 text-sm font-medium">{t('Vorlage', 'Template')}</legend>
             <div className="grid gap-2 md:grid-cols-3">
               {TEMPLATE_ORDER.map((v) => {
                 const on = form.template === v
-                const reason = blocked(v, list, t, lang)
-                const s = suggestion(v, list)
+                const reason = blocked(v, list, form.storage, t, lang)
+                const s = suggestion(v, list, form.storage)
                 const ram = memory(s.memoryMiB, lang).replace(' ', '\u00a0')
                 const disk = `${s.diskGiB}\u00a0GiB`
                 return (
@@ -263,15 +276,15 @@ export function CreateVm({
               </p>
             </>
           )}
-          <HardwareFields {...shared} min={TEMPLATES[form.template].min} />
+          <HardwareFields {...shared} min={TEMPLATES[form.template].min} storage={form.storage} />
           <NetworkField {...shared} />
           <AutostartFields {...shared} />
         </form>
-        {!found.diskGiB && (
+        {!found.diskGiB && !found.storage && (
           <p className="text-sm text-stone-600 dark:text-stone-400">
             {t(
-              `Platzbedarf auf der Systemplatte: ${bytes(needed(draft.diskGiB, isoSize), lang)} einschließlich 2 GiB Reserve${isoSize ? '' : ', dazu die ISO-Kopie'}.`,
-              `Space needed on the system disk: ${bytes(needed(draft.diskGiB, isoSize), lang)} including a 2 GiB reserve${isoSize ? '' : ', plus the ISO copy'}.`,
+              `Platzbedarf ${onStorage(list, form.storage, t)}: ${bytes(needed(draft.diskGiB, isoSize), lang)} einschließlich 2 GiB Reserve${isoSize ? '' : ', dazu die ISO-Kopie'}.`,
+              `Space needed ${onStorage(list, form.storage, t)}: ${bytes(needed(draft.diskGiB, isoSize), lang)} including a 2 GiB reserve${isoSize ? '' : ', plus the ISO copy'}.`,
             )}
           </p>
         )}

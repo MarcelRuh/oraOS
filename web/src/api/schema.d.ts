@@ -1760,6 +1760,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/app-backups/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lokales Compose-Paket und Datenpfade prüfen */
+        post: operations["previewComposeImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/app-backups/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Geprüftes Compose-Paket als neue App übernehmen */
+        post: operations["importCompose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/app-backups/restore": {
         parameters: {
             query?: never;
@@ -2163,7 +2197,7 @@ export interface paths {
         /** Virtuelle Maschinen und verfügbare Ressourcen (Verwalter) */
         get: operations["listVMs"];
         put?: never;
-        /** VM mit privater ISO-Kopie auf der Systemplatte anlegen */
+        /** VM mit privater ISO-Kopie auf dem ausgewählten Speicher anlegen */
         post: operations["createVM"];
         delete?: never;
         options?: never;
@@ -2719,6 +2753,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/copy-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auswahl serverseitig kopieren (ein aktiver Auftrag je Benutzer) */
+        post: operations["startFileCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/copy-jobs/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aktuellen Namenskonflikt im eigenen Kopierauftrag beantworten */
+        post: operations["answerFileCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/copy": {
         parameters: {
             query?: never;
@@ -2728,7 +2796,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Datei oder Ordner auch zwischen Speicherbereichen kopieren und bei Namenskonflikten nummerieren */
+        /** Datei oder Ordner kopieren und bei Namenskonflikten nachfragen, nummerieren oder ersetzen */
         post: operations["copyFile"];
         delete?: never;
         options?: never;
@@ -5171,7 +5239,17 @@ export interface components {
             /** @description Leerer Name für NAT oder kabelgebundene Schnittstelle für direkten LAN-Zugriff */
             lanInterface: string;
         };
+        /** @description Geprüfte, eingehängte Einzelfestplatte für VMs und LXC */
+        VirtualizationDisk: {
+            /** @description Stabile Speicherkennung für storage und pool */
+            id: string;
+            name: string;
+            freeBytes: number;
+        };
+        /** @description Systemplatte (system bzw. fehlend) oder angebotene singleDisk.id. Nur beim Klonen gilt ohne Angabe der Speicherort der Quelle. */
+        VMStorage: string;
         VMConfig: {
+            storage?: components["schemas"]["VMStorage"];
             cpuLimit?: components["schemas"]["VMLimits"]["cpuLimit"];
             cpuPriority?: components["schemas"]["VMLimits"]["cpuPriority"];
             name: string;
@@ -5270,6 +5348,8 @@ export interface components {
             name: string;
             /** @enum {string} */
             kind: "system" | "legacy" | "pool" | "single" | "usb";
+            /** @description Name des aktiven Einzellaufwerks bei /DATA und dessen separatem Dateibereich */
+            dataDrive?: string;
             /**
              * Format: int64
              * @description Gesamter Speicherplatz (0 = unbekannt)
@@ -5854,6 +5934,17 @@ export interface components {
             size: number;
             warnings: string[];
         };
+        ComposeImportPreview: {
+            composeFile: string;
+            hasEnv: boolean;
+            services: string[];
+            mounts: {
+                service: string;
+                source: string;
+                target: string;
+            }[];
+            revision: string;
+        };
         AppBackupInfo: {
             file: string;
             app: string;
@@ -5912,6 +6003,46 @@ export interface components {
                 }[];
             } | null;
         };
+        /** @description Nur für den Auftraggeber. Bei einem Konflikt wartet der Auftrag bis zu 30 Minuten. Das Endergebnis steht in der Einzelabfrage. */
+        FileCopyStatus: {
+            /** @enum {string} */
+            phase: "scanning" | "copying" | "waiting" | "finished";
+            dest: string;
+            path: string;
+            total: number;
+            done: number;
+            copied: number;
+            failedCount: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            totalBytes: number;
+            question?: {
+                id: string;
+                path: string;
+                dest: string;
+                changed: boolean;
+                more: number;
+                conflict: {
+                    /** @enum {string} */
+                    kind: "dir" | "file" | "other";
+                    replaceToken?: string;
+                };
+            };
+            outcome?: {
+                dest: string;
+                made: string[];
+                renamed: string[];
+                replaced: string[];
+                skipped: string[];
+                stopped: string[];
+                left: string[];
+                failed: {
+                    path: string;
+                    error?: string;
+                }[];
+            };
+        };
         Job: {
             id: string;
             /** @example pool.create */
@@ -5939,6 +6070,7 @@ export interface components {
                     bytesPerSecond?: number;
                     etaSeconds?: number;
                 };
+                copy?: components["schemas"]["FileCopyStatus"];
                 issue?: components["schemas"]["AppIssue"];
             } & {
                 [key: string]: unknown;
@@ -10317,6 +10449,63 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    previewComposeImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    folder: string;
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComposeImportPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    importCompose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    folder: string;
+                    name: string;
+                    revision: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     restoreAppBackup: {
         parameters: {
             query?: never;
@@ -10925,6 +11114,7 @@ export interface operations {
                         available: boolean;
                         reason?: string;
                         busy: boolean;
+                        singleDisk?: components["schemas"]["VirtualizationDisk"];
                         pools: string[];
                         bridges: string[];
                         /** @description Heimnetze für feste IPv4-Adressen */
@@ -10975,7 +11165,7 @@ export interface operations {
                     cores?: number;
                     /** @description MiB */
                     memory?: number;
-                    /** @description GiB (lokal immer 0) */
+                    /** @description GiB (Systemplatte und Einzelfestplatte immer 0) */
                     disk?: number;
                     pool?: string;
                     /** @description nat, angebotene LAN-Kennung oder Name einer vorhandenen Linux-Brücke */
@@ -11066,6 +11256,7 @@ export interface operations {
                         maxCpus: number;
                         maxMemoryMiB: number;
                         lanInterfaces: string[];
+                        singleDisk?: components["schemas"]["VirtualizationDisk"];
                         freeBytes: number;
                         items: components["schemas"]["VM"][];
                     };
@@ -11200,6 +11391,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    storage?: components["schemas"]["VMStorage"];
                     name: string;
                 };
             };
@@ -11359,6 +11551,7 @@ export interface operations {
                 "application/json": {
                     folder: string;
                     file: string;
+                    storage?: components["schemas"]["VMStorage"];
                     name: string;
                 };
             };
@@ -12021,6 +12214,66 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    startFileCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    paths: string[];
+                    destination: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Auftrag angenommen, läuft auch nach Schließen des Browsers weiter */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    answerFileCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Kennung der aktuellen Frage */
+                    id: string;
+                    /** @enum {string} */
+                    choice: "keep" | "replace" | "skip" | "stop";
+                    all?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Entscheidung angenommen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     copyFile: {
         parameters: {
             query?: never;
@@ -12035,10 +12288,33 @@ export interface operations {
                     path: string;
                     /** @description Bestehender Zielordner */
                     destination: string;
+                    /**
+                     * @description Bei ask vor dem Kopieren nachfragen, bei keep nummerieren, bei replace den gesamten bisherigen Eintrag in den Papierkorb legen.
+                     * @default keep
+                     * @enum {string}
+                     */
+                    onConflict?: "ask" | "keep" | "replace";
+                    /** @description Nur bei replace erforderlich und zulässig. Bei verändertem Ziel kann ein neuer Konflikt zurückkommen. */
+                    replaceToken?: string;
                 };
             };
         };
         responses: {
+            /** @description Nichts kopiert. Ein Ersetzen ist nur mit dem zurückgegebenen Token möglich. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        conflict: {
+                            /** @enum {string} */
+                            kind: "dir" | "file" | "other";
+                            replaceToken?: string;
+                        };
+                    };
+                };
+            };
             /** @description Vollständiger Pfad der angelegten Kopie */
             201: {
                 headers: {

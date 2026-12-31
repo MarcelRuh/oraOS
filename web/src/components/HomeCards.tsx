@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState, useSyncExternalStore, type Rea
 import type { S } from '../api/client'
 import { targetFor } from '../lib/activity'
 import { useEvents } from '../lib/events'
+import { copyPercent, copyText } from '../lib/fileCopy'
 import { isActive, percentDone, phaseText } from '../lib/fileSync'
 import { bytes, dateTime, percent } from '../lib/format'
 import { trafficLight } from '../lib/rescue'
@@ -86,15 +87,19 @@ export function TransfersBody({ active }: { active: boolean }) {
           />
         )}
         {sync}
-        {live.map((j) => (
-          <Row
-            key={j.id}
-            to={targetFor(j.kind)}
-            title={j.message || j.kind}
-            value={j.state === 'running' ? j.progress * 100 : undefined}
-            note={j.state === 'queued' ? t('Wartet', 'Waiting') : jobPace(j, rates[j.id], lang)}
-          />
-        ))}
+        {live.map((j) => {
+          const pace = jobPace(j, rates[j.id], lang)
+          const copying = copyText(j, pace, t)
+          return (
+            <Row
+              key={j.id}
+              to={targetFor(j.kind)}
+              title={copying?.label ?? (j.message || j.kind)}
+              value={copying ? copyPercent(j) : j.state === 'running' ? j.progress * 100 : undefined}
+              note={copying?.detail ?? (j.state === 'queued' ? t('Wartet', 'Waiting') : pace)}
+            />
+          )
+        })}
       </ul>
     )
   }

@@ -105,6 +105,55 @@ func TestUSBFiles(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dir, "Fotos (2)", "test.txt")); err != nil || string(b) != "USB" {
 		t.Fatalf("USB-Kopie: %q, %v", b, err)
 	}
+	// Auch nach Ende der Anfrage bleibt die USB-Freigabe an den
+	// Datei-Auftrag gebunden. Andere Module bekommen sie dadurch nicht.
+	e.call("POST", api+"/folder", map[string]string{"path": "/DATA", "name": "Import"}, 201, nil)
+	var job executeResponse
+	e.call("POST", copyJobsURL, map[string]any{"paths": []string{name}, "destination": "/DATA/Import"}, 202, &job)
+	if j := waitCopy(t, e, job.JobID, "finished", ""); j.State != "done" || j.Result.Copy.Bytes != 3 {
+		t.Fatalf("USB-Auftrag: %+v", j)
+	}
+	// Der Dialog selbst legt nichts an. Auch Änderungen im bereits vorhandenen
+	// Ordner erfordern eine neue Bestätigung, bevor dessen Inhalt ersetzt wird.
+	put(t, dir, map[string]string{"Fotos/test.txt": "alt", "Fotos/nur-hier": "eins"})
+	req := map[string]string{"path": "/DATA/Fotos", "destination": root, "onConflict": "ask"}
+	var reply struct {
+		Conflict struct{ Kind, ReplaceToken string }
+	}
+	e.call("POST", api+"/copy", req, 200, &reply)
+	token := reply.Conflict.ReplaceToken
+	if reply.Conflict.Kind != "dir" || token == "" {
+		t.Fatalf("fehlende Ordnerauswahl: %+v", reply)
+	}
+	req["onConflict"] = "replace"
+	e.fail("POST", api+"/copy", req, 400, "bad_copy_options")
+	req["replaceToken"] = token
+	put(t, dir, map[string]string{"Fotos/nur-hier": "später geändert"})
+	e.call("POST", api+"/copy", req, 200, &reply)
+	if reply.Conflict.ReplaceToken == token || reply.Conflict.ReplaceToken == "" {
+		t.Fatal("veraltete Bestätigung")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "Fotos/test.txt")); err != nil || string(b) != "alt" {
+		t.Fatalf("ohne Bestätigung verändert: %q, %v", b, err)
+	}
+	req["replaceToken"] = reply.Conflict.ReplaceToken
+	e.call("POST", api+"/copy", req, 201, &result)
+	if b, err := os.ReadFile(filepath.Join(dir, "Fotos/test.txt")); err != nil || string(b) != "USB" || result.Path != root+"/Fotos" {
+		t.Fatalf("Ersetzen: %q, %v, %q", b, err, result.Path)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Fotos/nur-hier")); !os.IsNotExist(err) {
+		t.Fatal("unerwartet zusammengeführt")
+	}
+	var trash files.TrashListing
+	e.call("GET", api+"/trash", nil, 200, &trash)
+	if len(trash.Items) != 1 || trash.Items[0].Path != root+"/Fotos" {
+		t.Fatalf("alte Version fehlt: %+v", trash)
+	}
+	item := trash.Items[0]
+	e.call("POST", api+"/trash/restore", map[string]string{"base": item.Base, "id": item.ID}, 200, &result)
+	if b, err := os.ReadFile(filepath.Join(dir, "Fotos (3)/nur-hier")); err != nil || string(b) != "später geändert" {
+		t.Fatalf("alte Version: %q, %v", b, err)
+	}
 	e.call("POST", api+"/folder", map[string]string{"path": root, "name": "Neu"}, 201, nil)
 	if _, err := os.Stat(filepath.Join(dir, "Neu")); err != nil {
 		t.Fatal(err)

@@ -72,13 +72,14 @@ func (s *Server) handleVMClone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		Storage string `json:"storage"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	vmCopyDeadline(w)
-	v, err := s.VMs.Clone(r.Context(), actorOf(r), r.PathValue("id"), req.Name)
+	v, err := s.VMs.CloneTo(r.Context(), actorOf(r), r.PathValue("id"), req.Name, req.Storage)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

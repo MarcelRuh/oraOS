@@ -1,10 +1,17 @@
 // Regeln der LXC-Oberfläche: Eingaben, Nutzlast an die API und Zustände.
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
 import { test } from 'node:test'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { registerComponents } from './components.mjs'
 
-registerHooks({ resolve: (name, context, next) => next(name.startsWith('.') && context.parentURL?.endsWith('.ts') ? `${name}.ts` : name, context) })
+registerComponents({
+  '/api/client.ts': `export class ApiError extends Error {}; export const api = {}; export const errorText = (e) => e.message; export const enc = encodeURIComponent`,
+  '/lib/prefs.tsx': `export const usePrefs = () => ({ lang: 'de', t: (de) => de }); export const useT = () => usePrefs().t`,
+})
 const x = await import('../src/pages/lxc/types.ts')
+const { LxcForm } = await import('../src/pages/lxc/LxcForm.tsx')
+const { LxcPanel } = await import('../src/pages/lxc/LxcPanel.tsx')
 const t = (de) => de
 
 const ct = (more = {}) => ({
@@ -157,6 +164,60 @@ test('Bearbeiten behält Vorlage und Speicherort und verkleinert nie', () => {
   assert.equal(body.action, 'edit')
   assert.equal(body.disk, 30)
   assert.ok(!('template' in body) && !('pool' in body))
+})
+
+const SSD = 'single:1b2c'
+const withDisk = (more = {}) => list({ pools: ['local', SSD, 'tank'], singleDisk: { id: SSD, name: 'Medien', freeBytes: 500 * 1024 ** 3 }, ...more })
+const lxc = (l) => ({ list: l, error: '', loading: false, busy: false, op: null, failure: null, notice: '', progress: '', reload: async () => {}, dismiss: () => {}, run: async () => null })
+const show = (component, props) => renderToStaticMarkup(h(component, props)).replace(/[\u00a0\u202f]/g, ' ')
+const formOf = (l, c) => show(LxcForm, { ct: c, list: l, lxc: lxc(l), open: true, onClose: () => {}, onDone: () => {} })
+const panel = (l) => show(LxcPanel, { lxc: lxc(l), onTerminal: () => {} })
+
+test('Die Einzelfestplatte gilt wie die Systemplatte ohne Größengrenze', () => {
+  const all = withDisk()
+  const form = { ...x.newForm(all), name: 'neu', pool: SSD, disk: '1' }
+  assert.deepEqual(x.formErrors(form, all, t), {})
+  const body = x.formBody(form, false)
+  assert.equal(body.pool, SSD)
+  assert.equal(body.disk, 0)
+  const edit = x.formBody(x.editForm(ct({ pool: SSD, disk: 0 })), true)
+  assert.equal(edit.disk, 0)
+  assert.ok(!('pool' in edit))
+})
+
+test('Eine fehlende Einzelfestplatte bleibt gewählt und wird gemeldet', () => {
+  for (const gone of [list(), withDisk({ pools: ['local', 'single:9f9f'], singleDisk: { id: 'single:9f9f', name: 'Andere', freeBytes: 1 } })]) {
+    const form = { ...x.newForm(gone), name: 'neu', pool: SSD }
+    assert.match(x.formErrors(form, gone, t).pool, /nicht verfügbar/)
+    assert.equal(x.formBody(form, false).pool, SSD)
+    assert.equal(x.poolLabel(SSD, gone, t), 'Einzelfestplatte (nicht verfügbar)')
+    assert.equal(x.poolMissing(SSD, gone), true)
+    assert.equal(x.poolMissing('local', gone), false)
+    // Bearbeiten ändert den Speicherort nicht und hängt deshalb nicht an ihm.
+    assert.deepEqual(x.formErrors(x.editForm(ct({ pool: SSD, disk: 0 })), gone, t, ct({ pool: SSD, disk: 0 })), {})
+  }
+})
+
+test('Speicherorte heißen in Formular und Übersicht verständlich', () => {
+  const en = (_, text) => text
+  const all = withDisk({ containers: [ct({ pool: SSD, disk: 0 })] })
+  assert.equal(x.poolLabel('local', all, t), 'Systemplatte')
+  assert.equal(x.poolLabel('tank', all, t), 'tank')
+  assert.equal(x.poolLabel(SSD, all, en), 'Single drive “Medien”')
+  assert.match(formOf(all), /<option value="local" selected="">Systemplatte<\/option><option value="single:1b2c">Einzelfestplatte „Medien“<\/option><option value="tank">tank<\/option>/)
+
+  // Ist sie der erste Speicherort, stehen freier Platz und keine Größe da.
+  const first = formOf(withDisk({ pools: [SSD, 'tank'] }))
+  assert.match(first, /\d GB frei\. Hier gibt es keine Größengrenze/)
+  assert.doesNotMatch(first, /Speicherplatz \(GiB\)/)
+  assert.doesNotMatch(formOf(all, all.containers[0]), /Speicherplatz \(GiB\)|Speicherort/)
+  assert.match(formOf(list(), ct()), /Speicherplatz \(GiB\)/)
+
+  assert.match(panel(all), /Einzelfestplatte „Medien“/)
+  assert.doesNotMatch(panel(all), /nicht verfügbar|single:/)
+  const gone = panel(list({ containers: all.containers }))
+  assert.match(gone, /Einzelfestplatte \(nicht verfügbar\)/)
+  assert.doesNotMatch(gone, /single:/)
 })
 
 test('Freie Namen bleiben gültig und eindeutig', () => {

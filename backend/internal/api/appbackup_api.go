@@ -208,3 +208,31 @@ func (s *Server) handleTestBackupWebhook(w http.ResponseWriter, r *http.Request)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (s *Server) handlePreviewComposeImport(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Folder string `json:"folder"`
+		Name   string `json:"name"`
+	}
+	if !s.backupReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	out, err := s.Apps.PreviewComposeImport(r.Context(), actorOf(r), in.Folder, in.Name)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleImportCompose(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Folder   string `json:"folder"`
+		Name     string `json:"name"`
+		Revision string `json:"revision"`
+	}
+	if !s.backupReady(w) || !decodeJSON(w, r, &in) {
+		return
+	}
+	s.jobAccepted(w, r)(s.Apps.ImportCompose(r.Context(), actorOf(r), in.Folder, in.Name, in.Revision))
+}

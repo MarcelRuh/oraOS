@@ -11,8 +11,9 @@ Linux-Kernel mit oraOS. Für einen eigenen Kernel oder Windows nimm eine VM.
    Abbild von [Linux Containers](https://images.linuxcontainers.org/).
 2. Stelle CPU-Kerne, Arbeitsspeicher und Speicherort ein. Auf einem
    verfügbaren ZFS-Pool kannst du die Größe begrenzen und später erhöhen.
-   Lokal auf der Systemplatte gibt es kein Größenlimit. Halte Platz für
-   Updates und Sicherungen frei.
+   Auf der Systemplatte und auf einer eingerichteten [Einzelfestplatte](einzellaufwerk.md)
+   gibt es kein Größenlimit pro Container. Halte Platz für Updates und
+   Sicherungen frei.
 3. Wähle das private Netz, eine feste IP im Heimnetz oder eine vorhandene
    Linux-Brücke. Starte den Container und öffne das Terminal über HTTPS.
    Du bist als root

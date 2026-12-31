@@ -3,10 +3,11 @@
 import { useId, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Alert, Button, ErrorText, Field, Modal, Select, Spinner, TextField, Toggle, cx } from '../../components/ui'
+import { bytes } from '../../lib/format'
 import { usePrefs } from '../../lib/prefs'
 import { memory } from '../vms/types'
 import { LxcIcon } from './LxcIcon'
-import { type Container, CUSTOM, editForm, type Form, formBody, formErrors, ipRejected, isLan, lanRange, LIMITS, LOCAL, type LxcList, NAT, networkLabel, newForm, poolLabel, progressText, withNetwork } from './types'
+import { type Container, CUSTOM, editForm, type Form, formBody, formErrors, ipRejected, isLan, lanRange, LIMITS, LOCAL, type LxcList, NAT, networkLabel, newForm, poolLabel, progressText, unlimited, withNetwork } from './types'
 import type { Lxc } from './useLxc'
 
 const ORDER: (keyof Form)[] = ['template', 'name', 'cores', 'memory', 'pool', 'disk', 'network', 'ip']
@@ -24,7 +25,17 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
   // Hat der Dienst die Adresse abgelehnt, steht das am Feld statt über dem Formular.
   const rejected = running ? '' : ipRejected(form, lxc.failure, ct)
   const ipProblem = errors.ip || rejected
-  const local = form.pool === LOCAL
+  const single = list.singleDisk?.id === form.pool ? list.singleDisk : undefined
+  // Eine inzwischen fehlende Platte bleibt ebenso sichtbar.
+  const pools = list.pools.includes(form.pool) ? list.pools : [...list.pools, form.pool]
+  const poolHint =
+    form.pool === LOCAL
+      ? t('Hier gibt es keine Größengrenze: Der Container kann die Systemplatte füllen.', 'There is no size limit here: the container can fill up the system disk.')
+      : single
+        ? t(`${bytes(single.freeBytes, lang)} frei. Hier gibt es keine Größengrenze: Der Container kann die Platte füllen.`, `${bytes(single.freeBytes, lang)} free. There is no size limit here: the container can fill up the drive.`)
+        : unlimited(form.pool)
+          ? t('Die Einzelfestplatte ist nicht verfügbar.', 'The single drive is not available.')
+          : t('ZFS-Pool auf diesem Gerät', 'ZFS pool on this device')
   // Ein inzwischen fehlendes Netz bleibt sichtbar, statt still zu einem anderen zu werden.
   const known = [...list.lans.map((l) => l.network), ...list.bridges]
   const networks = form.network === NAT || known.includes(form.network) ? known : [...known, form.network]
@@ -142,17 +153,17 @@ export function LxcForm({ ct, list, lxc, open, onClose, onDone }: { ct?: Contain
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {!ct && (
-              <Field label={t('Speicherort', 'Storage location')} htmlFor={field('pool')} error={errors.pool} hint={local ? t('Hier gibt es keine Größengrenze: Der Container kann die Systemplatte füllen.', 'There is no size limit here: the container can fill up the system disk.') : t('ZFS-Pool auf diesem Gerät', 'ZFS pool on this device')}>
+              <Field label={t('Speicherort', 'Storage location')} htmlFor={field('pool')} error={errors.pool} hint={poolHint}>
                 <Select id={field('pool')} value={form.pool} aria-describedby={`${field('pool')}-${errors.pool ? 'error' : 'hint'}`} aria-invalid={errors.pool ? true : undefined} onChange={(e) => set('pool', e.target.value)}>
-                  {list.pools.map((pool) => (
+                  {pools.map((pool) => (
                     <option key={pool} value={pool}>
-                      {poolLabel(pool, t)}
+                      {poolLabel(pool, list, t)}
                     </option>
                   ))}
                 </Select>
               </Field>
             )}
-            {!local && (
+            {!unlimited(form.pool) && (
               <TextField id={field('disk')} label={t('Speicherplatz (GiB)', 'Disk space (GiB)')} type="number" inputMode="numeric" min={ct ? ct.disk : LIMITS.disk[0]} max={LIMITS.disk[1]} required hint={ct ? t('Lässt sich nur vergrößern', 'Can only grow') : t('Lässt sich später vergrößern, aber nicht verkleinern', 'Can grow later, but not shrink')} error={errors.disk} value={form.disk} onChange={(e) => set('disk', e.target.value)} />
             )}
           </div>

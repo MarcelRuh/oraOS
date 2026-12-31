@@ -28,11 +28,14 @@ export type Template = { id: string; label: string }
 // Heimnetz einer Netzwerkkarte, in dem Container eine eigene feste Adresse bekommen. network = „lan:<Karte>“.
 export type Lan = { network: string; host: string; prefix: number; gateway?: string }
 export type Backup = { id: string; name: string; created: string; size: number }
+// Einzelfestplatte, wenn sie gerade angeschlossen ist. Ihre id steht dann auch in pools.
+export type SingleDisk = { id: string; name: string; freeBytes: number }
 export type LxcList = {
   available: boolean
   reason?: string
   busy: boolean
   pools: string[]
+  singleDisk?: SingleDisk
   bridges: string[]
   lans: Lan[]
   templates: Template[]
@@ -79,6 +82,10 @@ export const measured = (c: Pick<Container, 'cpu' | 'ram' | 'cpuPending' | 'cpuU
 })
 
 export const LOCAL = 'local'
+const SINGLE = 'single:'
+export const isSingle = (pool: string) => pool.startsWith(SINGLE)
+// Auf Systemplatte und Einzelfestplatte gibt es keine Größengrenze, nur ZFS-Pools begrenzen den Platz.
+export const unlimited = (pool: string) => pool === LOCAL || isSingle(pool)
 export const NAT = 'nat'
 const LAN = 'lan:'
 export const isLan = (network: string) => network.startsWith(LAN)
@@ -179,11 +186,11 @@ export function formErrors(form: Form, list: LxcList, t: T, ct?: Container): For
   if (!ct) {
     add('name', nameError(form.name, list.containers.map(c => c.name), t))
     if (!list.templates.some(x => x.id === form.template)) add('template', t('Bitte ein Betriebssystem auswählen.', 'Please choose an operating system.'))
-    if (!list.pools.includes(form.pool)) add('pool', t('Bitte einen Speicherort auswählen.', 'Please choose a storage location.'))
+    if (!list.pools.includes(form.pool)) add('pool', isSingle(form.pool) ? t('Die Einzelfestplatte ist nicht verfügbar. Schließe sie wieder an oder wähle einen anderen Speicherort.', 'The single drive is not available. Reconnect it or choose another storage location.') : t('Bitte einen Speicherort auswählen.', 'Please choose a storage location.'))
   }
   add('cores', numberError(form.cores, LIMITS.cores, t))
   add('memory', numberError(form.memory, LIMITS.memory, t))
-  if (form.pool !== LOCAL) {
+  if (!unlimited(form.pool)) {
     add('disk', numberError(form.disk, LIMITS.disk, t))
     if (ct && !errors.disk && Number(form.disk) < ct.disk) add('disk', t(`Der Speicherplatz lässt sich nur vergrößern, mindestens ${ct.disk} GiB.`, `Disk space can only grow, at least ${ct.disk} GiB.`))
   }
@@ -200,7 +207,7 @@ export function formBody(form: Form, edit: boolean): Body {
     name: form.name,
     cores: Number(form.cores),
     memory: Number(form.memory),
-    disk: form.pool === LOCAL ? 0 : Number(form.disk),
+    disk: unlimited(form.pool) ? 0 : Number(form.disk),
     network: form.network,
     ip: form.network === NAT || isLan(form.network) ? form.ip : '',
     auto: form.auto,
@@ -213,7 +220,14 @@ const KNOWN: Record<string, string> = { debian: 'Debian 13', ubuntu: 'Ubuntu 24.
 export const templateLabel = (id: string, templates: Template[]) =>
   templates.find(x => x.id === id)?.label || KNOWN[id] || (id.startsWith(CUSTOM) ? id.slice(CUSTOM.length) : id)
 
-export const poolLabel = (pool: string, t: T) => (pool === LOCAL ? t('Systemplatte', 'System disk') : pool)
+// Eine fehlende Einzelfestplatte heißt auch so, statt ihre Kennung zu zeigen.
+export function poolLabel(pool: string, list: Pick<LxcList, 'singleDisk'>, t: T): string {
+  if (pool === LOCAL) return t('Systemplatte', 'System disk')
+  if (!isSingle(pool)) return pool
+  const disk = list.singleDisk
+  return disk?.id === pool ? t(`Einzelfestplatte „${disk.name}“`, `Single drive “${disk.name}”`) : t('Einzelfestplatte (nicht verfügbar)', 'Single drive (not available)')
+}
+export const poolMissing = (pool: string, list: Pick<LxcList, 'singleDisk'>) => isSingle(pool) && list.singleDisk?.id !== pool
 export function networkLabel(network: string, t: T): string {
   if (network === NAT) return t('Privates Netz', 'Private network')
   if (isLan(network)) return t(`Heimnetz · feste IP (${network.slice(LAN.length)})`, `Home network · fixed IP (${network.slice(LAN.length)})`)

@@ -112,6 +112,9 @@ func (s *Server) checkOrigin(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/files/upload" {
 			limit = maxUploadBody
 		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/files/copy-jobs" {
+			limit = 2 << 20 // Nur die ausgewählten Pfade, keine Dateiinhalte.
+		}
 		if r.URL.Path == "/api/v1/files/chunk" {
 			limit = chunkSize
 		}

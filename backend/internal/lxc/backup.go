@@ -55,7 +55,7 @@ func (s *Service) manifest(id string) (manifest, error) {
 		return m, err
 	}
 	if m.ID != id || !nameRE.MatchString(m.Name) || m.Size <= 0 || len(m.SHA256) != 64 ||
-		(m.Pool != "oraos-local" && (!strings.HasPrefix(m.Pool, "oraos-zfs-") || !zName.MatchString(strings.TrimPrefix(m.Pool, "oraos-zfs-")))) {
+		(m.Pool != "oraos-local" && singleID(m.Pool) == "" && (!strings.HasPrefix(m.Pool, "oraos-zfs-") || !zName.MatchString(strings.TrimPrefix(m.Pool, "oraos-zfs-")))) {
 		return m, invalid()
 	}
 	return m, nil
@@ -239,7 +239,12 @@ func (s *Service) prepareBackup(ctx context.Context, q Request) (string, func() 
 		if m.Pool == "oraos-local" {
 			driver = "dir"
 		}
-		if err = s.ensure(ctx, "storage-pools", m.Pool, fields{}, driver, false); errors.Is(err, missing) {
+		if id := singleID(m.Pool); id != "" {
+			err = s.ensureSingle(ctx, id, false)
+		} else {
+			err = s.ensure(ctx, "storage-pools", m.Pool, fields{}, driver, false)
+		}
+		if errors.Is(err, missing) {
 			return required
 		} else if err != nil {
 			return err

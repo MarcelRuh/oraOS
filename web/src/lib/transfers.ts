@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { S } from '../api/client'
 import { downloadText, jobDownload, remaining, type JobDownload } from './download'
+import { copyStatus, type CopyStatus } from './fileCopy'
 import type { Status } from './fileSync'
 import type { Lang } from './prefs'
 
@@ -57,10 +58,21 @@ function useRates<V>(source: V | undefined, read: (source: V) => Record<string, 
   return rates
 }
 
-const jobProgress = ({ jobs }: { jobs: S['Job'][] }) => Object.fromEntries(jobs.filter((j) => j.state === 'running').map((j) => [j.id, j.progress]))
+type Jobs = { jobs: S['Job'][] }
+// Kopieraufträge melden Bytes, alle anderen nur ihren Fortschritt.
+const jobProgress = ({ jobs }: Jobs) => Object.fromEntries(jobs.filter((j) => j.state === 'running' && !copyStatus(j)).map((j) => [j.id, j.progress]))
+const copyBytes = ({ jobs }: Jobs) => Object.fromEntries(jobs.flatMap((j) => {
+  const copy = j.state === 'running' && copyStatus(j)
+  return copy && copy.phase === 'copying' ? [[j.id, copy.bytes]] : []
+}))
 const syncBytes = ({ status }: { status: Status }): Record<string, number> => (status.phase === 'copying' ? { [status.started ?? '']: status.transferred } : {})
 
-export const useJobRates = (data: { jobs: S['Job'][] } | undefined) => useRates(data, jobProgress, PROGRESS)
+/** Je Auftrag Bytes je Sekunde beim Kopieren, sonst Fortschritt je Sekunde. */
+export function useJobRates(data: Jobs | undefined): Rates {
+  const progress = useRates(data, jobProgress, PROGRESS)
+  const copied = useRates(data, copyBytes, BYTES)
+  return { ...progress, ...copied }
+}
 export const useSyncRate = (data: { status: Status } | undefined) => useRates(data, syncBytes, BYTES)[data?.status.started ?? '']
 
 const timed = (left: number, rate: number | undefined) => (rate && left / rate < LONGEST ? { bytesPerSecond: rate, etaSeconds: left / rate } : rate ? { bytesPerSecond: rate } : {})
@@ -111,9 +123,15 @@ export function paceText(d: JobDownload | undefined, lang: Lang): string {
   return [amount, pace].filter(Boolean).join(' · ')
 }
 
-/** Downloads mit Bytes und Tempo, sonst die Restzeit aus dem beobachteten Fortschritt. */
-export function jobPace(job: Pick<S['Job'], 'state' | 'progress' | 'result'>, rate: number | undefined, lang: Lang): string {
+/** Beim Vorbereiten steht der Umfang noch nicht fest, bei einer offenen Frage ruht das Kopieren. */
+const copyPace = ({ phase, bytes: received, totalBytes: total }: CopyStatus, rate: number | undefined): JobDownload | undefined =>
+  phase === 'scanning' || !(total > 0) ? undefined : { received, total, ...(phase === 'copying' && timed(Math.max(0, total - received), rate)) }
+
+/** Downloads und Kopien mit Bytes und Tempo, sonst die Restzeit aus dem beobachteten Fortschritt. */
+export function jobPace(job: Pick<S['Job'], 'kind' | 'state' | 'progress' | 'result'>, rate: number | undefined, lang: Lang): string {
   if (job.state !== 'running') return ''
+  const copy = copyStatus(job)
+  if (copy) return paceText(copyPace(copy, rate), lang)
   const download = jobDownload(job.result)
   if (download) return paceText(download, lang)
   const { etaSeconds } = timed(1 - job.progress, rate) as { etaSeconds?: number }

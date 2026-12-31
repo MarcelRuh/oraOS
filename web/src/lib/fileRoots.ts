@@ -29,22 +29,29 @@ export const storageRoots = (roots: Root[]) => roots.filter((r) => r.kind !== 'l
 // usbRoots: eingehängte USB-Laufwerke. Der Server nennt sie nur mit ?usb=1 („Dateien“).
 export const usbRoots = (roots: Root[]) => roots.filter((r) => r.kind === 'usb')
 
-type RootInfo = Pick<Root, 'kind' | 'name'>
+// dataDrive: Name des Einzellaufwerks, solange /DATA dort liegt. Der Server nennt
+// ihn dann bei /DATA und bei der eigenen Ablage auf demselben Laufwerk.
+type RootInfo = Pick<Root, 'kind' | 'name' | 'dataDrive'>
 
-// Der Server meldet für ausgelagertes /DATA „Laufwerksname · /DATA“.
-// Der Speicherort bestimmt den verfügbaren Platz, der Ordnername bleibt gleich.
+// dataDriveName: auf welchem Laufwerk /DATA liegt. Ältere Server melden das nur
+// über den Namen „Laufwerksname · /DATA“.
 export function dataDriveName(r: RootInfo | undefined): string | undefined {
   const suffix = ' · /DATA'
-  return r?.kind === 'system' && r.name.endsWith(suffix) ? r.name.slice(0, -suffix.length) : undefined
+  if (r?.kind !== 'system') return undefined
+  return r.dataDrive ?? (r.name.endsWith(suffix) ? r.name.slice(0, -suffix.length) : undefined)
 }
 
+// dataLocation: Zusatz zum Namen, wenn er den Ort allein nicht erklärt. Die eigene
+// Ablage nennt keinen freien Platz, denn es ist derselbe wie bei /DATA.
 export function dataLocation(r: RootInfo, t: T): string | undefined {
+  if (r.dataDrive) return r.kind === 'single' ? t('Außerhalb von /DATA', 'Outside /DATA') : undefined
   const drive = dataDriveName(r)
   return drive ? t(`/DATA auf „${drive}“`, `/DATA on “${drive}”`) : undefined
 }
 
 export function rootLabel(r: RootInfo, t: T): string {
-  if (r.kind === 'system') return t('Systemplatte', 'System disk')
+  if (r.kind === 'system') return r.dataDrive ?? (dataDriveName(r) ? r.name : t('Systemplatte', 'System disk'))
+  if (r.kind === 'single' && r.dataDrive) return t(`${r.name} · Eigene Dateien`, `${r.name} · My files`)
   if (r.kind === 'legacy') return t('App-Daten (oraOS 0.3)', 'App data (oraOS 0.3)')
   return r.name
 }

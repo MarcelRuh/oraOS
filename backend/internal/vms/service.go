@@ -24,6 +24,7 @@ import (
 	"oraos/internal/backupcrypt"
 	"oraos/internal/files"
 	"oraos/internal/plans"
+	"oraos/internal/single"
 	"oraos/internal/store"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
@@ -37,6 +38,7 @@ const (
 )
 
 type Config struct {
+	Storage    string    `json:"storage,omitempty"`
 	Template   string    `json:"template,omitempty"`
 	Name       string    `json:"name"`
 	CPUs       int       `json:"cpus"`
@@ -64,18 +66,21 @@ type VM struct {
 }
 
 type Overview struct {
-	Available     bool     `json:"available"`
-	Reason        string   `json:"reason"`
-	KVM           bool     `json:"kvm"`
-	MaxCPUs       int      `json:"maxCpus"`
-	MaxMemory     int      `json:"maxMemoryMiB"`
-	Free          uint64   `json:"freeBytes"`
-	LANInterfaces []string `json:"lanInterfaces"`
-	Items         []VM     `json:"items"`
+	SingleDisk    *single.VirtualDisk `json:"singleDisk,omitempty"`
+	Available     bool                `json:"available"`
+	Reason        string              `json:"reason"`
+	KVM           bool                `json:"kvm"`
+	MaxCPUs       int                 `json:"maxCpus"`
+	MaxMemory     int                 `json:"maxMemoryMiB"`
+	Free          uint64              `json:"freeBytes"`
+	LANInterfaces []string            `json:"lanInterfaces"`
+	Items         []VM                `json:"items"`
 }
 
 type Service struct {
-	Crypt *backupcrypt.Service // nil: Sicherungen bleiben unverschlüsselt
+	Single        single.VirtualStorage
+	recoverSingle sync.Once
+	Crypt         *backupcrypt.Service // nil: Sicherungen bleiben unverschlüsselt
 
 	host       hostPaths
 	dir        string
@@ -217,16 +222,26 @@ func (s *Service) load(id string) (VM, error) {
 	if _, err := sysexec.VMUnit(id); err != nil {
 		return VM{}, svc.Bad("vm_id", "Ungültige VM-Kennung.")
 	}
-	b, err := os.ReadFile(filepath.Join(s.dir, id, "config.json"))
+	path, storage, err := s.guestPath(id)
+	// Der Speicherort kommt aus dem Index, auch bei defekter Konfiguration.
+	entry := VM{Config: Config{Storage: storage}}
+	if err != nil {
+		return entry, err
+	}
+	b, err := os.ReadFile(filepath.Join(path, "config.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return VM{}, svc.NotFound("vm_missing", "Diese virtuelle Maschine gibt es nicht.")
+		return entry, svc.NotFound("vm_missing", "Diese virtuelle Maschine gibt es nicht.")
 	}
 	var c Config
 	if err == nil {
 		err = json.Unmarshal(b, &c)
 	}
 	if err != nil || !validName.MatchString(c.Name) {
-		return VM{}, svc.Internal("Die VM-Einstellungen sind nicht lesbar.", err)
+		return entry, svc.Internal("Die VM-Einstellungen sind nicht lesbar.", err)
+	}
+	c.Storage = normalizeStorage(c.Storage)
+	if c.Storage != storage {
+		return entry, storageMissing()
 	}
 	return VM{Config: c, ID: id, MAC: macAddress(id), State: "unknown"}, nil
 }
@@ -238,7 +253,7 @@ func (s *Service) inventory() ([]VM, error) {
 	}
 	list := []VM{}
 	for _, d := range dirs {
-		if !d.IsDir() {
+		if !d.IsDir() && d.Type()&os.ModeSymlink == 0 {
 			continue
 		}
 		if _, err := sysexec.VMUnit(d.Name()); err != nil {
@@ -251,7 +266,7 @@ func (s *Service) inventory() ([]VM, error) {
 			if _, e := os.Lstat(filepath.Join(s.dir, d.Name())); errors.Is(e, os.ErrNotExist) {
 				continue
 			}
-			v = VM{ID: d.Name(), Config: Config{Name: d.Name()}, broken: true}
+			v = VM{ID: d.Name(), Config: Config{Name: d.Name(), Storage: v.Storage}, broken: true}
 		}
 		list = append(list, v)
 	}
@@ -323,6 +338,7 @@ func (s *Service) HistorySample(ctx context.Context) (Overview, error) {
 func (s *Service) listWithUsage(ctx context.Context, measure func([]VM)) (Overview, error) {
 	h := s.probe()
 	h.Items = []VM{}
+	h.SingleDisk = s.Single.Current()
 	h.LANInterfaces = lanInterfaces()
 	if !h.Available {
 		return h, nil

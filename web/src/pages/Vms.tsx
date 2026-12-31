@@ -23,7 +23,7 @@ import { useVmConfirm, type AskAction } from './vms/useVmConfirm'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { limitsLine } from './apps/limitFields'
 import { VmConsole } from './vms/VmConsole'
-import { ACTION_ICON, inTransit, isOff, memory, profileOf, stateView, TEMPLATES, templateName, type Vm, type VmDraft, type VmList } from './vms/types'
+import { ACTION_ICON, inTransit, isOff, memory, profileOf, stateView, storageLabel, storageOf, TEMPLATES, templateName, vmOffline, type Vm, type VmDraft, type VmList } from './vms/types'
 
 const FAST = 2000
 const SLOW = 8000
@@ -256,6 +256,7 @@ export function VmsPage({ shown = true }: { shown?: boolean } = {}) {
                 items={[
                   [t('Je VM höchstens', 'Maximum per VM'), t(`${data.maxCpus} CPU-Kerne, ${memory(data.maxMemoryMiB, lang)} RAM`, `${data.maxCpus} CPU cores, ${memory(data.maxMemoryMiB, lang)} memory`)],
                   [t('Frei auf der Systemplatte', 'Free on the system disk'), bytes(data.freeBytes, lang)],
+                  ...(data.singleDisk ? [[t(`Frei auf „${data.singleDisk.name}“`, `Free on “${data.singleDisk.name}”`), bytes(data.singleDisk.freeBytes, lang)] satisfies [string, ReactNode]] : []),
                 ]}
               />
               <ul className="list-disc space-y-1 pl-5 text-stone-600 dark:text-stone-400">
@@ -340,11 +341,12 @@ function VmCard({
   const [dialog, setDialog] = useState<'' | 'edit' | 'devices' | 'clone' | 'snapshots' | 'backup' | 'limits'>('')
   const closeDialog = () => setDialog('')
   const view = stateView(vm.state, t)
+  const missing = vmOffline(vm, list, t)
   if (vm.state === 'broken') {
     return (
       <Card icon="vm" title={vm.id}>
         <Alert tone="crit" title={view.label}>
-          {t('Prüfe die Datei config.json im VM-Ordner. Die virtuelle Platte bleibt unverändert.', 'Check config.json in the VM directory. The virtual disk is unchanged.')}
+          {missing || t('Prüfe die Datei config.json im VM-Ordner. Die virtuelle Platte bleibt unverändert.', 'Check config.json in the VM directory. The virtual disk is unchanged.')}
         </Alert>
       </Card>
     )
@@ -375,6 +377,7 @@ function VmCard({
           items={[
             [t('Profil', 'Profile'), `${templateName(profile, t)} · ${TEMPLATES[profile].machine}`],
             [t('Ausstattung', 'Hardware'), t(`${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} RAM · ${vm.diskGiB} GiB Platte`, `${vm.cpus} CPU · ${memory(vm.memoryMiB, lang)} memory · ${vm.diskGiB} GiB disk`)],
+            [t('Speicher', 'Storage'), <span className="wrap-anywhere">{storageLabel(list, storageOf(vm.storage), t)}</span>],
             ...(limits ? [[t('Grenzen', 'Limits'), limits] satisfies [string, ReactNode]] : []),
             ['ISO', vm.iso ? <span className="break-all">{baseName(vm.iso)}</span> : t('Keine eingelegt', 'None inserted')],
             [t('Netzwerk', 'Network'), vm.lanInterface ? t(`LAN über ${vm.lanInterface}`, `LAN via ${vm.lanInterface}`) : 'NAT'],
@@ -398,7 +401,8 @@ function VmCard({
         {vm.state === 'failed' && !error && (
           <Alert tone="crit">{t('Die VM ist unerwartet ausgegangen. Sie lässt sich erneut starten.', 'The VM stopped unexpectedly. You can start it again.')}</Alert>
         )}
-        {vm.state === 'unknown' && (
+        {missing && <Alert tone="warn">{missing}</Alert>}
+        {vm.state === 'unknown' && !missing && (
           <Alert tone="warn">{t('Der Zustand lässt sich gerade nicht feststellen. Die Anzeige wird laufend aktualisiert.', 'The state cannot be determined right now. The view keeps updating.')}</Alert>
         )}
         {asked && (running || vm.state === 'stopping') && (
@@ -497,7 +501,7 @@ function VmCard({
           onClose={closeDialog}
         />
       )}
-      {dialog === 'snapshots' && <SnapshotsDialog vm={vm} onChanged={onChanged} onClose={closeDialog} />}
+      {dialog === 'snapshots' && <SnapshotsDialog vm={vm} storages={list} onChanged={onChanged} onClose={closeDialog} />}
       {dialog === 'backup' && <VmBackupDialog vm={vm} onClose={closeDialog} />}
       {dialog === 'limits' && (
         <VmLimitsDialog

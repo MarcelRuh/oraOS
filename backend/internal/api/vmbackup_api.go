@@ -109,9 +109,10 @@ func (s *Server) handleDeleteVMBackup(w http.ResponseWriter, r *http.Request) {
 // POST /vm-backups/restore
 func (s *Server) handleRestoreVMBackup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Folder string `json:"folder"`
-		File   string `json:"file"`
-		Name   string `json:"name"`
+		Folder  string `json:"folder"`
+		File    string `json:"file"`
+		Name    string `json:"name"`
+		Storage string `json:"storage"`
 	}
 	if !s.vmBackupReady(w) || !decodeJSON(w, r, &in) {
 		return
@@ -123,7 +124,7 @@ func (s *Server) handleRestoreVMBackup(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	v, err := s.VMs.RestoreBackup(ctx, actorOf(r), dir, in.File, in.Name)
+	v, err := s.VMs.RestoreBackupTo(ctx, actorOf(r), dir, in.File, in.Name, in.Storage)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

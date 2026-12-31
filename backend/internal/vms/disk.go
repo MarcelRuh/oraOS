@@ -229,24 +229,33 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 		}
 		required += uint64(fi.Size())
 	}
-	if h.Free < required {
-		return VM{}, svc.Conflict("vm_space", "Zu wenig Platz für die virtuelle Platte, die ISO-Kopie und 2 GiB Reserve auf der Systemplatte.")
+	c.Storage = normalizeStorage(c.Storage)
+	root, free, err := s.storage(c.Storage, h.Free, true)
+	if err != nil {
+		return VM{}, err
+	}
+	if free < required {
+		return VM{}, svc.Conflict("vm_space", "Zu wenig Platz für die virtuelle Platte, die ISO-Kopie und 2 GiB Reserve auf dem gewählten Speicher.")
 	}
 	v := VM{ID: randomID(8), Config: c, State: "stopped"}
 	v.MAC = macAddress(v.ID)
 	err = s.audit(ctx, a, v, "create", "", func() error {
-		dir, err := os.MkdirTemp(s.dir, ".create-")
+		dir, err := os.MkdirTemp(root, ".create-")
 		if err != nil {
 			return err
 		}
 		defer os.RemoveAll(dir)
 		if download {
-			name, err := downloadISO(ctx, mediaClient(), c, filepath.Join(dir, "boot.iso"), h.Free-required)
+			name, err := downloadISO(ctx, mediaClient(), c, filepath.Join(dir, "boot.iso"), free-required)
 			if err != nil {
 				return err
 			}
 			v.ISO = name
-			if s.probe().Free < required {
+			_, remaining, err := s.storage(v.Storage, s.probe().Free, false)
+			if err != nil {
+				return err
+			}
+			if remaining < required {
 				return svc.Conflict("vm_space", "Zu wenig Platz für die virtuelle Platte und 2 GiB Reserve.")
 			}
 		}
@@ -271,7 +280,7 @@ func (s *Service) Create(ctx context.Context, a plans.Actor, c Config) (VM, erro
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return unix.Renameat2(unix.AT_FDCWD, dir, unix.AT_FDCWD, filepath.Join(s.dir, v.ID), unix.RENAME_NOREPLACE)
+		return s.publish(dir, v, false)
 	})
 	if err != nil {
 		return VM{}, err
@@ -295,10 +304,18 @@ func (s *Service) eject(v VM) error {
 
 func (s *Service) remove(id string) error {
 	// Der Ordner verschwindet auf einmal aus dem Inventar.
-	dir := filepath.Join(s.dir, id)
-	trash := filepath.Join(s.dir, ".delete-"+id)
+	dir, storage, err := s.guestPath(id)
+	if err != nil {
+		return err
+	}
+	trash := filepath.Join(filepath.Dir(dir), ".delete-"+id)
 	if err := os.Rename(dir, trash); err != nil {
 		return err
+	}
+	if storage != "" {
+		if err := os.Remove(filepath.Join(s.dir, id)); err != nil {
+			return errors.Join(err, os.Rename(trash, dir))
+		}
 	}
 	// Ohne den Ordner gibt es die Instanz nicht mehr; ihre Kennung ist einmalig.
 	return errors.Join(os.RemoveAll(trash), s.removeDeviceRules(id))

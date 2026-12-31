@@ -27,6 +27,7 @@ let onSession: ((s: S['Session'] | null) => void) | null = null
 export function setSession(s: S['Session'] | null) {
   csrf = s?.csrfToken ?? ''
   activeUser = s?.user ?? null
+  reads.clear()
   session.abort()
   session = new AbortController()
 }
@@ -140,6 +141,7 @@ type Body = object | FormData | undefined
 const SIGN_IN_PATHS = ['/auth/session', '/auth/login', '/auth/passkeys/login/begin', '/auth/passkeys/login/finish']
 
 async function send(method: string, path: string, body?: Body, retry = true, signal?: AbortSignal): Promise<Response> {
+  if (method !== 'GET' && method !== 'HEAD') reads.clear()
   const headers: Record<string, string> = { Accept: 'application/json' }
   // Automatische Messungen dürfen einen verlassenen Schreibtisch nicht
   // angemeldet halten. Echte Eingaben werden in useSessionSync erfasst.
@@ -181,8 +183,50 @@ async function json<T>(method: string, path: string, body?: Body, signal?: Abort
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+// Mehrere Karten und Fenster fragen beim selben Renderdurchlauf dieselben
+// Übersichten ab. Nur diesen Durchlauf bündeln, nie spätere Aktualisierungen.
+const summaries = new Set([
+  '/jobs?limit=20&includeActive=true', '/system/update', '/system/info', '/backup-checks',
+  '/apps', '/files/roots', '/pools', '/datasets', '/storage/single', '/shares', '/vms',
+  '/file-sync', '/notify/channels', '/file-sync/catalog', '/app-backups/settings', '/vm-backups/settings',
+])
+type Read = { controller: AbortController; users: number; text: Promise<string> }
+const reads = new Map<string, Read>()
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (!summaries.has(path)) return json<T>('GET', path, undefined, signal)
+  signal?.throwIfAborted()
+  let entry = reads.get(path)
+  if (!entry || entry.controller.signal.aborted) {
+    const controller = new AbortController()
+    const active = session.signal
+    const cancel = () => controller.abort()
+    active.addEventListener('abort', cancel, { once: true })
+    const text = send('GET', path, undefined, true, controller.signal)
+      .then((r) => r.text())
+      .finally(() => active.removeEventListener('abort', cancel))
+    entry = { controller, users: 0, text }
+    reads.set(path, entry)
+    queueMicrotask(() => { if (reads.get(path) === entry) reads.delete(path) })
+  }
+  const read = entry
+  read.users++
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      if (--read.users === 0) read.controller.abort()
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    read.text.then((text) => {
+      if (signal?.aborted) return
+      read.controller.signal.throwIfAborted()
+      resolve((text ? JSON.parse(text) : undefined) as T)
+    }).catch(reject).finally(() => signal?.removeEventListener('abort', abort))
+  })
+}
+
 export const api = {
-  get: <T>(path: string, signal?: AbortSignal) => json<T>('GET', path, undefined, signal),
+  get,
   post: <T>(path: string, body?: Body) => json<T>('POST', path, body ?? {}),
   put: <T>(path: string, body?: Body) => json<T>('PUT', path, body ?? {}),
   patch: <T>(path: string, body?: Body) => json<T>('PATCH', path, body ?? {}),

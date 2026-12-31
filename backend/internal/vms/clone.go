@@ -18,6 +18,10 @@ import (
 // Original, damit nicht zwei gleiche Gäste im Netz stehen. Snapshots liegen in
 // eigenen Archiven und gehören ebenfalls nur dem Original.
 func (s *Service) Clone(ctx context.Context, a plans.Actor, id, name string) (VM, error) {
+	return s.CloneTo(ctx, a, id, name, "")
+}
+
+func (s *Service) CloneTo(ctx context.Context, a plans.Actor, id, name, storage string) (VM, error) {
 	if err := adminOnly(a); err != nil {
 		return VM{}, err
 	}
@@ -35,6 +39,9 @@ func (s *Service) Clone(ctx context.Context, a plans.Actor, id, name string) (VM
 		return VM{}, svc.Unavailable("vm_unavailable", h.Reason, nil)
 	}
 	c := src.Config
+	if storage != "" {
+		c.Storage = normalizeStorage(storage)
+	}
 	c.Name = name
 	c.Autostart, c.StartOrder, c.StartDelay, c.LAN, c.Devices = false, 0, 0, "", ""
 	if err := fits(c, h); err != nil {
@@ -62,13 +69,17 @@ func (s *Service) Clone(ctx context.Context, a plans.Actor, id, name string) (VM
 		}
 		required += uint64(fi.Size())
 	}
-	if h.Free < required {
+	root, free, err := s.storage(c.Storage, h.Free, true)
+	if err != nil {
+		return VM{}, err
+	}
+	if free < required {
 		return VM{}, noRoom()
 	}
 	v := VM{ID: randomID(8), Config: c, State: "stopped"}
 	v.MAC = macAddress(v.ID)
 	err = s.audit(ctx, a, v, "clone", src.ID, func() error {
-		err := s.copyGuest(ctx, src.ID, v)
+		err := s.copyGuest(ctx, src.ID, root, v)
 		if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
 			return noRoom()
 		}
@@ -82,8 +93,8 @@ func (s *Service) Clone(ctx context.Context, a plans.Actor, id, name string) (VM
 
 // copyGuest baut die Kopie in einem Zwischenordner auf. Erst vollständig
 // geschrieben erscheint sie in der Liste.
-func (s *Service) copyGuest(ctx context.Context, from string, v VM) error {
-	dir, err := os.MkdirTemp(s.dir, ".create-")
+func (s *Service) copyGuest(ctx context.Context, from, root string, v VM) error {
+	dir, err := os.MkdirTemp(root, ".create-")
 	if err != nil {
 		return err
 	}
@@ -104,10 +115,7 @@ func (s *Service) copyGuest(ctx context.Context, from string, v VM) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := unix.Renameat2(unix.AT_FDCWD, dir, unix.AT_FDCWD, filepath.Join(s.dir, v.ID), unix.RENAME_NOREPLACE); err != nil {
-		return err
-	}
-	return syncDir(s.dir)
+	return s.publish(dir, v, false)
 }
 
 func copyFile(ctx context.Context, from, to string) error {

@@ -127,6 +127,78 @@ const uploads = [] // jede übertragene Datei
 let answers = {} // Antworten der Leseanfragen
 let reply // Antwort auf Schreibvorgänge, auch als Funktion der Anfrage
 let poll // regelmäßige Abfrage der Laufwerke
+let copyPoll // regelmäßige Abfrage des laufenden Kopierauftrags
+const stored = new Map() // localStorage
+
+// Der Kopierdienst: Ein Auftrag läuft unabhängig vom Fenster. Im Ziel vergeben ist taken, nicht
+// lesbar broken; paused hält vor dem nächsten Eintrag an.
+let service
+const newService = () => (service = { jobs: [], taken: {}, broken: {}, paused: false })
+const outcomeOf = ({ outcome, ...copy }, full) => (full ? { ...copy, outcome } : copy)
+const jobView = ({ work: _work, copy, ...job }, full) => ({ ...job, result: { copy: outcomeOf(copy, full && job.state !== 'running') } })
+function advance(job) {
+  const { copy, work } = job
+  const { outcome } = copy
+  while (work.rest.length) {
+    if (service.paused) return
+    const path = work.rest[0]
+    const name = path.split('/').at(-1)
+    const there = service.taken[name]
+    const answer = there && (work.answer ?? work.all[there.kind])
+    const changed = answer?.choice === 'replace' && !answer.all && answer.token !== there.replaceToken
+    work.answer = undefined
+    Object.assign(copy, { phase: 'copying', path })
+    if (there && (!answer || changed)) {
+      const question = { id: 'q' + ++work.asked, path, dest: copy.dest, changed, more: work.rest.length - 1, conflict: there }
+      return void Object.assign(copy, { phase: 'waiting', question })
+    }
+    if (answer?.choice === 'stop') {
+      outcome.stopped = work.rest.splice(0)
+      break
+    }
+    work.rest.shift()
+    copy.done++
+    const target = `${copy.dest}/${name}${answer?.choice === 'keep' ? ' (2)' : ''}`
+    if (service.broken[name] || copy.dest === path) {
+      outcome.failed.push({ path, error: service.broken[name] ?? 'Ein Ordner lässt sich nicht in sich selbst kopieren.' })
+      copy.failedCount++
+    } else if (answer?.choice === 'skip') outcome.skipped.push(path)
+    else {
+      outcome.made.push(target)
+      if (answer) outcome[answer.choice === 'keep' ? 'renamed' : 'replaced'].push(target.split('/').at(-1))
+    }
+  }
+  copy.phase = 'finished'
+  Object.assign(job, { state: outcome.failed.length ? 'failed' : 'done', finishedAt: new Date().toISOString() })
+  if (outcome.failed.length) job.error = 'Einige Einträge konnten nicht kopiert werden.'
+}
+const problem = (code, message) => Response.json({ error: { code, message } }, { status: 409 })
+function copyService(call, body) {
+  const active = service.jobs.find((job) => job.state === 'running')
+  if (call === '/files/copy-jobs') {
+    if (active) return problem('copy_busy', 'Es wird schon kopiert.')
+    const outcome = { dest: body.destination, made: [], renamed: [], replaced: [], skipped: [], stopped: [], left: [], failed: [] }
+    const copy = { phase: 'scanning', dest: body.destination, path: '', total: body.paths.length, done: 0, copied: 0, failedCount: 0, bytes: 0, totalBytes: 0, outcome }
+    const job = { id: 'copy' + (service.jobs.length + 1), kind: 'files.copy', state: 'running', progress: 0, message: '', createdAt: new Date().toISOString(), copy, work: { rest: [...body.paths], all: {}, asked: 0 } }
+    service.jobs.unshift(job)
+    const started = Response.json({ jobId: job.id, job: jobView(job) }, { status: 202 })
+    advance(job)
+    return started
+  }
+  if (/^\/files\/copy-jobs\/.*\/answer$/.test(call)) {
+    const { question } = active?.copy ?? {}
+    if (question?.id !== body.id) return problem('copy_expired', 'Diese Frage ist nicht mehr aktuell.')
+    const answer = { ...body, token: question.conflict.replaceToken }
+    if (body.all) active.work.all[question.conflict.kind] = answer
+    active.work.answer = answer
+    delete active.copy.question
+    advance(active)
+    return new Response(null, { status: 204 })
+  }
+  if (call.startsWith('/jobs?')) return Response.json({ jobs: service.jobs.map((job) => jobView(job)) })
+  const job = call.startsWith('/jobs/') && service.jobs.find(({ id }) => call === '/jobs/' + id)
+  if (job) return Response.json(jobView(job, true))
+}
 const place = { pathname: '/files', search: '', hash: '', origin: 'http://test' }
 const goto = (_state, _title, to) => {
   const url = new URL(to, 'http://test')
@@ -142,13 +214,14 @@ Object.assign(globalThis, {
   dispatchEvent: events.dispatchEvent.bind(events),
   scrollTo() {},
   matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
-  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) },
   HTMLElement: FakeElement,
   HTMLIFrameElement: class {},
   IS_REACT_ACT_ENVIRONMENT: true,
   answerFor: (path) => (path && answers[path]) || nothing,
   onInterval: (fn, ms, active) => {
-    if (ms > 1000) poll = active ? fn : undefined // darunter läuft nur die Anzeige der Uploads
+    if (String(fn).includes('watch.check')) copyPoll = active ? fn : undefined
+    else if (ms > 1000) poll = active ? fn : undefined // darunter läuft nur die Anzeige der Uploads
   },
   fetch: async (url, init = {}) => {
     const call = String(url).replace('/api/v1', '')
@@ -162,6 +235,8 @@ Object.assign(globalThis, {
       const answer = typeof reply === 'function' ? await reply(requests.at(-1)) : reply
       if (answer) return new Response(JSON.stringify(answer.json), { status: answer.status })
     }
+    const served = copyService(call, init.body && JSON.parse(init.body))
+    if (served) return served
     return Response.json({ csrfToken: 'x', csrf: 'x', token: 'x' })
   },
   XMLHttpRequest: class {
@@ -183,6 +258,7 @@ const { createRoot } = await import('react-dom/client')
 const { FilesPage } = await import('../src/pages/Files.tsx')
 const { ExternalStorage } = await import('../src/pages/ExternalStorage.tsx')
 const { UploadActivity, WindowActive } = await import('../src/lib/windowActive.ts')
+const { setSession } = await import('../src/api/client.ts')
 const source = readFileSync(new URL('../src/pages/Files.tsx', import.meta.url), 'utf8')
 
 const file = (name) => ({ name, kind: 'file', size: 2048, modified: '2026-12-20T10:00:00Z' })
@@ -192,6 +268,8 @@ const listing = (path, ...entries) => ['/files?path=' + encodeURIComponent(path)
 let root
 beforeEach(async () => {
   moves.length = 0
+  newService()
+  stored.clear()
   Object.assign(place, { pathname: '/files', search: '?path=' + encodeURIComponent('/mnt/a/Fotos') })
   answers = Object.fromEntries([
     ['/files/roots?usb=1', ready({ roots: [{ path: '/mnt/a', name: 'a', kind: 'pool', size: 100, used: 10 }], favorites: [] })],
@@ -426,6 +504,59 @@ test('Ohne Pfad öffnet sich nie ein USB-Laufwerk', async () => {
   assert.deepEqual(seen('start.txt'), ['start.txt'])
 })
 
+// Umzug von /DATA: Beide Orte liegen auf demselben Laufwerk und bleiben unterscheidbar.
+const OWN = '/srv/oraos-disk/Files'
+const moved = [
+  { path: '/DATA', name: 'SSD · /DATA', kind: 'system', dataDrive: 'SSD', totalBytes: 1000, availableBytes: 700 },
+  { path: OWN, name: 'SSD', kind: 'single', dataDrive: 'SSD', totalBytes: 1000, availableBytes: 700 },
+]
+const crumbs = () => nodes((node) => node.tag === 'nav' && node.attrs['aria-label'] === 'Pfad').length && nodes((node) => (node.tag === 'span' && node.attrs['aria-current'] === 'page') || (node.tag === 'a' && /max-w-40/.test(node.attrs.className ?? ''))).map((node) => node.own.trim())
+const toData = () => nodes((node) => node.tag === 'a' && node.own.trim() === 'AppData und mehr in /DATA öffnen')
+
+test('Nach dem Umzug öffnet „Dateien“ /DATA als „SSD“ samt AppData, die eigene Ablage bleibt ein anderer Ort', async () => {
+  Object.assign(answers, Object.fromEntries([listing('/DATA', folder('AppData')), listing('/DATA/AppData', file('daten.txt')), listing(OWN, folder('AppData')), listing(OWN + '/AppData', file('eigen.txt'))]))
+  await drives(...moved)
+  await act(async () => {
+    goto(null, '', '/files')
+    dispatchEvent(new Event('oraos:navigate'))
+  })
+  assert.equal(find('h1').own.trim(), 'SSD')
+  assert.ok(find('button', /Aktionen.*AppData|AppData.*Aktionen/))
+  await visit('/DATA/AppData')
+  assert.deepEqual(crumbs().sort(), ['AppData', 'SSD'])
+  assert.deepEqual(seen('daten.txt', 'eigen.txt'), ['daten.txt'])
+  await visit(OWN)
+  assert.equal(find('h1').own.trim(), 'SSD · Eigene Dateien')
+  assert.ok(tabs()[0].attrs['aria-label']?.includes('SSD · Eigene Dateien') || seen('SSD · Eigene Dateien').length)
+  await visit(OWN + '/AppData')
+  assert.deepEqual(crumbs().sort(), ['AppData', 'SSD · Eigene Dateien'])
+  assert.deepEqual(seen('daten.txt', 'eigen.txt'), ['eigen.txt'])
+})
+
+test('Offene Tabs nennen nach dem Umzug den Ort statt des Ordnernamens', async () => {
+  Object.assign(answers, Object.fromEntries([listing('/DATA'), listing(OWN)]))
+  await drives(...moved)
+  await visit('/DATA')
+  await click(find('button', 'Neuer Tab'))
+  await visit(OWN)
+  assert.ok(find('button', 'Tab 1 „SSD“ schließen'))
+  assert.ok(find('button', 'Tab 2 „SSD · Eigene Dateien“ schließen'))
+})
+
+test('Der Verweis auf /DATA ist ein Link neben der Liste und bleibt geteilt auf seiner Seite', async () => {
+  Object.assign(answers, Object.fromEntries([listing('/DATA', folder('AppData')), listing(OWN)]))
+  await drives(...moved)
+  await visit(OWN)
+  assert.equal(toData().length, 1, 'auch bei leerer Ablage')
+  assert.equal(buttons(/Aktionen für/).length, 0, 'kein erfundener Eintrag')
+  await click(find('button', 'Ansicht teilen'))
+  assert.equal(toData().length, 2)
+  await act(async () => toData()[1].attrs.onClick(event({ button: 0 })))
+  assert.equal(toData().length, 1, 'nur eine Seite wechselt')
+  assert.deepEqual(nodes((node) => node.tag === 'h1').map((node) => node.own.trim()).sort(), ['SSD', 'SSD · Eigene Dateien'])
+  await visit('/mnt/a/Fotos')
+})
+
 test('Für Dateien auf USB gibt es keinen dauerhaften Freigabelink', async () => {
   await openActions('bild.png')
   assert.equal(nodes((node) => node.tag === 'button' && node.own.includes('Link teilen')).length, 1, 'auf dem Pool wie bisher')
@@ -548,15 +679,39 @@ const mark = (name) => act(async () => box(name).attrs.onChange({ target: { chec
 const marked = () => boxes().filter((node) => node.attrs.checked).map((node) => node.attrs['aria-label'].match(/„(.*)“/)[1])
 const buttons = (name) => nodes((node) => node.tag === 'button' && named(name)(node))
 const PASTE = 'Hier einfügen'
-// copied antwortet wie der Server: gleicher Name im Ziel, außer er steht in taken.
-const copied = (...taken) => ({ body: { path, destination } }) => {
-  const name = path.split('/').at(-1)
-  return { status: 200, json: { path: `${destination}/${taken.includes(name) ? name + ' (2)' : name}` } }
+const starts = () => requests.filter(({ call }) => call === '/files/copy-jobs').map(({ body }) => body)
+const copies = () => starts().flatMap(({ paths, destination }) => paths.map((path) => `${path} → ${destination}`))
+// tick holt den nächsten Stand des Auftrags.
+const tick = () => act(async () => {
+  copyPoll?.()
+  await new Promise(setImmediate)
+})
+const paste = async () => {
+  await press('v')
+  await tick()
 }
-const copies = () => requests.filter(({ call }) => call === '/files/copy').map(({ body }) => `${body.path} → ${body.destination}`)
+// reopen schließt den Browser und öffnet „Dateien“ neu, dazwischen läuft away.
+const reopen = async (away = () => {}) => {
+  await act(async () => root.unmount())
+  await away()
+  root = createRoot(Object.assign(new EventTarget(), { nodeType: 1, nodeName: 'DIV', tagName: 'DIV', ownerDocument: document }))
+  await redraw()
+  await tick()
+}
+const resume = () => {
+  service.paused = false
+  advance(service.jobs[0])
+}
+const answered = () => requests.filter(({ call }) => call.endsWith('/answer')).map(({ body: { id, choice, all } }) => [id, choice, all && 'alle'].filter(Boolean).join(' '))
+const question = () => nodes((node) => node.tag === 'dialog' && node.element.open)[0]
+const radios = () => nodes((node) => node.tag === 'input' && node.attrs.type === 'radio')
+const choose = (value) => act(async () => radios().find((node) => node.attrs.value === value).attrs.onChange())
+const confirm = () => act(async () => {
+  nodes((node) => node.tag === 'form').at(-1).attrs.onSubmit(event())
+  await new Promise(setImmediate)
+})
 
 test('Markieren, Kopieren und mehrfach Einfügen gehen über Ordner und Tabs hinweg', async () => {
-  reply = copied()
   assert.equal(buttons(PASTE).length, 0)
   await mark('Urlaub')
   await mark('bild.png')
@@ -566,11 +721,14 @@ test('Markieren, Kopieren und mehrfach Einfügen gehen über Ordner und Tabs hin
   assert.deepEqual(requests, [], 'Kopieren merkt nur vor')
   await visit('/mnt/a/Briefe')
   await click(find('button', PASTE))
+  await tick()
   const all = ['/mnt/a/Fotos/Urlaub → /mnt/a/Briefe', '/mnt/a/Fotos/bild.png → /mnt/a/Briefe']
   assert.deepEqual(copies(), all)
+  assert.equal(starts().length, 1, 'ein Auftrag für die ganze Auswahl')
   assert.deepEqual(seen('2 Elemente nach „Briefe“ kopiert'), ['2 Elemente nach „Briefe“ kopiert'])
   await click(find('button', 'Neuer Tab'))
   await click(find('button', PASTE))
+  await tick()
   assert.deepEqual(copies(), [...all, ...all])
   await click(find('button', 'Zwischenablage leeren'))
   assert.equal(buttons(PASTE).length, 0)
@@ -578,7 +736,7 @@ test('Markieren, Kopieren und mehrfach Einfügen gehen über Ordner und Tabs hin
 })
 
 test('Strg und Cmd mit A, C und V sowie Escape', async () => {
-  reply = copied('bild.png')
+  service.taken = { 'bild.png': { kind: 'file' } }
   assert.equal(await press('c'), false, 'ohne Markierung bleibt Strg+C beim Browser')
   assert.equal(await press('v'), false)
   assert.equal(await press('Escape', {}), false)
@@ -597,59 +755,123 @@ test('Strg und Cmd mit A, C und V sowie Escape', async () => {
   assert.deepEqual(copies(), [], 'eine gehaltene Taste fügt nicht ein')
   assert.equal(await press('v', { metaKey: true }), true)
   assert.deepEqual(copies(), ['/mnt/a/Fotos/bild.png → /mnt/a/Fotos'])
+  await tick()
+  await confirm()
   assert.ok(seen('bild.png (2)').length, 'der neue Name wird genannt')
 })
 
-test('Während kopiert wird, löst nichts ein zweites Mal aus und das Fenster bleibt offen', async () => {
+test('Während der Server kopiert, löst nichts ein zweites Mal aus und der Browser darf zu', async () => {
   const reports = []
   await act(async () => root.render(createElement(UploadActivity.Provider, { value: (on) => reports.push(on) }, createElement(FilesPage))))
-  let answer
-  reply = () => new Promise((done) => (answer = done))
+  service.paused = true
   await press('a')
   await press('c')
   await visit('/mnt/a/Briefe')
-  await press('v')
+  await paste()
   assert.equal(find('button', PASTE).attrs.disabled, true)
-  await press('v')
-  assert.equal(copies().length, 1)
-  assert.deepEqual(reports, [true])
+  await paste()
+  assert.equal(starts().length, 1)
+  const bar = () => find('progress').attrs.value
+  assert.equal(bar(), undefined, 'beim Vorbereiten steht der Umfang noch nicht fest')
+  assert.ok(seen('Kopieren nach „Briefe“ wird vorbereitet').length)
+  Object.assign(service.jobs[0], { progress: 0.429 })
+  Object.assign(service.jobs[0].copy, { phase: 'copying', path: '/mnt/a/Fotos/Urlaub', bytes: 3e6, totalBytes: 7e6 })
+  await tick()
+  assert.equal(bar(), 42)
+  assert.ok(seen('42 %').length)
+  assert.ok(seen('„Urlaub“ wird nach „Briefe“ kopiert').length)
+  assert.equal(nodes((node) => node.own.includes('0 von 2 Elementen'))[0].own, '0 von 2 Elementen · 3 MB von 7 MB')
+  assert.ok(seen('der Browser kann geschlossen werden').length)
+  assert.deepEqual(reports, [], 'nur Uploads halten das Fenster offen')
   const leave = new Event('beforeunload', { cancelable: true })
   dispatchEvent(leave)
-  assert.equal(leave.defaultPrevented, true)
+  assert.equal(leave.defaultPrevented, false)
   // Weiterarbeiten geht: Der Rest landet trotzdem im Ordner, in dem eingefügt wurde.
   await visit('/mnt/a/Fotos')
-  for (const name of ['Urlaub', 'bild.png']) await act(async () => answer({ status: 200, json: { path: '/mnt/a/Briefe/' + name } }))
+  resume()
+  await tick()
   assert.deepEqual(copies(), ['/mnt/a/Fotos/Urlaub → /mnt/a/Briefe', '/mnt/a/Fotos/bild.png → /mnt/a/Briefe'])
-  assert.deepEqual(reports, [true, false])
+  assert.ok(seen('2 Elemente nach „Briefe“ kopiert').length)
   assert.equal(find('button', PASTE).attrs.disabled, false)
+  assert.equal(copyPoll, undefined, 'danach wird nicht weiter abgefragt')
 })
 
-test('Fehler bleiben stehen, bis sie geschlossen werden, und nur der Rest wird wiederholt', async () => {
+test('Fehler bleiben stehen, bis sie geschlossen werden, und nur Gescheitertes wird wiederholt', async () => {
   answers = { ...answers, ...Object.fromEntries([listing('/mnt/a/Fotos', folder('Urlaub'), file('a.txt'), file('b.txt'))]) }
   await redraw()
-  const good = copied()
-  reply = (request) => (request.body.path.endsWith('a.txt') ? { status: 409, json: { error: { code: 'no_space', message: 'Nicht genug Platz.' } } } : good(request))
+  service.broken = { 'a.txt': 'Nicht genug Platz.' }
   await press('a')
   await press('c')
   await visit('/mnt/a/Fotos/Urlaub')
-  await press('v')
-  assert.deepEqual(copies().length, 2, 'der Ordner selbst wird gar nicht erst angefragt')
+  await paste()
+  assert.ok(seen('1 von 3 Elementen nach „Urlaub“ kopiert').length)
   assert.ok(seen('Nicht genug Platz.').length)
   assert.ok(seen('nicht in sich selbst').length)
-  reply = good
+  service.broken = {}
   requests.length = 0
   await click(find('button', 'Erneut versuchen'))
+  await tick()
   assert.deepEqual(copies(), ['/mnt/a/Fotos/a.txt → /mnt/a/Fotos/Urlaub'])
   assert.deepEqual(seen('Nicht genug Platz.'), [])
 })
 
+test('Nach dem Schließen zeigt „Dateien“ den laufenden Auftrag und später sein Ergebnis', async () => {
+  service.paused = true
+  await press('a')
+  await press('c')
+  await visit('/mnt/a/Briefe')
+  await paste()
+  await reopen()
+  assert.ok(seen('Kopieren nach „Briefe“ wird vorbereitet').length)
+  service.broken = { Urlaub: 'Nicht lesbar.' }
+  await reopen(resume)
+  assert.ok(seen('1 von 2 Elementen nach „Briefe“ kopiert').length)
+  assert.ok(seen('Nicht lesbar.').length)
+  assert.equal(starts().length, 1, 'Öffnen startet nichts neu')
+  await click(find('button', 'Schließen'))
+  await reopen()
+  assert.deepEqual(seen('Nicht lesbar.'), [], 'Geschlossenes kommt nicht wieder')
+  assert.doesNotMatch([...stored].join(), /mnt|Urlaub|Briefe/, 'im Browser bleiben keine Pfade')
+})
+
+test('Ein Abbruch des Dienstes behauptet keinen Erfolg und bietet keine Wiederholung an', async () => {
+  service.paused = true
+  await press('a')
+  await press('c')
+  await visit('/mnt/a/Briefe')
+  await paste()
+  const [job] = service.jobs
+  Object.assign(job, { state: 'failed', error: 'Der Dienst wurde beendet.', finishedAt: new Date().toISOString() })
+  Object.assign(job.copy, { phase: 'finished', outcome: undefined })
+  await tick()
+  assert.ok(seen('Kopieren nach „Briefe“ wurde unterbrochen').length)
+  assert.ok(seen('Der Dienst wurde beendet.').length)
+  assert.ok(seen('prüfe den Zielordner').length)
+  assert.equal(buttons('Erneut versuchen').length, 0)
+  assert.equal(find('button', PASTE).attrs.disabled, false)
+})
+
+test('Kopiert schon ein anderes Fenster, erscheint dessen Auftrag statt eines zweiten', async () => {
+  copyService('/files/copy-jobs', { paths: ['/mnt/a/Briefe/brief.txt'], destination: '/mnt/a/Fotos' })
+  Object.assign(service.jobs[0], { state: 'running', finishedAt: undefined })
+  service.jobs[0].copy.phase = 'copying'
+  await press('a')
+  await press('c')
+  await visit('/mnt/a/Briefe')
+  await paste()
+  assert.equal(service.jobs.length, 1)
+  assert.ok(seen('„brief.txt“ wird nach „Fotos“ kopiert').length)
+  assert.ok(seen('Kopieren nach „Briefe“ wurde nicht gestartet').length)
+  assert.ok(seen('Es wird schon kopiert.').length)
+  assert.equal(find('button', 'Erneut versuchen').attrs.disabled, true)
+})
+
 test('Ein Bereich zeigt nach dem Einfügen den neuen Inhalt', async () => {
-  reply = copied()
   await openStick(STICK, file('sicherung.tar'))
   await mark('sicherung.tar')
   await press('c')
   loads = {}
-  await press('v')
+  await paste()
   assert.deepEqual(copies(), [`${STICK}/sicherung.tar → ${STICK}`])
   assert.equal(loads.Inhalt, 1)
   assert.ok(loads.Laufwerke, 'der freie Platz stimmt wieder')
@@ -716,7 +938,6 @@ test('Dialoge, Papierkorb und verborgene Fenster behalten ihre Tasten', async ()
 })
 
 test('Geteilt wirken die Tasten in der Seite, in der gerade gearbeitet wird', async () => {
-  reply = copied()
   await click(find('button', 'Ansicht teilen'))
   await visit('/mnt/a/Briefe')
   await press('a')
@@ -739,4 +960,138 @@ test('Auf Touch führt „Markieren“ sichtbar in die Auswahl und wieder heraus
   assert.deepEqual(marked(), [])
   assert.equal(find('button', 'Markieren').attrs['aria-pressed'], false)
   await openActions('bild.png')
+})
+
+/* ---------------------------------------------------------------- Konflikte beim Einfügen */
+
+const both = { Urlaub: { kind: 'dir', replaceToken: 't1' }, 'bild.png': { kind: 'file', replaceToken: 't2' } }
+const pasteBoth = async (taken) => {
+  service.taken = taken
+  await press('a')
+  await press('c')
+  await visit('/mnt/a/Briefe')
+  await paste()
+}
+
+test('Gibt es den Ordner schon, nennt der Dialog Ziel und Folgen und ersetzt nur auf Wunsch', async () => {
+  await pasteBoth(both)
+  assert.ok(question(), 'Strg+V fragt nach')
+  assert.ok(seen('„Urlaub“ gibt es schon').length)
+  assert.ok(targets().includes('/mnt/a/Briefe'))
+  assert.deepEqual(radios().map(({ attrs }) => [attrs.value, attrs.checked]), [['keep', true], ['replace', false], ['skip', false]])
+  assert.ok(radios()[0].attrs['data-autofocus'], 'der Fokus liegt auf der harmlosen Wahl')
+  assert.ok(seen('nicht zusammengeführt').length)
+  assert.ok(seen('kommt samt Inhalt in den Papierkorb').length)
+  assert.ok(seen('Ohne Antwort endet der Auftrag nach 30 Minuten').length)
+  await choose('replace')
+  assert.equal(find('button', 'Ersetzen').attrs.type, 'submit')
+  assert.deepEqual(answered(), [], 'die Auswahl allein löst nichts aus')
+  await confirm()
+  assert.deepEqual(answered(), ['q1 replace'])
+  assert.ok(seen('„bild.png“ gibt es schon').length)
+  assert.equal(radios().find(({ attrs }) => attrs.checked).attrs.value, 'keep', 'die nächste Rückfrage beginnt wieder harmlos')
+  await choose('skip')
+  await confirm()
+  assert.equal(question(), undefined)
+  assert.deepEqual(answered(), ['q1 replace', 'q2 skip'])
+  assert.ok(seen('1 Element nach „Briefe“ kopiert').length)
+  assert.ok(seen('1 Element ersetzt').length)
+  assert.ok(seen('1 Element übersprungen').length)
+  assert.equal(find('button', PASTE).attrs.disabled, false)
+})
+
+test('Escape bricht den Rest ab, ohne ihn erneut anzubieten', async () => {
+  await pasteBoth(both)
+  await act(async () => question().attrs.onCancel(event()))
+  await tick()
+  assert.equal(question(), undefined)
+  assert.deepEqual(answered(), ['q1 stop'])
+  assert.ok(seen('Nach „Briefe“ wurde nichts kopiert').length)
+  assert.ok(seen('Abgebrochen, 2 Elemente nicht kopiert').length)
+  assert.equal(buttons('Erneut versuchen').length, 0)
+})
+
+test('Ohne Token fehlt „Ersetzen“, und ein geändertes Ziel wird neu gefragt', async () => {
+  const taken = { Urlaub: { kind: 'dir', replaceToken: 'alt' } }
+  await pasteBoth(taken)
+  await choose('replace')
+  taken.Urlaub = { kind: 'file' }
+  await confirm()
+  assert.deepEqual(answered(), ['q1 replace'])
+  assert.ok(question())
+  assert.ok(seen('inzwischen geändert').length)
+  assert.deepEqual(radios().map(({ attrs }) => attrs.value), ['keep', 'skip'])
+  await confirm()
+  assert.deepEqual(answered(), ['q1 replace', 'q2 keep'])
+  assert.ok(seen('Urlaub (2)').length)
+})
+
+test('„Für weitere“ spart gleiche Rückfragen und fehlt beim letzten Eintrag', async () => {
+  answers = { ...answers, ...Object.fromEntries([listing('/mnt/a/Fotos', folder('A'), folder('B'), file('c.txt'))]) }
+  await redraw()
+  await pasteBoth({ A: { kind: 'dir', replaceToken: '1' }, B: { kind: 'dir', replaceToken: '2' }, 'c.txt': { kind: 'file', replaceToken: '3' } })
+  await choose('skip')
+  await click(nodes((node) => node.attrs.role === 'switch').at(-1))
+  await confirm()
+  assert.deepEqual(answered(), ['q1 skip alle'])
+  assert.ok(seen('„c.txt“ gibt es schon').length)
+  assert.equal(nodes((node) => node.attrs.role === 'switch').length, 0)
+  await confirm()
+  assert.ok(seen('2 Elemente übersprungen').length)
+})
+
+test('Geteilt fragt „Hier einfügen“ einmal und behält seinen Zielordner', async () => {
+  service.taken = { 'brief.txt': { kind: 'file', replaceToken: 't' } }
+  await click(find('button', 'Ansicht teilen'))
+  await visit('/mnt/a/Briefe')
+  await press('a')
+  await press('c')
+  const other = panes().find((node) => !node.attrs['data-current'])
+  await act(async () => other.attrs.onPointerDownCapture())
+  await paste()
+  assert.equal(nodes((node) => node.tag === 'dialog').length, 1)
+  assert.ok(targets().includes('/mnt/a/Fotos'))
+  assert.equal(await press('v'), false, 'hinter dem Dialog wirkt keine Taste')
+  await choose('replace')
+  await confirm()
+  assert.deepEqual(copies(), ['/mnt/a/Briefe/brief.txt → /mnt/a/Fotos'])
+  assert.deepEqual(answered(), ['q1 replace'])
+})
+
+test('Schließen beantwortet keine Rückfrage, nach dem Öffnen steht sie wieder da', async () => {
+  await pasteBoth(both)
+  const before = requests.length
+  let changed = 0
+  const count = () => changed++
+  document.addEventListener('oraos:files-moved', count)
+  await reopen(() => {
+    const leave = new Event('beforeunload', { cancelable: true })
+    dispatchEvent(leave)
+    assert.equal(leave.defaultPrevented, false)
+  })
+  document.removeEventListener('oraos:files-moved', count)
+  assert.deepEqual([requests.length, changed], [before, 0])
+  assert.ok(question())
+  assert.ok(seen('„Urlaub“ gibt es schon').length)
+  assert.equal(radios().find(({ attrs }) => attrs.checked).attrs.value, 'keep')
+  await confirm()
+  assert.ok(seen('„bild.png“ gibt es schon').length)
+  assert.deepEqual(answered(), ['q1 keep'])
+})
+
+test('Eine gescheiterte Antwort bleibt im Dialog, eine veraltete zeigt den neuen Stand', async () => {
+  await pasteBoth(both)
+  await choose('skip')
+  reply = { status: 500, json: { error: { code: 'internal', message: 'Gerade nicht möglich.' } } }
+  await confirm()
+  assert.ok(question())
+  assert.ok(seen('Gerade nicht möglich.').length)
+  assert.equal(radios().find(({ attrs }) => attrs.checked).attrs.value, 'skip', 'die Wahl bleibt stehen')
+  reply = undefined
+  // Ein anderes Fenster war schneller.
+  copyService('/files/copy-jobs/copy1/answer', { id: 'q1', choice: 'keep' })
+  await confirm()
+  assert.deepEqual(answered(), ['q1 skip', 'q1 skip'])
+  assert.ok(seen('„bild.png“ gibt es schon').length)
+  assert.deepEqual(seen('Gerade nicht möglich.'), [])
 })

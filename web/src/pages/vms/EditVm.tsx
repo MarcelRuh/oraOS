@@ -5,7 +5,7 @@ import { api, enc, errorText } from '../../api/client'
 import { usePrefs } from '../../lib/prefs'
 import { Alert, Button, ErrorText, Modal } from '../../components/ui'
 import { AutostartFields, HardwareFields, NameField, NetworkField } from './fields'
-import { firstError, isOff, profileOf, settingsOf, TEMPLATES, toEdit, validateEdit, type Settings, type Vm, type VmList } from './types'
+import { firstError, isOff, profileOf, settingsOf, storageOf, TEMPLATES, toEdit, validateEdit, vmOffline, type Settings, type Vm, type VmList } from './types'
 import { useLeaveWarning } from './useLeaveWarning'
 
 const PREFIX = 'vm-edit-'
@@ -29,6 +29,7 @@ export function EditVm({ vm, list, onSaved, onClose }: { vm: Vm; list: VmList; o
 
   const off = isOff(vm.state)
   const found = validateEdit(form, vm, list, t, lang)
+  const missing = vmOffline(vm, list, t)
   const next = toEdit(form)
   const shared = {
     prefix: PREFIX,
@@ -85,13 +86,14 @@ export function EditVm({ vm, list, onSaved, onClose }: { vm: Vm; list: VmList; o
         }
       >
         {!off && <Alert tone="warn">{t('Die VM ist nicht mehr ausgeschaltet. Fahre sie herunter, um sie zu bearbeiten.', 'The VM is no longer off. Shut it down to edit it.')}</Alert>}
+        {missing && <Alert tone="warn">{missing}</Alert>}
         <form id="vm-edit" ref={formRef} noValidate onSubmit={submit} className="space-y-4">
           <NameField {...shared} />
-          <HardwareFields {...shared} min={TEMPLATES[profileOf(vm)].min} current={vm.diskGiB} />
+          <HardwareFields {...shared} min={TEMPLATES[profileOf(vm)].min} current={vm.diskGiB} storage={storageOf(vm.storage)} />
           <NetworkField {...shared} />
           <AutostartFields {...shared} />
         </form>
-        <p className="text-sm text-stone-600 dark:text-stone-400">{t('Vorlage und ISO bleiben unverändert.', 'Template and ISO stay unchanged.')}</p>
+        <p className="text-sm text-stone-600 dark:text-stone-400">{t('Vorlage, Speicher und ISO bleiben unverändert.', 'Template, storage and ISO stay unchanged.')}</p>
         <div ref={result} tabIndex={-1} className="outline-none">
           <ErrorText error={error} />
         </div>

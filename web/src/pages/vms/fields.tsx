@@ -3,7 +3,7 @@
 import { usePrefs } from '../../lib/prefs'
 import { bytes } from '../../lib/format'
 import { Button, Field, Select, TextField, Toggle } from '../../components/ui'
-import { MAX_DELAY, MAX_DISK, MAX_ORDER, memory, type FormErrors, type SettingField, type Settings, type Size, type VmList } from './types'
+import { freeOn, MAX_DELAY, MAX_DISK, MAX_ORDER, memory, storageError, storageLabel, SYSTEM, type FormErrors, type SettingField, type Settings, type Size, type Storages, type VmList } from './types'
 
 const RAM_STEPS = [1024, 2048, 4096, 8192, 16384]
 
@@ -29,14 +29,40 @@ export function NameField(props: Props) {
   return <TextField label={t('Name', 'Name')} maxLength={40} autoComplete="off" spellCheck={false} required {...bind(props, 'name')} />
 }
 
-// current ist die vorhandene Plattengröße beim Bearbeiten.
-export function HardwareFields({ min, current, ...props }: Props & { min: Size; current?: number }) {
+// StorageField wählt den Speicher einer neuen VM. Ohne Einzelfestplatte gibt es nichts zu wählen.
+// Eine inzwischen fehlende Platte bleibt sichtbar, statt still zur Systemplatte zu werden.
+export function StorageField({ id, value, list, disabled, first, onChange }: { id: string; value: string; list: Storages; disabled: boolean; first?: boolean; onChange: (storage: string) => void }) {
+  const { t, lang } = usePrefs()
+  const disk = list.singleDisk
+  if (!disk && value === SYSTEM) return null
+  const error = storageError(list, value, t)
+  const options = [SYSTEM, ...(disk ? [disk.id] : []), ...(error ? [value] : [])]
+  return (
+    <Field label={t('Speicher', 'Storage')} htmlFor={id} error={error} hint={t('Lässt sich später nicht ändern.', 'Cannot be changed later.')}>
+      <Select id={id} value={value} disabled={disabled} data-autofocus={first ? '' : undefined} aria-invalid={error ? true : undefined} aria-describedby={`${id}-${error ? 'error' : 'hint'}`} onChange={(e) => onChange(e.target.value)}>
+        {options.map((storage) => {
+          const free = freeOn(list, storage)
+          return (
+            <option key={storage} value={storage}>
+              {storageLabel(list, storage, t)}
+              {free !== undefined && t(` · ${bytes(free, lang)} frei`, ` · ${bytes(free, lang)} free`)}
+            </option>
+          )
+        })}
+      </Select>
+    </Field>
+  )
+}
+
+// current ist die vorhandene Plattengröße beim Bearbeiten, storage der Speicher der VM.
+export function HardwareFields({ min, current, storage, ...props }: Props & { min: Size; current?: number; storage: string }) {
   const { t, lang } = usePrefs()
   const { form, list, disabled, set } = props
   const ram = Number(form.memoryMiB)
   const shown = ram ? memory(ram, lang) + ' · ' : ''
   const least = min.diskGiB > 1 ? t(`Mindestens ${min.diskGiB} · `, `At least ${min.diskGiB} · `) : ''
-  const free = bytes(list.freeBytes, lang)
+  const room = freeOn(list, storage)
+  const free = room === undefined ? t('Speicher nicht verfügbar', 'storage not available') : t(`${bytes(room, lang)} frei`, `${bytes(room, lang)} free`)
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -51,7 +77,7 @@ export function HardwareFields({ min, current, ...props }: Props & { min: Size; 
           {...bind(props, 'cpus')}
         />
         <TextField
-          label={t('Systemplatte (GiB)', 'System disk (GiB)')}
+          label={t('VM-Festplatte (GiB)', 'VM disk (GiB)')}
           type="number"
           inputMode="numeric"
           min={current ?? min.diskGiB}
@@ -59,8 +85,8 @@ export function HardwareFields({ min, current, ...props }: Props & { min: Size; 
           required
           hint={
             current
-              ? t(`Jetzt ${current} GiB, nur vergrößern möglich · ${free} frei`, `Now ${current} GiB, can only grow · ${free} free`)
-              : t(`${least}Wird sofort reserviert · ${free} frei`, `${least}Reserved immediately · ${free} free`)
+              ? t(`Jetzt ${current} GiB, nur vergrößern möglich · ${free}`, `Now ${current} GiB, can only grow · ${free}`)
+              : t(`${least}Wird sofort reserviert · ${free}`, `${least}Reserved immediately · ${free}`)
           }
           {...bind(props, 'diskGiB')}
         />
