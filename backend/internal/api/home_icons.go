@@ -71,6 +71,32 @@ func (s *Server) handleHomeIcons(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, homeIconsDTO{Icons: icons})
 }
 
+// POST /home/icons/fetch – einmalige Vorschau ohne Änderung der Kachel.
+func (s *Server) handleFetchHomeIcon(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	select {
+	case s.iconSlots <- struct{}{}:
+		defer func() { <-s.iconSlots }()
+	default:
+		writeRateLimited(w, 1)
+		return
+	}
+	data, mime, err := s.Apps.FetchHomeIcon(r.Context(), req.URL)
+	if err != nil {
+		// Fehler des HTTP-Clients können die Adresse samt Zugangsdaten enthalten.
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Bild konnte nicht geladen werden. Bitte eine öffentliche HTTPS-Adresse für PNG, JPEG, GIF oder WebP bis 5 MiB verwenden.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"image": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
+	})
+}
+
 // PUT /home/icons – setzt oder entfernt das Bild einer Kachel.
 func (s *Server) handleSetHomeIcon(w http.ResponseWriter, r *http.Request) {
 	var req homeIconReq

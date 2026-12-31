@@ -796,7 +796,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   }
 
   /* ------------------------------------------------------------ Kontextmenü */
-  // Nur für den „Anordnen“-Knopf: Rechtsklick öffnet das Menü, auf Touch gibt es „⋯“.
+  // Rechtsklick beim Anordnen und auf Apps im Ordner. Auf Touch gibt es „⋯“.
   const onTileContext = (e: MouseEvent<HTMLElement>, key: string) => {
     e.preventDefault()
     const pt = (e.nativeEvent as { pointerType?: string }).pointerType
@@ -811,7 +811,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       y = r.top + r.height / 2
     }
     menuFrom.current = el
-    setMenu({ key, x, y })
+    setMenu({ key, x, y, box: el.closest('dialog') })
   }
   const closeMenu = (refocus: boolean) => {
     setMenu(null)
@@ -1299,6 +1299,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     'ora-press flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1.5 text-left outline-none hover:bg-stone-900/5 focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-white/5'
   const row = (k: Item) => {
     const a = k.app
+    const onContextMenu = isAdmin && a ? (e: MouseEvent<HTMLElement>) => onTileContext(e, k.key) : undefined
     const url = k.link?.url ?? (a && a.state === 'running' ? a.webUrl : undefined)
     const step = stepOf(k)
     const stats = a && statsOf(a)
@@ -1319,7 +1320,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     )
     if (url) {
       return (
-        <a href={url} target="_blank" rel="noreferrer noopener" className={rowCls} title={t(`${k.name} öffnen (neuer Tab)`, `Open ${k.name} (new tab)`)}>
+        <a href={url} target="_blank" rel="noreferrer noopener" className={rowCls} onContextMenu={onContextMenu} title={t(`${k.name} öffnen (neuer Tab)`, `Open ${k.name} (new tab)`)}>
           {inner}
         </a>
       )
@@ -1328,6 +1329,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       <button
         type="button"
         className={rowCls}
+        onContextMenu={onContextMenu}
         aria-haspopup={step ? 'dialog' : undefined}
         title={step ? t(`${k.name}: Installationsschritt anzeigen`, `${k.name}: show installation step`) : undefined}
         onClick={() => {

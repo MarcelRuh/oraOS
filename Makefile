@@ -70,11 +70,7 @@ run: check-go ## orad lokal im Entwicklungsmodus starten (http://127.0.0.1:8080)
 
 # --- Tests & Prüfungen -------------------------------------------------------------
 .PHONY: test
-test: test-compose-export test-go test-qmp test-network test-platforms test-build-cleanup lint ## Alle Tests und Prüfungen ausführen
-
-.PHONY: test-compose-export
-test-compose-export: ## Portablen Compose-Export prüfen
-	python3 -B tests/apps/test_export_compose.py
+test: test-go test-qmp test-network test-platforms test-build-cleanup lint ## Alle Tests und Prüfungen ausführen
 
 .PHONY: test-network
 test-network: ## Gemeinsame Umstellung mehrerer Karten testen
@@ -99,7 +95,7 @@ test-go: check-go ## Go-Unit-Tests (mit Race-Detector, falls verfügbar)
 test-arm64: check-go ## ARM64-Plattformtests in QEMU (qemu-user)
 	cd $(BACKEND) && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
 		$(GO) test -timeout 8m -exec qemu-aarch64 -count=1 ./internal/{system,apps,disks,vms} \
-		-run 'Update|PiModel|PiThermal|Digest|Signing|Hardware|Stats|Overview|TestInfo|Platform|CatalogCountPerArch|StoreOnARM|ArchBeforePull|ArchAfterPull|BootPartition|UsageMemoryFallback|InstallProgressAppID|TestCare|TestComposeImport'
+		-run 'Update|PiModel|PiThermal|Digest|Signing|Hardware|Stats|Overview|TestInfo|Platform|CatalogCountPerArch|StoreOnARM|ArchBeforePull|ArchAfterPull|BootPartition|UsageMemoryFallback|InstallProgressAppID|TestCare'
 
 .PHONY: test-pi4
 test-pi4: ## Pi-Kernel und Dienst in QEMU prüfen (BUSYBOX_ARM64, nach pi-image)

@@ -1074,6 +1074,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/home/icons/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bild für die Kachelvorschau einmalig vom Server laden
+         * @description Öffentliche HTTPS-Adresse (Port 443) ohne Zugangsdaten. PNG, JPEG, GIF oder WebP bis 5 MiB. Erst PUT /home/icons speichert das verkleinerte Bild.
+         */
+        post: operations["fetchHomeIcon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home/folders": {
         parameters: {
             query?: never;
@@ -1772,40 +1792,6 @@ export interface paths {
         post?: never;
         /** Sicherung löschen */
         delete: operations["deleteAppBackup"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/app-backups/import/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Compose-Paket und Datenpfade lokal oder auf einem eingehängten USB-Laufwerk prüfen */
-        post: operations["previewComposeImport"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/app-backups/import": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Geprüftes Compose-Paket als neue App übernehmen */
-        post: operations["importCompose"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5507,6 +5493,16 @@ export interface components {
                 [key: string]: string;
             };
         };
+        HomeIconFetchRequest: {
+            /**
+             * Format: uri
+             * @example https://example.org/icon.png
+             */
+            url: string;
+        };
+        HomeIconPreview: {
+            image: string;
+        };
         HomeIconRequest: {
             /** @example app:jellyfin */
             key: string;
@@ -5993,19 +5989,6 @@ export interface components {
             /** Format: int64 */
             size: number;
             warnings: string[];
-        };
-        ComposeImportPreview: {
-            /** @enum {string} */
-            layout?: "project" | "package";
-            composeFile: string;
-            hasEnv: boolean;
-            services: string[];
-            mounts: {
-                service: string;
-                source: string;
-                target: string;
-            }[];
-            revision: string;
         };
         AppBackupInfo: {
             file: string;
@@ -9167,6 +9150,31 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    fetchHomeIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeIconFetchRequest"];
+            };
+        };
+        responses: {
+            /** @description Vorschau */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeIconPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getHomeFolders: {
         parameters: {
             query?: never;
@@ -10530,63 +10538,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    previewComposeImport: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    folder: string;
-                    name: string;
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ComposeImportPreview"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    importCompose: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    folder: string;
-                    name: string;
-                    revision: string;
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobStarted"];
-                };
             };
             default: components["responses"]["Error"];
         };

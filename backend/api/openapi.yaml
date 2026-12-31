@@ -1114,6 +1114,19 @@ paths:
       responses:
         "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeIcons" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /home/icons/fetch:
+    post:
+      tags: [system]
+      operationId: fetchHomeIcon
+      summary: Bild für die Kachelvorschau einmalig vom Server laden
+      description: Öffentliche HTTPS-Adresse (Port 443) ohne Zugangsdaten. PNG, JPEG, GIF oder WebP bis 5 MiB. Erst PUT /home/icons speichert das verkleinerte Bild.
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeIconFetchRequest" } } }
+      responses:
+        "200": { description: Vorschau, content: { application/json: { schema: { $ref: "#/components/schemas/HomeIconPreview" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /home/folders:
     get:
       tags: [system]
@@ -1740,30 +1753,6 @@ paths:
         - { name: file, in: query, required: true, schema: { type: string } }
       responses:
         "204": { description: Gelöscht }
-        default: { $ref: "#/components/responses/Error" }
-  /app-backups/import/preview:
-    post:
-      tags: [backups]
-      operationId: previewComposeImport
-      summary: Compose-Paket und Datenpfade lokal oder auf einem eingehängten USB-Laufwerk prüfen
-      security: [{ sessionCookie: [], csrfHeader: [] }]
-      requestBody:
-        required: true
-        content: { application/json: { schema: { type: object, required: [folder, name], additionalProperties: false, properties: { folder: { type: string }, name: { type: string } } } } }
-      responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ComposeImportPreview" } } } }
-        default: { $ref: "#/components/responses/Error" }
-  /app-backups/import:
-    post:
-      tags: [backups]
-      operationId: importCompose
-      summary: Geprüftes Compose-Paket als neue App übernehmen
-      security: [{ sessionCookie: [], csrfHeader: [] }]
-      requestBody:
-        required: true
-        content: { application/json: { schema: { type: object, required: [folder, name, revision], additionalProperties: false, properties: { folder: { type: string }, name: { type: string }, revision: { type: string } } } } }
-      responses:
-        "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
         default: { $ref: "#/components/responses/Error" }
   /app-backups/restore:
     post:
@@ -5474,6 +5463,17 @@ components:
           type: object
           additionalProperties: { type: string }
           example: { "app:jellyfin": "data:image/webp;base64,UklGR..." }
+    HomeIconFetchRequest:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url: { type: string, format: uri, minLength: 1, maxLength: 2048, example: "https://example.org/icon.png" }
+    HomeIconPreview:
+      type: object
+      required: [image]
+      properties:
+        image: { type: string, pattern: "^data:image/(png|jpeg|gif|webp);base64," }
     HomeIconRequest:
       type: object
       required: [key, image]
@@ -6061,24 +6061,6 @@ components:
         file: { type: string }
         size: { type: integer, format: int64 }
         warnings: { type: array, items: { type: string } }
-    ComposeImportPreview:
-      type: object
-      required: [composeFile, hasEnv, services, mounts, revision]
-      properties:
-        layout: { type: string, enum: [project, package] }
-        composeFile: { type: string }
-        hasEnv: { type: boolean }
-        services: { type: array, items: { type: string } }
-        mounts:
-          type: array
-          items:
-            type: object
-            required: [service, source, target]
-            properties:
-              service: { type: string }
-              source: { type: string }
-              target: { type: string }
-        revision: { type: string }
     AppBackupInfo:
       type: object
       required: [file, app, name, size, createdAt, installed, encrypted]

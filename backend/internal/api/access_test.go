@@ -32,7 +32,7 @@ func TestRouteAccess(t *testing.T) {
 		"GET /home/workspaces", "POST /home/workspaces", "PUT /home/workspaces/{id}",
 		"DELETE /home/workspaces/{id}", "POST /home/workspaces/{id}/activate",
 		"GET /home/layout", "PUT /home/layout", "GET /home/dock", "PUT /home/dock", "DELETE /home/dock",
-		"GET /home/icons", "PUT /home/icons", "GET /home/folders", "PUT /home/folders",
+		"GET /home/icons", "PUT /home/icons", "POST /home/icons/fetch", "GET /home/folders", "PUT /home/folders",
 	}
 	e := newEnv(t)
 	e.setup()

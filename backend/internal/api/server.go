@@ -116,12 +116,14 @@ type Server struct {
 	routes  []string // "GET /api/v1/…" – für den Abgleich mit der Spezifikation
 
 	passkeys   passkeyChallenges
-	loginLimit *limiter // Login und Einrichtung je IP
-	chunkLimit *limiter // Abschnitte großer Uploads je Sitzung
-	writeLimit *limiter // verändernde Anfragen je Sitzung
-	planLimit  *limiter // Trockenläufe (volle Inventur) je Sitzung
-	execLimit  *limiter // Ausführen von Plänen je Sitzung
-	sharing    *sharing // öffentliche Freigabelinks
+	loginLimit *limiter      // Login und Einrichtung je IP
+	chunkLimit *limiter      // Abschnitte großer Uploads je Sitzung
+	writeLimit *limiter      // verändernde Anfragen je Sitzung
+	iconLimit  *limiter      // Bildabrufe je Sitzung
+	iconSlots  chan struct{} // parallele Bildabrufe über alle Sitzungen
+	planLimit  *limiter      // Trockenläufe (volle Inventur) je Sitzung
+	execLimit  *limiter      // Ausführen von Plänen je Sitzung
+	sharing    *sharing      // öffentliche Freigabelinks
 }
 
 // New erzeugt den API-Server mit allen Routen.
@@ -137,6 +139,8 @@ func New(d Deps) *Server {
 		loginLimit: newLimiter(10, time.Minute, d.Now),
 		chunkLimit: newLimiter(3600, time.Minute, d.Now),
 		writeLimit: newLimiter(120, time.Minute, d.Now),
+		iconLimit:  newLimiter(20, time.Minute, d.Now),
+		iconSlots:  make(chan struct{}, 4),
 		planLimit:  newLimiter(30, time.Minute, d.Now),
 		execLimit:  newLimiter(10, time.Minute, d.Now),
 		sharing:    newSharing(d.Now),
@@ -217,6 +221,7 @@ func (s *Server) register() {
 	s.handle("DELETE /api/v1/home/dock", s.authed(s.handleResetHomeDock))
 	s.handle("GET /api/v1/home/icons", s.authed(s.handleHomeIcons))
 	s.handle("PUT /api/v1/home/icons", s.authed(s.handleSetHomeIcon))
+	s.handle("POST /api/v1/home/icons/fetch", s.authed(s.limited(s.iconLimit, s.handleFetchHomeIcon)))
 	s.handle("GET /api/v1/home/folders", s.authed(s.handleHomeFolders))
 	s.handle("PUT /api/v1/home/folders", s.authed(s.handleSetHomeFolders))
 
@@ -293,8 +298,6 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/backup-targets", s.admin(s.handleBackupTargets))
 	s.handle("GET /api/v1/app-backups", s.admin(s.handleListAppBackups))
 	s.handle("DELETE /api/v1/app-backups", s.admin(s.limited(s.writeLimit, s.handleDeleteAppBackup)))
-	s.handle("POST /api/v1/app-backups/import/preview", s.admin(s.limited(s.execLimit, s.handlePreviewComposeImport)))
-	s.handle("POST /api/v1/app-backups/import", s.admin(s.limited(s.execLimit, s.handleImportCompose)))
 	s.handle("POST /api/v1/app-backups/restore", s.admin(s.limited(s.execLimit, s.handleRestoreAppBackup)))
 	s.handle("GET /api/v1/app-backups/settings", s.admin(s.handleBackupSettings))
 	s.handle("PUT /api/v1/app-backups/settings", s.admin(s.limited(s.writeLimit, s.handleSaveBackupSettings)))

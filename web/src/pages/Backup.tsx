@@ -10,7 +10,6 @@ import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
 import { Alert, Button, Card, ErrorText, Field, Input, Loading, Modal, PageHeader, Select, Tabs, TextField } from '../components/ui'
 import { Backups } from './apps/Backups'
-import { ComposeImport } from './apps/ComposeImport'
 import { VmBackups } from './vms/Backups'
 import { BackupProtection } from './BackupProtection'
 
@@ -102,14 +101,7 @@ function AppData() {
         </Button>
       </Alert>
     )
-  const list = apps.data?.apps ?? []
-  const reload = () => void apps.reload()
-  return (
-    <div className="space-y-6">
-      <ComposeImport taken={list.map((a) => a.id)} onDone={reload} />
-      <Backups apps={list} onChanged={reload} />
-    </div>
-  )
+  return <Backups apps={apps.data?.apps ?? []} onChanged={() => void apps.reload()} />
 }
 
 // ---------- Einstellungen (.oraosbak) ----------

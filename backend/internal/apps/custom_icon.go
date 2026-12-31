@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -84,51 +85,94 @@ func validIconURL(raw string) bool {
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && len(raw) <= 2048
 }
 
-// iconClient ist der HTTP-Client für App-Bilder. Er verbindet sich nur mit
-// öffentlichen Adressen (kein Zugriff auf das lokale Netz über eine
-// Compose-Datei) und folgt höchstens drei Weiterleitungen auf https.
-func (s *Service) iconClient() *http.Client {
-	if s.IconClient != nil {
-		return s.IconClient
-	}
+// iconClient verwendet keine Umgebungs-Proxys oder Cookies.
+func (s *Service) iconClient(allowed func(string) bool) *http.Client {
 	d := &net.Dialer{Timeout: 10 * time.Second, Control: publicOnly}
+	var transport http.RoundTripper = &http.Transport{
+		DialContext:            d.DialContext,
+		TLSHandshakeTimeout:    10 * time.Second,
+		MaxResponseHeaderBytes: 64 << 10,
+		DisableKeepAlives:      true,
+	}
+	if s != nil && s.IconClient != nil && s.IconClient.Transport != nil {
+		transport = s.IconClient.Transport
+	}
 	return &http.Client{
-		Timeout: 20 * time.Second,
-		Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         d.DialContext,
-			TLSHandshakeTimeout: 10 * time.Second,
-			MaxIdleConns:        1,
-			IdleConnTimeout:     30 * time.Second,
-		},
+		Timeout:   20 * time.Second,
+		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 3 {
-				return errors.New("zu viele Weiterleitungen")
+			if len(via) >= 3 || !allowed(req.URL.String()) {
+				return errors.New("unzulässige Weiterleitung")
 			}
-			if req.URL.Scheme != "https" {
-				return errors.New("Weiterleitung ohne https")
-			}
+			req.Header.Del("Referer")
 			return nil
 		},
 	}
 }
 
-// publicOnly lehnt Verbindungen zu lokalen und privaten Adressen ab.
+// publicOnly läuft nach der Namensauflösung für jede tatsächlich gewählte IP.
 func publicOnly(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	ip := net.ParseIP(host)
-	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
-		return fmt.Errorf("Adresse %s ist nicht öffentlich", host)
-	}
-	// 100.64.0.0/10 (Carrier-NAT) gehört ebenfalls nicht ins Internet.
-	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1]&0xc0 == 64 {
-		return fmt.Errorf("Adresse %s ist nicht öffentlich", host)
+	addr, err := netip.ParseAddrPort(address)
+	if err != nil || !publicIconIP(addr.Addr()) {
+		return fmt.Errorf("Adresse %s ist nicht öffentlich", address)
 	}
 	return nil
+}
+
+// Auch spezielle Netzbereiche ausschließen, die IsGlobalUnicast einschließt.
+var reservedIconNetworks = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("3fff::/20"),
+}
+
+func publicIconIP(ip netip.Addr) bool {
+	if ip.Zone() != "" {
+		return false
+	}
+	ip = ip.Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	// Nur weltweit vergebener IPv6-Unicast (2000::/3), insbesondere kein NAT64.
+	if ip.Is6() && ip.As16()[0]&0xe0 != 0x20 {
+		return false
+	}
+	for _, block := range reservedIconNetworks {
+		if block.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+// FetchHomeIcon liefert nur eine Vorschau. Die Oberfläche verkleinert sie wie
+// eine lokale Datei. Die Adresse und das Original werden nicht gespeichert.
+func (s *Service) FetchHomeIcon(ctx context.Context, rawURL string) ([]byte, string, error) {
+	data, ext, err := s.downloadIcon(ctx, strings.TrimSpace(rawURL), 5<<20, validHomeIconURL)
+	if err != nil {
+		return nil, "", err
+	}
+	if ext == "svg" {
+		return nil, "", errors.New("kein unterstütztes Kachelbild")
+	}
+	return data, iconTypes[ext], nil
+}
+
+func validHomeIconURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 2048 || u.Scheme != "https" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return publicIconIP(ip)
+	}
+	return strings.Contains(host, ".") && !strings.HasSuffix(host, ".localhost") && !strings.HasSuffix(host, ".local")
 }
 
 // fetchIcon lädt das Bild einer eigenen App und legt es im Projektordner ab.
@@ -144,36 +188,50 @@ func (s *Service) fetchIcon(ctx context.Context, id string, compose []byte) {
 }
 
 func (s *Service) storeIcon(ctx context.Context, id, rawURL string) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	data, ext, err := s.downloadIcon(ctx, rawURL, maxIconSize, validIconURL)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Accept", "image/*")
-	req.Header.Set("User-Agent", "oraOS")
-	resp, err := s.iconClient().Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Antwort %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIconSize+1))
-	if err != nil {
-		return err
-	}
-	if len(data) > maxIconSize {
-		return errors.New("Bild ist zu groß")
-	}
-	ext := iconExt(data)
-	if ext == "" {
-		return errors.New("kein unterstütztes Bildformat")
 	}
 	dir := filepath.Join(s.Dir, id)
 	s.removeIcons(dir)
 	return writeFileAtomic(filepath.Join(dir, iconBase+"."+ext), data, 0o644)
+}
+
+// downloadIcon prüft die Adresse auch bei jeder Weiterleitung. Die tatsächliche
+// Ziel-IP wird unabhängig davon beim Verbindungsaufbau geprüft.
+func (s *Service) downloadIcon(ctx context.Context, rawURL string, limit int, allowed func(string) bool) ([]byte, string, error) {
+	if !allowed(rawURL) {
+		return nil, "", errors.New("ungültige Bildadresse")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Accept", "image/*")
+	req.Header.Set("User-Agent", "oraOS")
+	resp, err := s.iconClient(allowed).Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("Antwort %d", resp.StatusCode)
+	}
+	if resp.ContentLength > int64(limit) {
+		return nil, "", errors.New("Bild ist zu groß")
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) > limit {
+		return nil, "", errors.New("Bild ist zu groß")
+	}
+	ext := iconExt(data)
+	if ext == "" {
+		return nil, "", errors.New("kein unterstütztes Bildformat")
+	}
+	return data, ext, nil
 }
 
 // iconExt erkennt das Format anhand des Inhalts (nicht anhand der Adresse).

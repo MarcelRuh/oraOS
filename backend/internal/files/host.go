@@ -11,42 +11,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"oraos/internal/safeopen"
 	"oraos/internal/svc"
 )
-
-// OpenUSBImport hält den ausgewählten Ordner für den Import offen. Nur
-// bekannte USB-Einhängungen zulassen, nie den lokalen Ordner darunter.
-func (s *Service) OpenUSBImport(ctx context.Context, p string) (*os.File, uint64, error) {
-	if !validPath(p) || p != path.Clean(p) {
-		return nil, 0, svc.Bad("bad_path", "Ungültiger Importpfad.")
-	}
-	r, rel, err := pick(s.USBRoots(WithUSB(ctx), p), p)
-	if err != nil {
-		return nil, 0, offlineErr()
-	}
-	fd, err := safeopen.Open(unix.AT_FDCWD, r.host, &unix.OpenHow{
-		Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS,
-	})
-	if err != nil {
-		return nil, 0, offlineErr()
-	}
-	drive := os.NewFile(uintptr(fd), r.host)
-	defer drive.Close()
-	if !r.sameMount(drive) {
-		return nil, 0, offlineErr()
-	}
-	dir, err := syncDir(drive, rel, false)
-	if err != nil {
-		return nil, 0, svc.Conflict("import_folder", "Der USB-Ordner ist nicht verfügbar oder enthält einen Verweis. Bitte erneut auswählen.")
-	}
-	// Normale Mount-IDs können direkt nach dem Aushängen neu vergeben werden.
-	var st unix.Statx_t
-	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID_UNIQUE, &st); err == nil && st.Mask&unix.STATX_MNT_ID_UNIQUE != 0 && st.Mnt_id != 0 {
-		return dir, st.Mnt_id, nil
-	}
-	return dir, r.mountID, nil
-}
 
 // HostDir liefert zu einem angezeigten Ordnerpfad (z. B. „/DATA/Media“) den
 // tatsächlichen Pfad auf dem Rechner. Der Ordner muss existieren; symbolische

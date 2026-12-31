@@ -121,8 +121,6 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 
 ### Sicherung und Wiederherstellung
 
-- **[Docker-Compose-Apps aus einem Projektordner oder Exportpaket übernehmen](docs/compose-import.md)** – Projekt, AppData, eingebundene Ordner und lokale Docker-Volumes als neue App importieren.
-
 - **[System → Berichte](docs/berichte.md)** – offene Sicherungen, Speicherprognosen, Einbaupositionen, Wochenberichte und weitere oraOS-Server. **System → Einrichten** führt durch NAS, Medienserver und Smart Home.
 
 - **[Dateiwerkzeuge](docs/dateiwerkzeuge.md)** – Ordnergrößen anzeigen, große Dateien und Duplikate finden, Inhalte vergleichen und mehrere Einträge mit Vorschau umbenennen.
