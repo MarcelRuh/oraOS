@@ -49,9 +49,7 @@ export function VmBackupDialog({ vm, onClose }: { vm: Vm; onClose: () => void })
   const [result, setResult] = useState<S['VMBackupResult']>()
   const folder = path ?? settings.data?.folder ?? ''
   const place = folderPath(folder, targets)
-  useInterval(() => {
-    if (settings.data?.running) void settings.reload()
-  }, 5000)
+  useInterval(() => settings.reload(), 5000, !!settings.data?.running)
   const backup = async () => {
     if (busy || !folder.trim()) return
     setBusy(true)
@@ -121,7 +119,7 @@ export function VmBackups() {
   const list = useApi<VmList>('/vms')
   const targets = useBackupTargets()
   const s = settings.data
-  useInterval(() => void settings.reload(), s?.running ? 3000 : 30000)
+  useInterval(() => settings.reload(), s?.running ? 3000 : 30000)
   const reload = () => {
     void settings.reload()
     void list.reload()

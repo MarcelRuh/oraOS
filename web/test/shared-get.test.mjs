@@ -65,3 +65,14 @@ test('Keine Wiederverwendung über Sitzungswechsel, bei verschiedenen URLs oder 
   await Promise.all([a,b,c,d])
   setSession(null)
 })
+
+test('Bricht die Antwort mittendrin ab, meldet der Abruf die fehlende Verbindung', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(stream) {
+      stream.enqueue(new TextEncoder().encode('{"jobs":['))
+      stream.error(new TypeError('network error'))
+    },
+  })))
+  // Gemeinsamer und einzelner Abruf
+  for (const path of ['/pools', '/einzeln']) await assert.rejects(api.get(path), { code: 'network', status: 0, message: /nicht erreichbar/ }, path)
+})

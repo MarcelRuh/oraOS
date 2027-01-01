@@ -266,6 +266,7 @@ const { ActivityCenter } = await import('../src/components/ActivityCenter.tsx')
 const { ExternalStorage } = await import('../src/pages/ExternalStorage.tsx')
 const { UploadActivity, WindowActive } = await import('../src/lib/windowActive.ts')
 const { setSession } = await import('../src/api/client.ts')
+const { startEvents, stopEvents } = await import('../src/lib/events.ts')
 const source = readFileSync(new URL('../src/pages/Files.tsx', import.meta.url), 'utf8')
 
 const file = (name) => ({ name, kind: 'file', size: 2048, modified: '2026-12-20T10:00:00Z' })
@@ -530,6 +531,18 @@ const leads = (path) => nodes((node) => node.tag === 'a' && node.attrs.href === 
 const follow = (node) => act(async () => node.attrs.onClick(event({ button: 0 })))
 const bothPlaces = (...own) => Object.assign(answers, Object.fromEntries([listing('/DATA', folder('AppData')), listing('/DATA/AppData', file('daten.txt')), listing(OWN, ...own), listing(OWN + '/AppData', file('eigen.txt'))]))
 
+test('Ein später Favoritenfehler nennt nach dem Ordnerwechsel weiterhin den betroffenen Ordner', async () => {
+  const pending = Promise.withResolvers()
+  reply = () => pending.promise
+  await click(find('button', /Fotos.*zu Favoriten hinzufügen/))
+  assert.deepEqual(requests.at(-1), { call: '/files/favorites', body: { path: '/mnt/a/Fotos' } })
+  await visit('/mnt/a/Briefe')
+  assert.equal(crumbs().at(-1), 'Briefe')
+  await act(async () => pending.resolve({ status: 500, json: { error: { code: 'internal', message: 'Gerade nicht möglich.' } } }))
+  assert.ok(nodes((node) => node.own.includes('Gerade nicht möglich.')).length)
+  assert.ok(nodes((node) => node.own.includes('Fotos') && node.own.includes('Gerade nicht möglich.')).length)
+})
+
 test('Die SSD zeigt DATA und Files, darunter geht es getrennt weiter und über die Brotkrumen zurück', async () => {
   bothPlaces(folder('AppData'))
   await drives(...moved)
@@ -726,6 +739,50 @@ test('Ein neu eingehängtes Laufwerk erscheint von selbst, ohne Änderung wird n
   assert.deepEqual(seen('500 B frei von 1 KB', '400 B frei von 1 KB'), ['400 B frei von 1 KB'])
   await act(async () => root.render(createElement(WindowActive.Provider, { value: false }, createElement(FilesPage))))
   assert.equal(poll, undefined, 'ein verborgenes Fenster fragt nicht')
+})
+
+test('Nach einem Verbindungsausfall laden Laufwerke, Ordner und Papierkorb neu', async (t) => {
+  const asked = []
+  for (const [path, answer] of Object.entries(answers)) answers[path] = { ...answer, reload: async () => void asked.push(path) }
+  await redraw()
+  const sockets = []
+  globalThis.WebSocket = class {
+    constructor() {
+      sockets.push(this)
+    }
+    close() {}
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    startEvents()
+    await act(async () => sockets[0].onopen())
+    assert.deepEqual(asked, [], 'das erste Verbinden lädt nichts doppelt')
+    await act(async () => sockets[0].onclose())
+    t.mock.timers.tick(1000)
+    assert.deepEqual(asked, [])
+    await act(async () => sockets[1].onopen())
+    assert.deepEqual(asked.sort(), ['/files/roots?usb=1', '/files/trash', '/files?path=' + encodeURIComponent('/mnt/a/Fotos')].sort(), 'jede Liste genau einmal')
+  } finally {
+    stopEvents()
+    t.mock.timers.reset()
+    delete globalThis.WebSocket
+  }
+})
+
+test('Die regelmäßige Abfrage holt gescheiterte Laufwerke nach, ein laufendes Laden stört sie nicht', async () => {
+  const before = answers['/files/roots?usb=1']
+  let asked = 0
+  const reload = async () => void asked++
+  const turn = async (answer) => {
+    answers['/files/roots?usb=1'] = { ...answer, reload }
+    await redraw()
+    await act(async () => poll())
+    return asked
+  }
+  assert.equal(await turn({ data: undefined, error: '', loading: true }), 0, 'lädt noch')
+  assert.equal(await turn({ data: undefined, error: 'Nicht erreichbar', loading: false }), 1)
+  assert.equal(await turn({ ...before, error: 'Nicht erreichbar' }), 2, 'auch ein Fehler neben alten Daten vergeht')
+  assert.equal(await turn({ ...before, error: '' }), 2)
 })
 
 test('„Externe Speicher“ meldet jede Änderung sofort an „Dateien“', async () => {

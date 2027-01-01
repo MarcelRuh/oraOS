@@ -87,7 +87,7 @@ export function BackupPage() {
 function AppData() {
   const { t } = usePrefs()
   const apps = useApi<{ apps: S['App'][] }>('/apps')
-  useEvents(['apps.changed', 'job'], (m) => {
+  useEvents(['apps.changed', 'job', 'ws.reconnected'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
     void apps.reload()
   })

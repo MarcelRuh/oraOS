@@ -97,7 +97,7 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
     fail('')
   }
 
-  useInterval(() => void (async () => {
+  useInterval(async () => {
     try {
       const current = await api.get<SyncView>('/file-sync')
       // Die Rettung lässt den aktiven Plan unverändert; er kann ein anderer sein als der gewählte.
@@ -109,7 +109,7 @@ function Assistant({ inventory, session, close }: { inventory: Inventory; sessio
       lose('')
       update(current)
     } catch (e) { lose(errorText(e)) }
-  })(), 1500, working)
+  }, 1500, working)
 
   const submit = async (body: S['SyncRecovery']) => {
     if (pending || working) return

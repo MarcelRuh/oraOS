@@ -153,6 +153,8 @@ class Document extends Node {
   createElement(tag) { return new Element(tag, this) }
   createElementNS(_, tag) { return new Element(tag, this) }
   createTextNode(text) { return Object.assign(new Node(3, '#text', this), { nodeValue: String(text) }) }
+  // React gleicht darüber Auswahlfelder mit demselben Namen ab.
+  querySelectorAll(selector) { return this.documentElement.querySelectorAll(selector) }
   getElementById(id) { return this.documentElement.querySelectorAll(`[id="${id}"]`)[0] ?? null }
 }
 

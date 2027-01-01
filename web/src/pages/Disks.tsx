@@ -157,7 +157,9 @@ export function DisksPage() {
     void single.reload()
     void raid.reload()
   }
-  useEvents(['disks.changed', 'pool.changed'], reload)
+  useEvents(['disks.changed', 'pool.changed', 'ws.reconnected'], reload)
+  // Ohne diese Angaben sähe ein fehlerhaftes oder fehlendes Laufwerk unauffällig aus.
+  const gaps = [pools, single, raid].filter((x) => x.error)
   const [smartDisk, setSmartDisk] = useState<S['Disk'] | null>(null)
   const list = inv.data?.disks ?? []
   const requested = useQuery('drive')
@@ -190,6 +192,12 @@ export function DisksPage() {
       />
       {inv.loading && <Loading />}
       {inv.error && <Alert tone="crit">{inv.error}</Alert>}
+      {inv.data && gaps.length > 0 && (
+        <Alert tone="warn" title={t('Der Zustand mancher Laufwerke ist möglicherweise unvollständig oder veraltet.', 'The state of some drives may be incomplete or out of date.')} className="mb-4">
+          {[...new Set(gaps.map((x) => x.error))].map((error) => <p key={error}>{error}</p>)}
+          <Button size="sm" icon="refresh" onClick={() => gaps.forEach((x) => void x.reload())}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      )}
       {inv.data?.container && (
         <Alert tone="info" title={t('oraOS läuft in einem Container', 'oraOS is running in a container')} className="mb-4">
           {t(

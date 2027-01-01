@@ -707,7 +707,7 @@ paths:
     get:
       tags: [system]
       operationId: getSystemStats
-      summary: Auslastung (Prozessor, Speicher, Temperatur, Netzwerk)
+      summary: Auslastung (Prozessor, Speicher, Temperatur, Leistungsaufnahme, Netzwerk)
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SystemStats" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -6424,6 +6424,13 @@ components:
         swapUsedBytes: { type: integer }
         swapTotalBytes: { type: integer }
         uptimeSeconds: { type: integer }
+        power:
+          type: object
+          description: "Leistungsaufnahme, sofern ein passender Sensor verfügbar ist. Systemmessung, Plattform oder nur CPU-Pakete je nach Hardware."
+          required: [watts, scope]
+          properties:
+            watts: { type: number, minimum: 0, description: "Leistung in Watt, bei Energiezählern gemittelt über das letzte Messintervall." }
+            scope: { type: string, enum: [system, platform, cpu] }
         temps:
           type: array
           items:

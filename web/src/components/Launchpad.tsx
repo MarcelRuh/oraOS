@@ -1182,7 +1182,6 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
         )}
       </span>
       <span className={labelCls}>{it.name}</span>
-      <span className="-mt-1.5 w-full truncate text-xs text-stone-500 dark:text-stone-400">{hostOf(l.url)}</span>
     </>
   )
 

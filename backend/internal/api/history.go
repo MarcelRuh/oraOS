@@ -48,6 +48,9 @@ func (s *Server) recordUsage(ctx context.Context) {
 	// Auch bei langsamen Diensten Zeit für das Speichern der übrigen Quellen lassen.
 	sampleCtx, stop := context.WithTimeout(ctx, 40*time.Second)
 	defer stop()
+	// Der Cache kann noch aus dem vorigen Fünf-Minuten-Intervall stammen.
+	// Alle Quellen gehören zum Zeitpunkt dieses Durchlaufs.
+	at := s.Now()
 	st := s.Sampler.Latest()
 	values := []system.Measurement{system.HostMeasurement(st)}
 	// Apps teilen die Messung mit dem Aufgabenmanager. VMs und LXC erfassen eigene Intervalle.
@@ -81,7 +84,7 @@ func (s *Server) recordUsage(ctx context.Context) {
 			}
 		}
 	}
-	if err := s.System.History.Record(ctx, st.At, values); err != nil && ctx.Err() == nil {
+	if err := s.System.History.Record(ctx, at, values); err != nil && ctx.Err() == nil {
 		s.log.Warn("Statistik nicht gespeichert", "err", err)
 	}
 }

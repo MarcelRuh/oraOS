@@ -47,7 +47,7 @@ export function ActivityCenter({ className }: { className: string }) {
   const sync = useApi<SyncView>('/file-sync')
   const syncing = isActive(sync.data?.status.phase)
   // Der Abgleich meldet keine Ereignisse. Schnell gefragt wird nur, solange jemand hinsieht.
-  useInterval(() => void sync.reload(), !syncing ? 60_000 : open ? 2000 : 15_000)
+  useInterval(() => sync.reload(), !syncing ? 60_000 : open ? 2000 : 15_000)
   const syncRate = useSyncRate(sync.data)
   const rates = useJobRates(jobs.data)
   const list = log.data?.notifications ?? []
@@ -64,14 +64,7 @@ export function ActivityCenter({ className }: { className: string }) {
     return () => window.removeEventListener('storage', sync)
   }, [key])
 
-  function refresh() {
-    void jobs.reload()
-    void update.reload()
-    void packages.reload()
-    void checks.reload()
-    void log.reload()
-    void sync.reload()
-  }
+  const refresh = () => Promise.all([jobs.reload(), update.reload(), packages.reload(), checks.reload(), log.reload(), sync.reload()])
   useEvents(['notification'], () => void log.reload())
   useEvents(['update'], () => void update.reload())
   useEvents(['packages'], () => void packages.reload())
@@ -82,8 +75,14 @@ export function ActivityCenter({ className }: { className: string }) {
   const dirty = useRef(false)
   useEvents(['job'], () => { dirty.current = true })
   useInterval(() => {
-    if (backupDirty.current) { backupDirty.current = false; void checks.reload() }
-    if (dirty.current) { dirty.current = false; void jobs.reload() }
+    if (!backupDirty.current) return
+    backupDirty.current = false
+    return checks.reload()
+  }, 900)
+  useInterval(() => {
+    if (!dirty.current) return
+    dirty.current = false
+    return jobs.reload()
   }, 900)
 
   const rows: Activity[] = []

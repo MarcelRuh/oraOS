@@ -47,9 +47,9 @@ export function Backups({ apps, onChanged }: { apps: App[]; onChanged: () => voi
   const [path, setPath] = useState<string>()
   const folder = path ?? settings.data?.folder ?? ''
   const list = useApi<{ folder: string; backups: Info[] }>(folder ? `/app-backups?folder=${enc(folder)}` : null)
-  useEvents(['backups', 'apps.changed', 'job'], (m) => {
+  useEvents(['backups', 'apps.changed', 'job', 'ws.reconnected'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
-    if (m.type === 'backups') void settings.reload()
+    if (m.type === 'backups' || m.type === 'ws.reconnected') void settings.reload()
     void list.reload()
   })
   // Ein wieder eingehängtes Ziel soll auch die Liste zurückbringen.

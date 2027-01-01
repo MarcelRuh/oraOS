@@ -28,7 +28,7 @@ export function useBackupChecks() {
   const running = !!data?.running
   useEvents(['backups'], () => void reload())
   // Falls eine Meldung verloren geht, holt der Takt den Stand nach.
-  useInterval(() => void reload(), running ? 5000 : 60000)
+  useInterval(() => reload(), running ? 5000 : 60000)
   const byFile = useMemo(() => new Map((data?.checks ?? []).map((c) => [checkKey(c.kind, c.folder, c.file), c])), [data])
   return { data, error, reload, running, byFile }
 }

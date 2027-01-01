@@ -25,7 +25,7 @@ export function FolderBackups() {
   const folder = source ?? view.data?.plan.folder
   const running = view.data?.running
   const archives = useApi<{ items: S['SizeEntry'][] }>(folder && !running ? '/folder-backups?folder=' + enc(folder) : null)
-  useInterval(() => void view.reload(), 3000, !!running)
+  useInterval(() => view.reload(), 3000, !!running)
   const locked = busy || running
   if (!plan || !view.data)
     return view.error ? (

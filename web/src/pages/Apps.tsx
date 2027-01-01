@@ -80,7 +80,7 @@ export function AppsPage() {
   const { isAdmin } = useSession()
   const apps = useApi<{ apps: App[]; updates?: S['AppUpdates'] }>('/apps')
   const catalog = useApi<{ apps: CatalogApp[] }>('/apps/catalog')
-  useEvents(['apps.changed', 'apps.updates', 'job'], (m) => {
+  useEvents(['apps.changed', 'apps.updates', 'job', 'ws.reconnected'], (m) => {
     if (m.type === 'job' && (m.data as { state?: string } | undefined)?.state === 'running') return
     void apps.reload()
     void catalog.reload()

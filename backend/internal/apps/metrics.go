@@ -44,6 +44,7 @@ func (s *Service) Metrics(ctx context.Context, id string) (Metrics, error) {
 type diskSample struct {
 	created int64
 	pool    string
+	dataset string
 	until   time.Time
 	size    *int64
 }

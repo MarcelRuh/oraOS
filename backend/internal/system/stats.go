@@ -31,19 +31,20 @@ type NetRate struct {
 
 // Stats ist die aktuelle Auslastung (GET /system/stats, WebSocket "stats").
 type Stats struct {
-	At               time.Time `json:"at"`
-	CPUPercent       float64   `json:"cpuPercent"`
-	Load             []float64 `json:"load"`
-	MemUsedBytes     uint64    `json:"memUsedBytes"`
-	MemTotalBytes    uint64    `json:"memTotalBytes"`
-	ZFSArcBytes      uint64    `json:"zfsArcBytes,omitempty"`
-	ZFSArcMaxBytes   uint64    `json:"zfsArcMaxBytes,omitempty"`
-	ZFSArcHitPercent *float64  `json:"zfsArcHitPercent,omitempty"`
-	SwapUsedBytes    uint64    `json:"swapUsedBytes"`
-	SwapTotalBytes   uint64    `json:"swapTotalBytes"`
-	UptimeSeconds    int64     `json:"uptimeSeconds"`
-	Temps            []Temp    `json:"temps"`
-	Net              []NetRate `json:"net"`
+	At               time.Time     `json:"at"`
+	CPUPercent       float64       `json:"cpuPercent"`
+	Load             []float64     `json:"load"`
+	MemUsedBytes     uint64        `json:"memUsedBytes"`
+	MemTotalBytes    uint64        `json:"memTotalBytes"`
+	ZFSArcBytes      uint64        `json:"zfsArcBytes,omitempty"`
+	ZFSArcMaxBytes   uint64        `json:"zfsArcMaxBytes,omitempty"`
+	ZFSArcHitPercent *float64      `json:"zfsArcHitPercent,omitempty"`
+	SwapUsedBytes    uint64        `json:"swapUsedBytes"`
+	SwapTotalBytes   uint64        `json:"swapTotalBytes"`
+	UptimeSeconds    int64         `json:"uptimeSeconds"`
+	Power            *PowerReading `json:"power,omitempty"`
+	Temps            []Temp        `json:"temps"`
+	Net              []NetRate     `json:"net"`
 }
 
 type cpuSample struct{ idle, total uint64 }
@@ -58,6 +59,7 @@ type Sampler struct {
 	at      time.Time
 	cpu     cpuSample
 	arc     arcStats
+	rapl    map[string]uint64
 	net     map[string]netSample
 	last    Stats
 	hasLast bool
@@ -97,6 +99,7 @@ func (m *Sampler) sampleLocked(now time.Time) Stats {
 		}
 	}
 	secs := now.Sub(m.at).Seconds()
+	st.Power = m.readPower(secs)
 	addrs := ifAddrs(netNow)
 	names := make([]string, 0, len(netNow))
 	for n := range netNow {
@@ -135,12 +138,18 @@ func (m *Sampler) sampleLocked(now time.Time) Stats {
 	return st
 }
 
-// Latest liefert die letzte Messung; ist sie älter als 1,5 s, wird neu gemessen.
+const statsMaxAge = 1500 * time.Millisecond
+
+// Latest liefert die letzte Messung. Ist sie älter als 1,5 s, wird neu gemessen.
 func (m *Sampler) Latest() Stats {
+	return m.latest(statsMaxAge)
+}
+
+func (m *Sampler) latest(maxAge time.Duration) Stats {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	if age := now.Sub(m.at); m.hasLast && age >= 0 && age < 1500*time.Millisecond {
+	if age := now.Sub(m.at); m.hasLast && age >= 0 && age < maxAge {
 		return m.last
 	}
 	// Auch bei gleichzeitigem Abruf aus mehreren Tabs nur einmal messen.
@@ -160,7 +169,9 @@ func (m *Sampler) Run(ctx context.Context, interval time.Duration, count func() 
 			if m.S.Events == nil || (count != nil && count() == 0) {
 				continue
 			}
-			m.S.Events.Publish("stats", m.Sample())
+			// Ein gerade erfolgter HTTP-Abruf hat schon gemessen.
+			// Eine zweite Messung kurz danach verfälscht die Raten.
+			m.S.Events.Publish("stats", m.latest(min(interval/2, statsMaxAge)))
 		}
 	}
 }
@@ -200,7 +211,9 @@ func (s *Service) load() []float64 {
 	f := strings.Fields(readTrim(s.proc("loadavg")))
 	out := []float64{0, 0, 0}
 	for i := 0; i < 3 && i < len(f); i++ {
-		out[i], _ = strconv.ParseFloat(f[i], 64)
+		if v, err := strconv.ParseFloat(f[i], 64); err == nil && v >= 0 && !math.IsInf(v, 1) {
+			out[i] = v
+		}
 	}
 	return out
 }
@@ -257,45 +270,72 @@ func ifAddrs(visible map[string]netSample) map[string][]string {
 	return out
 }
 
+// Ein ungültiger Fühlerwert darf die JSON-Ausgabe der übrigen Messungen
+// nicht verhindern. Ein fehlender oder unbrauchbarer Wert zählt als 0.
+func sensorCelsius(path string) float64 {
+	v, err := strconv.ParseFloat(readTrim(path), 64)
+	if err != nil || v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return math.Round(v/100) / 10
+}
+
 // temps liest hwmon-Fühler (Prozessor, Platten, Mainboard), sonst thermal_zone.
 func (s *Service) temps() []Temp {
+	const limit = 16
 	out := []Temp{}
+	haveCPU := false
+	// Ein später gefundener Prozessor darf den letzten Plattenfühler ersetzen.
+	add := func(label string, v float64) {
+		t := Temp{Label: label, Celsius: v}
+		cpu := strings.HasPrefix(label, "Prozessor")
+		if len(out) < limit {
+			out = append(out, t)
+		} else if cpu && !haveCPU {
+			out[limit-1] = t
+		}
+		haveCPU = haveCPU || cpu
+	}
 	hw, _ := filepath.Glob(s.sys("class/hwmon/hwmon*"))
-	slices.Sort(hw)
 	for _, dir := range hw {
 		chip := readTrim(filepath.Join(dir, "name"))
+		if len(out) == limit && tempLabel(chip, "") != "Prozessor" {
+			continue
+		}
 		inputs, _ := filepath.Glob(filepath.Join(dir, "temp*_input"))
-		slices.Sort(inputs)
 		for _, in := range inputs {
-			v, err := strconv.ParseFloat(readTrim(in), 64)
-			if err != nil || v <= 0 {
+			v := sensorCelsius(in)
+			if v == 0 {
 				continue
 			}
 			label := readTrim(strings.TrimSuffix(in, "_input") + "_label")
-			out = append(out, Temp{Label: tempLabel(chip, label), Celsius: math.Round(v/100) / 10})
-			if len(out) >= 16 {
-				return out
+			add(tempLabel(chip, label), v)
+			if len(out) == limit {
+				if haveCPU {
+					return out
+				}
+				break
 			}
 		}
 	}
 	// Auf ARM kann die SSD in hwmon stehen und die CPU nur in thermal_zone.
-	if slices.ContainsFunc(out, func(t Temp) bool { return strings.HasPrefix(t.Label, "Prozessor") }) {
+	if haveCPU {
 		return out
 	}
 	haveHW := len(out) > 0
 	zones, _ := filepath.Glob(s.sys("class/thermal/thermal_zone*"))
-	slices.Sort(zones)
 	for _, z := range zones {
-		v, err := strconv.ParseFloat(readTrim(filepath.Join(z, "temp")), 64)
-		if err != nil || v <= 0 {
+		label := tempLabel(readTrim(filepath.Join(z, "type")), "")
+		if (haveHW || len(out) == limit) && label != "Prozessor" {
 			continue
 		}
-		label := tempLabel(readTrim(filepath.Join(z, "type")), "")
-		if !haveHW || label == "Prozessor" {
-			out = append(out, Temp{Label: label, Celsius: math.Round(v/100) / 10})
-			if len(out) >= 16 {
-				break
-			}
+		v := sensorCelsius(filepath.Join(z, "temp"))
+		if v == 0 {
+			continue
+		}
+		add(label, v)
+		if len(out) == limit && haveCPU {
+			break
 		}
 	}
 	return out

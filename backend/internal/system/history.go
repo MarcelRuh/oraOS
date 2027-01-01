@@ -160,14 +160,12 @@ func writeSample(ctx context.Context, tx *sql.Tx, at time.Time, values []Measure
 	}
 	return nil
 }
-func (h *History) Series(ctx context.Context, at time.Time, days int, id string) (Series, error) {
-	step := map[int]int64{1: 900, 7: 3600, 30: 21600}[days]
-	out := Series{Sources: []Source{}, Points: []Point{}, Interval: step, Until: at.Unix(), From: at.Unix() - 86400*int64(days)}
-	if step == 0 {
-		return out, fmt.Errorf("ungültiger Zeitraum")
-	}
+
+// sources liest je Quelle den letzten Namen im Zeitraum ohne die Verlaufskurve.
+func (h *History) sources(ctx context.Context, from, until int64) ([]Source, error) {
+	out := []Source{}
 	if err := h.flush(ctx); err != nil {
-		return out, err
+		return nil, err
 	}
 	// Im Index by_source direkt zur nächsten Quelle springen. So müssen wir
 	// für die Auswahl nicht alle 8640 Messungen je Quelle lesen.
@@ -178,21 +176,32 @@ func (h *History) Series(ctx context.Context, at time.Time, days int, id string)
  )
  SELECT id,name FROM sources JOIN samples ON source=id AND at=(
   SELECT MAX(at) FROM samples WHERE source=id AND at BETWEEN ? AND ?
- ) ORDER BY id='host' DESC,name COLLATE NOCASE`, out.From, out.Until)
+ ) ORDER BY id='host' DESC,name COLLATE NOCASE`, from, until)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var src Source
 		if err := rows.Scan(&src.ID, &src.Name); err != nil {
-			return out, err
+			return nil, err
 		}
-		out.Sources = append(out.Sources, src)
+		out = append(out, src)
 	}
-	if err := rows.Err(); err != nil {
+	return out, rows.Err()
+}
+
+func (h *History) Series(ctx context.Context, at time.Time, days int, id string) (Series, error) {
+	step := map[int]int64{1: 900, 7: 3600, 30: 21600}[days]
+	out := Series{Sources: []Source{}, Points: []Point{}, Interval: step, Until: at.Unix(), From: at.Unix() - 86400*int64(days)}
+	if step == 0 {
+		return out, fmt.Errorf("ungültiger Zeitraum")
+	}
+	sources, err := h.sources(ctx, out.From, out.Until)
+	if err != nil {
 		return out, err
 	}
+	out.Sources = sources
 	points, err := h.db.QueryContext(ctx, `SELECT (at / ?) * ? AS bucket,AVG(cpu),AVG(ram),AVG(rx),AVG(tx)
  FROM samples WHERE source=? AND at BETWEEN ? AND ? GROUP BY bucket ORDER BY bucket`, step, step, id, out.From, out.Until)
 	if err != nil {
@@ -227,4 +236,120 @@ func (h *History) Summary(ctx context.Context, at time.Time, source string) (Usa
 	err := h.db.QueryRowContext(ctx, `SELECT COUNT(*), AVG(cpu), MAX(cpu), AVG(ram), MAX(ram)
  FROM samples WHERE source=? AND at>? AND at<=? AND (cpu IS NOT NULL OR ram IS NOT NULL)`, source, at.Unix()-86400, at.Unix()).Scan(&v.Samples, &v.CPUAvg, &v.CPUPeak, &v.RAMAvg, &v.RAMPeak)
 	return v, err
+}
+
+// UsagePeriods enthält die drei abgeschlossenen Auswertungen einer Quelle.
+type UsagePeriods struct {
+	Source
+	Day, Week, Month UsageSummary
+}
+
+type usageTotals struct {
+	samples, cpus, rams int
+	cpu, ram            float64
+	cpuPeak, ramPeak    *float64
+}
+
+func (v *usageTotals) add(day usageTotals) {
+	v.samples += day.samples
+	v.cpus += day.cpus
+	v.rams += day.rams
+	v.cpu += day.cpu
+	v.ram += day.ram
+	if v.cpuPeak == nil || day.cpuPeak != nil && *day.cpuPeak > *v.cpuPeak {
+		v.cpuPeak = day.cpuPeak
+	}
+	if v.ramPeak == nil || day.ramPeak != nil && *day.ramPeak > *v.ramPeak {
+		v.ramPeak = day.ramPeak
+	}
+}
+
+func (v *usageTotals) summary() UsageSummary {
+	s := UsageSummary{Samples: v.samples, CPUPeak: v.cpuPeak, RAMPeak: v.ramPeak}
+	if v.cpus > 0 {
+		s.CPUAvg = new(v.cpu / float64(v.cpus))
+	}
+	if v.rams > 0 {
+		s.RAMAvg = new(v.ram / float64(v.rams))
+	}
+	return s
+}
+
+// Compare liest jeden Tag einmal über den nach Zeit sortierten Primärschlüssel.
+// So muss SQLite nur einen Tag gleichzeitig gruppieren. CPU und RAM können
+// unabhängig fehlen und brauchen deshalb getrennte Zähler.
+func (h *History) Compare(ctx context.Context, at time.Time, limit int) ([]UsagePeriods, bool, error) {
+	if limit < 1 {
+		return nil, false, fmt.Errorf("ungültige Quellenzahl")
+	}
+	until := at.Unix()
+	sources, err := h.sources(ctx, until-30*86400, until)
+	if err != nil || len(sources) == 0 {
+		return nil, false, err
+	}
+	limited := len(sources) > limit
+	if limited {
+		sources = sources[:limit]
+	}
+	out := make([]UsagePeriods, len(sources))
+	totals := make(map[string]*usageTotals, len(sources))
+	query := `SELECT source, COUNT(*), COUNT(cpu), TOTAL(cpu), MAX(cpu), COUNT(ram), TOTAL(ram), MAX(ram)
+ FROM samples WHERE at>? AND at<=? AND (cpu IS NOT NULL OR ram IS NOT NULL)`
+	args := []any{nil, nil}
+	for i, src := range sources {
+		out[i].Source = src
+		totals[src.ID] = &usageTotals{}
+		if limited {
+			args = append(args, src.ID)
+		}
+	}
+	if limited {
+		query += " AND source IN (?" + strings.Repeat(",?", len(sources)-1) + ")"
+	}
+	stmt, err := h.db.PrepareContext(ctx, query+" GROUP BY source")
+	if err != nil {
+		return nil, false, err
+	}
+	defer stmt.Close()
+	for day := 1; day <= 30; day++ {
+		args[0], args[1] = until-86400, until
+		if err := readUsageDay(ctx, stmt, args, totals); err != nil {
+			return nil, false, err
+		}
+		until -= 86400
+		if day != 1 && day != 7 && day != 30 {
+			continue
+		}
+		for i := range out {
+			v := totals[out[i].ID].summary()
+			switch day {
+			case 1:
+				out[i].Day = v
+			case 7:
+				out[i].Week = v
+			case 30:
+				out[i].Month = v
+			}
+		}
+	}
+	return out, limited, nil
+}
+
+func readUsageDay(ctx context.Context, stmt *sql.Stmt, args []any, totals map[string]*usageTotals) error {
+	rows, err := stmt.QueryContext(ctx, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var d usageTotals
+		if err := rows.Scan(&id, &d.samples, &d.cpus, &d.cpu, &d.cpuPeak, &d.rams, &d.ram, &d.ramPeak); err != nil {
+			return err
+		}
+		if v := totals[id]; v != nil {
+			v.add(d)
+		}
+	}
+	return rows.Err()
 }

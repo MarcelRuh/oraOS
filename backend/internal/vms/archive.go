@@ -114,19 +114,6 @@ func (m manifest) check() error {
 	return nil
 }
 
-// contextReader bricht auch sehr lange Kopien zeitnah ab.
-type contextReader struct {
-	ctx context.Context
-	io.Reader
-}
-
-func (r contextReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.Reader.Read(p)
-}
-
 // writeArchive sichert den Gast in dir: den ausgeschalteten und gesperrten Gast
 // selbst oder die mit liveCopy erstellte Kopie eines laufenden Gasts.
 func writeArchive(ctx context.Context, out io.Writer, dir string, m manifest) error {
@@ -179,7 +166,7 @@ func writeArchive(ctx context.Context, out io.Writer, dir string, m manifest) er
 			return err
 		}
 		h := sha256.New()
-		n, err := io.CopyBuffer(io.MultiWriter(tw, h), contextReader{ctx, io.LimitReader(r, size)}, buf)
+		n, err := io.CopyBuffer(io.MultiWriter(tw, h), svc.ContextReader(ctx, io.LimitReader(r, size)), buf)
 		if err != nil {
 			return err
 		}
@@ -315,7 +302,7 @@ func (a *archive) extract(ctx context.Context, sink func(f archiveFile, r io.Rea
 			return badArchive(err)
 		}
 		h := sha256.New()
-		body := &trackedReader{Reader: io.TeeReader(contextReader{ctx, a.tr}, h)}
+		body := &trackedReader{Reader: io.TeeReader(svc.ContextReader(ctx, a.tr), h)}
 		if err := sink(f, body); body.err != nil {
 			return badArchive(body.err)
 		} else if err != nil {

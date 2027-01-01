@@ -6,6 +6,8 @@ import (
 	"os"
 
 	"golang.org/x/sys/unix"
+
+	"oraos/internal/svc"
 )
 
 const (
@@ -28,7 +30,7 @@ func (b *copyBuffer) transfer(ctx context.Context, w io.Writer, in *os.File, siz
 		if len(b.data) == 0 {
 			b.data = make([]byte, smallBlock)
 		}
-		return copyExact(w, cancelReader{ctx, in}, size, b.data[:smallBlock])
+		return copyExact(w, svc.ContextReader(ctx, in), size, b.data[:smallBlock])
 	}
 	if len(b.data) < 2*copyBlock {
 		b.data = make([]byte, 2*copyBlock)

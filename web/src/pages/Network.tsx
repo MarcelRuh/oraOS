@@ -4,7 +4,7 @@
 // der neuen Adresse geöffnet wird (dort gibt es noch keine Anmeldung).
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
-import { useApi } from '../lib/useApi'
+import { useApi, useInterval } from '../lib/useApi'
 import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { dateTime } from '../lib/format'
@@ -62,22 +62,25 @@ function useNow(active: boolean): number {
 }
 
 export function NetworkTab() {
+  const { t } = usePrefs()
   const net = useApi<View>('/system/network')
   const pending = !!net.data?.pending
   const reload = net.reload
-  useEvents(['network'], () => void reload())
+  useEvents(['network', 'ws.reconnected'], () => void reload())
   // Fällt die Verbindung (neue Adresse), kommen keine Ereignisse mehr –
   // deshalb solange eine Änderung läuft zusätzlich nachfragen.
-  useEffect(() => {
-    if (!pending) return
-    const id = setInterval(() => void reload(), 3000)
-    return () => clearInterval(id)
-  }, [pending, reload])
+  useInterval(() => reload(), 3000, pending)
   if (net.loading && !net.data) return <Loading />
   if (!net.data) return <Alert tone="crit">{net.error}</Alert>
   const v = net.data
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      {net.error && !pending && (
+        <Alert className="lg:col-span-2" tone="warn" title={t('Netzwerkdaten sind möglicherweise veraltet', 'Network data may be out of date')}>
+          {net.error}{' '}
+          <Button size="sm" icon="refresh" onClick={() => void reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      )}
       {v.pending ? <PendingCard view={v} lost={!!net.error} /> : <SettingsCard view={v} onApplied={() => void net.reload()} />}
       <OverviewCard view={v} />
       <WebPortsCard />
@@ -99,11 +102,17 @@ function WebPortsCard() {
   const { t } = usePrefs()
   const ports = useApi<Ports>('/system/webports')
   const reload = ports.reload
-  useEvents(['webports'], () => void reload())
+  useEvents(['webports', 'ws.reconnected'], () => void reload())
   if (ports.loading && !ports.data) return <Loading />
   if (!ports.data) return <Alert tone="crit">{ports.error}</Alert>
   return (
     <Card title={t('Weboberfläche', 'Web interface')} icon="globe">
+      {ports.error && (
+        <Alert tone="warn" title={t('Portangaben sind möglicherweise veraltet', 'Port settings may be out of date')}>
+          {ports.error}{' '}
+          <Button size="sm" icon="refresh" onClick={() => void reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+      )}
       <WebPortsForm key={`${ports.data.https}/${ports.data.http}`} view={ports.data} onSaved={() => void reload()} />
     </Card>
   )

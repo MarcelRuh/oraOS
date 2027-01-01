@@ -58,7 +58,7 @@ export function VmsPage({ shown = true }: { shown?: boolean } = {}) {
   const busy = items.some((v) => inTransit(v.state) || pending[v.id] || (asked[v.id] && v.state === 'running'))
   const sampling = !list.error && items.some((v) => v.usage?.cpuPending)
   // Die Verbindung bleibt beim Minimieren bestehen. Auch dann ein Herunterfahren erkennen.
-  useInterval(() => void list.reload(), busy || sampling ? FAST : SLOW, active || consoleVm !== null)
+  useInterval(() => list.reload(), busy || sampling ? FAST : SLOW, active || consoleVm !== null)
 
   // Nach einer Aktion verschwindet oft der gedrückte Knopf. Damit die Tastatur
   // nicht am Seitenanfang landet, bekommt die Karte den Fokus.

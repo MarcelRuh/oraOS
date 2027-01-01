@@ -589,7 +589,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Auslastung (Prozessor, Speicher, Temperatur, Netzwerk) */
+        /** Auslastung (Prozessor, Speicher, Temperatur, Leistungsaufnahme, Netzwerk) */
         get: operations["getSystemStats"];
         put?: never;
         post?: never;
@@ -6349,6 +6349,13 @@ export interface components {
             swapUsedBytes: number;
             swapTotalBytes: number;
             uptimeSeconds: number;
+            /** @description Leistungsaufnahme, sofern ein passender Sensor verfügbar ist. Systemmessung, Plattform oder nur CPU-Pakete je nach Hardware. */
+            power?: {
+                /** @description Leistung in Watt, bei Energiezählern gemittelt über das letzte Messintervall. */
+                watts: number;
+                /** @enum {string} */
+                scope: "system" | "platform" | "cpu";
+            };
             temps: {
                 label: string;
                 celsius: number;

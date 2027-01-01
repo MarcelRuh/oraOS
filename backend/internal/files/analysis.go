@@ -99,18 +99,6 @@ func visitTree(ctx context.Context, r Root, base string, d *os.File, rel string,
 	}
 }
 
-type cancelReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (c cancelReader) Read(b []byte) (int, error) {
-	if err := c.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return c.r.Read(b)
-}
-
 type fileRef struct {
 	rel      string
 	dev, ino uint64
@@ -159,7 +147,7 @@ func (f fileRef) copyBuffered(ctx context.Context, d *os.File, w io.Writer, buf 
 	if err = check(); err != nil {
 		return err
 	}
-	if err = copyExact(w, cancelReader{ctx, src}, f.size, buf); err != nil {
+	if err = copyExact(w, svc.ContextReader(ctx, src), f.size, buf); err != nil {
 		return err
 	}
 	return check()

@@ -13,7 +13,8 @@ export type Sample = { cpu: number; rx: number; tx: number }
 export type Level = 'ok' | 'warn' | 'crit'
 export type Health = { level: Level; reason?: 'cpu' | 'mem' | 'temp' | 'pool'; pool?: string }
 export type PoolState = { name: string; health: string }
-type Readings = { s?: Stats; hist: Sample[]; error: string }
+// offline: Die Verbindung ist unterbrochen, s ist also der letzte bekannte Stand.
+type Readings = { s?: Stats; hist: Sample[]; error: string; offline: boolean }
 export type Live = Readings & { health: Health }
 // states: Pools und Linux-RAID zusammen, für die Statusanzeige.
 export type HomePools = Loaded<{ pools: S['Pool'][] }> & { states: PoolState[] }
@@ -60,6 +61,11 @@ export function hottest(s: Stats): number | undefined {
   return s.temps.length ? Math.max(...s.temps.map((x) => x.celsius)) : undefined
 }
 
+// Nur echte Messwerte: Ein laufendes System braucht nie 0 W, das meldet höchstens ein stehender Zähler.
+export function power(s: Stats): Stats['power'] {
+  return s.power && s.power.watts >= 0.05 ? s.power : undefined
+}
+
 const rank: Record<Level, number> = { ok: 0, warn: 1, crit: 2 }
 
 function grade(v: number | undefined, warn: number, crit: number): Level {
@@ -103,7 +109,7 @@ export function health(s: Stats | undefined, hist: Sample[], pools: PoolState[] 
   return out
 }
 
-let state: Readings = { hist: [], error: '' }
+let state: Readings = { hist: [], error: '', offline: false }
 const listeners = new Set<() => void>()
 let off: (() => void) | null = null
 let loading = false
@@ -120,8 +126,8 @@ function set(next: Partial<Readings>) {
   notify()
 }
 
-function push(s: Stats) {
-  set({ s, hist: [...state.hist.slice(-(HISTORY - 1)), sample(s)], error: '' })
+function push(s: Stats, offline = false) {
+  set({ s, hist: [...state.hist.slice(-(HISTORY - 1)), sample(s)], error: '', offline })
 }
 
 // Eine Abfrage pro Schreibtisch für die Statusanzeige und die Speicherkarte.
@@ -143,9 +149,14 @@ export function useHomePools(isAdmin: boolean): HomePools {
 
 function start() {
   const offStats = onEvent(['stats'], (m) => push(m.data as Stats))
+  // Meldet sich nach jedem erfolglosen Versuch erneut. Erst die nächste Messung hebt den Zustand auf.
+  const offClosed = onEvent(['ws.closed'], () => {
+    if (!state.offline) set({ offline: true })
+  })
   document.addEventListener('visibilitychange', notify)
   off = () => {
     offStats()
+    offClosed()
     document.removeEventListener('visibilitychange', notify)
   }
   if (state.s || loading) return
@@ -153,7 +164,8 @@ function start() {
   api
     .get<Stats>('/system/stats')
     .then((s) => {
-      if (!state.s) push(s)
+      // Nur eine neue Live-Messung bestätigt, dass der Kanal wieder funktioniert.
+      if (!state.s) push(s, state.offline)
     })
     .catch((e: unknown) => set({ error: errorText(e) }))
     .finally(() => {
@@ -236,7 +248,7 @@ function watchHome() {
   for (const type of events) document.addEventListener(type, wake, { passive: true })
   const stop = subscribe(() => {
     const stride = energy === 'eco' ? 10 : energy === 'balanced' && Date.now() - lastInput >= 30_000 ? 5 : 1
-    if (homeState.s && state.s && !state.error && !homeState.error && ++skipped < stride) {
+    if (homeState.s && state.s && !state.error && !homeState.error && homeState.offline === state.offline && ++skipped < stride) {
       // Warnungen und Entwarnungen nie verzögern. Pooländerungen kommen separat per Props.
       const prev = health(homeState.s, homeState.hist)
       const next = health(state.s, state.hist)
@@ -273,6 +285,6 @@ export function useLiveStats(pools: PoolState[] | undefined, active = true, mode
 // useLiveHealth liefert nur den Gesamtzustand und rendert erst, wenn er sich ändert.
 // Als Text verglichen, weil health jedes Mal ein neues Objekt baut. Ohne Messung: undefined.
 export function useLiveHealth(pools: PoolState[] | undefined): Health | undefined {
-  const key = useSyncExternalStore(subscribe, () => (state.s ? JSON.stringify(health(state.s, state.hist, pools)) : ''))
+  const key = useSyncExternalStore(subscribe, () => (state.s && !state.offline ? JSON.stringify(health(state.s, state.hist, pools)) : ''))
   return useMemo(() => (key ? (JSON.parse(key) as Health) : undefined), [key])
 }

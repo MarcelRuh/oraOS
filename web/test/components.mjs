@@ -9,10 +9,12 @@ export function registerComponents(stubs = {}) {
   registerHooks({
     resolve(name, context, next) {
       if (!name.startsWith('.') || !/\.tsx?$/.test(context.parentURL ?? '')) return next(name, context)
-      if (name.endsWith('.svg')) return { url: 'data:text/javascript,export default ""', shortCircuit: true }
+      if (name.endsWith('.svg')) return next(name, context)
       return next(name + (existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '.tsx'), context)
     },
     load(url, context, next) {
+      // SVG-Importe liefern wie bei Vite eine URL. Fehlende Dateien fallen beim Auflösen auf.
+      if (url.endsWith('.svg')) return { format: 'module', source: 'export default ' + JSON.stringify(url), shortCircuit: true }
       const stub = Object.keys(stubs).find((path) => url.endsWith(path))
       if (!stub && !url.endsWith('.tsx')) return next(url, context)
       const source = stub ? stubs[stub] : ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions }).outputText

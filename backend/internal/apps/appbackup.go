@@ -635,6 +635,8 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 		}
 		return err
 	}
+	// Ein gemeinsamer Puffer für alle Dateien dieses Durchlaufs.
+	var buf []byte
 	return fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, werr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -662,7 +664,7 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 			h.Typeflag = tar.TypeDir
 			return tw.WriteHeader(h)
 		case fi.Mode()&fs.ModeSymlink != 0:
-			target, err := os.Readlink(filepath.Join(dir, p))
+			target, err := root.Readlink(p)
 			if err != nil {
 				return missing(p, err)
 			}
@@ -675,7 +677,10 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 				return missing(p, err)
 			}
 			defer f.Close()
-			return writeDataFile(tw, f, name)
+			if buf == nil {
+				buf = make([]byte, 32<<10)
+			}
+			return writeDataFile(ctx, tw, root, p, f, buf)
 		default:
 			if fi.Mode()&(fs.ModeSocket|fs.ModeNamedPipe) == 0 {
 				warn.incomplete = true
@@ -686,7 +691,8 @@ func writeDataTree(ctx context.Context, tw *tar.Writer, dir string, warn *warnin
 	})
 }
 
-func writeDataFile(tw *tar.Writer, f *os.File, name string) error {
+func writeDataFile(ctx context.Context, tw *tar.Writer, root *os.Root, p string, f *os.File, buf []byte) error {
+	name := "data/" + p
 	fi, err := f.Stat()
 	if err != nil {
 		return err
@@ -701,17 +707,23 @@ func writeDataFile(tw *tar.Writer, f *os.File, name string) error {
 	}
 	// Ein Abbruch verwirft die .part-Datei. Niemals fehlende Daten mit
 	// Nullen auffüllen und damit eine vollständige Sicherung verdrängen.
-	if _, err := io.CopyN(tw, f, fi.Size()); err != nil {
-		if errors.Is(err, io.EOF) {
-			return svc.Conflict("app_data_changed", "Eine Datei ist während der Sicherung geschrumpft. Bitte die App zum Sichern anhalten.")
-		}
-		return err
-	}
-	after, err := f.Stat()
+	n, err := io.CopyBuffer(tw, io.LimitReader(svc.ContextReader(ctx, f), fi.Size()), buf)
 	if err != nil {
 		return err
 	}
-	if after.Size() != fi.Size() || !after.ModTime().Equal(fi.ModTime()) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if n != fi.Size() {
+		return svc.Conflict("app_data_changed", "Eine Datei ist während der Sicherung geschrumpft. Bitte die App zum Sichern anhalten.")
+	}
+	// Ein atomarer Austausch lässt den geöffneten Deskriptor unverändert.
+	// Darum auch den Namen im ursprünglichen Datenordner prüfen.
+	after, err := root.Lstat(p)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err != nil || !os.SameFile(fi, after) || after.Size() != fi.Size() || !after.ModTime().Equal(fi.ModTime()) {
 		return svc.Conflict("app_data_changed", "Eine Datei hat sich während der Sicherung geändert. Bitte die App zum Sichern anhalten.")
 	}
 	return nil

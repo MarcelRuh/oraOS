@@ -156,6 +156,18 @@ afterEach(async () => {
   assert.deepEqual(warnings, [])
 })
 
+test('Links zeigen auf Home und im Ordner den Namen ohne Adresszeile', async () => {
+  await open({ folders: [{ id: 'f', name: 'Büro', items: ['link:router'] }] })
+  for (const link of [wiki, router]) {
+    if (link === router) await openFolder()
+    const anchor = face('link:' + link.id)
+    assert.ok(anchor.textContent.includes(link.name))
+    assert.ok(!anchor.textContent.includes(new URL(link.url).host))
+    assert.equal(anchor.getAttribute('href'), link.url)
+    assert.ok(anchor.getAttribute('title').includes(link.url))
+  }
+})
+
 test('Neuer Link: Bild aus Datei oder URL wird zusammen mit dem Link gespeichert', async () => {
   await open({ links: [wiki] })
   for (const [i, from] of ['datei', 'netz'].entries()) {

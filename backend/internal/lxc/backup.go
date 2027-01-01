@@ -17,8 +17,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"oraos/internal/notify"
+	"golang.org/x/sys/unix"
 
+	"oraos/internal/notify"
 	"oraos/internal/svc"
 )
 
@@ -213,18 +214,26 @@ func (s *Service) prepareBackup(ctx context.Context, q Request) (string, func() 
 		return "", nil, invalid()
 	}
 	return m.SHA256, func() error {
-		f, err := os.Open(filepath.Join(dir, "backup.tar.gz"))
+		f, err := os.OpenFile(filepath.Join(dir, "backup.tar.gz"), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		damaged := svc.Conflict("lxc_checksum", "Die Sicherung ist unvollständig oder beschädigt.")
+		if !info.Mode().IsRegular() || info.Size() != m.Size {
+			return damaged
+		}
 		sum := sha256.New()
-		n, err := io.Copy(sum, f)
+		n, err := io.Copy(sum, svc.ContextReader(ctx, f))
 		if err != nil {
 			return err
 		}
 		if n != m.Size || fmt.Sprintf("%x", sum.Sum(nil)) != m.SHA256 {
-			return svc.Conflict("lxc_checksum", "Die Sicherung ist unvollständig oder beschädigt.")
+			return damaged
 		}
 		if _, err = f.Seek(0, 0); err != nil {
 			return err

@@ -32,7 +32,7 @@ export function useLxc(wanted: boolean, shown: boolean) {
 
   const busy = op !== null || (list?.busy ?? false)
   const pending = list?.containers.some(c => c.cpuPending || /^(starting|stopping|freezing|aborting)$/i.test(c.state))
-  useInterval(() => void reload(), busy || pending ? FAST : SLOW, wanted && (shown || op !== null))
+  useInterval(() => reload(), busy || pending ? FAST : SLOW, wanted && (shown || op !== null))
   useLeaveWarning(op !== null)
 
   // extra trägt nur die Bestätigung; sie gehört nicht zum gemerkten Auftrag.

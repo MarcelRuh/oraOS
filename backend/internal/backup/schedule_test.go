@@ -474,3 +474,15 @@ func TestScheduleKeepsVerifiedBackup(t *testing.T) {
 		})
 	}
 }
+
+func TestNextAfterSkippedHour(t *testing.T) {
+	// Am 29. März gibt es in Berlin keine 02:30 Uhr. Nach dem Lauf
+	// an diesem Tag muss die Anzeige wieder den eingestellten Wert liefern.
+	now := time.Date(2026, 3, 29, 12, 0, 0, 0, berlin)
+	_, last := Due(now, "02:30", berlin, 0, 0)
+	got := Next(now, "02:30", berlin, last.Unix(), 0)
+	want := time.Date(2026, 3, 30, 2, 30, 0, 0, berlin)
+	if !got.Equal(want) {
+		t.Fatalf("nächste Sicherung %v, erwartet %v", got, want)
+	}
+}

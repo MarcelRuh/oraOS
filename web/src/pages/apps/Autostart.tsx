@@ -19,7 +19,7 @@ export function AutostartModal({ onClose }: { onClose: () => void }) {
   const [said, setSaid] = useState('')
   const list = useRef<HTMLOListElement>(null)
   const focus = useRef<{ id: string; step: number } | undefined>(undefined)
-  useEvents(['apps.changed'], () => void reload())
+  useEvents(['apps.changed', 'ws.reconnected'], () => void reload())
 
   // Beim Umsortieren verliert der Browser den Fokus; er gehört wieder auf dieselbe App.
   useEffect(() => {

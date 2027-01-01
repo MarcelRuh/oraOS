@@ -167,7 +167,7 @@ func (x *syncRun) copy(op syncOp, d *os.File) error {
 		return err
 	}
 	hash := sha256.New()
-	if _, err = io.CopyBuffer(syncWriter{x, hash, false}, cancelReader{x.ctx, f}, x.buffer()); err != nil {
+	if _, err = io.CopyBuffer(syncWriter{x, hash, false}, svc.ContextReader(x.ctx, f), x.buffer()); err != nil {
 		return err
 	}
 	if fmt.Sprintf("%x", hash.Sum(nil)) != src.hash {

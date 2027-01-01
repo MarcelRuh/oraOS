@@ -118,6 +118,26 @@ func TestDatasetsAndQuota(t *testing.T) {
 	}
 }
 
+func TestDisabledSnapshotsSkipInventory(t *testing.T) {
+	s, fs, now := newService(t)
+	ctx := t.Context()
+	if err := s.Store.SetPolicy(ctx, store.SnapshotPolicy{Dataset: "tank", Enabled: false, Hourly: 2}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(fs.Calls())
+	s.autoSnapshots(ctx, *now, nil)
+	if calls := fs.Calls()[before:]; len(calls) != 0 {
+		t.Fatalf("Befehle ohne aktiven Zeitplan: %v", calls)
+	}
+	if err := s.Store.SetPolicy(ctx, store.SnapshotPolicy{Dataset: "tank", Enabled: true, Hourly: 2}); err != nil {
+		t.Fatal(err)
+	}
+	s.autoSnapshots(ctx, *now, nil)
+	if len(fs.Calls()) == before {
+		t.Fatal("Aktiver Zeitplan übergangen")
+	}
+}
+
 func TestSnapshotsAndPolicies(t *testing.T) {
 	s, fs, now := newService(t)
 	ctx := context.Background()

@@ -236,7 +236,7 @@ func cpuTemp(temps []Temp) *float64 {
 			all = &v
 		}
 		label := strings.ToLower(t.Label)
-		if slices.ContainsFunc([]string{"cpu", "core", "package", "tctl", "tdie", "k10temp", "soc"}, func(k string) bool { return strings.Contains(label, k) }) && (cpu == nil || v > *cpu) {
+		if slices.ContainsFunc([]string{"prozessor", "cpu", "core", "package", "tctl", "tdie", "k10temp", "soc"}, func(k string) bool { return strings.Contains(label, k) }) && (cpu == nil || v > *cpu) {
 			cpu = &v
 		}
 	}

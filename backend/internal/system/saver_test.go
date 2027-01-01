@@ -132,6 +132,9 @@ func TestCPUTemp(t *testing.T) {
 	if v = cpuTemp([]Temp{{"acpitz", 40}}); v == nil || *v != 40 {
 		t.Fatal(v)
 	}
+	if v = cpuTemp([]Temp{{"SSD (NVMe)", 70}, {"Prozessor", 46}}); v == nil || *v != 46 {
+		t.Fatal(v)
+	}
 	if cpuTemp(nil) != nil {
 		t.Fatal("ohne Fühler")
 	}

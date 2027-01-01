@@ -223,7 +223,7 @@ type restoreTree struct {
 }
 
 func (j *FolderJobs) unpack(ctx context.Context, f *os.File, encrypted bool, out *restoreTree) error {
-	src, err := j.Crypt.Open(cancelReader{ctx, f})
+	src, err := j.Crypt.Open(svc.ContextReader(ctx, f))
 	if err != nil {
 		return err
 	}

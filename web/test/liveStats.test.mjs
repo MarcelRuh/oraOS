@@ -6,7 +6,7 @@ import { mock, test } from 'node:test'
 
 // Vite löst Importe ohne Endung auf, Node nicht.
 registerHooks({
-  resolve: (name, context, next) => next(name.startsWith('.') && context.parentURL?.endsWith('.ts') ? `${name}.ts` : name, context),
+  resolve: (name, context, next) => next(name.startsWith('.') && context.parentURL?.split('?')[0].endsWith('.ts') ? `${name}.ts` : name, context),
 })
 
 let socket
@@ -313,4 +313,51 @@ test('Grenze und Anteil des ZFS-Caches lösen nie eine Warnung aus', () => {
   const s = stats(1, { memTotalBytes: 1000, memUsedBytes: 700, zfsArcBytes: 600, zfsArcMaxBytes: 300, zfsArcHitPercent: 0 })
   assert.equal(memory(s).level, 'ok')
   assert.deepEqual(health(s, []), { level: 'ok' })
+})
+
+test('Späte Antwort beim Seitenstart hebt die Offline-Meldung nicht auf', async () => {
+  // Eigener Store ohne Messungen aus den vorigen Tests.
+  const fresh = await import('../src/lib/liveStats.ts?startup')
+  const home = await mount(fresh.useLiveStats)
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    await act(async () => socket.onclose())
+    await act(async () => answer(stats(2)))
+    assert.equal(home.seen.at(-1).offline, true)
+  } finally {
+    await act(async () => mock.timers.tick(1000))
+    await act(async () => socket.onopen())
+    mock.timers.reset()
+    await home.unmount()
+  }
+})
+
+for (const energy of ['balanced', 'eco']) test(`Ohne Verbindung gilt der letzte Stand sofort als veraltet, bis neue Werte kommen (${energy})`, async () => {
+  setEnergy(energy)
+  const home = await mount((active) => useLiveStats(undefined, active, 'home'), true)
+  const bar = await mount(useLiveHealth)
+  await receive(stats(12))
+  assert.equal(home.seen.at(-1).offline, false)
+  const drawn = home.seen.length
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    // Jeder erfolglose Versuch meldet sich erneut, gezeichnet wird nur einmal.
+    await act(async () => socket.onclose())
+    await act(async () => mock.timers.tick(1000))
+    await act(async () => socket.onclose())
+    assert.equal(home.seen.length, drawn + 1)
+    assert.deepEqual([home.seen.at(-1).offline, home.seen.at(-1).s.cpuPercent], [true, 12])
+    await act(async () => mock.timers.tick(2000))
+    await act(async () => socket.onopen())
+    assert.equal(home.seen.at(-1).offline, true)
+    assert.equal(bar.seen.at(-1), undefined)
+    await receive(stats(13))
+    assert.deepEqual(bar.seen.at(-1), { level: 'ok' })
+    assert.deepEqual([home.seen.at(-1).offline, home.seen.at(-1).s.cpuPercent], [false, 13])
+  } finally {
+    mock.timers.reset()
+    setEnergy('balanced')
+    await bar.unmount()
+    await home.unmount()
+  }
 })

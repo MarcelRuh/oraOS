@@ -1,12 +1,14 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -135,6 +137,19 @@ type FolderSizes struct {
 	Limited   bool  `json:"limited"`
 }
 
+// keepFirst hält nur die ersten limit Einträge in der gewünschten Sortierung.
+// Sobald die Liste voll ist, genügt für die meisten Treffer ein Vergleich.
+func keepFirst[T any](items []T, item T, limit int, compare func(T, T) int) []T {
+	if len(items) == limit {
+		if compare(item, items[limit-1]) >= 0 {
+			return items
+		}
+		items = items[:limit-1]
+	}
+	i, _ := slices.BinarySearchFunc(items, item, compare)
+	return slices.Insert(items, i, item)
+}
+
 // FolderSizes misst die direkten Einträge von p. Dateien mit mehreren Namen
 // (Hardlinks) zählen einmal.
 func (s *Service) FolderSizes(ctx context.Context, p string) (FolderSizes, error) {
@@ -144,14 +159,27 @@ func (s *Service) FolderSizes(ctx context.Context, p string) (FolderSizes, error
 		return out, err
 	}
 	defer free()
-	items := map[string]*FolderSize{}
+	// walk besucht jeden Teilbaum vollständig vor dem nächsten Eintrag.
+	// So muss nur der laufende Eintrag neben der Ergebnisliste im RAM bleiben.
+	var it FolderSize
+	total := 0
+	finish := func() {
+		if it.Name == "" {
+			return
+		}
+		total++
+		out.Items = keepFirst(out.Items, it, toolListMax, func(a, b FolderSize) int {
+			if a.Bytes != b.Bytes {
+				return cmp.Compare(b.Bytes, a.Bytes)
+			}
+			return strings.Compare(a.Name, b.Name)
+		})
+	}
 	seen := map[[2]uint64]bool{}
 	w, d, err := s.walk(ctx, p, func(rel string, st unix.Stat_t, dir bool) {
-		top, _, deep := strings.Cut(rel, "/")
-		it := items[top]
-		if it == nil {
-			it = &FolderSize{Name: top, Path: under(p, top), Folder: dir || deep}
-			items[top] = it
+		if !strings.Contains(rel, "/") {
+			finish()
+			it = FolderSize{Name: rel, Folder: dir}
 		}
 		if dir {
 			return
@@ -172,19 +200,12 @@ func (s *Service) FolderSizes(ctx context.Context, p string) (FolderSizes, error
 		return out, err
 	}
 	d.Close()
-	for _, it := range items {
-		out.Items = append(out.Items, *it)
-	}
-	sort.Slice(out.Items, func(i, j int) bool {
-		a, b := out.Items[i], out.Items[j]
-		return a.Bytes > b.Bytes || a.Bytes == b.Bytes && a.Name < b.Name
-	})
-	if len(out.Items) > toolListMax {
-		for _, it := range out.Items[toolListMax:] {
-			out.RestCount++
-			out.RestBytes += it.Bytes
-		}
-		out.Items = out.Items[:toolListMax]
+	finish()
+	out.RestCount = total - len(out.Items)
+	out.RestBytes = out.Bytes
+	for i := range out.Items {
+		out.Items[i].Path = under(p, out.Items[i].Name)
+		out.RestBytes -= out.Items[i].Bytes
 	}
 	out.Skipped, out.Limited = w.skipped, w.limited
 	return out, nil
@@ -216,33 +237,31 @@ func (s *Service) LargeFiles(ctx context.Context, p string, minBytes int64, days
 	}
 	defer free()
 	before := s.now().AddDate(0, 0, -days)
-	larger := func(i, j int) bool {
-		a, b := out.Items[i], out.Items[j]
-		return a.Bytes > b.Bytes || a.Bytes == b.Bytes && a.Path < b.Path
+	larger := func(a, b ToolFile) int {
+		if a.Bytes != b.Bytes {
+			return cmp.Compare(b.Bytes, a.Bytes)
+		}
+		return strings.Compare(a.Path, b.Path)
 	}
 	w, d, err := s.walk(ctx, p, func(rel string, st unix.Stat_t, dir bool) {
 		if dir || st.Size < minBytes {
 			return
 		}
-		f := toolFile(under(p, rel), st)
+		f := toolFile(rel, st)
 		if days > 0 && f.Used.After(before) {
 			return
 		}
 		out.Count++
 		out.Bytes += st.Size
-		out.Items = append(out.Items, f)
-		// Zwischendurch kürzen, damit der Speicher klein bleibt.
-		if len(out.Items) >= 50*toolListMax {
-			sort.Slice(out.Items, larger)
-			out.Items = out.Items[:toolListMax]
-		}
+		out.Items = keepFirst(out.Items, f, toolListMax, larger)
 	})
 	if err != nil {
 		return out, err
 	}
 	d.Close()
-	sort.Slice(out.Items, larger)
-	out.Items = out.Items[:min(len(out.Items), toolListMax)]
+	for i := range out.Items {
+		out.Items[i].Path = under(p, out.Items[i].Path)
+	}
 	out.AccessTimes, out.Skipped, out.Limited = !w.noAtime, w.skipped, w.limited
 	return out, nil
 }
@@ -287,7 +306,7 @@ func (s *Service) FindDuplicates(ctx context.Context, p string, minBytes int64) 
 		ref  fileRef
 		file ToolFile
 	}
-	sizes := map[int64][]entry{}
+	sizes := map[int64][]*entry{}
 	seen := map[[2]uint64]bool{}
 	w, d, err := s.walk(ctx, p, func(rel string, st unix.Stat_t, dir bool) {
 		if dir {
@@ -304,7 +323,7 @@ func (s *Service) FindDuplicates(ctx context.Context, p string, minBytes int64) 
 			}
 			seen[key] = true
 		}
-		sizes[st.Size] = append(sizes[st.Size], entry{ref(rel, st), toolFile(under(p, rel), st)})
+		sizes[st.Size] = append(sizes[st.Size], &entry{ref(rel, st), toolFile(rel, st)})
 	})
 	if err != nil {
 		return out, err
@@ -315,25 +334,31 @@ func (s *Service) FindDuplicates(ctx context.Context, p string, minBytes int64) 
 	read, cancel := context.WithTimeout(ctx, toolReadTime)
 	defer cancel()
 	budget := toolReadBytes
+	var buf []byte
 	// split teilt gleich große Dateien nach dem Inhalt der ersten n Bytes auf.
-	split := func(list []entry, n int64) [][]entry {
-		groups := map[[32]byte][]entry{}
+	split := func(list []*entry, n int64) [][]*entry {
+		groups := map[[32]byte][]*entry{}
+		if buf == nil {
+			buf = make([]byte, 32<<10)
+		}
 		for _, e := range list {
 			if n > budget || read.Err() != nil {
 				out.Limited = true
 				break
 			}
 			budget -= n
-			sum, err := e.ref.hash(read, d, n)
+			sum, err := e.ref.hash(read, d, n, buf)
 			if err != nil {
-				if read.Err() == nil { // gelöscht, geändert oder nicht lesbar
-					out.Skipped++
+				if read.Err() != nil {
+					out.Limited = true
+					break
 				}
+				out.Skipped++
 				continue
 			}
 			groups[sum] = append(groups[sum], e)
 		}
-		var res [][]entry
+		var res [][]*entry
 		for _, g := range groups {
 			if len(g) > 1 {
 				res = append(res, g)
@@ -356,20 +381,38 @@ func (s *Service) FindDuplicates(ctx context.Context, p string, minBytes int64) 
 		}
 		groups := split(sizes[n], min(n, duplicateHead))
 		if n > duplicateHead {
-			var whole [][]entry
+			var whole [][]*entry
 			for _, g := range groups {
 				whole = append(whole, split(g, n)...)
 			}
 			groups = whole
 		}
+		// Auch eine einzige Dateigröße kann mehr Gruppen als freie Plätze
+		// liefern. Bei gleicher Größe haben mehr Kopien Vorrang.
+		room := toolListMax - len(out.Groups)
+		if len(groups) > room {
+			out.Limited = true
+		}
+		var best [][]*entry
 		for _, g := range groups {
-			sort.Slice(g, func(i, j int) bool {
-				a, b := g[i].file, g[j].file
-				return a.Modified.Before(b.Modified) || a.Modified.Equal(b.Modified) && a.Path < b.Path
+			slices.SortFunc(g, func(a, b *entry) int {
+				if c := a.file.Modified.Compare(b.file.Modified); c != 0 {
+					return c
+				}
+				return strings.Compare(a.file.Path, b.file.Path)
 			})
-			dg := DuplicateGroup{Bytes: n, Count: len(g)}
-			for _, e := range g[:min(len(g), duplicateFiles)] {
-				dg.Files = append(dg.Files, e.file)
+			best = keepFirst(best, g, room, func(a, b []*entry) int {
+				if len(a) != len(b) {
+					return cmp.Compare(len(b), len(a))
+				}
+				return strings.Compare(a[0].file.Path, b[0].file.Path)
+			})
+		}
+		for _, g := range best {
+			dg := DuplicateGroup{Bytes: n, Count: len(g), Files: make([]ToolFile, min(len(g), duplicateFiles))}
+			for i := range dg.Files {
+				dg.Files[i] = g[i].file
+				dg.Files[i].Path = under(p, g[i].file.Path)
 			}
 			out.Groups = append(out.Groups, dg)
 			out.Wasted += n * int64(len(g)-1)
@@ -388,7 +431,7 @@ func (s *Service) FindDuplicates(ctx context.Context, p string, minBytes int64) 
 
 // hash liest die ersten n Bytes und prüft davor und danach, dass es noch
 // dieselbe, unveränderte Datei ist.
-func (f fileRef) hash(ctx context.Context, d *os.File, n int64) (sum [32]byte, err error) {
+func (f fileRef) hash(ctx context.Context, d *os.File, n int64, buf []byte) (sum [32]byte, err error) {
 	src, st, err := openFile(d, f.rel)
 	if err != nil {
 		return sum, err
@@ -398,7 +441,7 @@ func (f fileRef) hash(ctx context.Context, d *os.File, n int64) (sum [32]byte, e
 		return sum, fileChanged()
 	}
 	h := sha256.New()
-	if _, err = io.CopyN(h, cancelReader{ctx, src}, n); err != nil {
+	if err = copyExact(h, svc.ContextReader(ctx, src), n, buf); err != nil {
 		return sum, err
 	}
 	if err = unix.Fstat(int(src.Fd()), &st); err != nil {
@@ -407,5 +450,6 @@ func (f fileRef) hash(ctx context.Context, d *os.File, n int64) (sum [32]byte, e
 	if ref(f.rel, st) != f {
 		return sum, fileChanged()
 	}
-	return [32]byte(h.Sum(nil)), nil
+	h.Sum(sum[:0])
+	return sum, nil
 }

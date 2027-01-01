@@ -517,7 +517,7 @@ func (s *Service) extractBackup(ctx context.Context, dir, file, dataDir string, 
 	}
 	out, err := a.unpack(ctx, newDir)
 	if err == nil && len(expectedHash) > 0 {
-		if _, err = io.Copy(io.Discard, ctxReader{ctx, input}); err != nil {
+		if _, err = io.Copy(io.Discard, svc.ContextReader(ctx, input)); err != nil {
 			return nil, err
 		}
 		if !bytes.Equal(sum.Sum(nil), expectedHash) {

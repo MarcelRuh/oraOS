@@ -128,5 +128,5 @@ func copyFile(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	return unpack(to, fi.Size(), contextReader{ctx, f})
+	return unpack(to, fi.Size(), svc.ContextReader(ctx, f))
 }

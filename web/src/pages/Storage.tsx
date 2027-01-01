@@ -838,7 +838,12 @@ function SwapBackupStatus() {
         last.checked + t(' geprüft', ' checked'), last.restored + t(' testweise wiederhergestellt', ' test restores'),
         last.failed + t(' fehlgeschlagen', ' failed'), (last.skipped ?? 0) + t(' ausgelassen', ' skipped'),
         last.error,
-      ].filter(Boolean).join(' · ') : t('Kein Ergebnis verfügbar.', 'No result available.')}
+      ].filter(Boolean).join(' · ') : check.error ? (
+        <>
+          <p className="mb-2">{check.error}</p>
+          <Button size="sm" icon="refresh" onClick={() => void check.reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </>
+      ) : t('Kein Ergebnis verfügbar.', 'No result available.')}
       <p>{t('Diese Prüfung umfasst App- und VM-Sicherungen. Prüfe zusätzlich, ob alle wichtigen Daten dieses Pools getrennt gesichert sind.', 'This check covers app and VM backups. Also verify that important pool data has a separate backup.')}</p>
       <a className="underline" href="/backup?tab=protection" target="_blank" rel="noopener noreferrer">{t('Schutz in neuem Tab öffnen', 'Open protection in a new tab')}</a>
     </Alert>
@@ -1082,13 +1087,22 @@ function FoldersTab() {
   const { t, lang } = usePrefs()
   const ds = useApi<{ datasets: S['Dataset'][] }>('/datasets')
   const pools = useApi<{ pools: S['Pool'][] }>('/pools')
-  useEvents(['pool.changed'], () => void ds.reload())
+  const reload = () => {
+    void ds.reload()
+    void pools.reload()
+  }
+  useEvents(['pool.changed', 'ws.reconnected'], reload)
   const plan = usePlan()
   const [creating, setCreating] = useState(false)
   const [quotaFor, setQuotaFor] = useState<S['Dataset'] | null>(null)
 
+  const failed = (error: string) => (
+    <Alert tone="crit" title={error}>
+      <Button size="sm" icon="refresh" onClick={reload}>{t('Erneut versuchen', 'Try again')}</Button>
+    </Alert>
+  )
   if (ds.loading) return <Loading />
-  if (ds.error && !ds.data) return <Alert tone="crit">{ds.error}</Alert>
+  if (ds.error && !ds.data) return failed(ds.error)
   const list = (ds.data?.datasets ?? []).filter((d) => d.kind !== 'system')
   const poolNames = (pools.data?.pools ?? []).map((p) => p.name)
 
@@ -1101,6 +1115,8 @@ function FoldersTab() {
         </Button>
       </div>
       <ErrorText error={plan.error || ds.error} />
+      {/* Ohne Speicherliste ist „Ordner anlegen“ gesperrt, das braucht einen Grund. */}
+      {pools.error && !pools.data && failed(pools.error)}
       {list.length === 0 && <Empty icon="storage" title={t('Noch keine Ordner', 'No folders yet')}>{t('Lege zuerst einen Speicher an.', 'Create storage first.')}</Empty>}
       <div className="grid gap-4 md:grid-cols-2">
         {list.map((d) => (

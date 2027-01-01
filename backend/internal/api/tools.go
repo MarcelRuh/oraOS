@@ -70,65 +70,21 @@ type UsageComparison struct {
 	Items   []UsageCompared `json:"items"`
 }
 
-// usageWindows fasst Tageswerte (jüngster zuerst) zu Zeiträumen zusammen.
-// Durchschnitte sind nach der Zahl der Messungen gewichtet.
-func usageWindows(day func(k int) (system.UsageSummary, error)) ([]UsageWindow, error) {
-	out := make([]UsageWindow, 0, 3)
-	var w UsageWindow
-	var cpuSum, ramSum float64
-	var cpuN, ramN int
-	add := func(sum *float64, n *int, avg *float64, samples int) *float64 {
-		if avg != nil {
-			*sum += *avg * float64(samples)
-			*n += samples
-		}
-		if *n == 0 {
-			return nil
-		}
-		v := *sum / float64(*n)
-		return &v
-	}
-	peak := func(a, b *float64) *float64 {
-		if a == nil || b != nil && *b > *a {
-			return b
-		}
-		return a
-	}
-	for k := range 30 {
-		d, err := day(k)
-		if err != nil {
-			return nil, err
-		}
-		w.Days = k + 1
-		w.Samples += d.Samples
-		w.CPUAvg, w.RAMAvg = add(&cpuSum, &cpuN, d.CPUAvg, d.Samples), add(&ramSum, &ramN, d.RAMAvg, d.Samples)
-		w.CPUPeak, w.RAMPeak = peak(w.CPUPeak, d.CPUPeak), peak(w.RAMPeak, d.RAMPeak)
-		if w.Days == 1 || w.Days == 7 || w.Days == 30 {
-			out = append(out, w)
-		}
-	}
-	return out, nil
-}
-
 func (s *Server) compareUsage(ctx context.Context, now time.Time) (UsageComparison, error) {
 	out := UsageComparison{At: now.Unix(), Items: []UsageCompared{}}
-	h := s.System.History
-	list, err := h.Series(ctx, now, 30, "host")
+	items, limited, err := s.System.History.Compare(ctx, now, usageSources)
 	if err != nil {
 		return out, err
 	}
-	for i, src := range list.Sources {
-		if i == usageSources {
-			out.Limited = true
-			break
-		}
-		w, err := usageWindows(func(k int) (system.UsageSummary, error) {
-			return h.Summary(ctx, now.Add(-time.Duration(k)*24*time.Hour), src.ID)
+	out.Limited = limited
+	window := func(days int, v system.UsageSummary) UsageWindow {
+		return UsageWindow{Days: days, Samples: v.Samples, CPUAvg: v.CPUAvg, CPUPeak: v.CPUPeak, RAMAvg: v.RAMAvg, RAMPeak: v.RAMPeak}
+	}
+	for _, src := range items {
+		out.Items = append(out.Items, UsageCompared{
+			ID: src.ID, Name: src.Name,
+			Windows: []UsageWindow{window(1, src.Day), window(7, src.Week), window(30, src.Month)},
 		})
-		if err != nil {
-			return out, err
-		}
-		out.Items = append(out.Items, UsageCompared{ID: src.ID, Name: src.Name, Windows: w})
 	}
 	return out, nil
 }
@@ -137,24 +93,31 @@ func (s *Server) compareUsage(ctx context.Context, now time.Time) (UsageComparis
 func (s *Server) handleUsageCompare() http.HandlerFunc {
 	var mu sync.Mutex
 	var last *UsageComparison
-	return func(w http.ResponseWriter, r *http.Request) {
-		if s.System == nil || s.System.History == nil {
-			unavailable(w)
-			return
-		}
+	cached := func(ctx context.Context) (*UsageComparison, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		now := s.Now()
 		// Auch eine zurückgestellte Uhr verwirft das Ergebnis.
 		if last == nil || now.Unix() < last.At || now.Unix()-last.At >= int64(usageCacheFor/time.Second) {
-			v, err := s.compareUsage(r.Context(), now)
+			v, err := s.compareUsage(ctx, now)
 			if err != nil {
-				s.writeErr(w, r, err)
-				return
+				return nil, err
 			}
 			last = &v
 		}
-		writeJSON(w, http.StatusOK, last)
+		return last, nil
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.System == nil || s.System.History == nil {
+			unavailable(w)
+			return
+		}
+		v, err := cached(r.Context())
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
 	}
 }
 

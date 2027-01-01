@@ -176,10 +176,20 @@ function expired(mine: AbortController) {
   if (mine === session && activeUser !== null) onSession?.(null)
 }
 
+// Auch mitten in der Antwort kann die Verbindung abreißen.
+async function readText(r: Response, signal?: AbortSignal): Promise<string> {
+  try {
+    return await r.text()
+  } catch {
+    signal?.throwIfAborted()
+    throw new ApiError(0, 'network', NETWORK_MSG)
+  }
+}
+
 async function json<T>(method: string, path: string, body?: Body, signal?: AbortSignal): Promise<T> {
   const r = await send(method, path, body, true, signal)
   if (r.status === 204) return undefined as T
-  const text = await r.text()
+  const text = await readText(r, signal)
   return (text ? JSON.parse(text) : undefined) as T
 }
 
@@ -203,7 +213,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     const cancel = () => controller.abort()
     active.addEventListener('abort', cancel, { once: true })
     const text = send('GET', path, undefined, true, controller.signal)
-      .then((r) => r.text())
+      .then((r) => readText(r, controller.signal))
       .finally(() => active.removeEventListener('abort', cancel))
     entry = { controller, users: 0, text }
     reads.set(path, entry)

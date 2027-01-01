@@ -452,7 +452,7 @@ function ChannelModal({ channel, onClose, onDone }: { channel: Channel | null; o
 function Log() {
   const { t, lang } = usePrefs()
   const log = useApi<{ notifications: S['Notification'][] }>('/notify/log?limit=100')
-  useEvents(['notification'], () => void log.reload())
+  useEvents(['notification', 'ws.reconnected'], () => void log.reload())
   if (log.loading) return <Loading />
   if (log.error && !log.data) return <Alert tone="crit">{log.error}</Alert>
   const list = log.data?.notifications ?? []

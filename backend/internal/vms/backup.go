@@ -319,7 +319,7 @@ func writeBackup(ctx context.Context, dest, src string, v VM, minimum uint64, cr
 }
 
 func verify(ctx context.Context, crypt *backupcrypt.Service, r io.Reader) error {
-	a, err := openStored(crypt, contextReader{ctx, r})
+	a, err := openStored(crypt, svc.ContextReader(ctx, r))
 	if err != nil {
 		return err
 	}

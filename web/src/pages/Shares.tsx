@@ -2,6 +2,7 @@
 import { useId, useState } from 'react'
 import { api, errorText, type S } from '../api/client'
 import { useApi } from '../lib/useApi'
+import { useEvents } from '../lib/events'
 import { usePrefs } from '../lib/prefs'
 import { useSession } from '../lib/session'
 import { bytesToGb, gbToBytes } from '../lib/format'
@@ -16,6 +17,7 @@ export function SharesPage() {
   const { t } = usePrefs()
   const { isAdmin } = useSession()
   const shares = useApi<{ shares: SharedFolder[] }>('/shares')
+  useEvents(['shares.changed', 'ws.reconnected'], () => void shares.reload())
   const [edit, setEdit] = useState<SharedFolder | 'new' | null>(null)
   const [del, setDel] = useState<S['Share'] | null>(null)
   const list = shares.data?.shares ?? []

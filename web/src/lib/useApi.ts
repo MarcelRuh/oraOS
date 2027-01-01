@@ -27,7 +27,8 @@ export function useApi<T>(path: string | null): Loaded<T> {
       const data = await api.get<T>(path, controller.signal)
       if (!controller.signal.aborted) setResult({ path, data, error: '', loading: false })
     } catch (e) {
-      if (!controller.signal.aborted) setResult((previous) => ({ ...previous, error: errorText(e), loading: false }))
+      // Kurz nach einem Wechsel gehört der Stand schon zur neuen Adresse, der Fehler nicht.
+      if (!controller.signal.aborted) setResult((previous) => (previous.path === path ? { ...previous, error: errorText(e), loading: false } : previous))
     }
   }, [path])
 
@@ -52,9 +53,13 @@ export function useApi<T>(path: string | null): Loaded<T> {
 // useInterval ruft fn alle ms auf, solange der Tab sichtbar und active wahr ist.
 // Sonst läuft gar kein Timer. Eine Pause verschiebt die Frist nicht: Ist sie bei
 // der Rückkehr abgelaufen, folgt sofort genau ein Aufruf, sonst erst, wenn er fällig ist.
-export function useInterval(fn: () => void, ms: number, active = true) {
+// Gibt fn ein Promise zurück, wartet der Takt darauf, höchstens STUCK lang: reload bricht
+// die laufende Anfrage ab, ein langsamer Server käme sonst nie zu Wort.
+const STUCK = 10_000
+export function useInterval(fn: () => void | Promise<unknown>, ms: number, active = true) {
   const ref = useRef(fn)
   const due = useRef(0)
+  const running = useRef<{ since: number } | null>(null)
   useEffect(() => {
     ref.current = fn
   })
@@ -68,7 +73,14 @@ export function useInterval(fn: () => void, ms: number, active = true) {
     const tick = () => {
       due.current = Date.now() + ms
       schedule()
-      ref.current()
+      if (running.current && Date.now() - running.current.since < STUCK) return
+      const result = ref.current()
+      if (!(result instanceof Promise)) return
+      const run = { since: Date.now() }
+      running.current = run
+      void result.finally(() => {
+        if (running.current === run) running.current = null
+      }).catch((error) => console.error('useInterval', error))
     }
     const schedule = () => {
       window.clearTimeout(timer)

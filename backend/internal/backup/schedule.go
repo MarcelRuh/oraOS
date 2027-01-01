@@ -198,18 +198,18 @@ func (s *Scheduler) status(ctx context.Context) *Status {
 	return &st
 }
 
-// slot liefert das heutige Zeitfenster in loc.
-func slot(now time.Time, hhmm string, loc *time.Location) time.Time {
+// slot verwendet auch nach einer Zeitumstellung die konfigurierte Ortszeit.
+func slot(now time.Time, hhmm string, loc *time.Location, dayOffset int) time.Time {
 	h, _ := strconv.Atoi(hhmm[:2])
 	m, _ := strconv.Atoi(hhmm[3:])
 	n := now.In(loc)
-	return time.Date(n.Year(), n.Month(), n.Day(), h, m, 0, 0, loc)
+	return time.Date(n.Year(), n.Month(), n.Day()+dayOffset, h, m, 0, 0, loc)
 }
 
 // Due meldet, ob der tägliche Lauf fällig ist: das heutige Zeitfenster ist
 // erreicht und weder seit dem Einschalten noch seit dem letzten Lauf vorbei.
 func Due(now time.Time, hhmm string, loc *time.Location, lastSlot, since int64) (bool, time.Time) {
-	t := slot(now, hhmm, loc)
+	t := slot(now, hhmm, loc, 0)
 	if now.Before(t) {
 		return false, t
 	}
@@ -230,8 +230,7 @@ func Next(now time.Time, hhmm string, loc *time.Location, lastSlot, since int64)
 	if now.Before(t) {
 		return t
 	}
-	n := t.In(loc)
-	return time.Date(n.Year(), n.Month(), n.Day()+1, n.Hour(), n.Minute(), 0, 0, loc)
+	return slot(now, hhmm, loc, 1)
 }
 
 // Run prüft jede Minute, ob eine Sicherung fällig ist, bis ctx endet.

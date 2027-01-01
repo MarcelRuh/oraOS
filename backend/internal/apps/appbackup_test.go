@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -261,6 +262,69 @@ func TestPruneRejectsReplacedArchive(t *testing.T) {
 	}
 }
 
+func TestWriteDataTreeInterruptedFile(t *testing.T) {
+	for _, action := range []string{"cancel", "replace"} {
+		t.Run(action, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "database")
+			const size = 1 << 20
+			if err := os.WriteFile(path, make([]byte, size), 0600); err != nil {
+				t.Fatal(err)
+			}
+			changed := false
+			w := &countingWriter{w: io.Discard, tell: func(n uint64) {
+				if changed || n < 64<<10 {
+					return
+				}
+				changed = true
+				if action == "cancel" {
+					cancel()
+					return
+				}
+				if err := os.WriteFile(path+".tmp", []byte("neu"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(path+".tmp", path); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			err := writeDataTree(ctx, tar.NewWriter(w), dir, &warnings{})
+			if !changed {
+				t.Fatal("Datei nicht erreicht")
+			}
+			if action == "cancel" {
+				if !errors.Is(err, context.Canceled) || w.n >= size {
+					t.Fatalf("Abbruch mitten in der Datei: %d Bytes, Fehler %v", w.n, err)
+				}
+			} else {
+				wantStatus(t, err, "app_data_changed")
+			}
+		})
+	}
+}
+
+func BenchmarkWriteDataTree(b *testing.B) {
+	dir := b.TempDir()
+	data := make([]byte, 4096)
+	for i := range 128 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i)), data, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		tw := tar.NewWriter(io.Discard)
+		if err := writeDataTree(b.Context(), tw, dir, &warnings{}); err != nil {
+			b.Fatal(err)
+		}
+		if err := tw.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 type growOnWrite struct{ path string }
 
 func (w *growOnWrite) Write(b []byte) (int, error) {
@@ -289,7 +353,12 @@ func TestBackupGrowingFile(t *testing.T) {
 	}
 	defer f.Close()
 	w := &growOnWrite{path: path}
-	err = writeDataFile(tar.NewWriter(w), f, "data/daten")
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	err = writeDataFile(t.Context(), tar.NewWriter(w), root, "daten", f, make([]byte, 4096))
 	if w.path != "" {
 		t.Fatal("Datei nicht verändert")
 	}

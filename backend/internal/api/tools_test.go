@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,5 +169,120 @@ func TestUnusedRoute(t *testing.T) {
 		if _, ok := out[k]; !ok {
 			t.Errorf("%s fehlt", k)
 		}
+	}
+}
+
+func TestUsageComparePartialMetrics(t *testing.T) {
+	h, err := system.OpenHistory(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	s := &Server{}
+	s.System = &system.Service{History: h}
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, m := range []struct {
+		hours    int
+		cpu, ram *float64
+	}{
+		{0, new(10.0), new(100.0)},
+		{1, nil, new(200.0)},
+		{2, nil, nil}, // Nur Netzwerk
+		{24, new(90.0), nil},
+		{7 * 24, new(50.0), new(300.0)},
+		{30 * 24, new(99.0), new(999.0)},
+	} {
+		if err := h.Record(t.Context(), now.Add(-time.Duration(m.hours)*time.Hour), []system.Measurement{
+			{Source: "app:demo", Name: "Demo", CPU: m.cpu, RAM: m.ram, Rx: new(1.0)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := s.compareUsage(t.Context(), now)
+	if err != nil || len(out.Items) != 1 || len(out.Items[0].Windows) != 3 {
+		t.Fatalf("Vergleich = %+v, %v", out, err)
+	}
+	for i, want := range []struct {
+		days, samples              int
+		cpu, ram, cpuPeak, ramPeak float64
+	}{{1, 2, 10, 150, 10, 200}, {7, 3, 50, 150, 90, 200}, {30, 4, 50, 200, 90, 300}} {
+		w := out.Items[0].Windows[i]
+		if w.CPUAvg == nil || w.RAMAvg == nil || w.CPUPeak == nil || w.RAMPeak == nil {
+			t.Fatalf("Messwerte fehlen: %+v", w)
+		}
+		if w.Days != want.days || w.Samples != want.samples || *w.CPUAvg != want.cpu || *w.RAMAvg != want.ram || *w.CPUPeak != want.cpuPeak || *w.RAMPeak != want.ramPeak {
+			t.Errorf("%d Tage: %d Messungen, CPU %g/%g, RAM %g/%g", w.Days, w.Samples, *w.CPUAvg, *w.CPUPeak, *w.RAMAvg, *w.RAMPeak)
+		}
+	}
+}
+
+// 50 Quellen über 30 Tage, ohne HTTP-Cache. Beide Messdichten vergleichen.
+func BenchmarkUsageCompare(b *testing.B) {
+	b.Run("daily", func(b *testing.B) { benchmarkUsageCompare(b, 24*time.Hour) })
+	b.Run("5min", func(b *testing.B) { benchmarkUsageCompare(b, 5*time.Minute) })
+}
+
+func benchmarkUsageCompare(b *testing.B, interval time.Duration) {
+	h, err := system.OpenHistory(b.Context(), b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer h.Close()
+	s := &Server{}
+	s.System = &system.Service{History: h}
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	values := make([]system.Measurement, 50)
+	for i := range values {
+		id := fmt.Sprintf("app:%02d", i)
+		values[i] = system.Measurement{Source: id, Name: id, CPU: new(42.0), RAM: new(1024.0)}
+	}
+	for age := 30*24*time.Hour - interval; age >= 0; age -= interval {
+		if err := h.Record(b.Context(), now.Add(-age), values); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for b.Loop() {
+		if out, err := s.compareUsage(b.Context(), now); err != nil || len(out.Items) != len(values) {
+			b.Fatalf("Quellen: %d, %v", len(out.Items), err)
+		}
+	}
+}
+
+func TestUsageCompareSelection(t *testing.T) {
+	h, err := system.OpenHistory(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	s := &Server{}
+	s.System = &system.Service{History: h}
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	values := []system.Measurement{{Source: "host", Name: "Z", Rx: new(1.0)}}
+	for i := range usageSources {
+		id := fmt.Sprintf("app:%03d", i)
+		values = append(values, system.Measurement{Source: id, Name: id, CPU: new(float64(i))})
+	}
+	if err := h.Record(t.Context(), now.Add(-24*time.Hour), values); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Record(t.Context(), now, []system.Measurement{
+		{Source: "app:099", Name: "A", RAM: new(123.0)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.compareUsage(t.Context(), now)
+	if err != nil || len(got.Items) != usageSources || !got.Limited {
+		t.Fatalf("Anzahl %d, begrenzt %v, Fehler %v", len(got.Items), got.Limited, err)
+	}
+	host, app, last := got.Items[0], got.Items[1], got.Items[usageSources-1]
+	if host.ID != "host" || host.Windows[2].Samples != 0 || host.Windows[2].CPUAvg != nil {
+		t.Fatalf("Nur Netzwerk: %+v", host)
+	}
+	if app.ID != "app:099" || app.Name != "A" || last.ID != "app:097" || last.Windows[0].Samples != 0 {
+		t.Fatalf("Auswahl: %+v ... %+v", app, last)
+	}
+	day, week := app.Windows[0], app.Windows[1]
+	if day.CPUAvg != nil || day.Samples != 1 || week.Samples != 2 || week.CPUAvg == nil || *week.CPUAvg != 99 || week.RAMAvg == nil || *week.RAMAvg != 123 {
+		t.Fatalf("Zeitfenster: %+v", app.Windows)
 	}
 }

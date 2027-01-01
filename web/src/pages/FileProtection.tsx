@@ -31,6 +31,7 @@ export function RecoveryDialog({choice, close}: {choice:RecoverChoice; close:()=
   const [picking,pick]=useState(false)
   const [pending,send]=useState(false)
   const [error,fail]=useState('')
+  const [lost,lose]=useState('') // Verbindung kurz weg: weiter abfragen
   const [job,update]=useState<SyncView>()
   const status=job?.status
   const working=isActive(status?.phase)
@@ -41,8 +42,9 @@ export function RecoveryDialog({choice, close}: {choice:RecoverChoice; close:()=
         fail(t('Ein anderer Auftrag ist aktiv. Bitte den Verlauf prüfen.', 'Another job has started. Check history.'))
         return
       }
+      lose('')
       update(current)
-    } catch (e) {fail(errorText(e))}
+    } catch (e) {lose(errorText(e))}
   },1500,working && !error)
   const submit=async ()=>{
     if (pending || job || (needsConfirmation && !confirmed) || (tree && !folder && !external)) return
@@ -78,6 +80,7 @@ export function RecoveryDialog({choice, close}: {choice:RecoverChoice; close:()=
           <Button disabled={pending} onClick={()=>{confirm(false);pick(true)}}>{t('Anderen Ordner wählen','Choose another folder')}</Button></>}
           {tree && <label className="block"><input type="checkbox" checked={confirmed} disabled={pending} onChange={e=>confirm(e.target.checked)}/> {t('Quellordner und Ziel geprüft','Source folder and destination checked')}</label>}</>)}
       {working && !error && <p role="status">{t('Daten werden geprüft und übertragen. Du kannst den Dialog schließen und den Auftrag unter Synchronisation verfolgen.', 'Verifying and transferring. You can close the dialog and follow progress under Sync.')}</p>}
+      {working && !error && lost && <Alert tone="warn">{lost} {t('Der Stand wird weiter abgefragt.', 'Still checking for updates.')}</Alert>}
       {status?.phase==='done' && <Alert tone="ok"><p>{heal?t('Ziel geprüft. Reparierte Dateien','Target checked. Repaired files')+' · '+status.copies+' — '+t('Katalog erneut prüfen.','Verify the catalog again.'):tree?t('Ordner wiederhergestellt','Folder restored'):repair?t('Kopie repariert. Prüfe den vollständigen Katalog erneut.','Copy repaired. Verify the full catalog again.'):t('Datei wiederhergestellt','File restored')}</p>{status.recovered}</Alert>}
       {tree && status?.recovered && status.phase!=='done' && <p>{t('Teilkopie','Partial copy')} · {status.recovered}</p>}
       {status?.phase==='cancelled' && <p>{t('Abgebrochen','Cancelled')}</p>}

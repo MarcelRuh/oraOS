@@ -20,13 +20,15 @@ export function AppMoveModal({ app, onClose, onJob }: { app: { id: string; name:
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const free = data?.targets.filter((x) => !x.problem) ?? []
-  const target = free.find((x) => x.pool === picked)?.pool ?? (free.length === 1 ? free[0]!.pool : undefined)
+  // Das einzige Ziel ist nur vorgewählt, solange noch keins feststeht.
+  const target = picked === undefined ? (free.length === 1 ? free[0]!.pool : undefined) : free.find((x) => x.pool === picked)?.pool
   const ready = !!data && !data.blocked && target !== undefined
 
   const start = async () => {
     if (!ready || busy) return
     setBusy(true)
     setErr('')
+    setPicked(target) // Fällt es gleich weg, rückt kein anderes nach.
     try {
       onJob((await api.post<S['JobStarted']>(path, { pool: target })).jobId)
     } catch (e) {

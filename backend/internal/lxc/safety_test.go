@@ -2,8 +2,10 @@ package lxc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -36,6 +38,65 @@ func TestDirectoryBudget(t *testing.T) {
 	if err := fitsDirectory(ctx, dir, 4096); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Abbruch: %v", err)
 	}
+}
+
+func TestRestoreArchiveChecksBeforeImport(t *testing.T) {
+	s := New(nil, nil, nil, false)
+	s.dir = t.TempDir()
+	id := token()
+	dir := filepath.Join(s.dir, id)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.http = &http.Client{Transport: stageTransport(func(*http.Request) (*http.Response, error) {
+		t.Error("Unerwartete Anfrage an Incus")
+		return nil, errors.New("unerwartet")
+	})}
+	content := []byte("backup")
+	meta, err := json.Marshal(manifest{Backup: Backup{ID: id, Name: "test", Size: int64(len(content))}, Pool: "oraos-local", SHA256: fmt.Sprintf("%x", sha256.Sum256(content))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "info.json"), meta, 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "backup.tar.gz")
+	q := Request{Action: "restore", Name: id, Target: "neu"}
+	t.Run("cancel", func(t *testing.T) {
+		if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		_, run, err := s.prepareBackup(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if err := run(); !errors.Is(err, context.Canceled) {
+			t.Fatalf("abgebrochene Prüfsumme: %v", err)
+		}
+	})
+	t.Run("symlink", func(t *testing.T) {
+		other := filepath.Join(t.TempDir(), "anderes-archiv")
+		if err := os.WriteFile(other, content, 0600); err != nil {
+			t.Fatal(err)
+		}
+		link := path + ".tmp"
+		if err := os.Symlink(other, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(link, path); err != nil {
+			t.Fatal(err)
+		}
+		_, run, err := s.prepareBackup(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run() == nil {
+			t.Fatal("Link statt Archiv angenommen")
+		}
+	})
 }
 
 func TestDamagedEntryDoesNotHideBackups(t *testing.T) {

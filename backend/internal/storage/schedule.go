@@ -2,12 +2,14 @@ package storage
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"oraos/internal/disks"
+	"oraos/internal/store"
 	"oraos/internal/svc"
 	"oraos/internal/sysexec"
 )
@@ -90,7 +92,7 @@ func (s *Service) notify(ctx context.Context, n Notifier, level, title, msg stri
 
 func (s *Service) autoSnapshots(ctx context.Context, now time.Time, n Notifier) {
 	ps, err := s.Store.ListPolicies(ctx)
-	if err != nil || len(ps) == 0 {
+	if err != nil || !slices.ContainsFunc(ps, func(p store.SnapshotPolicy) bool { return p.Enabled }) {
 		return
 	}
 	raw, err := s.rawSnapshots(ctx)

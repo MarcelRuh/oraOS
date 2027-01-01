@@ -58,8 +58,9 @@ func (s *Service) StorageUsage(ctx context.Context) (StorageOverview, error) {
 	images, dockerErr := s.imageUsage(ctx, &out)
 	data, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	var scan diskScan
 	for _, app := range all {
-		row := AppStorage{ID: app.ID, Name: app.Name, Pool: app.Pool, DataBytes: s.dataSize(data, app), Growth: s.mem.growth(app.ID)}
+		row := AppStorage{ID: app.ID, Name: app.Name, Pool: app.Pool, DataBytes: s.measureData(data, app, &scan), Growth: s.mem.growth(app.ID)}
 		if u := images[app.ID]; dockerErr == nil && u != nil {
 			row.ImageBytes, row.LogBytes, row.ImagesShared = u.image, u.logs, u.shared
 		}
@@ -81,30 +82,73 @@ func (a AppStorage) total() (n int64) {
 	return n
 }
 
-// dataSize misst die Datenablage höchstens alle fünf Minuten; s.disk.mu ist gesperrt.
+// diskScan teilt die ZFS-Einhängepunkte nur innerhalb einer Messung.
+// Bei SSD-Apps und Cachetreffern entfällt die ZFS-Abfrage ganz.
+type diskScan struct {
+	cleaned, listed bool
+	mounts          map[string]string
+}
+
 func (s *Service) dataSize(ctx context.Context, app store.App) *int64 {
+	return s.measureData(ctx, app, &diskScan{})
+}
+
+// measureData misst die Datenablage höchstens alle fünf Minuten. s.disk.mu ist gesperrt.
+func (s *Service) measureData(ctx context.Context, app store.App, scan *diskScan) *int64 {
 	now := s.now()
-	if hit, ok := s.disk.items[app.ID]; ok && hit.created == app.CreatedAt && hit.pool == app.Pool && now.Before(hit.until) {
+	if hit, ok := s.disk.items[app.ID]; ok && hit.created == app.CreatedAt && hit.pool == app.Pool &&
+		hit.dataset == app.Dataset && now.Before(hit.until) {
 		return hit.size
 	}
-	if s.disk.items == nil {
-		s.disk.items = map[string]diskSample{}
+	if ctx.Err() != nil {
+		return nil
 	}
-	for key, hit := range s.disk.items {
-		if !now.Before(hit.until) {
-			delete(s.disk.items, key)
+	if !scan.cleaned {
+		scan.cleaned = true
+		if s.disk.items == nil {
+			s.disk.items = map[string]diskSample{}
+		}
+		for key, hit := range s.disk.items {
+			if !now.Before(hit.until) {
+				delete(s.disk.items, key)
+			}
 		}
 	}
-	scan, cancel := context.WithTimeout(ctx, 2*time.Second)
+	measureCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	var out *int64
-	if dir, exists, err := s.existingDataDir(scan, app); err == nil && exists {
-		if size, e := allocatedBytes(scan, dir); e == nil {
-			out = &size
+	var dir string
+	if app.Pool == SystemDisk {
+		p, exists, err := s.existingDataDir(measureCtx, app)
+		if err != nil || !exists {
+			return nil
 		}
+		dir = p
+	} else {
+		if app.Dataset == "" {
+			return nil
+		}
+		if !scan.listed {
+			scan.listed = true
+			mounts, err := s.Storage.Mounts(measureCtx)
+			if err != nil {
+				return nil
+			}
+			scan.mounts = mounts
+		}
+		mp := scan.mounts[app.Dataset]
+		if !filepath.IsAbs(mp) {
+			return nil
+		}
+		dir = s.hostPath(mp)
 	}
+	var out *int64
+	if size, err := allocatedBytes(measureCtx, dir); err == nil {
+		out = &size
+	}
+	// Große Verzeichnisse nach dem Zeitlimit nicht bei jeder Abfrage erneut scannen.
+	// Bei abgebrochener Gesamtanfrage hingegen keine Ergebnisse vormerken.
 	if ctx.Err() == nil {
-		s.disk.items[app.ID] = diskSample{app.CreatedAt, app.Pool, now.Add(storageTTL), out}
+		s.disk.items[app.ID] = diskSample{created: app.CreatedAt, pool: app.Pool, dataset: app.Dataset, until: now.Add(storageTTL), size: out}
 	}
 	return out
 }

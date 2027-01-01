@@ -35,7 +35,7 @@ import { appIconUrl } from '../lib/appIcon'
 import { useHomeIcons } from '../lib/homeIcons'
 import { Icon, type IconName } from '../components/icons'
 import { CurveMask, HealthPill, Pulse, PulseDot, healthLabel, healthText, lessMotion, play, useGlide } from '../components/Pulse'
-import { HISTORY, health as sysHealth, hottest, memPercent, memory, nics, useEnergy, useLiveStats, type Arc, type HomePools, type Live, type PoolState, type Sample, type Stats } from '../lib/liveStats'
+import { HISTORY, health as sysHealth, hottest, memPercent, memory, nics, power, useEnergy, useLiveStats, type Arc, type HomePools, type Live, type PoolState, type Sample, type Stats } from '../lib/liveStats'
 import { homeDrives, homeTotal, type SingleView } from '../lib/singleStorage'
 import { raidState, raidSync } from '../lib/raidStorage'
 import { useRaid } from '../lib/useRaid'
@@ -117,7 +117,7 @@ function greeting(h: number, t: T): string {
 // Hält die zweite Zeile frei, damit beim ersten Messwert nichts nach unten springt.
 const blank = '\u00a0'
 
-function Stat({ icon, label, value, sub, tone }: { icon: IconName; label: string; value: string; sub?: string; tone: string }) {
+function Stat({ icon, label, value, sub, tone, className }: { icon: IconName; label: string; value: string; sub?: string; tone: string; className?: string }) {
   // Die Zahl wechselt sofort auf den echten Wert und setzt sich nur weich ab, ohne Hochzählen.
   const ref = useRef<HTMLElement>(null)
   const shown = useRef(value)
@@ -127,7 +127,7 @@ function Stat({ icon, label, value, sub, tone }: { icon: IconName; label: string
     play(ref.current, [{ opacity: 0.7 }, { opacity: 1 }], 420, 'ease-out')
   }, [value])
   return (
-    <div className="min-w-0">
+    <div className={cx('min-w-0', className)}>
       <dt className="flex items-center gap-1.5 text-xs font-medium text-stone-600 @xl:gap-2 @xl:text-sm dark:text-stone-300">
         <Icon name={icon} className={cx('size-4 shrink-0 @xl:size-5', tone)} />
         {label}
@@ -188,12 +188,14 @@ function Hero({ pools, info, active }: LiveProps & { info: Loaded<S['SystemInfo'
 
 function HeroState({ pools, active }: LiveProps) {
   const { t } = usePrefs()
-  const { s, health, error } = useLiveStats(pools, active, 'home')
-  if (!s && health.reason !== 'pool')
+  const { s, health: last, error, offline } = useLiveStats(pools, active, 'home')
+  // Ohne Verbindung sagt die letzte Messung nichts mehr über das System, ein bekanntes Speicherproblem aber schon.
+  const health = offline ? sysHealth(undefined, [], pools) : last
+  if ((!s || offline) && health.reason !== 'pool')
     return (
       <p className={cx(pill, 'text-stone-600 dark:text-stone-300')}>
         <span aria-hidden="true" className="size-2 rounded-full bg-stone-400" />
-        <span className="truncate">{error || t('Verbinde …', 'Connecting …')}</span>
+        <span className="truncate">{offline ? t('Verbindung unterbrochen', 'Connection lost') : error || t('Verbinde …', 'Connecting …')}</span>
       </p>
     )
   return (
@@ -207,15 +209,27 @@ function HeroState({ pools, active }: LiveProps) {
 // CPU-Kachel und Verlauf färben nur nach Systemlast – ein Pool-Problem steht in der Pille.
 const loadLevel = ({ s, hist, health }: Live) => (health.reason === 'pool' ? sysHealth(s, hist).level : health.level)
 
+// Schmal stehen Temperatur und Stromverbrauch unter dem Netzwerk nebeneinander, mittel als zweite Reihe,
+// breit alle fünf in einer, mit etwas mehr Platz für die Netzwerkrate. Die Verläufe darunter nutzen dieselben Spalten.
+const wideColumns = '@4xl:grid-cols-[7fr_10fr_11fr_10fr_10fr]'
+const third = '@2xl:col-span-2 @4xl:col-span-1'
+const half = '@2xl:col-span-3 @4xl:col-span-1'
+// Am Anfang der zweiten Reihe ohne Trennlinie.
+const rowStart = cx(half, '@2xl:@max-4xl:border-l-0! @2xl:@max-4xl:pl-0!')
+
 function HeroMetrics({ pools, active }: LiveProps) {
+  return <Metrics live={useLiveStats(pools, active, 'home')} />
+}
+
+export function Metrics({ live }: { live: Live }) {
   const { t, lang } = usePrefs()
-  const live = useLiveStats(pools, active, 'home')
   const { s, hist } = live
   const net = hist.at(-1)
   const temp = s ? hottest(s) : undefined
   return (
-    <dl className="ora-metrics grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-4">
+    <dl className={cx('ora-metrics grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-6', wideColumns)}>
       <Stat
+        className={third}
         icon="cpu"
         label={t('Prozessor', 'CPU')}
         value={s ? percent(s.cpuPercent, lang) : '–'}
@@ -223,6 +237,7 @@ function HeroMetrics({ pools, active }: LiveProps) {
         tone={accent[loadLevel(live)]}
       />
       <Stat
+        className={third}
         icon="memory"
         tone="text-violet-700 dark:text-violet-300"
         label={t('Arbeitsspeicher', 'Memory')}
@@ -230,6 +245,7 @@ function HeroMetrics({ pools, active }: LiveProps) {
         sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : blank}
       />
       <Stat
+        className={cx('col-span-2', third)}
         icon="network"
         tone="text-sky-700 dark:text-sky-300"
         label={t('Netzwerk', 'Network')}
@@ -237,11 +253,30 @@ function HeroMetrics({ pools, active }: LiveProps) {
         sub={net ? `↑ ${rate(net.tx, lang)}` : blank}
       />
       {temp !== undefined ? (
-        <Stat icon="temperature" tone="text-red-700 dark:text-red-300" label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
+        <Stat className={rowStart} icon="temperature" tone="text-red-700 dark:text-red-300" label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
       ) : (
-        <Stat icon="clock" tone="text-emerald-700 dark:text-emerald-300" label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
+        <Stat className={rowStart} icon="clock" tone="text-emerald-700 dark:text-emerald-300" label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
       )}
+      <PowerStat s={s} />
     </dl>
+  )
+}
+
+// Was gemessen wird, hängt von der Hardware ab und steht deshalb immer dabei. Ohne Messwert bleibt der Platz stehen,
+// damit nichts springt: Energiezähler liefern erst ab der zweiten Messung eine Leistung.
+function PowerStat({ s }: { s?: Stats }) {
+  const { t, lang } = usePrefs()
+  const now = s && power(s)
+  const scope = { system: t('Gesamtes System', 'Whole system'), platform: t('Plattform', 'Platform'), cpu: t('Nur CPU', 'CPU only') }
+  return (
+    <Stat
+      className={half}
+      icon="bolt"
+      tone="text-teal-700 dark:text-teal-300"
+      label={t('Stromverbrauch', 'Power use')}
+      value={now ? `${now.watts.toLocaleString(lang, { maximumFractionDigits: now.watts < 10 ? 1 : 0 })} W` : '–'}
+      sub={now ? scope[now.scope] : s ? t('Kein Messwert', 'No reading') : blank}
+    />
   )
 }
 
@@ -250,9 +285,9 @@ function HeroTrends({ pools, active }: LiveProps) {
   const live = useLiveStats(pools, active, 'home')
   const { s, hist } = live
   return (
-    <div className="ora-trends mx-4 my-3 grid gap-x-3 gap-y-2 @sm:mx-5 @xl:mx-7 @xl:my-5 @2xl:grid-cols-2">
+    <div className={cx('ora-trends mx-4 my-3 grid gap-x-3 gap-y-2 @sm:mx-5 @xl:mx-7 @xl:my-5 @2xl:grid-cols-2', wideColumns)}>
       <MemoryTrend s={s} />
-      <div className="min-w-0">
+      <div className="min-w-0 @4xl:col-span-3">
         <TrendHead label={t('CPU-Verlauf', 'CPU history')} value={hist.length > 0 && `${t('Spitze', 'Peak')} ${percent(Math.max(...hist.map((h) => h.cpu)), lang)}`} />
         <div className="ora-trace relative h-9 @xl:h-11">
           <Pulse hist={hist} level={loadLevel(live)} className="absolute inset-0 size-full" />
@@ -302,7 +337,7 @@ export function MemoryTrend({ s }: { s?: Stats }) {
   const [used, total] = [bytes(m?.used, lang), bytes(m?.total, lang)]
   const text = t(`${used} von ${total} belegt`, `${used} of ${total} used`) + (arc ? t(`, davon ${arc} ZFS-Cache`, `, including ${arc} of ZFS cache`) : '')
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 @4xl:col-span-2">
       <TrendHead label={t('RAM-Belegung', 'Memory use')} value={m && t(`${bytes(m.available, lang)} verfügbar`, `${bytes(m.available, lang)} available`)} />
       <div
         className={cx('ora-mem', memTone[m?.level ?? 'ok'])}
@@ -491,7 +526,7 @@ function PeerRates({ active }: { active: boolean }) {
   const [open, setOpen] = useState(false)
   const enabled = active && open
   const { data, error, reload } = useApi<S['PeerRates']>(enabled ? '/resources/peers' : null)
-  useInterval(() => void reload(), 5000, enabled)
+  useInterval(() => reload(), 5000, enabled)
   return (
     <details className="mt-3 border-t border-stone-900/10 pt-3 text-xs dark:border-white/10" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer py-1 font-semibold pointer-coarse:py-3.5">{t('Geräte im Heimnetz', 'Devices on this network')}</summary>
@@ -820,6 +855,7 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
 function MyShares() {
   const { t } = usePrefs()
   const shares = useApi<{ shares: S['Share'][] }>('/shares')
+  useEvents(['shares.changed', 'ws.reconnected'], () => void shares.reload())
   const list = shares.data?.shares ?? []
   return (
     <Widget title={t('Meine Freigaben', 'My shares')} icon="share">
@@ -863,7 +899,7 @@ export function AppNotice({ apps }: { apps?: S['App'][] }) {
 function UpdateBanner() {
   const { t } = usePrefs()
   const up = useApi<S['UpdateStatus']>('/system/update')
-  useEvents(['update'], () => void up.reload())
+  useEvents(['update', 'ws.reconnected'], () => void up.reload())
   if (!up.data?.available) return null
   return (
     <Alert tone="info" title={t(`Neue Version ${up.data.latest ?? ''} verfügbar`, `New version ${up.data.latest ?? ''} available`)}>

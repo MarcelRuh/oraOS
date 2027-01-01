@@ -57,9 +57,16 @@ export function TransfersBody({ active }: { active: boolean }) {
   const snapshot = useSyncExternalStore(channel.subscribe, channel.read, channel.read)
   const upload = uploadRow(snapshot)
   const jobs = useApi<{ jobs: S['Job'][] }>(isAdmin ? '/jobs?limit=20&includeActive=true' : null)
-  useEvents(['job', 'ws.reconnected'], () => { if (active && isAdmin) void jobs.reload() })
-  // Ereignisse melden Start und Ende; der Takt holt nur nach, was verloren ging.
-  useInterval(() => void jobs.reload(), 60_000, active && isAdmin)
+  // Ereignisse kommen in Schüben und auch bei geschlossenem Fenster: gebündelt und beim Zurückkehren einmal abrufen.
+  const dirty = useRef(false)
+  useEvents(['job', 'ws.reconnected'], () => { dirty.current = true })
+  // Ereignisse melden Start und Ende; der lange Takt holt nur nach, was verloren ging.
+  useInterval(() => { dirty.current = true }, 60_000, active && isAdmin)
+  useInterval(() => {
+    if (!dirty.current) return
+    dirty.current = false
+    return jobs.reload()
+  }, 900, active && isAdmin)
   const rates = useJobRates(jobs.data)
   const live = jobs.data?.jobs.filter((j) => j.state === 'running' || j.state === 'queued') ?? []
 

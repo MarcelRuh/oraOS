@@ -43,7 +43,14 @@ function connect() {
 }
 
 function dispatch(m: EventMsg) {
-  for (const h of handlers) h(m)
+  // Ein einzelner Empfänger darf weder andere Anzeigen noch den Neuaufbau blockieren.
+  for (const h of handlers) {
+    try {
+      h(m)
+    } catch (error) {
+      console.error('Fehler beim Verarbeiten eines Live-Ereignisses', error)
+    }
+  }
 }
 
 export function startEvents() {

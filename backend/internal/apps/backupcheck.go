@@ -39,19 +39,6 @@ type archive struct {
 
 func (a *archive) Close() { _ = a.gz.Close() }
 
-// ctxReader bricht langes Lesen ab, sobald der Vorgang endet.
-type ctxReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (r ctxReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.r.Read(p)
-}
-
 // damaged unterscheidet eine beschädigte Sicherung von einem Lesefehler des
 // Laufwerks, einem Abbruch oder einem fehlenden Schlüssel.
 func damaged(err error, detail string) error {
@@ -66,7 +53,7 @@ func damaged(err error, detail string) error {
 // openArchive öffnet eine Sicherung und liest das Manifest (immer der erste
 // Eintrag). r bleibt zum Weiterlesen offen.
 func openArchive(ctx context.Context, crypt *backupcrypt.Service, r io.Reader) (*archive, error) {
-	src, err := crypt.Open(ctxReader{ctx, r})
+	src, err := crypt.Open(svc.ContextReader(ctx, r))
 	if err != nil {
 		return nil, damaged(err, "Verschlüsselung beschädigt")
 	}

@@ -1,5 +1,5 @@
 // Verfolgt einen Hintergrund-Auftrag (Live über WebSocket, sonst Abfrage).
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, enc, type S } from '../api/client'
 import { onEvent, useEvents } from '../lib/events'
 import { useInterval } from '../lib/useApi'
@@ -239,35 +239,44 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
   )
 }
 
+function runningFor(job: JobLite, prefix: string) {
+  return (job.state === 'running' || job.state === 'queued') && (!job.kind || job.kind.startsWith(prefix))
+}
+
 // Laufende Aufträge (z. B. Speicher wird angelegt) als Hinweis auf einer Seite.
 export function RunningJobs({ prefix }: { prefix: string }) {
   const t = useT()
   const [jobs, setJobs] = useState<JobLite[]>([])
-  const fetchRunning = () =>
-    api.get<{ jobs: S['Job'][] }>('/jobs?limit=20&includeActive=true').then((r) => r.jobs.filter((j) => (j.state === 'running' || j.state === 'queued') && j.kind.startsWith(prefix)))
-  const load = () => {
-    fetchRunning()
-      .then(setJobs)
-      .catch(() => {}) // nicht wichtig genug für eine Fehlermeldung
-  }
-  useEffect(() => {
-    let live = true
-    fetchRunning()
-      .then((l) => live && setJobs(l))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const pending = useRef<{ controller: AbortController; updates: Map<string, JobLite> } | null>(null)
+  const load = useCallback(() => {
+    pending.current?.controller.abort()
+    const request = { controller: new AbortController(), updates: new Map<string, JobLite>() }
+    pending.current = request
+    return api.get<{ jobs: S['Job'][] }>('/jobs?limit=20&includeActive=true', request.controller.signal)
+      .then(({ jobs }) => {
+        if (request.controller.signal.aborted) return
+        // Meldungen während des Abrufs sind aktueller als die Liste, auch bei abgeschlossenen Aufträgen.
+        const current = new Map<string, JobLite>(jobs.map((j) => [j.id, j]))
+        for (const [id, job] of request.updates) current.set(id, job)
+        setJobs([...current.values()].filter((job) => runningFor(job, prefix)))
+      })
+      .catch(() => {}) // Bei einem Ausfall den letzten Stand bis zur nächsten Abfrage behalten.
+      .finally(() => {
+        if (pending.current === request) pending.current = null
+      })
   }, [prefix])
+  useEffect(() => {
+    void load()
+    return () => pending.current?.controller.abort()
+  }, [load])
+  useEvents(['ws.reconnected'], () => void load())
   useEvents(['job'], (m) => {
-    const j = m.data as (JobLite & { kind?: string }) | undefined
+    const j = m.data as JobLite | undefined
     if (!j) return
+    pending.current?.updates.set(j.id, j)
     setJobs((list) => {
       const rest = list.filter((x) => x.id !== j.id)
-      if (j.state !== 'running' && j.state !== 'queued') return rest
-      if (j.kind && !j.kind.startsWith(prefix)) return rest
-      return [...rest, j]
+      return runningFor(j, prefix) ? [...rest, j] : rest
     })
   })
   useInterval(load, 3000, jobs.length > 0)

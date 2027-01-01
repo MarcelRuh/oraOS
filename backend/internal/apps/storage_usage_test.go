@@ -1,9 +1,13 @@
 package apps
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"oraos/internal/sysexec"
 )
 
 func TestStorageUsage(t *testing.T) {
@@ -24,5 +28,52 @@ func TestStorageUsage(t *testing.T) {
 	e.s.disk.mu.Unlock()
 	if status(err) != 409 {
 		t.Errorf("gleichzeitig: %v", err)
+	}
+}
+
+type usageRunner struct {
+	sysexec.Runner
+	lists int
+	full  int
+	fail  bool
+}
+
+func (r *usageRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if c.Program() == sysexec.Zfs && len(c.Args()) > 0 && c.Args()[0] == "list" {
+		r.lists++
+		if !slices.Equal(c.Args(), sysexec.ZfsListFiles().Args()) {
+			r.full++
+		}
+		if r.fail {
+			return sysexec.Result{}, context.DeadlineExceeded
+		}
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+func TestStorageUsageSharedMounts(t *testing.T) {
+	e := newEnv(t)
+	for _, id := range []string{"sonarr", "sabnzbd"} {
+		e.mustDone(t)(e.s.Install(t.Context(), admin, InstallInput{CatalogID: id, Pool: "tank"}))
+		if err := os.MkdirAll(e.appData(t, "tank", id), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := &usageRunner{Runner: e.stor.Run, fail: true}
+	e.stor.Run = run
+	for i, want := range []int{1, 2, 2} { // Fehler, erneuter Versuch, Cache
+		got, err := e.s.StorageUsage(t.Context())
+		if err != nil || len(got.Apps) != 2 {
+			t.Fatalf("Speicher = %+v %v", got, err)
+		}
+		for _, app := range got.Apps {
+			if (app.DataBytes == nil) != run.fail {
+				t.Errorf("Messung %d: %+v", i, app)
+			}
+		}
+		if run.lists != want || run.full != 0 {
+			t.Errorf("Messung %d: %d Listen statt %d, davon %d umfangreiche Abfragen", i, run.lists, want, run.full)
+		}
+		run.fail = false
 	}
 }

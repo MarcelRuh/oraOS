@@ -128,9 +128,11 @@ const usbState = (roots: Root[]) => usbRoots(roots).map((r) => [r.path, r.name, 
 
 function useRoots() {
   const roots = useApi<RootsResponse>(ROOTS)
-  const { data, reload } = roots
+  const { data, error, reload } = roots
   const asking = useRef(false)
   useInterval(() => {
+    // Nach einem Fehler fehlt der Vergleich, dann gilt nur die ganze Liste.
+    if (error) return reload()
     if (asking.current || !data) return
     asking.current = true
     api
@@ -144,6 +146,7 @@ function useRoots() {
         asking.current = false
       })
   }, USB_POLL_MS, useContext(WindowActive))
+  useEvents(['ws.reconnected'], () => void reload())
   useEffect(() => {
     const changed = () => void reload()
     document.addEventListener('oraos:drives-changed', changed)
@@ -823,6 +826,11 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
     document.addEventListener('oraos:files-changed', changed)
     return () => document.removeEventListener('oraos:files-changed', changed)
   }, [cur, usbPath, reloadFiles, reloadTrash])
+  // Während eines Ausfalls kann ein Abruf gescheitert oder eine Änderung entgangen sein.
+  useEvents(['ws.reconnected'], () => {
+    void reloadFiles()
+    void reloadTrash()
+  })
   const [filter, setFilter] = useState({ path: '', text: '' })
   const [search, setSearch] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -973,7 +981,13 @@ function FilePane({ roots, drives, usbSeen, clip, active, href, compact, onAdd, 
     api
       .post(on ? '/files/favorites' : '/files/favorites/remove', { path })
       .then(() => roots.reload())
-      .catch((e: unknown) => setNote(errorText(e)))
+      .catch((e: unknown) => {
+        const name = baseName(path)
+        const message = on
+          ? t(`„${name}“ konnte nicht zu den Favoriten hinzugefügt werden.`, `Could not add “${name}” to favorites.`)
+          : t(`„${name}“ konnte nicht aus den Favoriten entfernt werden.`, `Could not remove “${name}” from favorites.`)
+        setNote(`${message} ${errorText(e)}`)
+      })
       .finally(() => setFavBusy(''))
   }
 

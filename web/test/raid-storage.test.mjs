@@ -221,6 +221,28 @@ test('Laufwerke: Mitglieder stehen beim Verbund, fehlende fallen auf', () => {
   assert.match(text(show(DisksPage)), /Archiv/)
 })
 
+test('Festplatten verschweigen nicht, wenn der Stand eines Speichers fehlt oder alt ist', () => {
+  const data = { '/disks': { disks: disks(2) }, '/pools': { pools: [] }, '/storage/raid': raid(array()), '/storage/single': { disks: [] } }
+  const notice = /Der Zustand mancher Laufwerke ist möglicherweise unvollständig oder veraltet/
+  net.data = data
+  assert.doesNotMatch(text(show(DisksPage)), notice)
+  for (const path of ['/pools', '/storage/raid', '/storage/single']) {
+    net.errors = { [path]: 'Zeitüberschreitung' }
+    for (const known of [data, { ...data, [path]: undefined }]) {
+      net.data = known
+      const page = text(show(DisksPage))
+      assert.match(page, notice, path)
+      assert.match(page, /Zeitüberschreitung Erneut versuchen/, path)
+      assert.match(page, /SER-1/, path)
+    }
+  }
+  // Ist der Server gar nicht erreichbar, steht derselbe Grund nur einmal da.
+  net.errors = { '/pools': 'Offline', '/storage/raid': 'Offline', '/storage/single': 'Offline' }
+  assert.equal(text(show(DisksPage)).match(/Offline/g).length, 1)
+  net.lang = 'en'
+  assert.match(text(show(DisksPage)), /The state of some drives may be incomplete or out of date/)
+})
+
 test('Dateien zeigen den Verbund als eigenes Laufwerk', () => {
   const roots = [root(), raidRoot()]
   assert.ok(rootIcon.raid.icon)

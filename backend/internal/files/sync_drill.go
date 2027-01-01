@@ -166,7 +166,7 @@ func (w *trialWriter) verify() error {
 	if err := w.tmp.Sync(); err != nil {
 		return err
 	}
-	err := copyExact(w.digest, cancelReader{w.ctx, io.NewSectionReader(w.tmp, 0, w.used)}, w.used, w.buf)
+	err := copyExact(w.digest, svc.ContextReader(w.ctx, io.NewSectionReader(w.tmp, 0, w.used)), w.used, w.buf)
 	w.used = 0
 	return err
 }

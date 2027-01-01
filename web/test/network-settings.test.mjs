@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test'
 import { registerComponents } from './components.mjs'
 
 registerComponents({
-  '/lib/useApi.ts': 'export const useApi = (path) => ({ data: store.api[path], error: "", loading: false, reload: async () => {} })',
+  '/lib/useApi.ts': 'export const useInterval = () => {}; export const useApi = (path) => ({ data: store.api[path], error: "", loading: false, reload: async () => {} })',
   '/lib/prefs.tsx': 'export const usePrefs = () => ({ lang: store.lang, t: (de, en) => (store.lang === "en" ? en : de) }); export const useT = () => usePrefs().t',
   '/lib/events.ts': 'export const useEvents = () => {}',
   '/pages/Domains.tsx': 'export const Domains = () => null',

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,7 +87,7 @@ func (v propValue) uint() uint64 {
 	if u, err := strconv.ParseUint(s, 10, 64); err == nil {
 		return u
 	}
-	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 {
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 && f < 1<<64 {
 		return uint64(f)
 	}
 	return 0
@@ -94,7 +95,10 @@ func (v propValue) uint() uint64 {
 
 func (v propValue) float() float64 {
 	s := strings.TrimSuffix(string(v), "x")
-	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 {
+	if s == "" || s == "-" {
+		return 0
+	}
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 && !math.IsInf(f, 1) {
 		return f
 	}
 	return 0

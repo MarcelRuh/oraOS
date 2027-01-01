@@ -88,6 +88,14 @@ Bei Linux-RAID siehst du, ob gerade ein Abgleich, eine Konsistenzprüfung, ein W
 
 ## Home
 
+**Stromverbrauch** zeigt die aktuelle Leistung in Watt (W) neben der Temperatur oder der Laufzeit. Der Zusatz sagt dir, was deine Hardware erfasst.
+
+- **Gesamtes System** kommt von einem ausdrücklich als Systemzähler erkannten Leistungssensor.
+- **Plattform** umfasst die vom Plattformzähler erfassten Komponenten. Je nach Hardware können zum Beispiel Laufwerke fehlen.
+- **Nur CPU** umfasst die Prozessorpakete. Der gesamte Rechner kann deutlich mehr verbrauchen.
+
+oraOS bevorzugt den Systemwert. Bei [RAPL-Energiezählern](https://docs.kernel.org/power/powercap/powercap.html) berechnet es die mittlere Leistung zwischen zwei Messungen, üblicherweise über zwei Sekunden. Bis zur zweiten Messung oder ohne lesbaren Sensor steht dort „Kein Messwert“. Für den genauen Verbrauch an der Steckdose brauchst du ein externes Messgerät.
+
 Die **RAM-Belegung** zeigt belegten und verfügbaren Arbeitsspeicher. Ein schraffierter Bereich markiert den Anteil des ZFS-Lesecaches am belegten RAM. Er erscheint ab 64 MB oder einem Prozent des RAM, je nachdem, was zuerst erreicht ist. Passt der Messwert nicht in den belegten Bereich, blendet oraOS ihn aus.
 
 Tippe auf **ZFS-Cache**, um den übrigen RAM-Verbrauch von Apps und System und die wirksame Cachegrenze zu sehen. Die Trefferquote zeigt, welchen Anteil der Zugriffe der ARC seit der letzten Messung bedienen konnte. Bei vielen neuen Daten kann der Anteil niedrig sein. Im Leerlauf, nach einem Zählerneustart und bei unvollständigen Messungen entfällt die Quote. Null Prozent heißt, dass Zugriffe stattfanden und keiner den ARC traf.
