@@ -154,6 +154,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   const [live, setLive] = useState('')
   const arrangeId = useId()
   const hintId = useId()
+  const folderHintId = useId()
   // Dialog „Hinzufügen“: Auswahl (App-Store oder Link) bzw. Link-Formular.
   const [adder, setAdder] = useState<null | { step: 'choose' } | { step: 'link'; id?: string; name: string; url: string }>(null)
   const addChoice = 'ora-press ora-add-choice relative flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50/60 p-4 text-left hover:border-brand-400 hover:bg-brand-50/60 focus-visible:ring-2 focus-visible:ring-brand-500 sm:flex-col sm:items-start dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.07]'
@@ -209,13 +210,17 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
 
   // Ordner-Dialog: Inhalt des geöffneten Ordners
   const openF = folderOpen ? folderList.find((f) => f.id === folderOpen.id) : undefined
-  const openKids = openF ? openF.items.map((k) => byKey.get(k)).filter((x): x is Item => !!x) : []
+  // Beim Ziehen nur die Vorschau ändern. Erst beim Loslassen den Ordner speichern.
+  const [folderPreview, setFolderPreview] = useState<string[]>()
+  const kids = openF ? grid.find((it) => it.folder === openF)?.kids ?? [] : []
+  const openKids = merge(kids, folderPreview)
 
   const ordered = merge(grid, local ?? saved.data?.order)
   const waiting = saved.loading || links.loading || folders.loading || (isAdmin && apps.loading)
   // Erst anordnen, wenn alles geladen ist – sonst würde eine halbe Liste gespeichert.
   const locked = waiting || (isAdmin && !apps.data) || !links.data || !folders.data
   const visible = ordered
+  const activeTiles = openF ? openKids : visible
   const showAdd = !arranging
   const findItem = (key: string) => visible.find((i) => i.key === key) ?? byKey.get(key)
   // Installationsstand einer Kachel; bei Ordnern gemeinsam für die Apps darin.
@@ -297,8 +302,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   /* ------------------------------------------------------------ Refs */
   const ulRef = useRef<HTMLUListElement>(null)
   const folderRef = useRef<HTMLUListElement>(null)
-  // zones: beim Ziehen außerhalb von „Anordnen“ kann eine Kachel auf eine andere fallen (Ordner).
-  const drag = useRef({ key: '', id: -1, x0: 0, y0: 0, gx: 0, gy: 0, on: false, lx: 0, ly: 0, k0: [] as string[], zones: false })
+  // Nur auf Home kann eine Kachel beim Ablegen einen neuen Ordner bilden.
+  const drag = useRef({ key: '', folderId: undefined as string | undefined, id: -1, x0: 0, y0: 0, gx: 0, gy: 0, on: false, lx: 0, ly: 0, k0: [] as string[], zones: false })
   const flip = useRef<Map<string, Pos> | null>(null)
   const pending = useRef(false)
   const keysRef = useRef<string[]>([])
@@ -315,7 +320,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   const h = useRef<{ dragTo: (x: number, y: number) => void; endDrag: (drop: boolean) => void } | null>(null)
 
   /* ------------------------------------------------------------ Hilfen */
-  const lis = () => Array.from(ulRef.current?.querySelectorAll<HTMLLIElement>(':scope > li[data-key]') ?? [])
+  const activeGrid = () => folderRef.current ?? ulRef.current
+  const lis = () => Array.from(activeGrid()?.querySelectorAll<HTMLLIElement>(':scope > li[data-key]') ?? [])
   const liOf = (key: string) => lis().find((li) => li.dataset.key === key) ?? null
   const nameOf = (key: string) => findItem(key)?.name ?? ''
 
@@ -360,11 +366,9 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   // saveFolders zeigt den neuen Stand sofort und schickt ihn der Reihe nach an den Server –
   // ist schon ein neuerer Stand unterwegs, entfällt der ältere.
   const saveFolders = (next: S['HomeFolder'][]) => {
-    let clean = next
-    if (!locked) {
-      // Aufräumen: entfernte Apps/Links und leere Ordner fallen weg.
-      clean = next.map((f) => ({ ...f, items: f.items.filter((k) => byKey.has(k)) })).filter((f) => f.items.length > 0)
-    }
+    // Nur wirklich leere Ordner entfernen. Apps können vorübergehend fehlen
+    // oder für den angemeldeten Benutzer unsichtbar sein.
+    const clean = next.filter((f) => f.items.length > 0)
     setLocalFolders(clean)
     const fs = folderSave.current
     const n = ++fs.seq
@@ -380,6 +384,17 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
         await folders.reload()
       }
     })
+  }
+
+  // Nur die sichtbaren Plätze neu besetzen. Unbekannte Einträge und andere
+  // Ordner bleiben unverändert, auch wenn gerade eine App verschwindet.
+  const saveFolderOrder = (keys: string[]) => {
+    if (!openF || locked || keys.length !== kids.length) return
+    const order = new Set(keys)
+    if (!kids.every((it) => order.has(it.key))) return
+    let i = 0
+    const items = openF.items.map((k) => (byKey.has(k) ? keys[i++] : k))
+    saveFolders(folderList.map((f) => (f === openF ? { ...f, items } : f)))
   }
 
   // commit übernimmt Reihenfolge und Ordner gemeinsam (mit FLIP-Animation).
@@ -400,7 +415,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   // place hält die gezogene Kachel unter dem Zeiger – auch nachdem sie im DOM gewandert ist.
   const place = () => {
     const d = drag.current
-    const ul = ulRef.current
+    const ul = activeGrid()
     const li = ul ? liOf(d.key) : null
     if (!ul || !li) return
     const u = ul.getBoundingClientRect()
@@ -423,7 +438,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     snapshot()
     keysRef.current = keys
     pending.current = true
-    setLocal(keys)
+    if (drag.current.folderId) setFolderPreview(keys)
+    else setLocal(keys)
   }
 
   const setDrop = (k: string | null) => {
@@ -437,7 +453,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   const hitTest = () => {
     if (pending.current) return
     const d = drag.current
-    const ul = ulRef.current
+    const ul = activeGrid()
     if (!ul) return
     const u = ul.getBoundingClientRect()
     const x = d.lx - u.left
@@ -495,7 +511,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   // ein offenes „Verweilen“ am Kachelrand, auch wenn der Zeiger stillsteht.
   const startAuto = () => {
     const a = auto.current
-    let el = ulRef.current?.parentElement ?? null
+    let el = activeGrid()?.parentElement ?? null
     while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement
     a.el = el
     const tick = () => {
@@ -525,25 +541,34 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     const d = drag.current
     d.lx = x
     d.ly = y
+    if (!d.on) {
+      if (Math.hypot(x - d.x0, y - d.y0) < 4) return
+      d.on = true
+      for (const an of liOf(d.key)?.getAnimations?.() ?? []) an.cancel()
+      setMenu(null)
+      setDragKey(d.key)
+      startAuto()
+    }
     place()
     hitTest()
   }
 
+  const moveInto = (key: string, fid: string) => {
+    const f = folderList.find((x) => x.id === fid)
+    if (!f || locked || !byKey.has(key) || folderList.some((x) => x.items.includes(key))) return
+    if (f.items.length >= 200) return setErr(t('Der Ordner enthält bereits 200 Elemente.', 'This folder already contains 200 items.'))
+    commit(
+      keysRef.current.filter((k) => k !== key),
+      folderList.map((x) => (x.id === fid ? { ...x, items: [...x.items, key] } : x)),
+    )
+    focusKey.current = 'folder:' + fid
+    setLive(t(`„${nameOf(key)}“ in Ordner „${f.name}“ gelegt.`, `“${nameOf(key)}” moved to folder “${f.name}”.`))
+  }
+
   // dropOnto legt key in den Ordner target bzw. macht aus zwei Kacheln einen neuen Ordner.
   const dropOnto = (key: string, target: string) => {
+    if (target.startsWith('folder:')) return moveInto(key, target.slice(7))
     const keys = keysRef.current.filter((k) => k !== key)
-    if (target.startsWith('folder:')) {
-      const fid = target.slice(7)
-      const f = folderList.find((x) => x.id === fid)
-      if (!f) return
-      commit(
-        keys,
-        folderList.map((x) => (x.id === fid ? { ...x, items: [...x.items.filter((k) => k !== key), key] } : x)),
-      )
-      focusKey.current = target
-      setLive(t(`„${nameOf(key)}“ in Ordner „${f.name}“ gelegt.`, `“${nameOf(key)}” moved to folder “${f.name}”.`))
-      return
-    }
     if (folderList.length >= 50) {
       setErr(t('Es sind höchstens 50 Ordner möglich.', 'At most 50 folders are possible.'))
       return
@@ -584,29 +609,34 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       return
     }
     const keys = keysRef.current
+    if (d.folderId) {
+      setFolderPreview(undefined)
+      if (!drop || d.folderId !== openF?.id) return
+    }
     if (!same(keys, d.k0)) {
-      persist(keys)
+      if (d.folderId) saveFolderOrder(keys)
+      else persist(keys)
       announce(d.key, keys)
     }
   }
 
-  // beginDrag: Ziehen außerhalb von „Anordnen“ (gedrückt halten + bewegen, Maus: ziehen).
-  // useLongPress übergibt nur den Start; den Zeiger verfolgen wir hier über window.
+  // Beim Anordnen direkt ab pointerdown, sonst nach dem Start durch useLongPress.
+  // window verfolgt den Zeiger auch dann weiter, wenn die Kachel im DOM wandert.
   const beginDrag = (key: string, s: LongPressStart, el: HTMLElement) => {
-    if (drag.current.on || arranging) return
+    if (locked || drag.current.id !== -1) return
     const li = el.closest('li')
     if (!li) return
     const r = li.getBoundingClientRect()
-    drag.current = { key, id: s.pointerId, x0: s.x0, y0: s.y0, gx: s.x0 - r.left, gy: s.y0 - r.top, on: true, lx: s.x, ly: s.y, k0: keysRef.current, zones: true }
+    drag.current = {
+      key, folderId: openF?.id, id: s.pointerId, x0: s.x0, y0: s.y0,
+      gx: s.x0 - r.left, gy: s.y0 - r.top, on: false, lx: s.x, ly: s.y,
+      k0: keysRef.current, zones: !openF && !arranging,
+    }
     try {
       el.setPointerCapture(s.pointerId)
     } catch {
       // Zeiger schon weg – die window-Listener reichen.
     }
-    for (const an of li.getAnimations?.() ?? []) an.cancel()
-    setMenu(null)
-    setDragKey(key)
-    startAuto()
     const onMove = (e: globalThis.PointerEvent) => {
       if (e.pointerId === drag.current.id) h.current?.dragTo(e.clientX, e.clientY)
     }
@@ -641,10 +671,10 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     onLong: (key, x, y, el) => {
       if (drag.current.on) return
       menuFrom.current = el
-      setMenu({ key, x, y })
+      setMenu({ key, x, y, box: el.closest('dialog') })
     },
     onDrag: locked ? undefined : beginDrag,
-    disabled: arranging,
+    disabled: arranging && !openF,
   })
 
   /* ------------------------------------------------------------ Layout-Effekte */
@@ -668,9 +698,9 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   }, [session])
 
   useLayoutEffect(() => {
-    keysRef.current = visible.map((i) => i.key)
+    keysRef.current = activeTiles.map((i) => i.key)
     pending.current = false
-    const ul = ulRef.current
+    const ul = activeGrid()
     if (!ul) return
     const calm = still()
     const u = ul.getBoundingClientRect()
@@ -703,7 +733,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     if (focusKey.current) {
       const k = focusKey.current
       focusKey.current = null
-      const li = Array.from(folderRef.current?.querySelectorAll<HTMLLIElement>(':scope > li') ?? []).find((x) => x.dataset.key === k) ?? liOf(k)
+      const li = liOf(k)
       li?.querySelector<HTMLElement>(':scope > a, :scope > button')?.focus()
     }
     if (focusArrange.current) {
@@ -759,17 +789,6 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   }
 
   /* ------------------------------------------------------------ Ordner */
-  const moveInto = (key: string, fid: string) => {
-    const f = folderList.find((x) => x.id === fid)
-    if (!f) return
-    commit(
-      keysRef.current.filter((k) => k !== key),
-      folderList.map((x) => (x.id === fid ? { ...x, items: [...x.items.filter((k) => k !== key), key] } : { ...x, items: x.items.filter((k) => k !== key) })),
-    )
-    focusKey.current = 'folder:' + fid
-    setLive(t(`„${nameOf(key)}“ in Ordner „${f.name}“ gelegt.`, `“${nameOf(key)}” moved to folder “${f.name}”.`))
-  }
-
   const newFolderWith = (key: string) => {
     if (folderList.length >= 50) return setErr(t('Es sind höchstens 50 Ordner möglich.', 'At most 50 folders are possible.'))
     const f: S['HomeFolder'] = { id: newLinkId(), name: t('Neuer Ordner', 'New folder'), items: [key] }
@@ -786,15 +805,18 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     if (!f) return
     const rest = f.items.filter((k) => k !== key)
     const fk = 'folder:' + fid
-    const keys = [...keysRef.current]
+    const keys = visible.map((it) => it.key)
     const i = keys.indexOf(fk)
     const alive = rest.some((k) => byKey.has(k))
     if (alive) keys.splice(i < 0 ? keys.length : i + 1, 0, key)
     else if (i >= 0) keys.splice(i, 1, key)
     else keys.push(key)
-    commit(keys, alive ? folderList.map((x) => (x.id === fid ? { ...x, items: rest } : x)) : folderList.filter((x) => x.id !== fid))
+    commit(keys, folderList.map((x) => (x.id === fid ? { ...x, items: rest } : x)))
     setLive(t(`„${nameOf(key)}“ aus dem Ordner genommen.`, `“${nameOf(key)}” taken out of the folder.`))
-    if (!alive) {
+    if (alive) {
+      const index = openKids.findIndex((it) => it.key === key)
+      focusKey.current = (openKids[index + 1] ?? openKids[index - 1])?.key ?? null
+    } else {
       setFolderOpen(null)
       focusKey.current = key
     }
@@ -806,7 +828,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     if (!f) return
     const fk = 'folder:' + fid
     const kids = f.items.filter((k) => byKey.has(k))
-    const keys = [...keysRef.current]
+    const keys = visible.map((it) => it.key)
     const i = keys.indexOf(fk)
     if (i >= 0) keys.splice(i, 1, ...kids)
     else keys.push(...kids)
@@ -821,6 +843,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
 
   // closeFolder übernimmt einen geänderten Namen (1–40 Zeichen, sonst bleibt der alte).
   const closeFolder = () => {
+    if (drag.current.id !== -1) endDrag(false)
     const fo = folderOpen
     setFolderOpen(null)
     if (!fo) return
@@ -914,12 +937,13 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
 
   const menuItems = (it: Item): TileMenuItem[] => {
     const out: TileMenuItem[] = []
-    const i = visible.findIndex((x) => x.key === it.key)
+    const i = activeTiles.findIndex((x) => x.key === it.key)
+    const editing = openF ? folderOpen?.editing : arranging
     const order = () => {
-      if (!arranging) out.push({ id: 'move', label: t('Verschieben', 'Move'), icon: 'grid', sep: true, disabled: locked })
+      if (!editing) out.push({ id: 'move', label: t('Verschieben', 'Move'), icon: 'grid', sep: true, disabled: locked })
       out.push(
-        { id: 'first', label: t('An den Anfang', 'Move to start'), icon: 'up', sep: arranging, disabled: locked || i <= 0 },
-        { id: 'last', label: t('Ans Ende', 'Move to end'), icon: 'up', iconClass: 'rotate-180', disabled: locked || i < 0 || i === visible.length - 1 },
+        { id: 'first', label: t('An den Anfang', 'Move to start'), icon: 'up', sep: editing, disabled: locked || i <= 0 },
+        { id: 'last', label: t('Ans Ende', 'Move to end'), icon: 'up', iconClass: 'rotate-180', disabled: locked || i < 0 || i === activeTiles.length - 1 },
       )
     }
     if (it.folder) {
@@ -935,17 +959,16 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     if (l) out.push({ id: 'edit', label: t('Bearbeiten', 'Edit'), icon: 'edit' })
     if (a && isAdmin) out.push(...appItems(a))
     out.push({ id: 'image', label: t('Bild ändern …', 'Change image …'), icon: 'image' })
-    if (menu?.box) {
-      // Im geöffneten Ordner: Anordnen geschieht dort über Herausnehmen und Ziehen.
-      if (l) out.push({ id: 'remove', label: t('Entfernen …', 'Remove …'), icon: 'trash', danger: true, sep: true })
-      if (a) out.push({ id: 'uninstall', label: t('Deinstallieren …', 'Uninstall …'), icon: 'trash', danger: true, sep: true, disabled: a.busy })
-      return out
+    if (openF) {
+      order()
+      out.push({ id: 'out', label: t('Herausnehmen', 'Take out'), icon: 'minus', disabled: locked })
+    } else {
+      folderList
+        .slice(0, 5)
+        .forEach((f, n) => out.push({ id: 'into:' + f.id, label: t(`In „${f.name}“ legen`, `Move to “${f.name}”`), icon: 'folder', sep: n === 0, disabled: locked || f.items.length >= 200 }))
+      out.push({ id: 'newfolder', label: t('Neuer Ordner …', 'New folder …'), icon: 'folderPlus', sep: folderList.length === 0, disabled: locked || folderList.length >= 50 })
+      order()
     }
-    folderList
-      .slice(0, 5)
-      .forEach((f, n) => out.push({ id: 'into:' + f.id, label: t(`In „${f.name}“ legen`, `Move to “${f.name}”`), icon: 'folder', sep: n === 0, disabled: locked || f.items.length >= 200 }))
-    out.push({ id: 'newfolder', label: t('Neuer Ordner …', 'New folder …'), icon: 'folderPlus', sep: folderList.length === 0, disabled: locked || folderList.length >= 50 })
-    order()
     if (l) out.push({ id: 'remove', label: t('Entfernen …', 'Remove …'), icon: 'trash', danger: true, sep: true })
     if (a) out.push({ id: 'uninstall', label: t('Deinstallieren …', 'Uninstall …'), icon: 'trash', danger: true, sep: true, disabled: a.busy })
     return out
@@ -1004,14 +1027,20 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       case 'image':
         setImageFor({ key, name: it.name, fallback: a ? appIconUrl(a) : undefined })
         break
+      case 'out':
+        if (openF) takeOut(openF.id, key)
+        break
       case 'move':
-        startArrange(key)
+        if (folderOpen) {
+          focusKey.current = key
+          setFolderOpen({ ...folderOpen, editing: true })
+        } else startArrange(key)
         break
       case 'first':
         shift(key, 0, key)
         break
       case 'last':
-        shift(key, visible.length - 1, key)
+        shift(key, activeTiles.length - 1, key)
         break
       case 'remove':
         if (l) {
@@ -1046,15 +1075,19 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
 
   // shift setzt eine Kachel an Position j (Tastatur und Kontextmenü) und speichert.
   const shift = (key: string, j: number, focus: string | null) => {
-    const keys = keysRef.current.length ? [...keysRef.current] : ordered.map((i) => i.key)
+    if (locked || drag.current.on) return
+    const keys = activeTiles.map((i) => i.key)
     const i = keys.indexOf(key)
     if (i < 0 || j === i) return
     keys.splice(i, 1)
     keys.splice(j, 0, key)
     snapshot()
     keysRef.current = keys
-    setLocal(keys)
-    persist(keys)
+    if (openF) saveFolderOrder(keys)
+    else {
+      setLocal(keys)
+      persist(keys)
+    }
     focusKey.current = focus
     announce(key, keys)
   }
@@ -1240,36 +1273,30 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     </button>
   )
 
-  const tile = (it: Item, idx: number | 'folder') => {
-    const inFolder = idx === 'folder'
-    if (arranging && !inFolder) {
+  const tile = (it: Item, idx: number, inFolder = false) => {
+    if (inFolder ? folderOpen?.editing : arranging) {
+      const count = inFolder ? openKids.length : visible.length
       const dragging = dragKey === it.key
       return (
         <button
           type="button"
-          aria-label={t(`${it.name}, Position ${idx + 1} von ${visible.length}`, `${it.name}, position ${idx + 1} of ${visible.length}`)}
-          aria-describedby={hintId}
+          aria-label={t(`${it.name}, Position ${idx + 1} von ${count}`, `${it.name}, position ${idx + 1} of ${count}`)}
+          aria-describedby={inFolder ? folderHintId : hintId}
           className={cx(
             tileCls,
             'touch-none transition-[scale,background-color,box-shadow] duration-200',
             dragging ? 'scale-[1.08] cursor-grabbing bg-white/85 shadow-2xl shadow-ora-purple/30 dark:bg-white/10' : 'lp-wiggle cursor-grab',
           )}
           onPointerDown={(e) => onDragDown(e, it.key)}
-          onPointerMove={onDragMove}
-          onPointerUp={onDragUp}
-          onPointerCancel={onDragUp}
           onKeyDown={(e) => onTileKey(e, it.key)}
-          onContextMenu={(e) => onTileContext(e, it.key)}
+          onContextMenu={!inFolder || folderMenu(it) ? (e) => onTileContext(e, it.key) : undefined}
         >
           {face(it)}
         </button>
       )
     }
     const cls = cx(tileCls, 'ora-press', dragKey === it.key && 'scale-[1.08] cursor-grabbing bg-white/85 shadow-2xl shadow-ora-purple/30 dark:bg-white/10')
-    // Nur Kacheln auf Home lassen sich im äußeren Raster verschieben.
-    const bind = inFolder
-      ? { onContextMenu: folderMenu(it) ? (e: MouseEvent<HTMLElement>) => onTileContext(e, it.key) : undefined }
-      : lp.bind(it.key)
+    const bind = !inFolder || folderMenu(it) ? lp.bind(it.key) : {}
     const f = it.folder
     const step = stepOf(it)
     if (f) {
@@ -1338,30 +1365,9 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
 
   /* ------------------------------------------------------------ Zeiger: Ziehen (Anordnen) */
   function onDragDown(e: PointerEvent<HTMLButtonElement>, key: string) {
-    if (e.button !== 0 || drag.current.id !== -1) return
-    const li = e.currentTarget.parentElement
-    if (!li) return
-    const r = li.getBoundingClientRect()
-    drag.current = { key, id: e.pointerId, x0: e.clientX, y0: e.clientY, gx: e.clientX - r.left, gy: e.clientY - r.top, on: false, lx: e.clientX, ly: e.clientY, k0: keysRef.current, zones: false }
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
-  function onDragMove(e: PointerEvent<HTMLButtonElement>) {
-    const d = drag.current
-    if (d.id !== e.pointerId) return
-    d.lx = e.clientX
-    d.ly = e.clientY
-    if (!d.on) {
-      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return
-      d.on = true
-      for (const an of liOf(d.key)?.getAnimations?.() ?? []) an.cancel()
-      setDragKey(d.key)
-      startAuto()
-    }
-    place()
-    hitTest()
-  }
-  function onDragUp(e: PointerEvent<HTMLButtonElement>) {
-    if (drag.current.id === e.pointerId) endDrag(false)
+    if (e.button !== 0 || !e.isPrimary) return
+    const { pointerId, clientX: x, clientY: y } = e
+    beginDrag(key, { pointerId, x0: x, y0: y, x, y }, e.currentTarget)
   }
 
   const menuStep = menu && menuItem ? stepOf(menuItem) : undefined
@@ -1664,10 +1670,18 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
                 />
               </form>
             )}
-            <ul ref={folderRef} className={tileGrid}>
-              {openKids.map((k) => (
-                <li key={k.key} data-key={k.key} className="group/cell relative isolate min-w-0">
-                  {tile(k, 'folder')}
+            {err && <Alert tone="crit">{err}</Alert>}
+            <p aria-live="polite" className="sr-only">{live}</p>
+            <ul
+              ref={folderRef}
+              className={cx('lp-grid relative', tileGrid)}
+              onPointerDownCapture={(e) => {
+                touchRef.current = e.pointerType !== 'mouse'
+              }}
+            >
+              {openKids.map((k, idx) => (
+                <li key={k.key} data-key={k.key} className={cx('group/cell relative isolate min-w-0', dragKey === k.key && 'z-20')}>
+                  {tile(k, idx, true)}
                   {folderOpen.editing ? (
                     <button
                       type="button"
@@ -1686,8 +1700,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
               ))}
             </ul>
             {folderOpen.editing && (
-              <p className="text-xs text-stone-500 dark:text-stone-400">
-                {t('Weitere Kacheln: auf den Ordner ziehen oder per Rechtsklick bzw. langem Drücken → In Ordner legen.', 'More tiles: drag them onto the folder, or right-click / long-press → Move to folder.')}
+              <p id={folderHintId} className="text-xs text-stone-500 dark:text-stone-400">
+                {t('Ziehe die Kacheln oder verschiebe sie mit den Pfeiltasten. Die Reihenfolge wird automatisch gespeichert.', 'Drag tiles or use the arrow keys to move them. The order is saved automatically.')}
               </p>
             )}
           </div>

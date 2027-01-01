@@ -60,6 +60,7 @@ Object.assign(globalThis, {
     }
     if (call === 'POST /icons/fetch') return Response.json({ image: png(data.url.includes('kaputt') ? 'kaputt' : 'netz') })
     if (call === 'PUT /folders') server.folders = data.folders
+    if (call === 'PUT /order') server.order = data.order
     if (call === 'PUT /links') {
       const before = JSON.stringify(server.icons)
       for (const l of server.links) if (!data.links.some((x) => x.id === l.id)) delete server.icons['link:' + l.id]
@@ -104,7 +105,8 @@ const preview = () => top().querySelector('img')?.getAttribute('src')
 const tile = (key) => document.body.querySelectorAll(`li[data-key="${key}"]`).at(-1)
 const tileImage = (key) => tile(key)?.querySelector('img')?.getAttribute('src')
 const menu = () => top().querySelectorAll('[role="menuitem"]').map(label)
-const rightClick = (key) => run(() => fire(tile(key).querySelector('a'), 'contextmenu', { clientX: 5, clientY: 5, pointerType: 'mouse' }))
+const face = (key) => tile(key).querySelector(':scope > a, :scope > button')
+const rightClick = (key) => run(() => fire(face(key), 'contextmenu', { clientX: 5, clientY: 5, pointerType: 'mouse' }))
 const error = (text) => top().textContent.includes(text)
 
 const wiki = { id: 'wiki', name: 'Wiki', url: 'https://wiki.example/' }
@@ -124,6 +126,17 @@ const openEdit = async () => {
   await press(globalThis.lang === 'en' ? 'Edit' : 'Bearbeiten')
 }
 const openFolder = () => run(() => click(tile('folder:f').querySelector('button')))
+const keysIn = (ul) => ul.querySelectorAll(':scope > li[data-key]').map((li) => li.getAttribute('data-key'))
+const folderKeys = () => keysIn(top().querySelector('ul'))
+const homeKeys = () => keysIn(document.body.querySelectorAll('ul').find((ul) => !ul.closest('dialog')))
+// Taste auf dem fokussierten Element, wie im Browser; true, wenn die Seite sie selbst verarbeitet hat.
+const key = async (name) => {
+  let used
+  await run(() => { used = !fire(document.activeElement, 'keydown', { key: name }) })
+  return used
+}
+// Reihenfolgen dürfen gebündelt gespeichert werden: alle Wartezeiten ablaufen lassen.
+const wait = (t) => run(() => t.mock.timers.tick(1000))
 const addButton = () => document.body.querySelectorAll('button').find((b) => /Hinzufügen|Link hinzufügen|Add/.test(label(b)))
 
 beforeEach(() => {
@@ -306,9 +319,9 @@ test('Löschen schickt kein Bild und übernimmt die aufgeräumten Bilder', async
   assert.equal(tile('link:router'), undefined)
 })
 
-test('Ordner: Links haben ohne Adminrechte Rechtsklick und Menüknopf, Apps nicht', async () => {
+test('Ordner: Links haben auch ohne Adminrechte Rechtsklick und Menüknopf', async () => {
   const folders = [{ id: 'f', name: 'Büro', items: ['link:wiki', 'app:x', 'link:router'] }]
-  const items = ['Öffnen', 'Bearbeiten', 'Bild ändern …', 'Entfernen …']
+  const items = ['Öffnen', 'Bearbeiten', 'Bild ändern …', 'Verschieben', 'An den Anfang', 'Ans Ende', 'Herausnehmen', 'Entfernen …']
   await open({ folders, icons: { 'link:wiki': old } })
   await openFolder()
   assert.equal(title(), 'Büro')
@@ -335,11 +348,8 @@ test('Ordner: Links haben ohne Adminrechte Rechtsklick und Menüknopf, Apps nich
   await open({ folders, admin: true, apps: [app] })
   await openFolder()
   assert.ok(find('Aktionen für „Xeno“'))
-  await run(() => root.unmount())
-  await open({ folders, apps: [app] })
-  await openFolder()
-  assert.equal(find('Aktionen für „Xeno“'), undefined)
-  assert.ok(find('Aktionen für „Router“'))
+  await press('Aktionen für „Xeno“')
+  assert.deepEqual(menu().slice(-5), ['Verschieben', 'An den Anfang', 'Ans Ende', 'Herausnehmen', 'Deinstallieren …'])
 })
 
 test('Ordner: Entfernen räumt auf, behält den Fokus und schließt den leeren Ordner', async () => {
@@ -366,7 +376,7 @@ test('Bildauswahl und Ordnermenü auf Englisch', async () => {
   await openFolder()
   assert.equal(find('Actions for “Wiki”').getAttribute('title'), 'Edit, change image or remove')
   await rightClick('link:wiki')
-  assert.deepEqual(menu(), ['Open', 'Edit', 'Change image …', 'Remove …'])
+  assert.deepEqual(menu(), ['Open', 'Edit', 'Change image …', 'Move', 'Move to start', 'Move to end', 'Take out', 'Remove …'])
   await press('Edit')
   for (const text of ['Image (optional)', 'Choose image …', 'Remove image', 'Or image URL', 'Load']) assert.ok(error(text), text)
   await press('Remove image')
@@ -375,4 +385,253 @@ test('Bildauswahl und Ordnermenü auf Englisch', async () => {
   await press('Save')
   assert.ok(error('The image has not been loaded yet.'))
   assert.deepEqual(calls, [])
+})
+
+// Verschieben im geöffneten Ordner. „weg“ und „fort“ kennt diese Oberfläche nicht: Ohne Adminrechte
+// liefert der Server keine Apps, und auch sonst kann eine App gerade fehlen.
+const nas = { id: 'nas', name: 'NAS', url: 'https://nas.example' }
+const rest = { id: 'rest', name: 'Rest', url: 'https://rest.example' }
+const mixed = () => ({
+  links: [wiki, router, nas, rest],
+  folders: [
+    { id: 'g', name: 'Gast', items: ['app:fremd', 'link:rest'] },
+    { id: 'f', name: 'Büro', items: ['app:weg', 'link:wiki', 'link:router', 'app:fort', 'link:nas'] },
+    { id: 'h', name: 'Unsichtbar', items: ['app:geheim'] },
+  ],
+})
+const shown = (items) => items.filter((k) => k.startsWith('link:'))
+// Gespeichert ist genau diese sichtbare Reihenfolge. Nichts geht verloren, alles andere bleibt unberührt.
+function savedOrder(...ids) {
+  const before = mixed().folders
+  assert.deepEqual([...new Set(calls.map((c) => c.call))], ['PUT /folders'], 'nur die Ordner, nie die Reihenfolge auf Home')
+  assert.deepEqual(server.folders.map((f) => [f.id, f.name]), before.map((f) => [f.id, f.name]))
+  const [other, f, hidden] = server.folders
+  assert.deepEqual(shown(f.items), ids.map((id) => 'link:' + id))
+  assert.deepEqual([...f.items].sort(), [...before[1].items].sort(), 'auch unsichtbare Apps bleiben im Ordner')
+  assert.deepEqual([other, hidden], [before[0], before[2]], 'andere Ordner bleiben gleich')
+  assert.deepEqual(folderKeys(), shown(f.items), 'angezeigt wie gespeichert')
+}
+
+test('Ordner: „Verschieben“ per Rechtsklick und Menüknopf, dann mit den Pfeiltasten', async (t) => {
+  await open(mixed())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const home = homeKeys()
+  await openFolder()
+  await rightClick('link:wiki')
+  await press('Verschieben')
+  assert.equal(title(), 'Büro')
+  assert.ok(find('„Wiki“ herausnehmen'), 'der Ordner wird bearbeitet')
+  assert.equal(document.activeElement, face('link:wiki'), 'Fokus auf der Kachel, nicht im Namensfeld')
+  await wait(t)
+  assert.deepEqual(calls, [], 'Verschieben allein speichert nichts')
+
+  assert.equal(await key('ArrowRight'), true)
+  await wait(t)
+  savedOrder('router', 'wiki', 'nas')
+  assert.equal(document.activeElement, face('link:wiki'), 'die Kachel behält den Fokus')
+  await key('ArrowRight')
+  await wait(t)
+  savedOrder('router', 'nas', 'wiki')
+  await key('ArrowLeft')
+  await wait(t)
+  savedOrder('router', 'wiki', 'nas')
+  assert.equal(await key('a'), false, 'andere Tasten bleiben frei')
+  assert.deepEqual(homeKeys(), home)
+  await press('Fertig')
+  await wait(t)
+  assert.equal(title(), undefined)
+
+  await openFolder()
+  assert.deepEqual(folderKeys(), ['link:router', 'link:wiki', 'link:nas'])
+  await press('Aktionen für „NAS“')
+  await press('Verschieben')
+  assert.equal(document.activeElement, face('link:nas'))
+  await key('ArrowLeft')
+  await wait(t)
+  savedOrder('router', 'nas', 'wiki')
+})
+
+test('Ordner: Pos1, Ende und der Rand, dort wird nichts gespeichert', async (t) => {
+  await open(mixed())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await openFolder()
+  await rightClick('link:wiki')
+  await press('Verschieben')
+  for (const name of ['ArrowLeft', 'Home']) await key(name)
+  await wait(t)
+  assert.deepEqual(calls, [])
+  await key('End')
+  await wait(t)
+  savedOrder('router', 'nas', 'wiki')
+  calls = []
+  for (const name of ['ArrowRight', 'End']) await key(name)
+  await wait(t)
+  assert.deepEqual(calls, [])
+  await key('Home')
+  await wait(t)
+  savedOrder('wiki', 'router', 'nas')
+  assert.equal(document.activeElement, face('link:wiki'))
+})
+
+test('Ordner: Pfeil hoch und runter richten sich nach den Spalten im Ordner, nicht auf Home', async (t) => {
+  const many = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id.toUpperCase(), url: `https://${id}.example` }))
+  await open({ links: [...many, wiki, router, nas, rest], folders: [{ id: 'f', name: 'Büro', items: many.map((l) => 'link:' + l.id) }] })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await openFolder()
+  await rightClick('link:a')
+  await press('Verschieben')
+  // Zwei Spalten im Ordner; auf Home liegt alles in einer Zeile.
+  for (const li of top().querySelector('ul').children) {
+    const at = () => li.parentNode.children.indexOf(li)
+    const box = { offsetLeft: () => (at() % 2) * 100, offsetTop: () => Math.floor(at() / 2) * 100, offsetWidth: () => 100, offsetHeight: () => 100 }
+    for (const [name, get] of Object.entries(box)) Object.defineProperty(li, name, { get })
+    li.getBoundingClientRect = () => ({ left: li.offsetLeft, top: li.offsetTop, right: li.offsetLeft + 100, bottom: li.offsetTop + 100, width: 100, height: 100 })
+  }
+  for (const [name, order] of [['ArrowDown', 'bcade'], ['ArrowRight', 'bcdae'], ['ArrowUp', 'bacde']]) {
+    await key(name)
+    await wait(t)
+    assert.deepEqual(server.folders[0].items, [...order].map((id) => 'link:' + id), name)
+    assert.deepEqual(folderKeys(), server.folders[0].items)
+  }
+  assert.deepEqual([...new Set(calls.map((c) => c.call))], ['PUT /folders'])
+})
+
+test('Ordner: „An den Anfang“ und „Ans Ende“ gelten im Ordner', async (t) => {
+  await open(mixed())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const home = homeKeys()
+  await openFolder()
+  const off = async (id) => {
+    await rightClick(id)
+    const out = ['An den Anfang', 'Ans Ende'].map((text) => find(text).disabled)
+    await run(() => fire(document.activeElement, 'keydown', { key: 'Escape' }))
+    assert.deepEqual(menu(), [])
+    return out
+  }
+  // Maßgeblich ist, was zu sehen ist: Vor „Wiki“ liegt nur eine unsichtbare App.
+  assert.deepEqual([await off('link:wiki'), await off('link:router'), await off('link:nas')], [[true, false], [false, false], [false, true]])
+
+  await rightClick('link:router')
+  await press('An den Anfang')
+  await wait(t)
+  savedOrder('router', 'wiki', 'nas')
+  assert.equal(document.activeElement, face('link:router'))
+  await press('Aktionen für „Router“')
+  await press('Ans Ende')
+  await wait(t)
+  savedOrder('wiki', 'nas', 'router')
+  assert.equal(title(), 'Büro')
+  assert.deepEqual(homeKeys(), home)
+})
+
+test('Ordner: Apps lassen sich wie Links verschieben', async (t) => {
+  const yes = { id: 'y', name: 'Yes', state: 'running', webUrl: 'http://yes.example', containers: [] }
+  const folders = [{ id: 'f', name: 'Büro', items: ['app:x', 'link:wiki', 'app:weg', 'app:y'] }]
+  await open({ folders, admin: true, apps: [app, yes] })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await openFolder()
+  await rightClick('app:x')
+  await press('Verschieben')
+  assert.equal(document.activeElement, face('app:x'))
+  await key('ArrowRight')
+  await wait(t)
+  assert.deepEqual(folderKeys(), ['link:wiki', 'app:x', 'app:y'])
+  await press('Fertig')
+  await openFolder()
+  await press('Aktionen für „Yes“')
+  await press('An den Anfang')
+  await wait(t)
+  assert.deepEqual(folderKeys(), ['app:y', 'link:wiki', 'app:x'])
+  assert.deepEqual(server.folders[0].items.filter((k) => k !== 'app:weg'), folderKeys())
+  assert.ok(server.folders[0].items.includes('app:weg'))
+  assert.deepEqual([...new Set(calls.map((c) => c.call))], ['PUT /folders'])
+})
+
+test('Ordner: „Herausnehmen“ legt die Kachel direkt neben den Ordner', async (t) => {
+  await open({ links: [wiki, router, nas, rest], folders: [{ id: 'f', name: 'Büro', items: ['link:wiki', 'link:router', 'link:nas'] }] })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  assert.deepEqual(homeKeys(), ['link:rest', 'folder:f'])
+  await openFolder()
+  await rightClick('link:router')
+  await press('Herausnehmen')
+  await wait(t)
+  assert.equal(title(), 'Büro')
+  assert.deepEqual(folderKeys(), ['link:wiki', 'link:nas'])
+  assert.deepEqual(server.folders, [{ id: 'f', name: 'Büro', items: ['link:wiki', 'link:nas'] }])
+  assert.deepEqual(homeKeys(), ['link:rest', 'folder:f', 'link:router'])
+  assert.deepEqual(server.order, homeKeys())
+})
+
+test('Ordner: Hineinlegen und Herausnehmen bewahren nicht sichtbare Apps und den Fokus', async (t) => {
+  const hidden = { id: 'h', name: 'Gast', items: ['app:geheim'] }
+  const f = { id: 'f', name: 'Büro', items: ['app:weg', 'link:wiki'] }
+  await open({ links: [wiki, router], folders: [f, hidden] })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await rightClick('link:router')
+  await press('In „Büro“ legen')
+  await wait(t)
+  assert.deepEqual(server.folders, [{ ...f, items: [...f.items, 'link:router'] }, hidden])
+  await openFolder()
+  await rightClick('link:router')
+  await press('Herausnehmen')
+  await wait(t)
+  assert.deepEqual(server.folders, [f, hidden])
+  assert.equal(document.activeElement, face('link:wiki'))
+  await rightClick('link:wiki')
+  await press('Herausnehmen')
+  await wait(t)
+  assert.equal(title(), undefined)
+  assert.deepEqual(server.folders, [{ ...f, items: ['app:weg'] }, hidden])
+  assert.deepEqual(homeKeys(), ['link:wiki', 'link:router'])
+  assert.equal(document.activeElement, face('link:wiki'))
+})
+
+test('Ordner: Schnelles Verschieben endet beim letzten Stand, auch mit neuem Namen und „Fertig“', async (t) => {
+  await open({ links: [wiki, router, nas], folders: [{ id: 'f', name: 'Büro', items: ['link:wiki', 'link:router', 'link:nas'] }] })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await openFolder()
+  await rightClick('link:wiki')
+  await press('Verschieben')
+  hold = { call: 'PUT /folders' }
+  await key('ArrowRight')
+  await wait(t)
+  const { answer } = hold
+  assert.ok(answer, 'das erste Speichern läuft noch')
+  hold = undefined
+  await key('ArrowRight')
+  await key('ArrowLeft')
+  await key('ArrowRight')
+  await wait(t)
+  await run(() => answer())
+  await wait(t)
+  assert.deepEqual(server.folders, [{ id: 'f', name: 'Büro', items: ['link:router', 'link:nas', 'link:wiki'] }])
+
+  await type(name(), 'Arbeit')
+  await run(() => face('link:wiki').focus())
+  await key('Home')
+  await press('Fertig')
+  await wait(t)
+  assert.deepEqual(server.folders, [{ id: 'f', name: 'Arbeit', items: ['link:wiki', 'link:router', 'link:nas'] }])
+  assert.deepEqual([...new Set(calls.map((c) => c.call))], ['PUT /folders'])
+})
+
+test('Ordner: Scheitert das Speichern, gilt wieder die Reihenfolge vom Server', async (t) => {
+  await open(mixed())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await openFolder()
+  await rightClick('link:wiki')
+  await press('Verschieben')
+  hold = { call: 'PUT /folders' }
+  await key('End')
+  await wait(t)
+  assert.deepEqual(folderKeys(), ['link:router', 'link:nas', 'link:wiki'], 'sofort sichtbar')
+  const { answer } = hold
+  hold = undefined
+  await run(() => answer(Response.json({ error: { code: 'internal', message: 'Speicher voll' } }, { status: 500 })))
+  await wait(t)
+  assert.ok(document.body.textContent.includes('Speicher voll'))
+  assert.deepEqual(folderKeys(), ['link:wiki', 'link:router', 'link:nas'])
+  await key('ArrowRight')
+  await wait(t)
+  savedOrder('router', 'wiki', 'nas')
 })
