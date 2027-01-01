@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -55,11 +56,12 @@ type ConfigSetting struct {
 
 // AppConfig ist die bearbeitbare Konfiguration einer installierten App.
 type AppConfig struct {
-	Custom   bool            `json:"custom"`
-	Compose  string          `json:"compose"`
-	Env      string          `json:"env"`
-	Ports    []ConfigPort    `json:"ports"`
-	Settings []ConfigSetting `json:"settings"`
+	Custom      bool            `json:"custom"`
+	FolderHints []Localized     `json:"folderHints,omitempty"`
+	Compose     string          `json:"compose"`
+	Env         string          `json:"env"`
+	Ports       []ConfigPort    `json:"ports"`
+	Settings    []ConfigSetting `json:"settings"`
 	// Nur bei Apps aus dem Katalog: Änderungen aus dem Formular.
 	ExtraPorts   []ExtraPort   `json:"extraPorts"`
 	ExtraFolders []ExtraFolder `json:"extraFolders"`
@@ -97,6 +99,7 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 		ExtraPorts: []ExtraPort{}, ExtraFolders: []ExtraFolder{}, Variables: []EnvVar{}}
 	out.Compose, out.Env = s.editableFiles(app)
 	if app.Custom {
+		out.FolderHints = s.customFolderHints(ctx, app.ID)
 		return out, nil
 	}
 	cat, err := s.catalog()
@@ -116,6 +119,11 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 		}
 		out.Ports = append(out.Ports, cp)
 	}
+	ov, err := s.loadOverride(app.ID)
+	if err != nil {
+		s.log().Warn("Änderungen der App nicht lesbar", "app", app.ID, "err", err)
+		ov = &override{}
+	}
 	targets := volumeTargets(m.Compose)
 	for _, v := range m.Volumes {
 		if v.Certificate {
@@ -128,6 +136,9 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 		k := FolderKey(v.Name)
 		cs := ConfigSetting{Key: k, Title: t, TitleEn: te, Type: "folder",
 			Value: app.Settings[k], Set: app.Settings[k] != "", Path: targets[v.Name]}
+		if dst := ov.Targets[k]; dst != "" {
+			cs.Path = dst
+		}
 		if app.Pool == SystemDisk {
 			cs.Default = DefaultFolder(app.ID, v.Name)
 		}
@@ -143,11 +154,6 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 			cs.Value = app.Settings[st.Key]
 		}
 		out.Settings = append(out.Settings, cs)
-	}
-	ov, err := s.loadOverride(app.ID)
-	if err != nil {
-		s.log().Warn("Änderungen der App nicht lesbar", "app", app.ID, "err", err)
-		ov = &override{}
 	}
 	out.ExtraPorts, out.ExtraFolders, out.Variables = specOf(m, ov)
 	for i, p := range out.ExtraPorts {
@@ -477,7 +483,16 @@ func (s *Service) EditSettings(ctx context.Context, a plans.Actor, id string, in
 	extra := extraPorts(app.Ports)
 	var ov *override
 	if in.Extra != nil {
-		if ov, err = s.buildOverride(ctx, m, app.Pool, in.Extra); err != nil {
+		previous, err := s.loadOverride(app.ID)
+		if err != nil {
+			s.release(id)
+			return store.Job{}, userErr(err)
+		}
+		patch := *in.Extra
+		patch.Targets = map[string]string{}
+		maps.Copy(patch.Targets, previous.Targets)
+		maps.Copy(patch.Targets, in.Extra.Targets)
+		if ov, err = s.buildOverride(ctx, m, app.Pool, &patch); err != nil {
 			s.release(id)
 			return store.Job{}, userErr(err)
 		}

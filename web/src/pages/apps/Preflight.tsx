@@ -1,22 +1,39 @@
 // Vorprüfung im Installationsformular: läuft von selbst, sobald alles
 // ausgefüllt ist, und steht über den Knöpfen, damit sie niemand übersieht.
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { api, ApiError, errorText } from '../../api/client'
 import { usePrefs } from '../../lib/prefs'
 import { bytes } from '../../lib/format'
-import { type Preflight, type PreflightDone, preflightState, type PreflightState } from '../../lib/preflight'
+import { type Preflight, permissionBody, type PreflightDone, preflightState, type PreflightState } from '../../lib/preflight'
 import { Button, cx, Spinner } from '../../components/ui'
 import { Icon } from '../../components/icons'
+import { EditSection } from './form'
 
 // Beim Tippen erst prüfen, wenn kurz Ruhe ist.
 const QUIET = 600
 // Antwortet der Server so lange nicht, hält die Vorprüfung nicht länger auf.
 const PATIENCE = 20_000
 
-/** body = Inhalt der Installation als JSON, null solange sie nicht möglich ist. */
-export function usePreflight(path: string, body: string | null) {
+/**
+ * body = Inhalt der Installation als JSON, null solange sie nicht möglich ist.
+ * view = Ansicht des Formulars. Prüfung und gewählte Berechtigungen gelten nur
+ * für genau diesen Stand: Jede Änderung prüft neu und verwirft die Auswahl.
+ */
+export function usePreflight(path: string, body: string | null, view = '') {
   const [done, setDone] = useState<PreflightDone>()
-  const [round, setRound] = useState(0)
+  const [stand, setStand] = useState({ body, view, round: 0 })
+  const [chosen, setChosen] = useState<string[]>([])
+  // Die Auswahl ging durch eine Änderung verloren – das soll niemand übersehen.
+  const [dropped, setDropped] = useState(false)
+  const drop = () => {
+    if (chosen.length > 0) setDropped(true)
+    setChosen([])
+  }
+  if (stand.body !== body || stand.view !== view) {
+    setStand({ body, view, round: stand.body === body ? stand.round : stand.round + 1 })
+    drop()
+  }
+  const { round } = stand
   const key = body === null ? null : `${round} ${body}`
 
   useEffect(() => {
@@ -43,7 +60,71 @@ export function usePreflight(path: string, body: string | null) {
     }
   }, [path, body, round])
 
-  return { check: preflightState(key, done), recheck: () => setRound((n) => n + 1) }
+  const check = preflightState(key, done)
+  const permissions = {
+    // Während neu geprüft wird, bleiben die letzten Ordner gesperrt stehen, damit nichts springt.
+    folders: done?.result?.permissionFolders ?? [],
+    ready: check.state === 'ok' || check.state === 'warn',
+    chosen,
+    dropped,
+    body: permissionBody(key, done, chosen),
+    toggle: (id: string, on: boolean) => {
+      setDropped(false)
+      setChosen((c) => (on ? [...c.filter((v) => v !== id), id] : c.filter((v) => v !== id)))
+    },
+  }
+  const recheck = () => {
+    setStand((s) => ({ ...s, round: s.round + 1 }))
+    drop()
+  }
+  return { check, recheck, permissions }
+}
+
+/** „Berechtigung setzen“: ein Haken je Ordner, immer aus, bis ihn jemand setzt. */
+export function PermissionOptions({ permissions: p, disabled }: { permissions: ReturnType<typeof usePreflight>['permissions']; disabled: boolean }) {
+  const { t } = usePrefs()
+  const hint = useId()
+  const title = t('Berechtigung setzen', 'Set permissions')
+  const note = 'text-xs text-stone-500 dark:text-stone-400'
+  return (
+    <EditSection title={title}>
+      {p.folders.length > 0 ? (
+        <div role="group" aria-label={title} aria-describedby={hint} data-permissions={p.ready ? 'ready' : 'waiting'} className="space-y-2">
+          <p id={hint} className={note}>
+            {t(
+              'Der Freigabebenutzer darf lesen, schreiben und den Ordner betreten. Das gilt nur für den gewählten Ordner selbst. Besitzer und Rechte der Inhalte bleiben unverändert. Die App muss die angezeigte UID verwenden. Die Freigabe gilt dauerhaft, auch für andere Dienste mit derselben UID.',
+              'The share user gains read, write and search access only on the selected folder itself. Ownership and permissions of its contents stay unchanged. The app must use the UID shown. Access persists after installation and also applies to other services with the same UID.',
+            )}
+          </p>
+          <ul className="divide-y divide-stone-200 rounded-md ring-1 ring-stone-200 dark:divide-white/10 dark:ring-white/10">
+            {p.folders.map((f) => {
+              const locked = disabled || !p.ready
+              return (
+                <li key={f.id}>
+                  <label className={cx('flex min-h-11 items-center gap-3 px-3 py-2 text-sm', locked ? 'opacity-60' : 'cursor-pointer')}>
+                    <input type="checkbox" className="size-5 shrink-0 accent-brand-600" checked={p.ready && p.chosen.includes(f.id)} disabled={locked} onChange={(e) => p.toggle(f.id, e.target.checked)} />
+                    <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="min-w-0 font-mono text-xs wrap-anywhere">{f.path}</span>
+                      <span className={cx('shrink-0', note)}>{t(`Freigabebenutzer · UID ${f.uid}`, `Share user · UID ${f.uid}`)}</span>
+                    </span>
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : (
+        <p data-permissions={p.ready ? 'none' : 'waiting'} className={note}>
+          {p.ready
+            ? t('Keine passenden Ordner. Das geht nur bei vorhandenen Unterordnern auf RAID, Pool oder Einzellaufwerk, in die die App schreiben darf.', 'No suitable folders. This only works for existing subfolders on a RAID, pool or single drive that the app may write to.')
+            : t('Passende Ordner stehen hier nach der Vorprüfung.', 'Suitable folders appear here after the pre-check.')}
+        </p>
+      )}
+      <p role="status" className={p.dropped ? 'text-xs text-amber-800 dark:text-amber-300' : 'sr-only'}>
+        {p.dropped && t('Seit der Auswahl hat sich etwas geändert. Die Haken sind deshalb wieder aus.', 'Something changed since you made your selection, so the boxes are unticked again.')}
+      </p>
+    </EditSection>
+  )
 }
 
 export function PreflightNote({ check, recheck }: { check: PreflightState; recheck: () => void }) {

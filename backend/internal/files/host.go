@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"oraos/internal/dirperm"
 	"oraos/internal/svc"
 )
 
@@ -51,6 +52,16 @@ func (s *Service) HostRoots(ctx context.Context) []string {
 // ob sie sich anlegen ließen. Symbolische Links werden nur innerhalb des
 // Hauptordners aufgelöst.
 func (s *Service) EnsureDir(ctx context.Context, p string, create bool) (string, error) {
+	return s.ensureDir(ctx, p, create, -1, -1)
+}
+
+// EnsureAppDir richtet ausschließlich einen neu angelegten Zielordner für
+// das lokale Freigabekonto ein. Vorhandene Ordner behalten ihre Rechte.
+func (s *Service) EnsureAppDir(ctx context.Context, p string, uid, gid int) (string, error) {
+	return s.ensureDir(ctx, p, true, uid, gid)
+}
+
+func (s *Service) ensureDir(ctx context.Context, p string, create bool, uid, gid int) (string, error) {
 	r, rel, err := s.resolve(ctx, p)
 	if err != nil {
 		return "", err
@@ -98,7 +109,11 @@ func (s *Service) EnsureDir(ctx context.Context, p string, create bool) (string,
 		return "", err
 	}
 	defer func() { _ = d.Close() }()
-	base := filepath.Clean(realDir(d, filepath.Join(r.host, filepath.FromSlash(start))))
+	expected := filepath.Join(r.host, filepath.FromSlash(start))
+	base := filepath.Clean(realDir(d, expected))
+	if uid > 0 && base != expected && have < len(parts) {
+		return "", svc.Bad("bad_path", "Neue App-Ordner bitte direkt im Zielordner anlegen.")
+	}
 	rest := parts[have:]
 	// Der fehlende Rest kann über einen Link zu einem nicht eingehängten
 	// Speicherbereich gehören, dessen Ordner es noch gar nicht gibt.
@@ -111,7 +126,7 @@ func (s *Service) EnsureDir(ctx context.Context, p string, create bool) (string,
 	if !create {
 		return filepath.Join(append([]string{base}, rest...)...), nil
 	}
-	for _, n := range rest {
+	for i, n := range rest {
 		dfd := int(d.Fd())
 		var pst unix.Stat_t
 		if err := unix.Fstat(dfd, &pst); err != nil {
@@ -120,7 +135,12 @@ func (s *Service) EnsureDir(ctx context.Context, p string, create bool) (string,
 		if err := unix.Mkdirat(dfd, n, 0o700); err != nil && !errors.Is(err, unix.EEXIST) {
 			return "", mapErr(err)
 		} else if err == nil {
-			if err := s.adoptDir(dfd, n, &pst); err != nil {
+			if i == len(rest)-1 && uid > 0 && gid > 0 && s.Chown && (r.Kind == RootRAID || r.Kind == RootPool || r.Kind == RootSingle) {
+				err = dirperm.SetAt(dfd, n, uid, gid, os.ModeSetgid|0770)
+			} else {
+				err = s.adoptDir(dfd, n, &pst)
+			}
+			if err != nil {
 				return "", mapErr(err)
 			}
 		}

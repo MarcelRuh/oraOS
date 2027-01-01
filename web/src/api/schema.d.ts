@@ -6862,6 +6862,12 @@ export interface components {
         AppPreflight: {
             /** Format: int64 */
             freeBytes?: number;
+            /** @description Vorhandene, beschreibbar eingebundene Datenordner für die optionale Freigabe bei der Installation. */
+            permissionFolders?: {
+                id: string;
+                path: string;
+                uid: number;
+            }[];
             warnings: {
                 de: string;
                 en: string;
@@ -7020,6 +7026,8 @@ export interface components {
             available: number;
         };
         AppInstall: {
+            /** @description IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation. */
+            setPermissions?: string[];
             catalogId: string;
             /** @description AMD64-Emulation für diese App ausdrücklich zulassen */
             emulate?: boolean;
@@ -7034,6 +7042,8 @@ export interface components {
             extra?: components["schemas"]["AppExtraInput"];
         };
         CustomAppInstall: {
+            /** @description IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation. */
+            setPermissions?: string[];
             name: string;
             compose: string;
             /** @description Inhalt einer .env-Datei (KEY=wert je Zeile), optional */
@@ -7045,6 +7055,11 @@ export interface components {
             custom: boolean;
             compose: string;
             env: string;
+            /** @description Hinweise zu Schreibschutz und Ordnerrechten der gespeicherten Compose-Konfiguration */
+            folderHints?: {
+                de: string;
+                en: string;
+            }[];
             ports: {
                 name: string;
                 title: string;
@@ -7111,8 +7126,12 @@ export interface components {
             };
             extra?: components["schemas"]["AppExtraInput"];
         };
-        /** @description Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps). Beim Bearbeiten: fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles */
+        /** @description Containerpfade und zusätzliche Ports, Ordner und Variablen für Katalog-Apps. Ohne extra bleiben alle Werte erhalten. Leere Listen entfernen die jeweiligen Zusätze. */
         AppExtraInput: {
+            /** @description Geänderte Containerpfade je Ordnerschlüssel, z. B. folder_tv. Fehlende Schlüssel bleiben unverändert. */
+            targets?: {
+                [key: string]: string;
+            };
             ports?: components["schemas"]["AppExtraPort"][];
             folders?: components["schemas"]["AppExtraFolder"][];
             env?: components["schemas"]["AppEnvVar"][];

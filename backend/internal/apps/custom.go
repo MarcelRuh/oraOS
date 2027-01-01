@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"oraos/internal/mdraid"
 )
 
 // Eigene Compose-Dateien aus dem Netz (Projektseiten, CasaOS, Portainer)
@@ -248,6 +250,9 @@ func NormalizeCustom(cfgJSON []byte, pol Policy, appData string) ([]byte, []Move
 				continue
 			case pol.Allowed(src):
 				continue
+			case mdraid.IsArrayPath(src):
+				// Ein fehlendes RAID darf nie durch einen leeren lokalen Ordner ersetzt werden.
+				return nil, nil, composeErr("Dienst „%s“: Der gewählte RAID-Ordner ist nicht verfügbar oder geschützt. Bitte das RAID prüfen und einen Ordner aus „Dateien“ wählen.", safeName(name))
 			}
 			var rel string
 			switch {
@@ -307,7 +312,7 @@ func shortBind(s string) map[string]any {
 	if len(parts) < 2 || !(strings.HasPrefix(parts[0], "/") || strings.HasPrefix(parts[0], ".") || strings.HasPrefix(parts[0], "~")) {
 		return nil
 	}
-	m := map[string]any{"type": "bind", "source": parts[0], "target": parts[1]}
+	m := map[string]any{"type": "bind", "source": parts[0], "target": parts[1], "bind": map[string]any{"create_host_path": true}}
 	if len(parts) > 2 {
 		for _, o := range strings.Split(parts[2], ",") {
 			if o == "ro" {

@@ -76,6 +76,13 @@ class Element extends Node {
   get dataset() { return Object.fromEntries(this.attributes.filter((a) => a.name.startsWith('data-')).map((a) => [a.name.slice(5), a.value])) }
   get classList() { return { toggle() {}, add() {}, remove() {} } }
   get children() { return this.childNodes.filter((n) => n.nodeType === 1) }
+  get options() { return this.querySelectorAll('option') }
+  // Wie im Browser: Bei Textfeldern mit mehreren Zeilen ist der Vorgabewert der Inhalt.
+  get defaultValue() { return this.tagName === 'TEXTAREA' ? this.textContent : (this.getAttribute('value') ?? '') }
+  set defaultValue(v) {
+    if (this.tagName === 'TEXTAREA') this.textContent = String(v)
+    else this.setAttribute('value', v)
+  }
   get previousElementSibling() { return this.parentElement?.children[this.parentElement.children.indexOf(this) - 1] ?? null }
   get form() {
     const id = this.getAttribute('form')

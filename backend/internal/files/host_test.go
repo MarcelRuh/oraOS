@@ -69,3 +69,49 @@ func TestHostDir(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureAppDirOnlyNewLeaf(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	e.s.Chown = true
+	parent := filepath.Join(e.tank, "media")
+	if err := os.Chmod(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	uid, gid := os.Getuid(), os.Getgid()
+	if uid == 0 {
+		uid, gid = 40987, 40986
+	}
+	dir, err := e.s.EnsureAppDir(ctx, "/tank/media/tv/neu", uid, gid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := func(p string, u, g int, mode uint32) {
+		t.Helper()
+		var st unix.Stat_t
+		if err := unix.Stat(p, &st); err != nil || int(st.Uid) != u || int(st.Gid) != g || st.Mode&0777 != mode {
+			t.Fatalf("%s: %d:%d %04o %v", p, st.Uid, st.Gid, st.Mode, err)
+		}
+	}
+	verify(dir, uid, gid, 0770)
+	verify(filepath.Dir(dir), os.Getuid(), os.Getgid(), 0700)
+	if _, err = e.s.EnsureAppDir(ctx, "/tank/media", uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	verify(parent, os.Getuid(), os.Getgid(), 0700)
+	if err := os.Symlink(e.outside, filepath.Join(parent, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.s.EnsureAppDir(ctx, "/tank/media/link/x", uid, gid); err == nil {
+		t.Fatal("Link nach außen akzeptiert")
+	}
+	if err := os.Symlink("tv", filepath.Join(parent, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.s.EnsureAppDir(ctx, "/tank/media/alias/new", uid, gid); err == nil {
+		t.Fatal("über Link angelegt")
+	}
+	if _, err = os.Stat(filepath.Join(parent, "tv", "new")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

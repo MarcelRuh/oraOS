@@ -286,3 +286,129 @@ func TestInstallWithExtras(t *testing.T) {
 		t.Errorf("Port belegt: %v", err)
 	}
 }
+
+func TestSonarrContainerTargets(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	in := InstallInput{CatalogID: "sonarr", Pool: "tank"}
+	for _, bad := range []map[string]string{
+		{"folder_tv": "/downloads"}, {"folder_tv": "tv"}, {"folder_config": "/"},
+		{"folder_config": "/proc/abc"}, {"folder_tv": "/dir/../media"}, {"folder_tv": "/abc:ro"},
+		{"folder_other": "/new"}, {"folder_tv": "/$var"},
+	} {
+		in.Extra = &ExtraInput{Targets: bad}
+		if _, err := e.s.Preflight(ctx, admin, in); status(err) != 400 {
+			t.Errorf("Preflight %v: %v", bad, err)
+		}
+	}
+	in.Extra = &ExtraInput{Targets: map[string]string{"folder_tv": "/series"}}
+	e.mustDone(t)(e.s.Install(ctx, admin, in))
+	check := func(tv, downloads string) {
+		t.Helper()
+		cfg, err := e.s.Config(ctx, admin, "sonarr")
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths := map[string]string{}
+		for _, v := range cfg.Settings {
+			paths[v.Key] = v.Path
+		}
+		dir := filepath.Join(e.s.Dir, "sonarr")
+		b, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]string{"tv": tv, "config": "/config", "downloads": downloads} {
+			if paths[FolderKey(name)] != want || volumeTargets(b)[name] != want {
+				t.Fatalf("%s: Formular %v, Compose %v", name, paths, volumeTargets(b))
+			}
+		}
+		if composeProbe(t.TempDir()) == nil {
+			if _, err := composeConfigAt(dir, "sonarr"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check("/series", "/downloads")
+	edit := func(extra *ExtraInput) (store.Job, error) {
+		return e.s.EditSettings(ctx, admin, "sonarr", SettingsInput{Extra: extra})
+	}
+	e.mustDone(t)(edit(&ExtraInput{Targets: map[string]string{"folder_downloads": "/incoming"}}))
+	e.mustDone(t)(edit(&ExtraInput{}))
+	e.mustDone(t)(e.s.Action(ctx, admin, "sonarr", "update"))
+	check("/series", "/incoming")
+	before := e.snapshot("sonarr")
+	for _, extra := range []*ExtraInput{
+		{Targets: map[string]string{"folder_tv": "/incoming"}},
+		{Folders: []ExtraFolder{{Folder: "/DATA/Media", Path: "/series"}}},
+	} {
+		if _, err := edit(extra); status(err) != 400 {
+			t.Fatalf("Kollision: %v", err)
+		}
+	}
+	if !reflect.DeepEqual(before, e.snapshot("sonarr")) {
+		t.Fatal("Projekt bei ungültiger Eingabe verändert")
+	}
+	e.mustDone(t)(edit(&ExtraInput{Targets: map[string]string{"folder_tv": "/downloads", "folder_downloads": "/tv"}}))
+	check("/downloads", "/tv")
+	e.mustDone(t)(edit(&ExtraInput{Targets: map[string]string{"folder_tv": "/tv", "folder_downloads": "/downloads"}}))
+	check("/tv", "/downloads")
+	if ov, err := e.s.loadOverride("sonarr"); err != nil || len(ov.Targets) != 0 {
+		t.Fatal("Standard muss dem Katalog folgen")
+	}
+}
+
+func TestApplyContainerTargets(t *testing.T) {
+	compose := []byte(`services:
+  helper:
+    volumes:
+      - ${ORAOS_VOL_MEDIA}:/other:ro
+      - type: bind
+        source: ${ORAOS_VOL_DB}
+        target: /db
+        read_only: true
+  app:
+    volumes:
+      - ${ORAOS_VOL_MEDIA}:/media:ro
+      - /fixed
+`)
+	ov := &override{Targets: map[string]string{"folder_media": "/files", "folder_db": "/database"}}
+	out, err := applyOverride(compose, ov, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"${ORAOS_VOL_MEDIA}:/other:ro", "${ORAOS_VOL_MEDIA}:/files:ro", "target: /database", "read_only: true"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("%s fehlt: %s", want, out)
+		}
+	}
+	ov.Targets["folder_media"] = "/fixed"
+	if _, err := applyOverride(compose, ov, nil); err == nil {
+		t.Fatal("Kollision mit festem Mount")
+	}
+}
+
+func TestCatalogContainerTargets(t *testing.T) {
+	for _, m := range testCatalog(t).Apps() {
+		ov := &override{Targets: map[string]string{}}
+		for _, v := range m.Volumes {
+			if !v.Certificate {
+				ov.Targets[FolderKey(v.Name)] = "/changed/" + v.Name
+			}
+		}
+		if len(ov.Targets) == 0 {
+			continue
+		}
+		got, err := applyOverride(m.Compose, ov, nil)
+		if err != nil {
+			t.Errorf("%s: %v", m.ID, err)
+			continue
+		}
+		paths := volumeTargets(got)
+		for _, v := range m.Volumes {
+			if !v.Certificate && paths[v.Name] != ov.Targets[FolderKey(v.Name)] {
+				t.Errorf("%s: %s hat Ziel %q", m.ID, v.Name, paths[v.Name])
+			}
+		}
+	}
+}

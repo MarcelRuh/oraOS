@@ -222,3 +222,23 @@ func TestSharedFoldersChosen(t *testing.T) {
 		checkEnv(t, e, "radarr", "ORAOS_VOL_MOVIES='"+films+"'", "ORAOS_VOL_DOWNLOADS='"+dir+"'")
 	})
 }
+
+func TestSonarrSelectedSharedFolders(t *testing.T) {
+	sharedTargets(t, func(t *testing.T, e *env, p *prepareLog, pool string) {
+		var selected []string
+		e.s.EnsureAppFolder = func(ctx context.Context, path string, uid, gid int) (string, error) {
+			if uid != 987 || gid != 986 {
+				t.Fatalf("Freigabe-IDs: %d:%d", uid, gid)
+			}
+			selected = append(selected, path)
+			return e.s.EnsureFolder(ctx, path, true)
+		}
+		in := InstallInput{CatalogID: "sonarr", Pool: pool, Settings: map[string]string{
+			FolderKey("tv"): "/tank/series", FolderKey("config"): "/tank/config",
+		}}
+		e.mustDone(t)(e.s.Install(t.Context(), admin, in))
+		if !slices.Equal(selected, []string{"/tank/series"}) {
+			t.Fatalf("Ordner für den Freigabe-Benutzer: %v", selected)
+		}
+	})
+}

@@ -21,6 +21,13 @@ import (
 const ConfigDir = "/var/lib/oraos-raid"
 const root = "/srv/oraos-raid"
 
+// IsArrayPath identifies the reserved mount tree even if an array is
+// currently unavailable. It does not imply the array is mounted.
+func IsArrayPath(p string) bool {
+	p = filepath.Clean(p)
+	return p == root || strings.HasPrefix(p, root+"/")
+}
+
 type Params struct {
 	Name  string   `json:"name"`
 	Level string   `json:"level"`

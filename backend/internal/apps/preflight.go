@@ -14,8 +14,9 @@ import (
 )
 
 type PreflightResult struct {
-	FreeBytes *uint64     `json:"freeBytes,omitempty"`
-	Warnings  []Localized `json:"warnings"`
+	PermissionFolders []PermissionFolder `json:"permissionFolders,omitempty"`
+	FreeBytes         *uint64            `json:"freeBytes,omitempty"`
+	Warnings          []Localized        `json:"warnings"`
 }
 
 // Preflight verwendet denselben Plan wie Install. Ports werden erst beim
@@ -32,12 +33,30 @@ func (s *Service) Preflight(ctx context.Context, a plans.Actor, in InstallInput)
 	if ov.Emulate {
 		result.Warnings = append(result.Warnings, Localized{De: "Einzelne Dienste benötigen Emulation und können mehr CPU und RAM verbrauchen.", En: "Some services require emulation and may use more CPU and RAM."})
 	}
+	var paths []string
+	writable := map[string]bool{}
+	if s.PermissionRoots != nil {
+		mounts, _ := catalogVolumes(m.Compose)
+		for _, v := range mounts {
+			if !v.readOnly {
+				writable[v.name] = true
+			}
+		}
+		for _, f := range ov.Folders {
+			if !f.ReadOnly {
+				paths = append(paths, f.Folder)
+			}
+		}
+	}
 	for _, v := range m.Volumes {
 		target := filepath.Join(dir, v.Name)
 		if sel := app.Settings[FolderKey(v.Name)]; sel != "" {
 			target, err = s.pickFolder(ctx, app.ID, app.Pool, sel, false)
 			if err != nil {
 				return result, userErr(err)
+			}
+			if !v.Certificate && writable[v.Name] && (!filepath.IsAbs(sel) || sel == target) {
+				paths = append(paths, target)
 			}
 		} else if dir == "" {
 			continue
@@ -46,6 +65,7 @@ func (s *Service) Preflight(ctx context.Context, a plans.Actor, in InstallInput)
 			return result, svc.Conflict("app_folder", fmt.Sprintf("Ordner „%s“ lässt sich nicht vorbereiten. Bitte Pfad und Schreibrechte prüfen.", v.Name))
 		}
 	}
+	result.PermissionFolders = s.permissionOptions(ctx, app.ID, paths)
 	return result, nil
 }
 
@@ -78,7 +98,11 @@ func (s *Service) PreflightCustom(ctx context.Context, a plans.Actor, in CustomI
 	if _, err = probe.renderCustom(ctx, a, app, []byte(in.Compose), env, filepath.Join(tmp, "data")); err != nil {
 		return result, userErr(err)
 	}
-	images, err := probe.projectImages(ctx, app.ID)
+	result.Warnings = append(result.Warnings, probe.customFolderHints(ctx, app.ID)...)
+	images, cfg, err := probe.projectImages(ctx, app.ID)
+	if err == nil && s.PermissionRoots != nil {
+		result.PermissionFolders = s.permissionOptions(ctx, app.ID, s.writableBinds(ctx, cfg))
+	}
 	if err == nil {
 		err = s.checkPlatforms(ctx, images, true)
 	}

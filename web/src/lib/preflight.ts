@@ -3,6 +3,8 @@
 import type { S } from '../api/client'
 
 export type Preflight = S['AppPreflight']
+/** Ordner, für den oraOS beim Installieren die Berechtigung setzen darf. */
+export type PermissionFolder = NonNullable<Preflight['permissionFolders']>[number]
 /** Ergebnis zu genau dem Stand (key), der geprüft wurde. */
 export type PreflightDone = { key: string; result?: Preflight; error?: string; status?: number }
 export type PreflightState =
@@ -24,6 +26,13 @@ export function preflightState(key: string | null, done: PreflightDone | undefin
     return { state: warnings.length ? 'warn' : 'ok', freeBytes: done.result.freeBytes, warnings }
   }
   return { state: refused(done.status) ? 'error' : 'skipped', error: done.error ?? '' }
+}
+
+/** Zusatz für die Installation: nur gewählte Ordner aus genau der Prüfung, die für key gilt – sonst kein Feld. */
+export function permissionBody(key: string | null, done: PreflightDone | undefined, chosen: readonly string[]): Pick<S['AppInstall'], 'setPermissions'> {
+  const offered = key !== null && done?.key === key ? (done.result?.permissionFolders ?? []) : []
+  const ids = offered.map((f) => f.id).filter((id) => chosen.includes(id))
+  return ids.length > 0 ? { setPermissions: ids } : {}
 }
 
 export const preflightBlocks = (s: PreflightState) => s.state === 'checking' || s.state === 'error'

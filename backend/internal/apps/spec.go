@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -16,7 +17,7 @@ import (
 )
 
 // overrideFile hält die Änderungen aus dem Formular an einer App aus dem
-// Katalog: zusätzliche Ports, Ordner und Variablen. Sie liegen getrennt von
+// Katalog: Containerpfade, zusätzliche Ports, Ordner und Variablen. Sie liegen getrennt von
 // der Compose-Datei des Katalogs, damit Updates aus dem Katalog weiter gehen.
 const overrideFile = ".oraos-changes.json"
 
@@ -43,15 +44,17 @@ type EnvVar struct {
 	Locked  bool   `json:"locked,omitempty"`
 }
 
-// ExtraInput sind die Änderungen aus dem Formular. Sie ersetzen die
-// bisherigen vollständig.
+// ExtraInput ersetzt die zusätzlichen Listen vollständig. Targets enthält
+// nur die geänderten Ordnerziele, damit ältere Clients sie erhalten.
 type ExtraInput struct {
-	Ports   []ExtraPort   `json:"ports"`
-	Folders []ExtraFolder `json:"folders"`
-	Env     []EnvVar      `json:"env"`
+	Targets map[string]string `json:"targets,omitempty"`
+	Ports   []ExtraPort       `json:"ports"`
+	Folders []ExtraFolder     `json:"folders"`
+	Env     []EnvVar          `json:"env"`
 }
 
 type override struct {
+	Targets map[string]string `json:"targets,omitempty"`
 	Emulate bool              `json:"emulate,omitempty"`
 	Ports   []ExtraPort       `json:"ports,omitempty"`
 	Folders []ExtraFolder     `json:"folders,omitempty"`
@@ -59,7 +62,7 @@ type override struct {
 }
 
 func (ov *override) empty() bool {
-	return ov == nil || (!ov.Emulate && len(ov.Ports) == 0 && len(ov.Folders) == 0 && len(ov.Env) == 0)
+	return ov == nil || (!ov.Emulate && len(ov.Targets) == 0 && len(ov.Ports) == 0 && len(ov.Folders) == 0 && len(ov.Env) == 0)
 }
 
 // loadOverride liest die Änderungen einer App (keine Datei: keine Änderungen).
@@ -136,90 +139,125 @@ func catalogEnv(compose []byte) []EnvVar {
 	return out
 }
 
-// mountTargets liefert die Pfade im Container, die der Dienst app schon nutzt.
-func mountTargets(compose []byte) map[string]bool {
-	out := map[string]bool{}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(compose, &doc); err != nil || len(doc.Content) == 0 {
-		return out
-	}
-	vols := mapValue(mapValue(mapValue(doc.Content[0], "services"), "app"), "volumes")
-	if vols == nil {
-		return out
-	}
-	for _, n := range vols.Content {
-		switch n.Kind {
-		case yaml.ScalarNode:
-			parts := strings.Split(n.Value, ":")
-			if len(parts) >= 2 {
-				out[path.Clean(parts[1])] = true
-			}
-		case yaml.MappingNode:
-			if t := mapValue(n, "target"); t != nil {
-				out[path.Clean(t.Value)] = true
-			}
-		}
-	}
-	return out
+// Ein Katalogordner kann in weiteren Diensten unter anderen Pfaden
+// eingebunden sein. Das Formular zeigt die erste Einbindung (app zuerst).
+type catalogMount struct {
+	service, name, target string
+	node                  *yaml.Node
+	short, readOnly       bool
 }
 
-// volumeTargets liefert zu jedem Volume der App (${ORAOS_VOL_X}) den Pfad
-// im Container – zuerst aus dem Dienst app, dann aus den übrigen.
-func volumeTargets(compose []byte) map[string]string {
-	out := map[string]string{}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(compose, &doc); err != nil || len(doc.Content) == 0 {
-		return out
-	}
-	services := mapValue(doc.Content[0], "services")
+func catalogMounts(services *yaml.Node) ([]catalogMount, map[string]string) {
+	var mounts []catalogMount
+	defaults := map[string]string{}
+	primary := map[string]bool{}
 	if services == nil || services.Kind != yaml.MappingNode {
-		return out
-	}
-	var order []*yaml.Node
-	if app := mapValue(services, "app"); app != nil {
-		order = append(order, app)
+		return nil, defaults
 	}
 	for i := 0; i+1 < len(services.Content); i += 2 {
-		if services.Content[i].Value != "app" {
-			order = append(order, services.Content[i+1])
-		}
-	}
-	add := func(src, dst string) {
-		name, ok := strings.CutPrefix(src, "${ORAOS_VOL_")
-		if !ok || !strings.HasSuffix(name, "}") || dst == "" {
-			return
-		}
-		name = strings.ToLower(strings.TrimSuffix(name, "}"))
-		if _, dup := out[name]; !dup {
-			out[name] = path.Clean(dst)
-		}
-	}
-	for _, svcNode := range order {
-		vols := mapValue(svcNode, "volumes")
+		service := services.Content[i].Value
+		vols := mapValue(services.Content[i+1], "volumes")
 		if vols == nil {
 			continue
 		}
 		for _, n := range vols.Content {
+			m := catalogMount{service: service}
+			var src string
 			switch n.Kind {
 			case yaml.ScalarNode:
-				parts := strings.Split(n.Value, ":")
-				if len(parts) >= 2 {
-					add(parts[0], parts[1])
+				parts := strings.SplitN(n.Value, ":", 3)
+				if len(parts) == 1 {
+					m.target = parts[0]
+				} else {
+					src, m.target = parts[0], parts[1]
+					m.node, m.short = n, true
+					m.readOnly = len(parts) == 3 && slices.Contains(strings.Split(parts[2], ","), "ro")
 				}
 			case yaml.MappingNode:
-				src, dst := mapValue(n, "source"), mapValue(n, "target")
-				if src != nil && dst != nil {
-					add(src.Value, dst.Value)
+				if source := mapValue(n, "source"); source != nil {
+					src = source.Value
+				}
+				if flag := mapValue(n, "read_only"); flag != nil {
+					m.readOnly = flag.Value != "false"
+				}
+				m.node = mapValue(n, "target")
+				if m.node != nil {
+					m.target = m.node.Value
 				}
 			}
+			if m.target == "" {
+				continue
+			}
+			m.target = path.Clean(m.target)
+			if name, ok := strings.CutPrefix(src, "${ORAOS_VOL_"); ok && strings.HasSuffix(name, "}") {
+				m.name = strings.ToLower(strings.TrimSuffix(name, "}"))
+				if defaults[m.name] == "" || service == "app" && !primary[m.name] {
+					defaults[m.name] = m.target
+					primary[m.name] = service == "app"
+				}
+			}
+			mounts = append(mounts, m)
 		}
 	}
-	return out
+	return mounts, defaults
+}
+
+func catalogVolumes(compose []byte) ([]catalogMount, map[string]string) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(compose, &doc); err != nil || len(doc.Content) == 0 {
+		return nil, nil
+	}
+	return catalogMounts(mapValue(doc.Content[0], "services"))
+}
+
+func volumeTargets(compose []byte) map[string]string {
+	_, defaults := catalogVolumes(compose)
+	return defaults
+}
+
+// setMountTargets prüft die endgültigen Ziele pro Dienst, auch nach einem
+// Katalogupdate. Beim Tauschen zweier Pfade zählt nur der Endzustand.
+func setMountTargets(services *yaml.Node, targets map[string]string) (map[string]bool, map[string]string, error) {
+	mounts, defaults := catalogMounts(services)
+	used := map[string]map[string]bool{"app": {}}
+	applied := map[string]bool{}
+	for _, m := range mounts {
+		key := FolderKey(m.name)
+		if dst, ok := targets[key]; ok && m.name != "" && defaults[m.name] == m.target {
+			if err := checkContainerPath(dst); err != nil {
+				return nil, nil, err
+			}
+			m.target = path.Clean(dst)
+			if m.short {
+				parts := strings.SplitN(m.node.Value, ":", 3)
+				parts[1] = m.target
+				m.node.Value = strings.Join(parts, ":")
+			} else {
+				m.node.Value = m.target
+			}
+			applied[key] = true
+		}
+		if used[m.service] == nil {
+			used[m.service] = map[string]bool{}
+		}
+		if used[m.service][m.target] {
+			return nil, nil, occupiedTarget(m.target)
+		}
+		used[m.service][m.target] = true
+	}
+	if len(applied) != len(targets) {
+		return nil, nil, &InputError{Msg: "Ein geänderter Ordner fehlt in der Compose-Datei der App."}
+	}
+	return used["app"], defaults, nil
+}
+
+func occupiedTarget(p string) error {
+	return &InputError{Msg: fmt.Sprintf("Der Pfad %s im Container ist schon belegt.", p)}
 }
 
 // checkContainerPath prüft einen Pfad im Container.
 func checkContainerPath(p string) error {
-	if !strings.HasPrefix(p, "/") || len(p) > 200 || strings.ContainsAny(p, ":'\"$\\") ||
+	if !strings.HasPrefix(p, "/") || len(p) > 200 || strings.Contains(p+"/", "/../") || strings.ContainsAny(p, ":'\"$\\") ||
 		strings.IndexFunc(p, unicode.IsControl) >= 0 || strings.IndexFunc(p, unicode.IsSpace) >= 0 {
 		return &InputError{Msg: fmt.Sprintf("„%s“ ist kein gültiger Pfad im Container. Er muss mit / beginnen und darf keine Leerzeichen oder : enthalten.", safeName(p))}
 	}
@@ -265,7 +303,34 @@ func (s *Service) buildOverride(ctx context.Context, m *Manifest, pool string, i
 		seen[k] = true
 		ov.Ports = append(ov.Ports, ExtraPort{Container: p.Container, Host: p.Host, Protocol: proto})
 	}
-	used := mountTargets(m.Compose)
+	var doc yaml.Node
+	if err := yaml.Unmarshal(m.Compose, &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Content) == 0 {
+		return nil, fmt.Errorf("compose.yaml ist leer")
+	}
+	services := mapValue(doc.Content[0], "services")
+	used, defaults, err := setMountTargets(services, in.Targets)
+	if err != nil {
+		return nil, err
+	}
+	if len(in.Targets) > 0 {
+		ov.Targets = map[string]string{}
+		known := 0
+		for _, v := range m.Volumes {
+			k := FolderKey(v.Name)
+			if dst, ok := in.Targets[k]; ok && !v.Certificate {
+				known++
+				if path.Clean(dst) != defaults[v.Name] {
+					ov.Targets[k] = path.Clean(dst)
+				}
+			}
+		}
+		if known != len(in.Targets) {
+			return nil, &InputError{Msg: "Dieser Ordner gehört nicht zu den einstellbaren Ordnern der App."}
+		}
+	}
 	for _, f := range in.Folders {
 		f.Folder, f.Path = strings.TrimSpace(f.Folder), strings.TrimSpace(f.Path)
 		if f.Folder == "" || f.Path == "" {
@@ -280,7 +345,7 @@ func (s *Service) buildOverride(ctx context.Context, m *Manifest, pool string, i
 		}
 		c := path.Clean(f.Path)
 		if used[c] {
-			return nil, &InputError{Msg: fmt.Sprintf("Der Pfad %s im Container ist schon belegt.", c)}
+			return nil, occupiedTarget(c)
 		}
 		used[c] = true
 		if _, err := s.pickFolder(ctx, m.ID, pool, f.Folder, false); err != nil {
@@ -338,7 +403,12 @@ func applyOverride(compose []byte, ov *override, folders []string) ([]byte, erro
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
 		return nil, fmt.Errorf("compose.yaml ist leer")
 	}
-	app := mapValue(mapValue(doc.Content[0], "services"), "app")
+	services := mapValue(doc.Content[0], "services")
+	used, _, err := setMountTargets(services, ov.Targets)
+	if err != nil {
+		return nil, err
+	}
+	app := mapValue(services, "app")
 	if app == nil || app.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("Dienst app fehlt")
 	}
@@ -363,6 +433,10 @@ func applyOverride(compose []byte, ov *override, folders []string) ([]byte, erro
 		}
 		list := seq("volumes")
 		for i, f := range ov.Folders {
+			if used[f.Path] {
+				return nil, occupiedTarget(f.Path)
+			}
+			used[f.Path] = true
 			v := folders[i] + ":" + f.Path
 			if f.ReadOnly {
 				v += ":ro"

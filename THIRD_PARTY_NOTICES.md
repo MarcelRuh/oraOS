@@ -7,6 +7,11 @@ filippo.io/hpke. Für TLS, ACME und die Verarbeitung der Domainnamen
 kommen golang.org/x/crypto, golang.org/x/net und golang.org/x/text zum Einsatz.
 Die [Lizenztexte](docs/licenses/backup-gateway.txt) liegen auch im Debian-Paket.
 
+## Editor für eigene Apps
+
+Der Compose-Editor verwendet [yaml 2.9.1](https://github.com/eemeli/yaml)
+von Eemeli Aro. Die [ISC-Lizenz](packaging/deb/copyright) liegt dem Debian-Paket bei.
+
 ## Webterminal
 
 Das Webterminal lädt [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0

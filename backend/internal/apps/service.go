@@ -109,6 +109,9 @@ type Service struct {
 	Addresses func() []string
 	// ShareIDs liefert UID und GID des Freigabe-Benutzers.
 	ShareIDs func() (uid, gid string)
+	// PermissionRoots öffnet ausschließlich freigabefähige Datenordner.
+	PermissionRoots func(context.Context) func(string) (*os.File, string, error)
+	permissionMu    sync.Mutex
 	// Reserved sind Ports, die orad selbst nutzt.
 	Reserved []PortUse
 	// Listening liefert die gerade belegten Ports (nil = keine).
@@ -121,6 +124,8 @@ type Service struct {
 	// EnsureFolder wie Folder, legt fehlende Unterordner aber an (create) bzw.
 	// prüft, ob sie sich anlegen ließen (nil = nur vorhandene Ordner).
 	EnsureFolder func(ctx context.Context, p string, create bool) (string, error)
+	// EnsureAppFolder richtet einen neuen Zielordner für das Freigabekonto ein.
+	EnsureAppFolder func(ctx context.Context, p string, uid, gid int) (string, error)
 	// FolderRoots liefert die Hauptordner aus „Dateien“ (Pfade auf dem Rechner).
 	FolderRoots func(ctx context.Context) []string
 	// Registry fragt die Image-Registries ab (nil = öffentliches Internet).
@@ -280,11 +285,12 @@ type App struct {
 
 // InstallInput ist die Eingabe für eine App aus dem Katalog.
 type InstallInput struct {
-	Emulate   bool              `json:"emulate,omitempty"`
-	CatalogID string            `json:"catalogId"`
-	Pool      string            `json:"pool"`
-	Ports     map[string]int    `json:"ports"`
-	Settings  map[string]string `json:"settings"`
+	SetPermissions []string          `json:"setPermissions,omitempty"`
+	Emulate        bool              `json:"emulate,omitempty"`
+	CatalogID      string            `json:"catalogId"`
+	Pool           string            `json:"pool"`
+	Ports          map[string]int    `json:"ports"`
+	Settings       map[string]string `json:"settings"`
 	// Extra sind zusätzliche Ports, Ordner und Variablen aus dem Formular
 	// (wie beim Bearbeiten, optional).
 	Extra *ExtraInput `json:"extra,omitempty"`
@@ -292,10 +298,11 @@ type InstallInput struct {
 
 // CustomInput ist die Eingabe für eine eigene App.
 type CustomInput struct {
-	Name    string `json:"name"`
-	Compose string `json:"compose"`
-	Env     string `json:"env"` // Inhalt einer .env-Datei (optional)
-	Pool    string `json:"pool"`
+	SetPermissions []string `json:"setPermissions,omitempty"`
+	Name           string   `json:"name"`
+	Compose        string   `json:"compose"`
+	Env            string   `json:"env"` // Inhalt einer .env-Datei (optional)
+	Pool           string   `json:"pool"`
 }
 
 // --- Hilfen -----------------------------------------------------------------
@@ -503,7 +510,7 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 			return
 		}
 		failure := s.recordJobIssue(fctx, id, op, err)
-		if control != nil && err != nil && len(installInput) == 1 {
+		if control != nil && err != nil && len(installInput) == 1 && !errors.Is(err, errPermissionSelection) {
 			s.rememberRetry(fctx, jobID, control, installInput[0])
 		}
 		s.release(id)
@@ -1175,6 +1182,10 @@ func (s *Service) ownFolderPath(id, rel string, create bool) (string, error) {
 // Datasets der Art folder. Fehlende Ordner aus „Dateien“ legt create an.
 // Ordner mit Daten von Apps sind nie erlaubt.
 func (s *Service) folderPath(ctx context.Context, name string, create bool) (string, error) {
+	return s.resolveFolder(ctx, name, create, false)
+}
+
+func (s *Service) resolveFolder(ctx context.Context, name string, create, shared bool) (string, error) {
 	if !strings.HasPrefix(name, "/") {
 		ds, err := s.Storage.Dataset(ctx, name)
 		if err != nil || ds.Kind != "folder" || !filepath.IsAbs(ds.Mountpoint) {
@@ -1212,7 +1223,12 @@ func (s *Service) folderPath(ctx context.Context, name string, create bool) (str
 		return "", err
 	}
 	if create && s.EnsureFolder != nil {
-		if host, err = s.EnsureFolder(ctx, name, true); err != nil {
+		var u, g string
+		if shared && s.ShareIDs != nil {
+			u, g = s.ShareIDs()
+		}
+		host, err = s.createSelectedFolder(ctx, name, u, g)
+		if err != nil {
 			return "", &InputError{Msg: fmt.Sprintf("Der Ordner „%s“ konnte nicht angelegt werden.", safeName(name))}
 		}
 		if err := check(host); err != nil {
@@ -1220,6 +1236,17 @@ func (s *Service) folderPath(ctx context.Context, name string, create bool) (str
 		}
 	}
 	return host, nil
+}
+
+// createSelectedFolder erhält nur die IDs des Freigabebenutzers oder
+// leere Werte für die normale Vererbung aus dem übergeordneten Ordner.
+func (s *Service) createSelectedFolder(ctx context.Context, name, shareUID, shareGID string) (string, error) {
+	uid, uerr := strconv.Atoi(shareUID)
+	gid, gerr := strconv.Atoi(shareGID)
+	if uerr == nil && gerr == nil && uid > 0 && gid > 0 && s.EnsureAppFolder != nil {
+		return s.EnsureAppFolder(ctx, name, uid, gid)
+	}
+	return s.EnsureFolder(ctx, name, true)
 }
 
 // denyDirs sind die Ordner mit Daten von Apps und oraOS.
@@ -1309,6 +1336,9 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	if err != nil {
 		return store.Job{}, userErr(err)
 	}
+	if !validPermissionIDs(in.SetPermissions) {
+		return store.Job{}, svc.Bad("invalid_permissions", "Bitte die Ordnerberechtigungen erneut prüfen.")
+	}
 	if err := s.acquire(m.ID, "install"); err != nil {
 		return store.Job{}, err
 	}
@@ -1320,7 +1350,7 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 		s.release(m.ID)
 		return store.Job{}, userErr(err)
 	}
-	details := map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports}
+	details := map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports, "permissionFolders": len(in.SetPermissions)}
 	if ov.Emulate {
 		details["emulation"] = "amd64"
 	}
@@ -1330,7 +1360,7 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	s.audit(ctx, a, JobInstall, "started", details)
 	s.publish(app.ID)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runInstall(ctx, a, m, app, ov, progress)
+		return nil, s.runInstall(ctx, a, m, app, ov, in.SetPermissions, progress)
 	}, "Die Installation hat nicht geklappt.", in)
 }
 
@@ -1420,7 +1450,7 @@ func (s *Service) failApp(id, msg string) {
 }
 
 // ov sind die Änderungen aus dem Formular (leer: keine).
-func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ov *override, progress progressFn) error {
+func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ov *override, permissions []string, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
@@ -1445,8 +1475,7 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 		}
 		return &appStepError{err, "Die App-Konfiguration konnte nicht erstellt oder geprüft werden.", "Could not create or validate the app configuration."}
 	}
-	if err := s.deploy(ctx, app.ID, JobInstall, progress); err != nil {
-		s.failApp(app.ID, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
+	if err := s.deployInstall(ctx, app.ID, progress, permissions); err != nil {
 		return err
 	}
 	if err := s.Store.SetAppVersion(ctx, app.ID, m.Version); err != nil {
@@ -1459,12 +1488,28 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 	return nil
 }
 
+func (s *Service) deployInstall(ctx context.Context, id string, progress progressFn, permissions []string) error {
+	err := s.deployProject(ctx, id, JobInstall, progress, nil, permissions)
+	if errors.Is(err, errPermissionSelection) {
+		// Noch kein Startversuch. Eine neue Vorprüfung mit korrigierter
+		// Auswahl muss ohne vorherige Deinstallation möglich bleiben.
+		s.abortInstall(id)
+	} else if err != nil {
+		s.failApp(id, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
+	}
+	return err
+}
+
 // deploy lädt die Images und startet die App.
 func (s *Service) deploy(ctx context.Context, id, op string, progress progressFn) error {
 	return s.deployImages(ctx, id, op, progress, nil)
 }
 
 func (s *Service) deployImages(ctx context.Context, id, op string, progress progressFn, images map[string]string) error {
+	return s.deployProject(ctx, id, op, progress, images, nil)
+}
+
+func (s *Service) deployProject(ctx context.Context, id, op string, progress progressFn, images map[string]string, permissions []string) error {
 	p, err := s.project(id)
 	if err != nil {
 		return err
@@ -1482,7 +1527,7 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 	if err != nil {
 		return err
 	}
-	services, err := s.projectImages(ctx, id)
+	services, cfg, err := s.projectImages(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -1504,7 +1549,11 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 	if err := s.checkPulled(ctx, services, images); err != nil {
 		return err
 	}
-	progress(0.85, "App wird gestartet …")
+	if len(permissions) > 0 {
+		progress(0.85, "Ordnerberechtigungen werden geprüft und gesetzt …")
+	} else {
+		progress(0.85, "App wird gestartet …")
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -1512,27 +1561,41 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 	if err != nil {
 		return err
 	}
-	if _, err := svc.Do(ctx, s.Run, op, up); err != nil {
-		if errors.Is(err, sysexec.ErrProgramMissing) {
-			return err
+	start := func() error {
+		if len(permissions) > 0 {
+			progress(0.87, "App wird gestartet …")
 		}
-		return &upError{err}
+		if _, err := svc.Do(ctx, s.Run, op, up); err != nil {
+			if errors.Is(err, sysexec.ErrProgramMissing) {
+				return err
+			}
+			return &upError{err}
+		}
+		return nil
+	}
+	if len(permissions) > 0 {
+		err = s.withFolderAccess(ctx, id, cfg, permissions, start)
+	} else {
+		err = start()
+	}
+	if err != nil {
+		return err
 	}
 	progress(0.98, "Fast fertig …")
 	return nil
 }
 
 // projectImages liest die Images aller Dienste eines Projekts.
-func (s *Service) projectImages(ctx context.Context, id string) ([]serviceImage, error) {
+func (s *Service) projectImages(ctx context.Context, id string) ([]serviceImage, []byte, error) {
 	raw, err := s.composeConfig(ctx, id)
 	if err != nil {
-		return nil, &pullError{err}
+		return nil, nil, &pullError{err}
 	}
 	out, err := serviceImages(raw)
 	if err != nil {
-		return nil, &pullError{err}
+		return nil, nil, &pullError{err}
 	}
-	return out, nil
+	return out, raw, nil
 }
 
 type pullError struct{ err error }
@@ -1587,11 +1650,19 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 	for _, v := range m.Volumes {
 		key := "ORAOS_VOL_" + strings.ToUpper(v.Name)
 		if sel := app.Settings[FolderKey(v.Name)]; sel != "" && !v.Certificate {
-			p, err := s.pickFolder(ctx, app.ID, app.Pool, sel, true)
+			rel, own := ownFolder(app.ID, sel)
+			own = own && app.Pool == SystemDisk
+			var p string
+			var err error
+			if own {
+				p, err = s.ownFolderPath(app.ID, rel, true)
+			} else {
+				p, err = s.resolveFolder(ctx, sel, true, v.Shared)
+			}
 			if err != nil {
 				return Policy{}, volumeError(v.Name, err)
 			}
-			if _, own := ownFolder(app.ID, sel); own && app.Pool == SystemDisk && v.Shared && s.Prepare != nil {
+			if own && v.Shared && s.Prepare != nil {
 				if err := s.Prepare(p); err != nil {
 					return Policy{}, volumeError(v.Name, err)
 				}
@@ -1839,6 +1910,9 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	if err != nil {
 		return store.Job{}, err
 	}
+	if !validPermissionIDs(in.SetPermissions) {
+		return store.Job{}, svc.Bad("invalid_permissions", "Bitte die Ordnerberechtigungen erneut prüfen.")
+	}
 	if err := s.acquire(in.Name, "install"); err != nil {
 		return store.Job{}, err
 	}
@@ -1850,15 +1924,15 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 		}
 		return store.Job{}, err
 	}
-	s.audit(ctx, a, JobInstall, "started", map[string]any{"id": app.ID, "pool": app.Pool, "custom": true})
+	s.audit(ctx, a, JobInstall, "started", map[string]any{"id": app.ID, "pool": app.Pool, "custom": true, "permissionFolders": len(in.SetPermissions)})
 	s.publish(app.ID)
 	compose := []byte(in.Compose)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runCustom(ctx, a, app, compose, in.Env, userEnv, progress)
+		return nil, s.runCustom(ctx, a, app, compose, in.Env, userEnv, in.SetPermissions, progress)
 	}, "Die Installation hat nicht geklappt.", in)
 }
 
-func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, progress progressFn) error {
+func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, permissions []string, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
@@ -1878,8 +1952,7 @@ func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, c
 	s.saveOriginal(app.ID, compose, envText)
 	progress(0.2, "App-Bild wird geladen …")
 	s.fetchIcon(ctx, app.ID, compose)
-	if err := s.deploy(ctx, app.ID, JobInstall, progress); err != nil {
-		s.failApp(app.ID, message(err, "Die App konnte nicht gestartet werden. Bitte „Aktualisieren“ wählen, um es erneut zu versuchen."))
+	if err := s.deployInstall(ctx, app.ID, progress, permissions); err != nil {
 		return err
 	}
 	if err := s.Store.SetAppState(ctx, app.ID, StateRunning, ""); err != nil {
@@ -1995,6 +2068,9 @@ func (s *Service) renderCustom(ctx context.Context, a plans.Actor, app store.App
 		}
 		ports[key] = pu.Port
 		pp.take(pu, app.Name)
+	}
+	if err := s.prepareCustomFolders(ctx, normalized, pol); err != nil {
+		return nil, err
 	}
 	return ports, nil
 }

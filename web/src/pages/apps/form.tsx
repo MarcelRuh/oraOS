@@ -31,9 +31,11 @@ export function EditSection({ title, hint, children }: { title: string; hint?: s
 
 // Zusätzliche Ports, Ordner und Variablen im Formular. Zeilen vom Server
 // bekommen feste ids (p0, f0, v0 …), neue Zeilen fortlaufende (n1, n2 …).
-export type XPort = { id: string; container: string; host: string; protocol: 'tcp' | 'udp' }
+// ip und inherit gibt es nur in Compose-Dateien: die Adresse vor dem Port und
+// eine Variable ohne Wert, den Compose dann selbst einsetzt.
+export type XPort = { id: string; container: string; host: string; protocol: 'tcp' | 'udp'; ip?: string }
 export type XFolder = { id: string; folder: string; path: string; readOnly: boolean }
-export type XVar = { id: string; key: string; value: string; catalog: boolean; locked: boolean }
+export type XVar = { id: string; key: string; value: string; catalog: boolean; locked: boolean; inherit?: boolean }
 export type Extras = { ports: XPort[]; folders: XFolder[]; vars: XVar[] }
 export type RowErrors = Record<string, Record<string, string>>
 
@@ -74,12 +76,60 @@ export function RowsHint({ show, t }: { show: boolean; t: T }) {
   )
 }
 
+// Pfad im Container prüfen wie der Server – Doppelte prüft der Aufrufer.
+export function pathError(v: string, t: T): string | undefined {
+  const p = cleanPath(v)
+  if (!p.startsWith('/') || /[\s:'"$\\]/.test(p) || p.length > 200) return t('Beginnt mit /, ohne Leerzeichen und ohne : $ \' " \\', 'Starts with /, without spaces or : $ \' " \\')
+  if (p === '/' || SYSTEM_PATH.test(p)) return t('Dieser Pfad ist für das System reserviert.', 'This path is reserved for the system.')
+  return undefined
+}
+
+// Pfade im Container für die Ordner der App selbst. edits = was im Feld steht;
+// ein geleertes Feld lässt den bisherigen Pfad gelten (er steht dann als
+// Platzhalter da). Ordner ohne bekannten Pfad sind nicht änderbar.
+export type FolderTarget = { key: string; path?: string }
+export const targetChanges = (folders: FolderTarget[], edits: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    folders.flatMap((f) => {
+      const p = cleanPath(edits[f.key] ?? '')
+      return !f.path || p === '' || p === cleanPath(f.path) ? [] : [[f.key, p]]
+    }),
+  )
+export const targetPaths = (folders: FolderTarget[], edits: Record<string, string>): string[] => {
+  const changed = targetChanges(folders, edits)
+  return folders.flatMap((f) => (f.path ? [changed[f.key] ?? cleanPath(f.path)] : []))
+}
+
+// Nur geänderte Pfade werden geprüft – auch gegen die zusätzlichen Ordner.
+export function targetErrors(folders: FolderTarget[], edits: Record<string, string>, extra: XFolder[], t: T): Record<string, string> {
+  const all = [...targetPaths(folders, edits), ...extra.map((f) => cleanPath(f.path))]
+  return Object.fromEntries(
+    Object.entries(targetChanges(folders, edits)).flatMap(([key, p]) => {
+      const e = pathError(p, t) ?? (all.filter((o) => o === p).length > 1 ? t('Doppelt eingetragen.', 'Listed twice.') : undefined)
+      return e ? [[key, e]] : []
+    }),
+  )
+}
+
+// Warum der Pfad im Container meist bleiben sollte – steht bei allen Ordnern.
+export function PathHint({ t }: { t: T }) {
+  return (
+    <p className="text-xs text-stone-500 dark:text-stone-400">
+      {t(
+        'Tipp: Viele Images erwarten feste Pfade wie /config. Ändere den Pfad im Container nur, wenn die App ihn auch wirklich nutzt – sonst landen ihre Daten nicht in deinem Ordner.',
+        'Tip: Many images expect fixed paths such as /config. Only change the path in the container if the app really uses it – otherwise its data does not end up in your folder.',
+      )}
+    </p>
+  )
+}
+
 // Prüft die Zeilen wie der Server (der prüft danach noch belegte Pfade und
 // Ports auf dem Rechner). taken = Host-Ports der festen Anschlüsse.
 // folderOptional (eigene App): ein leerer Ordner wird ein eigener Ordner bei
 // den App-Daten; eingetragene Ordner dürfen auch ./… und ${VAR} sein.
 // keep = Ordner vom Server, die unverändert bleiben dürfen (ältere Angaben).
-export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOptional?: boolean; keep?: string[] }): RowErrors {
+// paths = Pfade im Container, die die Ordner der App schon belegen.
+export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOptional?: boolean; keep?: string[]; paths?: string[] }): RowErrors {
   const out: RowErrors = {}
   const add = (id: string, field: string, msg: string) => {
     out[id] ??= {}
@@ -100,7 +150,7 @@ export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOp
     else if (conts.has(`${Number(cn)}/${p.protocol}`)) add(p.id, 'container', twice)
     else conts.add(`${Number(cn)}/${p.protocol}`)
   }
-  const paths = new Set<string>()
+  const paths = new Set(opts?.paths)
   for (const f of x.folders) {
     if (opts?.folderOptional) {
       if (f.folder.includes(':') || f.folder.length > 300) add(f.id, 'folder', t('Ohne : und höchstens 300 Zeichen.', 'Without : and at most 300 characters.'))
@@ -109,8 +159,8 @@ export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOp
       if (e) add(f.id, 'folder', e)
     }
     const p = cleanPath(f.path)
-    if (!p.startsWith('/') || /[\s:'"$\\]/.test(p) || p.length > 200) add(f.id, 'path', t('Beginnt mit /, ohne Leerzeichen und ohne : $ \' " \\', 'Starts with /, without spaces or : $ \' " \\'))
-    else if (p === '/' || SYSTEM_PATH.test(p)) add(f.id, 'path', t('Dieser Pfad ist für das System reserviert.', 'This path is reserved for the system.'))
+    const e = pathError(p, t)
+    if (e) add(f.id, 'path', e)
     else if (paths.has(p)) add(f.id, 'path', twice)
     else paths.add(p)
   }
@@ -127,7 +177,7 @@ export function extrasErrors(x: Extras, taken: string[], t: T, opts?: { folderOp
 }
 
 // Steuerzeichen (auch Zeilenumbrüche) haben in einem Pfad nichts verloren.
-const hasControl = (v: string) => [...v].some((c) => {
+export const hasControl = (v: string) => [...v].some((c) => {
   const n = c.charCodeAt(0)
   return n < 32 || (n >= 127 && n <= 159)
 })
@@ -209,9 +259,11 @@ export function ExtraPortRow({ row, n, err, title, onChange, onRemove, t }: { ro
 }
 
 export function VarRow({ row, err, onChange, onRemove, t }: { row: XVar; err?: Record<string, string>; onChange: (r: XVar) => void; onRemove: () => void; t: T }) {
+  const sensitive = /(?:password|passwd|passphrase|secret|token|private_?key|api_?key|access_?key|(?:^|_)pass$)/i.test(row.key)
   if (row.catalog) {
     return (
       <TextField
+        type={sensitive ? 'password' : 'text'}
         label={row.key}
         autoComplete="off"
         spellCheck={false}
@@ -232,7 +284,7 @@ export function VarRow({ row, err, onChange, onRemove, t }: { row: XVar; err?: R
       >
         <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
           <TextField label={t('Name', 'Name')} placeholder="MEINE_VARIABLE" autoComplete="off" spellCheck={false} className="font-mono" value={row.key} error={err?.key} onChange={(e) => onChange({ ...row, key: e.target.value })} />
-          <TextField label={t('Wert', 'Value')} autoComplete="off" spellCheck={false} value={row.value} error={err?.value} onChange={(e) => onChange({ ...row, value: e.target.value })} />
+          <TextField label={t('Wert', 'Value')} type={sensitive ? 'password' : 'text'} autoComplete={sensitive ? 'new-password' : 'off'} spellCheck={false} placeholder={row.inherit ? t('Wert aus .env oder Vorgabe', 'Value from .env or preset') : undefined} value={row.value} error={err?.value} onChange={(e) => onChange({ ...row, value: e.target.value })} />
         </div>
       </RowCard>
     </div>
@@ -267,6 +319,7 @@ type MountRowProps = {
   hostErr?: string
   container: string
   onContainer?: (v: string) => void // ohne = fester Pfad der App
+  containerPlaceholder?: string
   containerErr?: string
   readOnly?: boolean
   onReadOnly?: (v: boolean) => void
@@ -275,7 +328,7 @@ type MountRowProps = {
   t: T
 }
 
-export function MountRow({ label, host, placeholder, onHost, hostErr, container, onContainer, containerErr, readOnly, onReadOnly, onRemove, removeLabel, t }: MountRowProps) {
+export function MountRow({ label, host, placeholder, onHost, hostErr, container, onContainer, containerPlaceholder, containerErr, readOnly, onReadOnly, onRemove, removeLabel, t }: MountRowProps) {
   const id = useId()
   const [pick, setPick] = useState(false)
   const { show, touch } = useShown()
@@ -340,7 +393,7 @@ export function MountRow({ label, host, placeholder, onHost, hostErr, container,
               <Input
                 id={`${id}-c`}
                 value={container}
-                placeholder="/media"
+                placeholder={containerPlaceholder ?? '/media'}
                 autoComplete="off"
                 spellCheck={false}
                 aria-invalid={cErr ? true : undefined}

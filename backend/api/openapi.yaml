@@ -6952,6 +6952,16 @@ components:
       required: [warnings]
       properties:
         freeBytes: { type: integer, format: int64 }
+        permissionFolders:
+          type: array
+          description: "Vorhandene, beschreibbar eingebundene Datenordner für die optionale Freigabe bei der Installation."
+          items:
+            type: object
+            required: [id, path, uid]
+            properties:
+              id: { type: string }
+              path: { type: string }
+              uid: { type: integer, minimum: 1 }
         warnings:
           type: array
           items: { type: object, required: [de, en], properties: { de: { type: string }, en: { type: string } } }
@@ -7089,6 +7099,12 @@ components:
       required: [catalogId]
       additionalProperties: false
       properties:
+        setPermissions:
+          type: array
+          description: "IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation."
+          maxItems: 64
+          uniqueItems: true
+          items: { type: string, pattern: '^[a-f0-9]{64}$' }
         catalogId: { type: string }
         emulate: { type: boolean, description: "AMD64-Emulation für diese App ausdrücklich zulassen" }
         pool: { type: string, description: "Name eines Speicher-Pools oder „@system“ für die Systemplatte; fehlt es, nutzt oraOS die Systemplatte (sonst den ersten Pool)" }
@@ -7100,6 +7116,12 @@ components:
       required: [name, compose]
       additionalProperties: false
       properties:
+        setPermissions:
+          type: array
+          description: "IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation."
+          maxItems: 64
+          uniqueItems: true
+          items: { type: string, pattern: '^[a-f0-9]{64}$' }
         name: { type: string, pattern: "^[a-z][a-z0-9-]{1,30}$" }
         compose: { type: string, maxLength: 65536 }
         env: { type: string, maxLength: 32768, description: "Inhalt einer .env-Datei (KEY=wert je Zeile), optional" }
@@ -7111,6 +7133,10 @@ components:
         custom: { type: boolean }
         compose: { type: string }
         env: { type: string }
+        folderHints:
+          type: array
+          description: "Hinweise zu Schreibschutz und Ordnerrechten der gespeicherten Compose-Konfiguration"
+          items: { type: object, required: [de, en], properties: { de: { type: string }, en: { type: string } } }
         ports:
           type: array
           items:
@@ -7193,9 +7219,10 @@ components:
         extra: { $ref: "#/components/schemas/AppExtraInput" }
     AppExtraInput:
       type: object
-      description: "Zusätzliche Ports, Ordner und Variablen (nur Katalog-Apps). Beim Bearbeiten: fehlt das Feld, bleibt alles, wie es ist – leere Listen entfernen alles"
+      description: "Containerpfade und zusätzliche Ports, Ordner und Variablen für Katalog-Apps. Ohne extra bleiben alle Werte erhalten. Leere Listen entfernen die jeweiligen Zusätze."
       additionalProperties: false
       properties:
+        targets: { type: object, additionalProperties: { type: string }, description: "Geänderte Containerpfade je Ordnerschlüssel, z. B. folder_tv. Fehlende Schlüssel bleiben unverändert." }
         ports: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraPort" } }
         folders: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraFolder" } }
         env: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/AppEnvVar" } }

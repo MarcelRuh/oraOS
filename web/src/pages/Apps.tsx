@@ -22,13 +22,15 @@ import { JobProgress } from '../components/JobProgress'
 import { AppRemoveModal } from '../components/AppRemove'
 import { careStatus, scheduleText, thresholdText } from '../lib/appCare'
 import { preflightBlocks } from '../lib/preflight'
-import { type T, SYSTEM_DISK, portOk, portError, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, VarRow } from './apps/form'
+import { type T, SYSTEM_DISK, portOk, portError, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, PathHint, targetChanges, targetErrors, targetPaths, VarRow } from './apps/form'
+import { composeErrors, readCompose, type ServiceRows, writeCompose } from './apps/composeDoc'
+import { ComposeSettings } from './apps/ComposeSettings'
 import { CustomModal } from './apps/CustomForm'
 import { appCause, byUrgency, issueHref, needsAttention } from './apps/attention'
 import { DockerView } from './apps/Docker'
 import { BulkBar, BulkProgress } from './apps/Bulk'
 import { CareModal } from './apps/Care'
-import { installLabel, PreflightNote, usePreflight } from './apps/Preflight'
+import { installLabel, PermissionOptions, PreflightNote, usePreflight } from './apps/Preflight'
 import { IssueModal } from './apps/Issue'
 import { type AppLimits, AppLimitsModal } from './apps/Limits'
 import { AutostartModal } from './apps/Autostart'
@@ -1085,7 +1087,9 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   // Gemerkt werden nur Änderungen – sonst gilt der Wert vom Server.
   const [ports, setPorts] = useState<Record<string, string>>({})
   const [settings, setSettings] = useState<Record<string, string>>({})
+  const [targets, setTargets] = useState<Record<string, string>>({})
   const [compose, setCompose] = useState<string | null>(null)
+  const [draft, setDraft] = useState<ServiceRows[] | null>(null)
   const [env, setEnv] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -1093,7 +1097,6 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   const [done, setDone] = useState<boolean | null>(null)
 
   const custom = c ? c.custom : app.custom
-  const view: EditTab = custom ? 'compose' : tab
   const portVal = (p: ConfigPort) => ports[p.name] ?? String(p.value)
   const setVal = (st: ConfigSetting) => settings[st.key] ?? st.value
   // Ordner: angezeigt wird der echte Pfad (auch der Standardordner), gespeichert
@@ -1121,31 +1124,50 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   const ex = xs ?? base
   const editX = (f: (x: Extras) => Extras) => ex && setXs(f(ex))
   const extrasChanged = !!ex && !!base && extrasKey(ex) !== extrasKey(base)
-  const xErr = ex && c && base ? extrasErrors(ex, c.ports.map((p) => `${Number(portVal(p))}/${p.protocol}`), t, { keep: base.folders.map((f) => f.folder) }) : {}
+  const xErr = ex && c && base ? extrasErrors(ex, c.ports.map((p) => `${Number(portVal(p))}/${p.protocol}`), t, { keep: base.folders.map((f) => f.folder), paths: targetPaths(folders, targets) }) : {}
   const extrasOk = Object.keys(xErr).length === 0
   const catalogVars = ex?.vars.filter((v) => v.catalog) ?? []
   const ownVars = ex?.vars.filter((v) => !v.catalog) ?? []
-  const settingsChanged = changedPorts.length + changedSettings.length > 0 || extrasChanged
-  const composeText = compose ?? c?.compose ?? ''
+  // Pfade im Container: gesendet werden nur die geänderten.
+  const newTargets = targetChanges(folders, targets)
+  const targetErr = targetErrors(folders, targets, ex?.folders ?? [], t)
+  const targetsChanged = Object.keys(newTargets).length > 0
+  const sendExtra = extrasChanged || targetsChanged
+  const settingsChanged = changedPorts.length + changedSettings.length > 0 || sendExtra
+
+  // Eigene Apps: Das Formular liest die Compose-Datei (source) und schreibt
+  // seine Zeilen (draft) dorthin zurück – beide Reiter zeigen denselben Stand.
+  const source = compose ?? c?.compose ?? ''
   const envText = env ?? c?.env ?? ''
+  const file = useMemo(() => (custom ? readCompose(source) : null), [custom, source])
+  const rowErr = file && draft ? composeErrors(file, draft, envText, t) : {}
+  const rowsOk = Object.keys(rowErr).length === 0
+  const written = draft ? writeCompose(source, draft, new Set(Object.keys(rowErr))) : source
+  const composeText = written ?? source
+  const editRows = (rows: ServiceRows[]) => {
+    setCompose(source)
+    setDraft(rows)
+  }
   const composeChanged = !!c && (composeText !== c.compose || envText !== c.env)
-  const canSave = !!c && (view === 'settings' ? settingsChanged && settingsOk && (!extrasChanged || extrasOk) : composeChanged && composeText.trim() !== '')
+  const viaCompose = custom || tab === 'compose'
+  const canSave = !!c && (viaCompose ? composeChanged && composeText.trim() !== '' && rowsOk && written !== null : settingsChanged && settingsOk && (!sendExtra || (extrasOk && Object.keys(targetErr).length === 0)))
 
   const save = async () => {
     setBusy(true)
     setErr('')
     try {
       let r: S['JobStarted']
-      if (view === 'settings') {
+      if (!viaCompose) {
         const body: S['AppSettingsEdit'] = {
           ports: Object.fromEntries(changedPorts.map((p) => [p.name, Number(ports[p.name])])),
           settings: Object.fromEntries(changedSettings.map((st) => [st.key, st.type === 'folder' ? folderVal(st, settings[st.key]) : settings[st.key]])),
         }
-        if (extrasChanged && ex) {
+        if (sendExtra && ex) {
           body.extra = {
             ports: ex.ports.map((p) => ({ container: Number(p.container.trim()), host: Number(p.host.trim()), protocol: p.protocol })),
             folders: ex.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
             env: ex.vars.filter((v) => !v.locked && !blankVar(v)).map((v) => ({ key: v.key.trim(), value: v.value })),
+            ...(targetsChanged ? { targets: newTargets } : {}),
           }
         }
         r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/settings`, body)
@@ -1161,6 +1183,27 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
       setBusy(false)
     }
   }
+
+  // Beide Felder stehen bei eigenen Apps in beiden Reitern.
+  const envField = (
+    <Field label={t('Variablen (.env)', 'Variables (.env)')} htmlFor="edit-env" hint={t('Eine Variable je Zeile (KEY=wert). Gilt für ${VAR} in der Datei.', 'One variable per line (KEY=value). Used for ${VAR} in the file.')}>
+      <TextArea id="edit-env" rows={6} spellCheck={false} className="text-xs" value={envText} onChange={(e) => setEnv(e.target.value)} />
+    </Field>
+  )
+  const composeDiscard = (composeChanged || draft !== null) && (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon="undo"
+      onClick={() => {
+        setCompose(null)
+        setDraft(null)
+        setEnv(null)
+      }}
+    >
+      {t('Änderungen verwerfen', 'Discard changes')}
+    </Button>
+  )
 
   return (
     <Modal
@@ -1189,10 +1232,10 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
           </>
         ) : (
           <>
-            <RowsHint show={view === 'settings' && extrasChanged && !extrasOk} t={t} />
+            <RowsHint show={viaCompose ? !rowsOk : sendExtra && !extrasOk} t={t} />
             <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
             <Button variant="primary" icon="check" busy={busy} disabled={!canSave} onClick={() => void save()}>
-              {view === 'compose' && !custom ? t('Als eigene App speichern', 'Save as custom app') : t('Speichern und neu starten', 'Save and restart')}
+              {viaCompose && !custom ? t('Als eigene App speichern', 'Save as custom app') : t('Speichern und neu starten', 'Save and restart')}
             </Button>
           </>
         )
@@ -1220,7 +1263,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
           </div>
           {!c && cfg.loading && <Loading />}
           <ErrorText error={cfg.error} />
-          {c && !custom && (
+          {c && (
             <Tabs<EditTab>
               tabs={[
                 { id: 'settings', label: t('Einstellungen', 'Settings') },
@@ -1230,7 +1273,27 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
               onChange={setTab}
             />
           )}
-          {c && view === 'settings' && (
+          {c && custom && written === null && (
+            <Alert tone="warn">
+              {t('Diese Änderung lässt sich nicht sicher in die Compose-Datei übernehmen. Verwirf sie und ändere die Stelle im Reiter „Docker Compose“.', 'This change cannot be written to the compose file safely. Discard it and change that part in the “Docker Compose” tab.')}
+            </Alert>
+          )}
+          {c && file && tab === 'settings' && (
+            <>
+              <Alert tone="info">{t('Beim Speichern startet die App mit den neuen Werten neu. Ihre Daten bleiben erhalten.', 'Saving restarts the app with the new values. Its data is kept.')}</Alert>
+              {!composeChanged && !!c.folderHints?.length && (
+                <Alert tone="warn" title={t('Ordnerzugriff der gespeicherten App', 'Folder access for the saved app')}>
+                  <ul className="space-y-1 break-words">
+                    {c.folderHints.map((hint, i) => <li key={i}>{t(hint.de, hint.en)}</li>)}
+                  </ul>
+                </Alert>
+              )}
+              <ComposeSettings file={file} rows={draft ?? file.services} errors={rowErr} onChange={editRows} t={t} />
+              {envField}
+              {composeDiscard}
+            </>
+          )}
+          {c && !custom && tab === 'settings' && (
             <>
               <Alert tone="info">{t('Beim Speichern startet die App mit den neuen Werten neu. Ihre Daten bleiben erhalten.', 'Saving restarts the app with the new values. Its data is kept.')}</Alert>
               <EditSection
@@ -1250,7 +1313,10 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                     placeholder={st.default || t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
                     onHost={(v) => setSettings({ ...settings, [st.key]: v })}
                     hostErr={folderErr(st)}
-                    container={st.path}
+                    container={targets[st.key] ?? st.path}
+                    onContainer={st.path ? (v) => setTargets({ ...targets, [st.key]: v }) : undefined}
+                    containerPlaceholder={st.path}
+                    containerErr={targetErr[st.key]}
                   />
                 ))}
                 {ex?.folders.map((f, i) => (
@@ -1265,6 +1331,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                     onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
                   />
                 ))}
+                {folders.some((st) => st.path) && <PathHint t={t} />}
                 {(ex?.folders.length ?? 0) < MAX_EXTRA_FOLDERS && (
                   <AddRow label={t('Ordner hinzufügen', 'Add folder')} onClick={() => editX((x) => ({ ...x, folders: [...x.folders, { id: newRowId(), folder: '', path: '', readOnly: false }] }))} />
                 )}
@@ -1356,6 +1423,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                   onClick={() => {
                     setPorts({})
                     setSettings({})
+                    setTargets({})
                     setXs(null)
                   }}
                 >
@@ -1364,15 +1432,15 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
               )}
             </>
           )}
-          {c && view === 'compose' && (
+          {c && tab === 'compose' && (
             <>
               {custom ? (
                 <Alert tone="info">{t('Beim Speichern prüft oraOS die Datei erneut auf gefährliche Einstellungen und startet die App damit neu. Die Daten bleiben erhalten.', 'On saving, oraOS checks the file again for dangerous settings and restarts the app with it. The data is kept.')}</Alert>
               ) : (
                 <Alert tone="warn" title={t('Danach ist es eine eigene App', 'It then becomes a custom app')}>
                   {t(
-                    `Speicherst du hier Änderungen, verwaltest du ${app.name} danach selbst: Es kommen keine Updates mehr aus dem App-Store und der Reiter „Einstellungen“ entfällt. Daten und Ordner bleiben erhalten.`,
-                    `If you save changes here, you manage ${app.name} yourself from then on: no more updates from the app store, and the “Settings” tab goes away. Data and folders are kept.`,
+                    `Speicherst du hier Änderungen, verwaltest du ${app.name} danach selbst: Es kommen keine Updates mehr aus dem App-Store und der Reiter „Einstellungen“ ändert dann diese Datei. Daten und Ordner bleiben erhalten.`,
+                    `If you save changes here, you manage ${app.name} yourself from then on: no more updates from the app store, and the “Settings” tab then edits this file. Data and folders are kept.`,
                   )}
                 </Alert>
               )}
@@ -1381,24 +1449,20 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                 htmlFor="edit-compose"
                 hint={t('Ordner wie ./config legt oraOS in den AppData-Ordner der App. Vorbelegt: TZ, PUID, PGID, AppID, ORAOS_DATA.', 'Folders like ./config are placed in the app’s AppData folder. Preset: TZ, PUID, PGID, AppID, ORAOS_DATA.')}
               >
-                <TextArea id="edit-compose" rows={18} spellCheck={false} className="text-xs" value={composeText} onChange={(e) => setCompose(e.target.value)} />
-              </Field>
-              <Field label={t('Variablen (.env)', 'Variables (.env)')} htmlFor="edit-env" hint={t('Eine Variable je Zeile (KEY=wert). Gilt für ${VAR} in der Datei.', 'One variable per line (KEY=value). Used for ${VAR} in the file.')}>
-                <TextArea id="edit-env" rows={6} spellCheck={false} className="text-xs" value={envText} onChange={(e) => setEnv(e.target.value)} />
-              </Field>
-              {composeChanged && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="undo"
-                  onClick={() => {
-                    setCompose(null)
-                    setEnv(null)
+                <TextArea
+                  id="edit-compose"
+                  rows={18}
+                  spellCheck={false}
+                  className="text-xs"
+                  value={composeText}
+                  onChange={(e) => {
+                    setCompose(e.target.value)
+                    setDraft(null)
                   }}
-                >
-                  {t('Änderungen verwerfen', 'Discard changes')}
-                </Button>
-              )}
+                />
+              </Field>
+              {envField}
+              {composeDiscard}
             </>
           )}
           <ErrorText error={err} reveal />
@@ -1417,6 +1481,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
     folders: [],
     vars: (app.variables ?? []).map((v, i) => ({ id: `v${i}`, key: v.key, value: v.value, catalog: true, locked: !!v.locked })),
   }))
+  const [targets, setTargets] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [jobId, setJobId] = useState('')
@@ -1427,7 +1492,9 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
   const values = app.settings.filter((s) => !s.generate && s.type !== 'folder')
   const portVal = (p: CatalogApp['ports'][number]) => (p.fixed ? String(p.default) : (ports[p.name] ?? ''))
   const taken = app.ports.filter((p) => portOk(portVal(p)) || p.fixed).map((p) => `${Number(portVal(p))}/${p.protocol}`)
-  const xErr = extrasErrors(xs, taken, t)
+  const xErr = extrasErrors(xs, taken, t, { paths: targetPaths(folders, targets) })
+  const newTargets = targetChanges(folders, targets)
+  const targetErr = targetErrors(folders, targets, xs.folders, t)
   const catalogVars = xs.vars.filter((v) => v.catalog)
   const ownVars = xs.vars.filter((v) => !v.catalog)
   const editX = (f: (x: Extras) => Extras) => setXs((x) => f(x))
@@ -1438,7 +1505,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
     folders.every((s) => !folderErr(s)) &&
     app.ports.every((p) => p.fixed || portOk(portVal(p))) &&
     values.filter((s) => s.required).every((s) => (settings[s.key] ?? '').trim() !== '') &&
-    Object.keys(xErr).length === 0
+    Object.keys(xErr).length + Object.keys(targetErr).length === 0
 
   const buildBody = () => {
     const base = new Map((app.variables ?? []).map((v) => [v.key, v.value]))
@@ -1458,25 +1525,29 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
         }),
       ),
     }
-    if (xs.ports.length + xs.folders.length + env.length > 0) {
+    const moved = Object.keys(newTargets).length > 0
+    if (xs.ports.length + xs.folders.length + env.length > 0 || moved) {
       body.extra = {
         ports: xs.ports.map((p) => ({ container: Number(p.container.trim()), host: Number(p.host.trim()), protocol: p.protocol })),
         folders: xs.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
         env,
+        ...(moved ? { targets: newTargets } : {}),
       }
     }
     return body
   }
-  const { check, recheck } = usePreflight('/apps/preflight', allOk && !jobId ? JSON.stringify(buildBody()) : null)
+  const { check, recheck, permissions } = usePreflight('/apps/preflight', allOk && !jobId ? JSON.stringify(buildBody()) : null)
 
   const run = async () => {
     setBusy(true)
     setErr('')
     try {
-      const r = await api.post<S['JobStarted']>('/apps', buildBody())
+      const r = await api.post<S['JobStarted']>('/apps', { ...buildBody(), ...permissions.body })
       setJobId(r.jobId)
     } catch (e) {
       setErr(errorText(e))
+      // Die Berechtigungen galten für die letzte Prüfung – nach einer Absage neu prüfen und neu wählen.
+      if (permissions.body.setPermissions) recheck()
     } finally {
       setBusy(false)
     }
@@ -1565,7 +1636,10 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
                 placeholder={s.default || t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
                 onHost={(v) => setSettings({ ...settings, [s.key]: v })}
                 hostErr={folderErr(s)}
-                container={s.path ?? ''}
+                container={targets[s.key] ?? s.path ?? ''}
+                onContainer={s.path ? (v) => setTargets({ ...targets, [s.key]: v }) : undefined}
+                containerPlaceholder={s.path}
+                containerErr={targetErr[s.key]}
                 t={t}
               />
             ))}
@@ -1581,6 +1655,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
                 onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
               />
             ))}
+            {folders.some((s) => s.path) && <PathHint t={t} />}
             {xs.folders.length < MAX_EXTRA_FOLDERS && (
               <AddRow label={t('Ordner hinzufügen', 'Add folder')} onClick={() => editX((x) => ({ ...x, folders: [...x.folders, { id: newRowId(), folder: '', path: '', readOnly: false }] }))} />
             )}
@@ -1671,6 +1746,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
               <AddRow label={t('Variable hinzufügen', 'Add variable')} onClick={() => editX((x) => ({ ...x, vars: [...x.vars, { id: newRowId(), key: '', value: '', catalog: false, locked: false }] }))} />
             )}
           </EditSection>
+          <PermissionOptions permissions={permissions} disabled={busy} />
           <ErrorText error={err} reveal />
         </>
       )}

@@ -360,6 +360,40 @@ der Images. Fehlen die Images lokal, müssen sie noch in der Registry
 verfügbar sein. Automatische Updates der wiederhergestellten
 App bleiben aus, bis du sie wieder einschaltest.
 
+### App-Ordner und Schreibzugriff
+
+Unter **Einstellungen** kannst du beim Installieren und Bearbeiten von Store-Apps
+beide Seiten einer Ordnerzuordnung ändern. Links wählst du den Ordner auf dem
+Rechner, rechts den absoluten Pfad in der App. Wenn du etwa in Sonarr `/tv`
+in `/serien` änderst, wähle auch in Sonarr diesen Pfad. Manche Images erwarten
+feste Pfade wie `/config`. Ein Pfadwechsel verschiebt keine Dateien.
+
+Auch eigene Compose-Apps haben beim Bearbeiten den Reiter **Einstellungen**.
+Weitere Optionen findest du wie bisher unter **Docker Compose**.
+
+Kann eine App nicht auf einen RAID-Ordner schreiben, prüfe zuerst den
+Schreibschutz der Einbindung und die Benutzer- und Gruppen-ID des Dienstes.
+Bei Images mit PUID/PGID kannst du im Dienst unter `environment` die Werte
+`PUID: "${PUID}"` und `PGID: "${PGID}"` verwenden. Ohne eigene Vorgabe stellt
+oraOS dafür die IDs des Freigabebenutzers bereit, sofern eingerichtet.
+Bei passenden IDs kann oraOS einen fehlenden, beschreibbar eingebundenen
+RAID-Unterordner für diesen Benutzer anlegen. Ist der gewählte oraOS-RAID-Pfad
+nicht verfügbar oder geschützt, stoppt die Compose-Prüfung.
+
+**Berechtigung setzen** ist beim Installieren von Store-Apps und eigenen Apps
+standardmäßig ausgeschaltet. Nach der Vorprüfung kannst du für jeden vorhandenen,
+beschreibbar eingebundenen Unterordner auf RAID, ZFS-Pool oder Einzellaufwerk
+einzeln entscheiden. Mit Haken erhält der Freigabebenutzer über eine POSIX-ACL
+Lese-, Schreib- und Zugriffsrechte auf genau diesen Ordner. Dafür muss der
+Speicher POSIX-ACLs unterstützen. Die App muss mit der angezeigten UID schreiben.
+Auch andere Dienste mit dieser UID können dort Dateien anlegen, umbenennen und
+löschen. Besitzer und Rechte der enthaltenen Dateien und Unterordner bleiben
+unverändert. Die Freigabe bleibt nach der Installation bestehen. Updates setzen
+sie nicht erneut.
+
+Die Hinweise in den Einstellungen eigener Apps beziehen sich auf die gespeicherten
+Einbindungen. Zusätzliche Gruppen können den tatsächlichen Zugriff beeinflussen.
+
 ### Installationen und App-Pflege
 
 Bis zum Start der Container kannst du eine Installation abbrechen.

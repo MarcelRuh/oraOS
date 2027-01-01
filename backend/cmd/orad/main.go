@@ -303,6 +303,8 @@ func run(args []string) int {
 	// Apps dürfen Ordner aus „Dateien“ einbinden (ohne Daten anderer Apps).
 	appsSvc.Folder = filesSvc.HostDir
 	appsSvc.EnsureFolder = filesSvc.EnsureDir
+	appsSvc.EnsureAppFolder = filesSvc.EnsureAppDir
+	appsSvc.PermissionRoots = filesSvc.ShareFolders
 	appsSvc.FolderRoots = filesSvc.HostRoots
 	planSvc.AppInfo = appsSvc.AppRef
 	planSvc.InUse = func(ctx context.Context, target string) []string {
