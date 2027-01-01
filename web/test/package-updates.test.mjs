@@ -144,3 +144,21 @@ test('Das Aktivitätszentrum zeigt laufende und fehlgeschlagene Paketvorgänge',
   assert.doesNotMatch(activity(ready()), /Debian und ZFS/)
   assert.doesNotMatch(activity(status({ state: 'disabled' })), /Debian und ZFS/)
 })
+
+test('Die Updatekarte zeigt nur den zuletzt gemeldeten Stand und keinen vorzeitigen Erfolg', () => {
+  const progress = { stage: 'install', percent: 43, package: 'zfs-dkms', action: 'configure', startedAt: checkedAt, updatedAt: checkedAt }
+  const running = ready({ state: 'installing', progress })
+  const live = card(running)
+  assert.match(live, /<progress[^>]*value="43"/)
+  assert.match(plain(live), /Einrichten: zfs-dkms von 2\.3\.2-2 → auf 2\.3\.2-3/)
+  assert.doesNotMatch(live, current)
+  assert.doesNotMatch(live, install)
+  assert.doesNotMatch(card(status({ state: 'done', progress })), /<progress|Einrichten:/)
+  const failed = card(status({ state: 'failed', error: 'install', progress }))
+  assert.match(plain(failed), /Letzter Schritt vor dem Fehler.*Einrichten: zfs-dkms/)
+  assert.doesNotMatch(failed, /<progress/)
+  store.errors[PATH] = 'offline'
+  const disconnected = card(running)
+  assert.match(plain(disconnected), /Verbindung unterbrochen.*Letzter bekannter Schritt/)
+  assert.doesNotMatch(disconnected, /<progress|Paketupdate läuft/)
+})

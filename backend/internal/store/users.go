@@ -238,9 +238,23 @@ func (s *Store) Setting(ctx context.Context, key string) (value string, ok bool,
 	return value, err == nil, err
 }
 
+const upsertSetting = `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, unixepoch())
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+
 // SetSetting schreibt einen Wert.
 func (s *Store) SetSetting(ctx context.Context, key, value string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, unixepoch())
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, value)
+	_, err := s.db.ExecContext(ctx, upsertSetting, key, value)
 	return err
+}
+
+// SetSettings schreibt zusammengehörige Einstellungen in einer Transaktion.
+func (s *Store) SetSettings(ctx context.Context, values map[string]string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for key, value := range values {
+			if _, err := tx.ExecContext(ctx, upsertSetting, key, value); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

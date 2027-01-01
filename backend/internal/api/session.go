@@ -102,6 +102,9 @@ func validToken(t string) bool {
 func (s *Server) checkOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(maxBody)
+		if r.Method == http.MethodPut && r.URL.Path == "/api/v1/home/links" {
+			limit = 320 << 10 // Bis zu 100 Links mit je 2000 URL-Bytes und ein Bild in Base64.
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/restore" {
 			limit = maxRestoreBody
 		}

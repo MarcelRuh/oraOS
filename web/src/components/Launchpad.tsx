@@ -4,7 +4,7 @@
 // Server pro Benutzer (/home/order); Bewegungen laufen per FLIP über die Web Animations API.
 //
 //  • Rechtsklick bzw. langes Drücken (Touch) öffnet das Kachelmenü; Apps lassen sich dort
-//    starten, stoppen und neu starten. Im Ordner per Rechtsklick oder „⋯“.
+//    starten, stoppen und neu starten. Im Ordner (Apps und Links) per Rechtsklick oder „⋯“.
 //  • Eine Kachel, die gerade installiert wird, öffnet den laufenden Schritt.
 //  • Gedrückt halten und ziehen verschiebt eine Kachel (Maus: einfach ziehen).
 //  • Eine Kachel mittig auf eine andere ziehen legt einen Ordner an bzw. legt sie hinein.
@@ -27,8 +27,8 @@ import { cpuUsage, percent, ramUsage } from '../lib/format'
 import { appState } from '../lib/labels'
 import { playMotion } from '../lib/motion'
 import { appIconUrl } from '../lib/appIcon'
-import { setHomeIcon, useHomeIcons } from '../lib/homeIcons'
-import { TileImageModal, type TileImageTarget } from './TileImage'
+import { saveHomeLinks, useHomeIcons } from '../lib/homeIcons'
+import { TileImageModal, useTileImage, type TileImageTarget } from './TileImage'
 import { Alert, Button, ErrorText, Modal, TextField, cx } from './ui'
 import { type TileColor } from './AppIcon'
 import { Icon } from './icons'
@@ -172,10 +172,17 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   // Kontextmenü (Rechtsklick / langes Drücken / „⋯“) und was daraus folgt.
   const [menu, setMenu] = useState<{ key: string; x: number; y: number; box?: Element | null } | null>(null)
   const menuFrom = useRef<HTMLElement | null>(null)
+  // Kachel, die nach dem nächsten Rendern den Fokus bekommt
+  const focusKey = useRef<string | null>(null)
   const [confirmLink, setConfirmLink] = useState<S['HomeLink'] | null>(null)
   const [removeApp, setRemoveApp] = useState<S['App'] | null>(null)
   const [imageFor, setImageFor] = useState<TileImageTarget | null>(null)
   const customIcons = useHomeIcons()
+  // Bild im Link-Formular: erst „Speichern“ übernimmt es zusammen mit Name und Adresse.
+  const link = adder?.step === 'link' ? adder : null
+  const linkIcon = link?.id ? customIcons['link:' + link.id] : undefined
+  const linkImage = useTileImage({ name: link?.name ?? '', current: linkIcon, busy: linkBusy, removable: true })
+  const linkImageId = useId()
   const [job, setJob] = useState<{ id: string; title: string; error?: string } | null>(null)
   const [usageFor, setUsageFor] = useState('')
   // Neue Ordner und „Umbenennen“ öffnen direkt die Bearbeitung.
@@ -200,6 +207,10 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     return out
   }, [items, byKey, folderList])
 
+  // Ordner-Dialog: Inhalt des geöffneten Ordners
+  const openF = folderOpen ? folderList.find((f) => f.id === folderOpen.id) : undefined
+  const openKids = openF ? openF.items.map((k) => byKey.get(k)).filter((x): x is Item => !!x) : []
+
   const ordered = merge(grid, local ?? saved.data?.order)
   const waiting = saved.loading || links.loading || folders.loading || (isAdmin && apps.loading)
   // Erst anordnen, wenn alles geladen ist – sonst würde eine halbe Liste gespeichert.
@@ -223,17 +234,21 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     setLinkErr('')
     setAdder({ step: 'link', id: l.id, name: l.name, url: l.url })
   }
+  const closeAdder = () => {
+    linkImage.reset()
+    setAdder(null)
+  }
   // Der Server ersetzt die ganze Liste: ohne geladenen Stand gingen alle übrigen Links verloren.
-  const saveLinks = async (change: (cur: S['HomeLink'][]) => S['HomeLink'][]): Promise<boolean> => {
+  const saveLinks = async (change: (cur: S['HomeLink'][]) => S['HomeLink'][], icon?: S['HomeLinksRequest']['icon']): Promise<boolean> => {
     setLinkBusy(true)
     setLinkErr('')
     try {
       const next = change((links.data ?? (await api.get<S['HomeLinks']>('/home/links'))).links)
       if (session.aborted) return false
-      await api.put<S['HomeLinks']>('/home/links', { links: next })
+      const done = await saveHomeLinks({ links: next, icon })
       if (session.aborted) return false
-      await links.reload()
-      setAdder(null)
+      links.set({ links: done.links })
+      closeAdder()
       return true
     } catch (e) {
       setLinkErr(errorText(e))
@@ -243,33 +258,50 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     }
   }
   const submitLink = () => {
-    if (linkBusy || !adder || adder.step !== 'link') return
-    const name = adder.name.trim()
-    const url = normalizeUrl(adder.url)
+    if (linkBusy || linkImage.working || !link) return
+    const name = link.name.trim()
+    const url = normalizeUrl(link.url)
     if (!name) return setLinkErr(t('Bitte einen Namen eingeben.', 'Please enter a name.'))
     if (!linkUrlOk(url))
       return setLinkErr(t('Bitte eine gültige Adresse eingeben, z. B. https://beispiel.de oder 192.168.1.1.', 'Please enter a valid address, e.g. https://example.com or 192.168.1.1.'))
-    void saveLinks((cur) => (adder.id ? cur.map((l) => (l.id === adder.id ? { ...l, name, url } : l)) : [...cur, { id: newLinkId(), name, url }]))
+    setLinkErr('')
+    if (linkImage.missing)
+      return linkImage.fail(t('Das Bild ist noch nicht geladen. Bitte erst „Laden“ wählen oder die Bild-URL leeren.', 'The image has not been loaded yet. Please choose “Load” first or clear the image URL.'))
+    const id = link.id ?? newLinkId()
+    const image = linkImage.draft
+    void saveLinks(
+      (cur) => (link.id ? cur.map((l) => (l.id === id ? { ...l, name, url } : l)) : [...cur, { id, name, url }]),
+      image === undefined || image === (linkIcon ?? '') ? undefined : { key: 'link:' + id, image },
+    )
   }
-  const removeLink = (id: string) => saveLinks((cur) => cur.filter((l) => l.id !== id))
-  const confirmRemoveLink = async () => {
-    if (!confirmLink) return
-    const name = confirmLink.name
-    if (await removeLink(confirmLink.id) && !session.aborted) {
-      if (customIcons['link:' + confirmLink.id]) setHomeIcon('link:' + confirmLink.id, null).catch(() => undefined)
-      setConfirmLink(null)
-      setLive(t(`„${name}“ entfernt.`, `“${name}” removed.`))
+  // Das Bild räumt der Server mit dem Link auf.
+  const removeLink = async (id: string, name: string) => {
+    if (!(await saveLinks((cur) => cur.filter((l) => l.id !== id)))) return
+    setConfirmLink(null)
+    setLive(t(`„${name}“ entfernt.`, `“${name}” removed.`))
+    const key = 'link:' + id
+    if (!locked && folderList.some((f) => f.items.includes(key))) saveFolders(folderList.map((f) => ({ ...f, items: f.items.filter((k) => k !== key) })))
+    // Im Ordner fiele der Fokus mit der Kachel weg: weiter zur nächsten. Ein leerer Ordner schließt.
+    const i = openKids.findIndex((k) => k.key === key)
+    if (i < 0 || !openF) return
+    const near = openKids[i + 1] ?? openKids[i - 1]
+    if (near) {
+      focusKey.current = near.key
+      return
     }
+    const j = visible.findIndex((x) => x.key === 'folder:' + openF.id)
+    focusKey.current = (visible[j + 1] ?? visible[j - 1])?.key ?? null
+    setFolderOpen(null)
   }
 
   /* ------------------------------------------------------------ Refs */
   const ulRef = useRef<HTMLUListElement>(null)
+  const folderRef = useRef<HTMLUListElement>(null)
   // zones: beim Ziehen außerhalb von „Anordnen“ kann eine Kachel auf eine andere fallen (Ordner).
   const drag = useRef({ key: '', id: -1, x0: 0, y0: 0, gx: 0, gy: 0, on: false, lx: 0, ly: 0, k0: [] as string[], zones: false })
   const flip = useRef<Map<string, Pos> | null>(null)
   const pending = useRef(false)
   const keysRef = useRef<string[]>([])
-  const focusKey = useRef<string | null>(null)
   const focusArrange = useRef(false)
   const touchRef = useRef(false)
   const known = useRef<WeakSet<Element>>(new WeakSet())
@@ -671,7 +703,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     if (focusKey.current) {
       const k = focusKey.current
       focusKey.current = null
-      liOf(k)?.querySelector<HTMLElement>(':scope > a, :scope > button')?.focus()
+      const li = Array.from(folderRef.current?.querySelectorAll<HTMLLIElement>(':scope > li') ?? []).find((x) => x.dataset.key === k) ?? liOf(k)
+      li?.querySelector<HTMLElement>(':scope > a, :scope > button')?.focus()
     }
     if (focusArrange.current) {
       focusArrange.current = false
@@ -800,7 +833,8 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   }
 
   /* ------------------------------------------------------------ Kontextmenü */
-  // Rechtsklick beim Anordnen und auf Apps im Ordner. Auf Touch gibt es „⋯“.
+  // Rechtsklick beim Anordnen und im Ordner. Auf Touch gibt es „⋯“.
+  const folderMenu = (it: Item) => !!it.link || (isAdmin && !!it.app)
   const onTileContext = (e: MouseEvent<HTMLElement>, key: string) => {
     e.preventDefault()
     const pt = (e.nativeEvent as { pointerType?: string }).pointerType
@@ -903,6 +937,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     out.push({ id: 'image', label: t('Bild ändern …', 'Change image …'), icon: 'image' })
     if (menu?.box) {
       // Im geöffneten Ordner: Anordnen geschieht dort über Herausnehmen und Ziehen.
+      if (l) out.push({ id: 'remove', label: t('Entfernen …', 'Remove …'), icon: 'trash', danger: true, sep: true })
       if (a) out.push({ id: 'uninstall', label: t('Deinstallieren …', 'Uninstall …'), icon: 'trash', danger: true, sep: true, disabled: a.busy })
       return out
     }
@@ -1181,7 +1216,13 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       aria-haspopup="menu"
       aria-expanded={menu?.key === it.key}
       aria-label={t(`Aktionen für „${it.name}“`, `Actions for “${it.name}”`)}
-      title={place === 'folder' ? t('Starten, stoppen, Einstellungen …', 'Start, stop, settings…') : t('Bearbeiten, verschieben oder entfernen', 'Edit, move or remove')}
+      title={
+        place === 'home'
+          ? t('Bearbeiten, verschieben oder entfernen', 'Edit, move or remove')
+          : it.link
+            ? t('Bearbeiten, Bild ändern oder entfernen', 'Edit, change image or remove')
+            : t('Starten, stoppen, Einstellungen …', 'Start, stop, settings…')
+      }
       className={cx(
         tileActionCls,
         place === 'folder'
@@ -1227,7 +1268,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
     const cls = cx(tileCls, 'ora-press', dragKey === it.key && 'scale-[1.08] cursor-grabbing bg-white/85 shadow-2xl shadow-ora-purple/30 dark:bg-white/10')
     // Nur Kacheln auf Home lassen sich im äußeren Raster verschieben.
     const bind = inFolder
-      ? { onContextMenu: isAdmin && it.app ? (e: MouseEvent<HTMLElement>) => onTileContext(e, it.key) : undefined }
+      ? { onContextMenu: folderMenu(it) ? (e: MouseEvent<HTMLElement>) => onTileContext(e, it.key) : undefined }
       : lp.bind(it.key)
     const f = it.folder
     const step = stepOf(it)
@@ -1322,10 +1363,6 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
   function onDragUp(e: PointerEvent<HTMLButtonElement>) {
     if (drag.current.id === e.pointerId) endDrag(false)
   }
-
-  // Ordner-Dialog: Inhalt des geöffneten Ordners
-  const openF = folderOpen ? folderList.find((f) => f.id === folderOpen.id) : undefined
-  const openKids = openF ? openF.items.map((k) => byKey.get(k)).filter((x): x is Item => !!x) : []
 
   const menuStep = menu && menuItem ? stepOf(menuItem) : undefined
   const usageApp = usageFor ? apps.data?.apps.find((x) => x.id === usageFor) : undefined
@@ -1453,20 +1490,27 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
       <Modal
         open={adder !== null}
         closeDisabled={linkBusy}
-        onClose={() => !linkBusy && setAdder(null)}
-        title={adder?.step === 'link' ? (adder.id ? t('Link bearbeiten', 'Edit link') : t('Link hinzufügen', 'Add link')) : t('Hinzufügen', 'Add')}
+        onClose={() => !linkBusy && closeAdder()}
+        title={link ? (link.id ? t('Link bearbeiten', 'Edit link') : t('Link hinzufügen', 'Add link')) : t('Hinzufügen', 'Add')}
         footer={
-          adder?.step === 'link' ? (
+          link ? (
             <>
-              {adder.id && (
-                <Button variant="danger" icon="trash" disabled={linkBusy} onClick={() => adder.id && void removeLink(adder.id)} className="mr-auto">
+              {link.id && (
+                <Button variant="danger" icon="trash" disabled={linkBusy} onClick={() => link.id && void removeLink(link.id, link.name)} className="mr-auto">
                   {t('Entfernen', 'Remove')}
                 </Button>
               )}
-              <Button variant="ghost" disabled={linkBusy} onClick={() => (isAdmin && !adder.id ? setAdder({ step: 'choose' }) : setAdder(null))}>
-                {isAdmin && !adder.id ? t('Zurück', 'Back') : t('Abbrechen', 'Cancel')}
+              <Button
+                variant="ghost"
+                disabled={linkBusy}
+                onClick={() => {
+                  closeAdder()
+                  if (isAdmin && !link.id) setAdder({ step: 'choose' })
+                }}
+              >
+                {isAdmin && !link.id ? t('Zurück', 'Back') : t('Abbrechen', 'Cancel')}
               </Button>
-              <Button variant="primary" icon="check" type="submit" form="home-link-form" busy={linkBusy}>
+              <Button variant="primary" icon="check" type="submit" form="home-link-form" busy={linkBusy} disabled={linkImage.working}>
                 {t('Speichern', 'Save')}
               </Button>
             </>
@@ -1550,8 +1594,16 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
                 )}
               </p>
             )}
-            <ErrorText error={linkErr} />
+            <ErrorText error={linkErr} reveal />
           </form>
+        )}
+        {link && (
+          <div role="group" aria-labelledby={linkImageId} className="space-y-4 border-t border-stone-200 pt-4 dark:border-white/10">
+            <p id={linkImageId} className="text-sm font-medium">
+              {t('Bild (optional)', 'Image (optional)')}
+            </p>
+            {linkImage.fields}
+          </div>
         )}
       </Modal>
 
@@ -1612,9 +1664,9 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
                 />
               </form>
             )}
-            <ul className={tileGrid}>
+            <ul ref={folderRef} className={tileGrid}>
               {openKids.map((k) => (
-                <li key={k.key} className="group/cell relative isolate min-w-0">
+                <li key={k.key} data-key={k.key} className="group/cell relative isolate min-w-0">
                   {tile(k, 'folder')}
                   {folderOpen.editing ? (
                     <button
@@ -1628,7 +1680,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
                       <Icon name="minus" className="size-4" />
                     </button>
                   ) : (
-                    isAdmin && k.app && tileMenuButton(k, 'folder')
+                    folderMenu(k) && tileMenuButton(k, 'folder')
                   )}
                 </li>
               ))}
@@ -1651,7 +1703,7 @@ export function Launchpad({ apps, active = true }: { apps: Loaded<{ apps: S['App
             <Button variant="ghost" disabled={linkBusy} onClick={() => setConfirmLink(null)}>
               {t('Abbrechen', 'Cancel')}
             </Button>
-            <Button variant="danger" icon="trash" busy={linkBusy} onClick={() => void confirmRemoveLink()}>
+            <Button variant="danger" icon="trash" busy={linkBusy} onClick={() => confirmLink && void removeLink(confirmLink.id, confirmLink.name)}>
               {t('Entfernen', 'Remove')}
             </Button>
           </>

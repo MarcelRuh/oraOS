@@ -7,6 +7,7 @@ import { installable, packageCounts, packageProblem, packagesBusy, packagesFresh
 import { usePrefs } from '../lib/prefs'
 import { useApi } from '../lib/useApi'
 import { useStatusPoll } from '../lib/useStatusPoll'
+import { PackageProgress } from './PackageProgress'
 import { openPower } from './Power'
 import { Alert, Button, Card, Details, ErrorText, KV, Loading, Modal, Spinner } from './ui'
 
@@ -121,7 +122,7 @@ export function PackageUpdates({ focus }: { focus: boolean }) {
   const { data, reload } = pk
   const working = !!data && packagesBusy(data)
   useEvents(['packages', 'ws.open'], () => void reload())
-  useStatusPoll(working, reload)
+  useStatusPoll(working, reload, 2000)
   // Läuft die Installation schon, ist die Rückfrage erledigt – auch wenn die Antwort verloren ging.
   if (confirming && data?.state === 'installing') setConfirming(undefined)
   // Der Hinweis auf der Startseite führt direkt hierher, auf dem Handy unter die oraOS-Karte.
@@ -152,18 +153,33 @@ export function PackageUpdates({ focus }: { focus: boolean }) {
   }
   const content = () => {
     if (pk.loading) return <Loading />
+    const problem = data && packageProblem(data, t)
+    const report = data && (
+      <>
+        <PackageProgress data={data} t={t} offline={!!pk.error} />
+        {problem && (
+          <Alert tone={problem.tone} title={problem.title}>
+            <p>{problem.text}</p>
+            {problem.command && <code className="block py-1 break-all">{problem.command}</code>}
+          </Alert>
+        )}
+      </>
+    )
     if (!data || (pk.error && !working)) return (
-      <Alert tone="crit" title={t('Der Stand von Debian und ZFS konnte nicht geladen werden.', 'Could not load the Debian and ZFS status.')}>
-        <p>{pk.error}</p>
-        <Button size="sm" onClick={() => void reload()}>{t('Erneut versuchen', 'Try again')}</Button>
-      </Alert>
+      <div className="space-y-4">
+        <Alert tone="crit" title={t('Der Stand von Debian und ZFS konnte nicht geladen werden.', 'Could not load the Debian and ZFS status.')}>
+          <p>{pk.error}</p>
+          <Button size="sm" onClick={() => void reload()}>{t('Erneut versuchen', 'Try again')}</Button>
+        </Alert>
+        {/* Ein gemeldeter Fehler und die Warnung vor einem Neustart gelten auch ohne Verbindung weiter. */}
+        {data?.state === 'failed' && report}
+      </div>
     )
     if (data.state === 'disabled') return (
       <Alert tone="info">{t('Im Entwicklungsmodus sucht und installiert oraOS keine Pakete.', 'In development mode oraOS does not check for or install packages.')}</Alert>
     )
     const fresh = packagesFresh(data)
     const pending = packagesPending(data)
-    const problem = packageProblem(data, t)
     const { debian, zfs } = splitPackages(data.packages)
     const count = (n: number) => {
       if (!fresh && !pending) return '–'
@@ -186,19 +202,17 @@ export function PackageUpdates({ focus }: { focus: boolean }) {
           <div className="flex items-center gap-3" role="status">
             <Spinner />
             <span>
-              {data.state === 'checking'
+              {(!pk.error || !data.progress) && (data.state === 'checking'
                 ? t('Suche nach Debian- und ZFS-Updates …', 'Checking for Debian and ZFS updates …')
-                : t('Pakete werden installiert. Lass dein Gerät eingeschaltet …', 'Installing packages. Keep your device switched on …')}
+                : data.progress
+                  ? t('Paketupdate läuft. Lass dein Gerät eingeschaltet.', 'Package update in progress. Keep your device switched on.')
+                  : t('Pakete werden installiert. Lass dein Gerät eingeschaltet …', 'Installing packages. Keep your device switched on …'))}
+              {pk.error && data.progress && data.state === 'installing' && t('Lass dein Gerät eingeschaltet.', 'Keep your device switched on.')}
               {pk.error && <span className="block text-sm">{t('Verbindung unterbrochen. Der Status wird erneut abgefragt.', 'Connection interrupted. Retrying status check.')}</span>}
             </span>
           </div>
         )}
-        {problem && (
-          <Alert tone={problem.tone} title={problem.title}>
-            <p>{problem.text}</p>
-            {problem.command && <code className="block py-1 break-all">{problem.command}</code>}
-          </Alert>
-        )}
+        {report}
         {data.state === 'done' && !problem && <Alert tone="ok">{t('Die Pakete sind installiert.', 'The packages are installed.')}</Alert>}
         {/* Vor einem Neustart muss ein gescheiterter Paketvorgang geklärt sein. */}
         {data.rebootRequired && !working && problem?.tone !== 'crit' && (

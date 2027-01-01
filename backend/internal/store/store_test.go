@@ -744,3 +744,20 @@ func TestPurgePlans(t *testing.T) {
 		}
 	}
 }
+
+func TestSetSettingsAtomic(t *testing.T) {
+	s := newStore(t)
+	// Unabhängig von der Reihenfolge muss der zweite Schreibvorgang scheitern.
+	exec(t, s, `CREATE TRIGGER reject_second BEFORE INSERT ON settings
+ WHEN NEW.key IN ('test.a','test.b') AND EXISTS (SELECT 1 FROM settings WHERE key IN ('test.a','test.b'))
+ BEGIN SELECT RAISE(ABORT,'second write'); END`)
+	values := map[string]string{"test.a": "first", "test.b": "second"}
+	if err := s.SetSettings(t.Context(), values); err == nil {
+		t.Fatal("Schreibfehler fehlt")
+	}
+	for key := range values {
+		if _, ok, err := s.Setting(t.Context(), key); err != nil || ok {
+			t.Fatalf("%s nach Rollback: vorhanden=%v, Fehler=%v", key, ok, err)
+		}
+	}
+}

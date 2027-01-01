@@ -12,14 +12,17 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import traceback
 
 import apt
 import apt_pkg
+from apt.progress.base import AcquireProgress, InstallProgress
 
 
 DIRECTORY = Path(os.environ.get("ORAD_DATA_DIR", "/var/lib/oraos")) / "updates"
 STATUS = DIRECTORY / "packages.json"
+PROGRESS = DIRECTORY / "packages-progress.json"
 REBOOT = Path("/run/oraos-packages-reboot")
 
 
@@ -27,12 +30,96 @@ class Refused(Exception):
     """Nur diese festen Fehlercodes verlassen das Journal."""
 
 
-def save(result):
-    with tempfile.NamedTemporaryFile(mode="w", dir=DIRECTORY, delete=False) as out:
-        json.dump(result, out)
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(out.name, STATUS)
+def save(result, *, path=None):
+    out = tempfile.NamedTemporaryFile(mode="w", dir=DIRECTORY, delete=False)
+    try:
+        with out:
+            json.dump(result, out)
+            if path is None:
+                out.flush()
+                os.fsync(out.fileno())
+        os.replace(out.name, STATUS if path is None else path)
+    except BaseException:
+        Path(out.name).unlink(missing_ok=True)
+        raise
+
+
+class Progress:
+    """Kurzlebiger Zwischenstand, getrennt vom bestätigten Auftrag."""
+
+    def __init__(self, request):
+        self.started = (request.get("progress") or {}).get("startedAt")
+        self.current = None
+        self.last_write = None
+
+    def __call__(self, stage, *, percent=None, package=None, action=None, kernel=None):
+        step = {"stage": stage}
+        if isinstance(percent, (float, int)) and 0 <= percent <= 100:
+            step["percent"] = int(percent)
+        if package:
+            step["package"] = package
+            if action:
+                step["action"] = action
+        if kernel and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.+_~-]{0,127}", kernel):
+            step["kernel"] = kernel
+
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self.started = self.started or now
+        previous = self.current or {}
+        self.current = dict(step, startedAt=self.started, updatedAt=now)
+        # Phasen und Kernel sofort melden. APT kann Hunderte Ereignisse
+        # pro Sekunde senden. Paketkonfigurationen (z. B. DKMS) können
+        # minutenlang dauern, deshalb ihren Beginn sofort anzeigen.
+        configuring = (action == "configure" and package and
+                       (package != previous.get("package") or action != previous.get("action")))
+        instant = stage != previous.get("stage") or kernel != previous.get("kernel") or configuring
+        tick = time.monotonic()
+        if not instant and self.last_write is not None and tick - self.last_write < 0.5:
+            return
+        self.last_write = tick
+        try:
+            save(self.current, path=PROGRESS)
+        except OSError:
+            # Der optionale Fortschritt darf APT niemals abbrechen.
+            pass
+
+
+class DownloadProgress(AcquireProgress):
+    def __init__(self, report):
+        super().__init__()
+        self.report = report
+
+    def pulse(self, owner):
+        total = self.total_bytes
+        percent = self.current_bytes * 100 / total if total else None
+        self.report("download", percent=percent)
+        return True
+
+
+class PackageInstallProgress(InstallProgress):
+    def __init__(self, report, packages):
+        super().__init__()
+        self.report = report
+        self.names = {p["name"] for p in packages}
+        self.short = {}
+        for name in self.names:
+            key = name.partition(":")[0]
+            self.short[key] = name if key not in self.short else None
+
+    def start_update(self):
+        self.report("install")
+
+    def status_change(self, pkg, percent, status):
+        # Den Freitext und Pfade nie an die Oberfläche weitergeben.
+        name = pkg if pkg in self.names else self.short.get(pkg)
+        if not name and isinstance(pkg, str) and ":" in pkg:
+            base, _, arch = pkg.partition(":")
+            if self.short.get(base) == base and re.fullmatch(r"[a-z0-9-]+", arch):
+                name = base
+        actions = {"Preparing": "prepare", "Unpacking": "unpack",
+                   "Configuring": "configure", "Installed": "installed"}
+        action = actions.get(status.partition(" ")[0]) if isinstance(status, str) else None
+        self.report("install", percent=percent, package=name, action=action)
 
 
 def trusted(version, suite):
@@ -69,7 +156,7 @@ def boot_kernels():
     return kernels
 
 
-def module_targets(cache, changes):
+def module_targets(cache, changes, report):
     # DKMS kompiliert nur mit passenden Headern. Debian kann neue
     # Kernel-ABI-Pakete als zusätzliche Abhängigkeit installieren.
     kernels = {kernel(p.shortname) for p in changes} - {""}
@@ -78,7 +165,8 @@ def module_targets(cache, changes):
     # DKMS-Fehler nicht durch einen neuen Neustarthinweis verdeckt werden.
     installed = cache.get("zfs-dkms")
     if installed and installed.installed:
-        verify_modules(boot_kernels(), installed.installed.version)
+        verify_modules(boot_kernels(), installed.installed.version, report)
+        report("resolve")
     if not zfs and not kernels:
         return set()
     dkms = target(cache, "zfs-dkms")
@@ -97,7 +185,7 @@ def module_targets(cache, changes):
     return kernels
 
 
-def preview(cache, suite):
+def preview(cache, suite, report):
     if cache.broken_count or not any(trusted(v, suite) for v in cache["apt"].versions):
         raise Refused("blocked")
     for name in ("zfs-dkms", "zfsutils-linux"):
@@ -125,11 +213,12 @@ def preview(cache, suite):
                   checkedAt=datetime.datetime.now(datetime.timezone.utc).isoformat())
     if packages:
         result["plan"] = hashlib.sha256(json.dumps([packages, hashes], sort_keys=True).encode()).hexdigest()
-    return result, module_targets(cache, changes)
+    return result, module_targets(cache, changes, report)
 
 
-def verify_modules(kernels, version):
-    for k in kernels:
+def verify_modules(kernels, version, report):
+    for k in sorted(kernels):
+        report("modules", kernel=k)
         result = subprocess.run(["/usr/sbin/modinfo", "-k", k, "-F", "version", "zfs"],
                                 stdout=subprocess.PIPE, text=True, check=False)
         if result.returncode or result.stdout.strip().split("-")[0] != version.split("-")[0]:
@@ -144,7 +233,7 @@ def check_dpkg(error):
         raise Refused(error)
 
 
-def apply(cache, plan, kernels, request):
+def apply(cache, plan, kernels, request, report):
     if not plan.get("plan") or plan["plan"] != request.get("plan") or plan["packages"] != request.get("packages"):
         raise Refused("changed")
     if shutil.disk_usage("/").free < max(0, cache.required_space) + cache.required_download + 256 * 1024**2:
@@ -152,8 +241,13 @@ def apply(cache, plan, kernels, request):
     if kernels and shutil.disk_usage("/boot").free < 128 * 1024**2:
         raise Refused("blocked")
     version = target(cache, "zfs-dkms").version if kernels else ""
-    if not cache.commit(allow_unauthenticated=False):
-        raise Refused("install")
+    report("download")
+    install = PackageInstallProgress(report, plan["packages"])
+    with install.write_stream, install.status_stream:
+        if not cache.commit(fetch_progress=DownloadProgress(report), install_progress=install,
+                            allow_unauthenticated=False):
+            raise Refused("install")
+    report("verify")
     check_dpkg("install")
     cache.open()
     for change in plan["packages"]:
@@ -161,13 +255,14 @@ def apply(cache, plan, kernels, request):
         if not installed or installed.version != change["version"]:
             raise Refused("install")
     if kernels:
-        verify_modules(kernels, version)
+        verify_modules(kernels, version, report)
     if any(kernel(p["name"]) or p["name"] == "zfs-dkms" for p in plan["packages"]):
         REBOOT.touch()
     return dict(state="done", packages=[], checkedAt=plan["checkedAt"], held=plan["held"])
 
 
-def run(request):
+def run(request, report):
+    report("refresh")
     suite = platform.freedesktop_os_release().get("VERSION_CODENAME")
     if suite != "trixie":
         raise Refused("blocked")
@@ -176,6 +271,7 @@ def run(request):
     subprocess.run(["/usr/bin/apt-get", "-q", "--error-on=any", "-o", "Acquire::Retries=1",
                     "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15",
                     "update"], check=True, timeout=600)
+    report("resolve")
     apt_pkg.config.set("Dpkg::Options::", "--force-confdef")
     apt_pkg.config.set("Dpkg::Options::", "--force-confold")
     apt_pkg.config.set("Acquire::http::Timeout", "30")
@@ -183,10 +279,10 @@ def run(request):
     with apt_pkg.SystemLock():
         check_dpkg("blocked")
         with apt.Cache() as cache:
-            plan, kernels = preview(cache, suite)
+            plan, kernels = preview(cache, suite, report)
             if request["state"] == "checking":
                 return plan
-            return apply(cache, plan, kernels, request)
+            return apply(cache, plan, kernels, request, report)
 
 
 def main():
@@ -194,9 +290,10 @@ def main():
     if request.get("state") not in ("checking", "installing"):
         raise SystemExit("Kein Paketauftrag")
     with (DIRECTORY / ".install.lock").open("a") as lock:
+        report = Progress(request)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            result = run(request)
+            result = run(request, report)
         except Exception as exc:
             traceback.print_exc()
             code = "check" if request["state"] == "checking" else "install"
@@ -205,6 +302,8 @@ def main():
             elif isinstance(exc, (BlockingIOError, apt.cache.LockFailedException)):
                 code = "busy"
             result = dict(state="failed", packages=[], error=code)
+            if report.current:
+                result["progress"] = report.current
         save(result)
         return int(result["state"] == "failed")
 

@@ -66,6 +66,15 @@ export async function setHomeIcon(key: string, image: string | null): Promise<vo
   if (!signal.aborted) set(r.icons ?? empty)
 }
 
+// saveHomeLinks ersetzt die Links und speichert dabei auf Wunsch das Bild eines Links mit.
+// Meldet der Server Bilder zurück, sind es alle: Mit einem Link verschwindet auch sein Bild.
+export async function saveHomeLinks(body: S['HomeLinksRequest']): Promise<S['HomeLinksSaved']> {
+  const signal = sessionEnd()
+  const r = await api.put<S['HomeLinksSaved']>('/home/links', body)
+  if (!signal.aborted && r.icons) set(r.icons)
+  return r
+}
+
 const MAX_BYTES = 38_000
 
 type T = (de: string, en: string) => string

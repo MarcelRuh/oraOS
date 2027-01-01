@@ -107,12 +107,6 @@ func (s *Server) handleSetHomeIcon(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeBadRequest, "Ungültige Kachel.")
 		return
 	}
-	if req.Image != "" {
-		if msg := validHomeIcon(req.Image); msg != "" {
-			writeError(w, http.StatusBadRequest, codeBadRequest, msg)
-			return
-		}
-	}
 	homeIconsMu.Lock()
 	defer homeIconsMu.Unlock()
 	icons, err := s.loadHomeIcons(r)
@@ -120,22 +114,9 @@ func (s *Server) handleSetHomeIcon(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	if req.Image == "" {
-		delete(icons, req.Key)
-	} else {
-		if _, has := icons[req.Key]; !has && len(icons) >= maxHomeIcons {
-			writeError(w, http.StatusBadRequest, codeBadRequest, "Höchstens "+strconv.Itoa(maxHomeIcons)+" eigene Bilder.")
-			return
-		}
-		icons[req.Key] = req.Image
-		total := 0
-		for _, v := range icons {
-			total += len(v)
-		}
-		if total > maxHomeIconsAll {
-			writeError(w, http.StatusBadRequest, codeBadRequest, "Zu viele eigene Bilder – bitte erst alte entfernen.")
-			return
-		}
+	if msg := setHomeIcon(icons, req.Key, req.Image); msg != "" {
+		writeError(w, http.StatusBadRequest, codeBadRequest, msg)
+		return
 	}
 	raw, err := json.Marshal(icons)
 	if err != nil {
@@ -147,6 +128,29 @@ func (s *Server) handleSetHomeIcon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, homeIconsDTO{Icons: icons})
+}
+
+// setHomeIcon prüft Bild und gemeinsame Größenlimits für App- und Link-Kacheln.
+func setHomeIcon(icons map[string]string, key, image string) string {
+	if image == "" {
+		delete(icons, key)
+		return ""
+	}
+	if msg := validHomeIcon(image); msg != "" {
+		return msg
+	}
+	if _, has := icons[key]; !has && len(icons) >= maxHomeIcons {
+		return "Höchstens " + strconv.Itoa(maxHomeIcons) + " eigene Bilder."
+	}
+	total := len(image) - len(icons[key])
+	for _, v := range icons {
+		total += len(v)
+	}
+	if total > maxHomeIconsAll {
+		return "Zu viele eigene Bilder – bitte erst alte entfernen."
+	}
+	icons[key] = image
+	return ""
 }
 
 // validHomeIcon prüft eine data:-Adresse und liefert bei einem Fehler die Meldung.

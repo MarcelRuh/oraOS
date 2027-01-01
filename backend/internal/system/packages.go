@@ -35,6 +35,7 @@ type PackageStatus struct {
 	Plan           string          `json:"plan,omitempty"`
 	Held           int             `json:"held,omitempty"`
 	RebootRequired bool            `json:"rebootRequired"`
+	Progress       *PackageStep    `json:"progress,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
 
@@ -55,6 +56,9 @@ func (u *Updater) PackageStatus() PackageStatus {
 	// /run wird beim Booten geleert. Ein alter Bericht soll nicht für immer
 	// zum Neustart auffordern. Debian kann den Hinweis auch selbst setzen.
 	if !u.S.Dev {
+		if st.running() {
+			st.Progress = u.packageStep(st.Progress)
+		}
 		_, deb := os.Stat("/run/reboot-required")
 		_, pkg := os.Stat("/run/oraos-packages-reboot")
 		st.RebootRequired = !st.running() && st.State != UpdateFailed && (deb == nil || pkg == nil)
@@ -126,6 +130,8 @@ func (u *Updater) StartPackages(ctx context.Context, a plans.Actor, action, plan
 	}
 	// Vor dem Start reservieren. Ein Neustart von orad erkennt den laufenden
 	// Auftrag anhand der Datei wieder, startet ihn aber niemals ein zweites Mal.
+	now := time.Now().UTC()
+	st.Progress = &PackageStep{Stage: "refresh", StartedAt: now, UpdatedAt: now}
 	previous := u.packages
 	u.packages = st
 	u.mu.Unlock()
@@ -194,8 +200,16 @@ func (u *Updater) pollPackages(ctx context.Context, n Notifier) bool {
 		return false // auch bei einem vorübergehenden D-Bus-Fehler gesperrt lassen
 	}
 	st := u.readPackages()
+	if st.running() {
+		st.Progress = u.packageStep(st.Progress)
+	}
+	// Erst nach dem Ende des Dienstes und vor der Freigabe des nächsten Auftrags.
+	_ = os.Remove(filepath.Join(u.Dir, packageProgressFile))
 	if st.running() || st.State == UpdateIdle {
-		st = PackageStatus{State: UpdateFailed, Error: "interrupted", Packages: []PackageChange{}}
+		st = PackageStatus{
+			State: UpdateFailed, Error: "interrupted", Packages: []PackageChange{},
+			Progress: st.Progress,
+		}
 		if err := u.savePackages(st); err != nil {
 			u.S.log().Error("Paketstatus nicht speicherbar", "err", err)
 		}

@@ -931,7 +931,10 @@ export interface paths {
          * @description Jeder Link erscheint als Kachel mit dem Schlüssel "link:<id>" und lässt sich wie Apps verschieben.
          */
         get: operations["getHomeLinks"];
-        /** Eigene Links speichern (ersetzt die ganze Liste) */
+        /**
+         * Eigene Links speichern (ersetzt die ganze Liste)
+         * @description Ein optionales Bild wird zusammen mit der Liste gespeichert. Entfallene Links verlieren ihr Bild.
+         */
         put: operations["setHomeLinks"];
         post?: never;
         delete?: never;
@@ -5489,8 +5492,21 @@ export interface components {
              */
             order: string[];
         };
+        HomeLinkList: components["schemas"]["HomeLink"][];
         HomeLinks: {
-            links: components["schemas"]["HomeLink"][];
+            links: components["schemas"]["HomeLinkList"];
+        };
+        HomeLinksRequest: {
+            links: components["schemas"]["HomeLinkList"];
+            icon?: {
+                /** @description Schlüssel eines Links in dieser Liste */
+                key: string;
+                image: components["schemas"]["HomeIconImage"];
+            };
+        };
+        HomeLinksSaved: {
+            links: components["schemas"]["HomeLinkList"];
+            icons?: components["schemas"]["HomeIconMap"];
         };
         HomeLink: {
             id: string;
@@ -5503,14 +5519,16 @@ export interface components {
             url: string;
         };
         HomeIcons: {
-            /**
-             * @example {
-             *       "app:jellyfin": "data:image/webp;base64,UklGR..."
-             *     }
-             */
-            icons: {
-                [key: string]: string;
-            };
+            icons: components["schemas"]["HomeIconMap"];
+        };
+        /**
+         * @description Vollständige Zuordnung der eigenen Kachelbilder
+         * @example {
+         *       "app:jellyfin": "data:image/webp;base64,UklGR..."
+         *     }
+         */
+        HomeIconMap: {
+            [key: string]: string;
         };
         HomeIconFetchRequest: {
             /**
@@ -5525,9 +5543,10 @@ export interface components {
         HomeIconRequest: {
             /** @example app:jellyfin */
             key: string;
-            /** @description data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen */
-            image: string;
+            image: components["schemas"]["HomeIconImage"];
         };
+        /** @description data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen */
+        HomeIconImage: string;
         HomeLayout: {
             /** @description Profil, zu dem die Anordnung gehört. Beim Speichern optional; ohne Angabe gilt das aktive Profil. */
             workspace?: string;
@@ -6335,6 +6354,19 @@ export interface components {
             plan?: string;
             held?: number;
             rebootRequired: boolean;
+            progress?: {
+                /** @enum {string} */
+                stage: "refresh" | "resolve" | "download" | "install" | "verify" | "modules";
+                percent?: number;
+                package?: string;
+                /** @enum {string} */
+                action?: "prepare" | "unpack" | "configure" | "installed";
+                kernel?: string;
+                /** Format: date-time */
+                startedAt: string;
+                /** Format: date-time */
+                updatedAt: string;
+            };
             /** @enum {string} */
             error?: "check" | "install" | "changed" | "blocked" | "interrupted" | "module" | "busy";
         };
@@ -8948,7 +8980,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["HomeLinks"];
+                "application/json": components["schemas"]["HomeLinksRequest"];
             };
         };
         responses: {
@@ -8958,7 +8990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HomeLinks"];
+                    "application/json": components["schemas"]["HomeLinksSaved"];
                 };
             };
             default: components["responses"]["Error"];

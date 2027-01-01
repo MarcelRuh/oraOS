@@ -1012,12 +1012,13 @@ paths:
       tags: [system]
       operationId: setHomeLinks
       summary: Eigene Links speichern (ersetzt die ganze Liste)
+      description: Ein optionales Bild wird zusammen mit der Liste gespeichert. Entfallene Links verlieren ihr Bild.
       security: [{ sessionCookie: [], csrfHeader: [] }]
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } }
+        content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinksRequest" } } }
       responses:
-        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinks" } } } }
+        "200": { description: Gespeichert, content: { application/json: { schema: { $ref: "#/components/schemas/HomeLinksSaved" } } } }
         default: { $ref: "#/components/responses/Error" }
   /home/preferences:
     get:
@@ -5467,15 +5468,36 @@ components:
           uniqueItems: true
           items: { type: string, minLength: 1, maxLength: 200 }
           example: ["sys:/files", "app:jellyfin", "sys:/storage"]
+    HomeLinkList:
+      type: array
+      maxItems: 100
+      items: { $ref: "#/components/schemas/HomeLink" }
     HomeLinks:
       type: object
       required: [links]
       additionalProperties: false
       properties:
-        links:
-          type: array
-          maxItems: 100
-          items: { $ref: "#/components/schemas/HomeLink" }
+        links: { $ref: "#/components/schemas/HomeLinkList" }
+    HomeLinksRequest:
+      type: object
+      required: [links]
+      additionalProperties: false
+      properties:
+        links: { $ref: "#/components/schemas/HomeLinkList" }
+        icon:
+          type: object
+          required: [key, image]
+          additionalProperties: false
+          properties:
+            key: { type: string, pattern: "^link:[A-Za-z0-9_-]{1,40}$", description: Schlüssel eines Links in dieser Liste }
+            image: { $ref: "#/components/schemas/HomeIconImage" }
+    HomeLinksSaved:
+      type: object
+      required: [links]
+      additionalProperties: false
+      properties:
+        links: { $ref: "#/components/schemas/HomeLinkList" }
+        icons: { $ref: "#/components/schemas/HomeIconMap" }
     HomeLink:
       type: object
       required: [id, name, url]
@@ -5488,10 +5510,12 @@ components:
       type: object
       required: [icons]
       properties:
-        icons:
-          type: object
-          additionalProperties: { type: string }
-          example: { "app:jellyfin": "data:image/webp;base64,UklGR..." }
+        icons: { $ref: "#/components/schemas/HomeIconMap" }
+    HomeIconMap:
+      type: object
+      description: Vollständige Zuordnung der eigenen Kachelbilder
+      additionalProperties: { type: string }
+      example: { "app:jellyfin": "data:image/webp;base64,UklGR..." }
     HomeIconFetchRequest:
       type: object
       required: [url]
@@ -5509,7 +5533,8 @@ components:
       additionalProperties: false
       properties:
         key: { type: string, pattern: "^(app|link):[A-Za-z0-9_-]{1,64}$", example: "app:jellyfin" }
-        image: { type: string, maxLength: 60000, description: "data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen" }
+        image: { $ref: "#/components/schemas/HomeIconImage" }
+    HomeIconImage: { type: string, maxLength: 60000, description: "data:image/(png|jpeg|webp);base64,… (höchstens 40 KB); leer = entfernen" }
     HomeLayout:
       type: object
       required: [widgets]
@@ -6419,6 +6444,17 @@ components:
         plan: { type: string }
         held: { type: integer, minimum: 0 }
         rebootRequired: { type: boolean }
+        progress:
+          type: object
+          required: [stage, startedAt, updatedAt]
+          properties:
+            stage: { type: string, enum: [refresh, resolve, download, install, verify, modules] }
+            percent: { type: integer, minimum: 0, maximum: 100 }
+            package: { type: string }
+            action: { type: string, enum: [prepare, unpack, configure, installed] }
+            kernel: { type: string }
+            startedAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
         error: { type: string, enum: [check, install, changed, blocked, interrupted, module, busy] }
     UpdateStatus:
       type: object

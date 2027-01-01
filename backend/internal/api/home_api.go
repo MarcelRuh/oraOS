@@ -107,52 +107,122 @@ type homeLinksDTO struct {
 	Links []homeLinkDTO `json:"links"`
 }
 
+type homeLinksRequest struct {
+	homeLinksDTO
+	Icon *struct {
+		Key   string  `json:"key"`
+		Image *string `json:"image"` // explizit leer = zurücksetzen
+	} `json:"icon"`
+}
+
+type homeLinksSaved struct {
+	homeLinksDTO
+	*homeIconsDTO // bei Änderungen immer die ganze Zuordnung, auch wenn sie jetzt leer ist
+}
+
+func homeLinksSetting(r *http.Request) string {
+	return homeLinksKey + strconv.FormatInt(mustSession(r).UserID, 10)
+}
+
+func (s *Server) loadHomeLinks(r *http.Request) ([]homeLinkDTO, error) {
+	raw, ok, err := s.Store.Setting(r.Context(), homeLinksSetting(r))
+	var saved []homeLinkDTO
+	if ok && json.Unmarshal([]byte(raw), &saved) == nil && saved != nil && validHomeLinks(saved) == "" {
+		return saved, nil
+	}
+	return []homeLinkDTO{}, err
+}
+
 // GET /home/links
 func (s *Server) handleHomeLinks(w http.ResponseWriter, r *http.Request) {
-	out := homeLinksDTO{Links: []homeLinkDTO{}}
-	key := homeLinksKey + strconv.FormatInt(mustSession(r).UserID, 10)
-	raw, ok, err := s.Store.Setting(r.Context(), key)
+	links, err := s.loadHomeLinks(r)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	if ok && raw != "" {
-		var saved []homeLinkDTO
-		if json.Unmarshal([]byte(raw), &saved) == nil && validHomeLinks(saved) == "" {
-			out.Links = saved
-		}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, homeLinksDTO{Links: links})
 }
 
-// PUT /home/links – ersetzt die ganze Liste.
+// PUT /home/links – ersetzt die ganze Liste und optional ein Kachelbild.
 func (s *Server) handleSetHomeLinks(w http.ResponseWriter, r *http.Request) {
-	var req homeLinksDTO
+	var req homeLinksRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if req.Links == nil {
-		req.Links = []homeLinkDTO{}
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Die Linkliste fehlt.")
+		return
 	}
+	keys := make(map[string]bool, len(req.Links))
 	for i := range req.Links {
 		req.Links[i].Name = strings.TrimSpace(req.Links[i].Name)
 		req.Links[i].URL = strings.TrimSpace(req.Links[i].URL)
+		keys["link:"+req.Links[i].ID] = true
 	}
 	if msg := validHomeLinks(req.Links); msg != "" {
 		writeError(w, http.StatusBadRequest, codeBadRequest, msg)
 		return
 	}
-	raw, err := json.Marshal(req.Links)
+	if icon := req.Icon; icon != nil && (icon.Image == nil || !keys[icon.Key]) {
+		writeError(w, http.StatusBadRequest, codeBadRequest, "Das Bild muss zu einem Link der Liste gehören.")
+		return
+	}
+	icons, msg, err := s.saveHomeLinks(r, req, keys)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	key := homeLinksKey + strconv.FormatInt(mustSession(r).UserID, 10)
-	if err := s.Store.SetSetting(r.Context(), key, string(raw)); err != nil {
-		s.writeErr(w, r, err)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, codeBadRequest, msg)
 		return
 	}
-	writeJSON(w, http.StatusOK, req)
+	writeJSON(w, http.StatusOK, homeLinksSaved{req.homeLinksDTO, icons})
+}
+
+// Auch PUT /home/icons ändert dieselbe Zuordnung. Beide Wege müssen vom
+// Lesen bis zum Abschluss der Transaktion gegenseitige Änderungen ausschließen.
+func (s *Server) saveHomeLinks(r *http.Request, req homeLinksRequest, keys map[string]bool) (*homeIconsDTO, string, error) {
+	raw, err := json.Marshal(req.Links)
+	if err != nil {
+		return nil, "", err
+	}
+	homeIconsMu.Lock()
+	defer homeIconsMu.Unlock()
+	old, err := s.loadHomeLinks(r)
+	if err != nil {
+		return nil, "", err
+	}
+	var removed []string
+	for _, link := range old {
+		key := "link:" + link.ID
+		if !keys[key] {
+			removed = append(removed, key)
+		}
+	}
+	if req.Icon == nil && len(removed) == 0 {
+		return nil, "", s.Store.SetSetting(r.Context(), homeLinksSetting(r), string(raw))
+	}
+	icons, err := s.loadHomeIcons(r)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, key := range removed {
+		delete(icons, key)
+	}
+	if icon := req.Icon; icon != nil {
+		if msg := setHomeIcon(icons, icon.Key, *icon.Image); msg != "" {
+			return nil, msg, nil
+		}
+	}
+	images, err := json.Marshal(icons)
+	if err != nil {
+		return nil, "", err
+	}
+	err = s.Store.SetSettings(r.Context(), map[string]string{
+		homeLinksSetting(r): string(raw),
+		homeIconsSetting(r): string(images),
+	})
+	return &homeIconsDTO{Icons: icons}, "", err
 }
 
 // validHomeLinks prüft die Links und liefert bei einem Fehler die Meldung.
