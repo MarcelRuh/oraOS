@@ -1,9 +1,9 @@
 // Gemeinsame Formular-Bausteine für Apps: Abschnitte, zusätzliche Ports,
 // Ordnerzeilen (Rechner → Container) und Variablen – fürs Installieren,
 // Bearbeiten und für eigene Apps.
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { S } from '../../api/client'
-import { cx, Field, IconButton, Input, Select, TextField } from '../../components/ui'
+import { Alert, Button, cx, Field, IconButton, Input, Select, TextField } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { FOLDER_TONE, FolderPicker } from '../../components/FolderPicker'
 
@@ -100,13 +100,17 @@ export const targetPaths = (folders: FolderTarget[], edits: Record<string, strin
   return folders.flatMap((f) => (f.path ? [changed[f.key] ?? cleanPath(f.path)] : []))
 }
 
-// Nur geänderte Pfade werden geprüft – auch gegen die zusätzlichen Ordner.
-export function targetErrors(folders: FolderTarget[], edits: Record<string, string>, extra: XFolder[], t: T): Record<string, string> {
+// Auch bei wieder eingebundenen Ordnern das Ziel prüfen.
+// Der bisherige Pfad kann inzwischen vergeben sein.
+export function targetErrors(folders: FolderTarget[], edits: Record<string, string>, extra: XFolder[], t: T, restored: string[] = []): Record<string, string> {
   const all = [...targetPaths(folders, edits), ...extra.map((f) => cleanPath(f.path))]
+  const changed = targetChanges(folders, edits)
   return Object.fromEntries(
-    Object.entries(targetChanges(folders, edits)).flatMap(([key, p]) => {
-      const e = pathError(p, t) ?? (all.filter((o) => o === p).length > 1 ? t('Doppelt eingetragen.', 'Listed twice.') : undefined)
-      return e ? [[key, e]] : []
+    folders.flatMap((f) => {
+      const p = changed[f.key] ?? (f.path && restored.includes(f.key) ? cleanPath(f.path) : '')
+      if (!p) return []
+      const e = (changed[f.key] ? pathError(p, t) : undefined) ?? (all.filter((o) => o === p).length > 1 ? t('Doppelt eingetragen.', 'Listed twice.') : undefined)
+      return e ? [[f.key, e]] : []
     }),
   )
 }
@@ -422,8 +426,10 @@ export function MountRow({ label, host, placeholder, onHost, hostErr, container,
                 <Icon name="lock" />
               </button>
             )}
+            {/* Der Entfernen-Knopf steht in allen Zeilen an derselben Stelle. */}
+            {onRemove && !onReadOnly && <span aria-hidden="true" className="hidden w-10 shrink-0 sm:block" />}
             {onRemove && (
-              <button type="button" aria-label={removeLabel} title={removeLabel} onClick={onRemove} className={cx(sqBtn, 'text-stone-500 hover:bg-red-500/10 hover:text-red-700 dark:text-stone-400 dark:hover:text-red-400')}>
+              <button type="button" data-folder-switch="" aria-label={removeLabel} title={removeLabel} onClick={onRemove} className={cx(sqBtn, 'text-stone-500 hover:bg-red-500/10 hover:text-red-700 dark:text-stone-400 dark:hover:text-red-400')}>
                 <Icon name="trash" />
               </button>
             )}
@@ -448,6 +454,64 @@ export function MountRow({ label, host, placeholder, onHost, hostErr, container,
         />
       )}
     </div>
+  )
+}
+
+// Voreingestellter Ordner einer Store-App. Entfernt (off) bleibt er als schmale
+// Zeile stehen, damit man ihn wieder einbinden kann. Nur Ordner mit bekanntem
+// Pfad im Container (onContainer) lassen sich entfernen.
+export function StoreMount({ off, onOff, label, path, t, ...row }: Omit<MountRowProps, 'onRemove' | 'removeLabel' | 'readOnly' | 'onReadOnly'> & { label: string; path?: string; off: boolean; onOff: (off: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  // Der gedrückte Knopf verschwindet mit dem Wechsel – der Fokus geht auf sein Gegenstück.
+  const pressed = useRef(false)
+  useEffect(() => {
+    if (!pressed.current) return
+    pressed.current = false
+    box.current?.querySelector<HTMLElement>('[data-folder-switch]')?.focus()
+  }, [off])
+  const change = (v: boolean) => {
+    pressed.current = true
+    onOff(v)
+  }
+  return (
+    <div ref={box}>
+      {off ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-dashed border-stone-300 px-3 py-2 dark:border-white/15">
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold text-stone-600 dark:text-stone-300">{label}</p>
+            <p className="text-xs wrap-anywhere text-stone-500 dark:text-stone-400">
+              {t('Nicht eingebunden', 'Not mounted')}
+              {path && <> · <span className="font-mono">{path}</span></>}
+            </p>
+          </div>
+          <Button size="sm" icon="undo" data-folder-switch="" aria-label={t(`Wieder einbinden: ${label}`, `Mount again: ${label}`)} onClick={() => change(false)}>
+            {t('Wieder einbinden', 'Mount again')}
+          </Button>
+        </div>
+      ) : (
+        <MountRow
+          {...row}
+          label={label}
+          t={t}
+          onRemove={row.onContainer ? () => change(true) : undefined}
+          removeLabel={/ordner|folder/i.test(label) ? t(`${label} entfernen`, `Remove ${label}`) : t(`Ordner entfernen: ${label}`, `Remove folder: ${label}`)}
+        />
+      )}
+    </div>
+  )
+}
+
+// Was das Entfernen bedeutet. saved = ein Ordner fehlt schon in der
+// gespeicherten App; sein früherer Ordner auf dem Rechner ist nicht mehr bekannt.
+export function RemovedNote({ saved, t }: { saved?: boolean; t: T }) {
+  return (
+    <Alert tone="warn" title={t('Einbindung entfernt', 'Mount removed')}>
+      {t(
+        'Die Dateien auf dem Rechner bleiben erhalten. Ohne die Einbindung können neue Daten bei einem App-Update verloren gehen. Entfernst du /config, startet die App möglicherweise mit leeren Einstellungen.',
+        'Files on the host are kept. Without the mount, new data can be lost when the app is updated. Removing /config may cause the app to start with default settings.',
+      )}
+      {saved && ` ${t('Beim Wiedereinbinden ist zuerst der Standardordner eingestellt.', 'When mounted again, it starts with the default folder.')}`}
+    </Alert>
   )
 }
 

@@ -44,25 +44,27 @@ type EnvVar struct {
 	Locked  bool   `json:"locked,omitempty"`
 }
 
-// ExtraInput ersetzt die zusätzlichen Listen vollständig. Targets enthält
-// nur die geänderten Ordnerziele, damit ältere Clients sie erhalten.
+// ExtraInput ersetzt die zusätzlichen Listen vollständig. Targets und
+// DisabledFolders ändern nur die angegebenen Katalogordner.
 type ExtraInput struct {
-	Targets map[string]string `json:"targets,omitempty"`
-	Ports   []ExtraPort       `json:"ports"`
-	Folders []ExtraFolder     `json:"folders"`
-	Env     []EnvVar          `json:"env"`
+	Targets         map[string]string `json:"targets,omitempty"`
+	DisabledFolders map[string]bool   `json:"disabledFolders,omitempty"`
+	Ports           []ExtraPort       `json:"ports"`
+	Folders         []ExtraFolder     `json:"folders"`
+	Env             []EnvVar          `json:"env"`
 }
 
 type override struct {
-	Targets map[string]string `json:"targets,omitempty"`
-	Emulate bool              `json:"emulate,omitempty"`
-	Ports   []ExtraPort       `json:"ports,omitempty"`
-	Folders []ExtraFolder     `json:"folders,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
+	Targets         map[string]string `json:"targets,omitempty"`
+	DisabledFolders map[string]bool   `json:"disabledFolders,omitempty"`
+	Emulate         bool              `json:"emulate,omitempty"`
+	Ports           []ExtraPort       `json:"ports,omitempty"`
+	Folders         []ExtraFolder     `json:"folders,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
 }
 
 func (ov *override) empty() bool {
-	return ov == nil || (!ov.Emulate && len(ov.Targets) == 0 && len(ov.Ports) == 0 && len(ov.Folders) == 0 && len(ov.Env) == 0)
+	return ov == nil || (!ov.Emulate && len(ov.Targets) == 0 && len(ov.DisabledFolders) == 0 && len(ov.Ports) == 0 && len(ov.Folders) == 0 && len(ov.Env) == 0)
 }
 
 // loadOverride liest die Änderungen einer App (keine Datei: keine Änderungen).
@@ -144,6 +146,7 @@ func catalogEnv(compose []byte) []EnvVar {
 type catalogMount struct {
 	service, name, target string
 	node                  *yaml.Node
+	volumes, entry        *yaml.Node
 	short, readOnly       bool
 }
 
@@ -161,7 +164,7 @@ func catalogMounts(services *yaml.Node) ([]catalogMount, map[string]string) {
 			continue
 		}
 		for _, n := range vols.Content {
-			m := catalogMount{service: service}
+			m := catalogMount{service: service, volumes: vols, entry: n}
 			var src string
 			switch n.Kind {
 			case yaml.ScalarNode:
@@ -217,7 +220,7 @@ func volumeTargets(compose []byte) map[string]string {
 
 // setMountTargets prüft die endgültigen Ziele pro Dienst, auch nach einem
 // Katalogupdate. Beim Tauschen zweier Pfade zählt nur der Endzustand.
-func setMountTargets(services *yaml.Node, targets map[string]string) (map[string]bool, map[string]string, error) {
+func setMountTargets(services *yaml.Node, targets map[string]string, disabled map[string]bool) (map[string]bool, map[string]string, error) {
 	mounts, defaults := catalogMounts(services)
 	used := map[string]map[string]bool{"app": {}}
 	applied := map[string]bool{}
@@ -236,6 +239,12 @@ func setMountTargets(services *yaml.Node, targets map[string]string) (map[string
 				m.node.Value = m.target
 			}
 			applied[key] = true
+		}
+		// Eine Abwahl gilt für die gesamte Quelle, auch bei abweichenden
+		// Zielen in anderen Diensten. Das Ziel ist danach wieder frei.
+		if m.name != "" && disabled[key] {
+			m.volumes.Content = slices.DeleteFunc(m.volumes.Content, func(n *yaml.Node) bool { return n == m.entry })
+			continue
 		}
 		if used[m.service] == nil {
 			used[m.service] = map[string]bool{}
@@ -311,23 +320,33 @@ func (s *Service) buildOverride(ctx context.Context, m *Manifest, pool string, i
 		return nil, fmt.Errorf("compose.yaml ist leer")
 	}
 	services := mapValue(doc.Content[0], "services")
-	used, defaults, err := setMountTargets(services, in.Targets)
+	used, defaults, err := setMountTargets(services, in.Targets, in.DisabledFolders)
 	if err != nil {
 		return nil, err
 	}
-	if len(in.Targets) > 0 {
+	if len(in.Targets) > 0 || len(in.DisabledFolders) > 0 {
 		ov.Targets = map[string]string{}
+		ov.DisabledFolders = map[string]bool{}
 		known := 0
 		for _, v := range m.Volumes {
+			if v.Certificate || defaults[v.Name] == "" {
+				continue
+			}
 			k := FolderKey(v.Name)
-			if dst, ok := in.Targets[k]; ok && !v.Certificate {
+			if dst, ok := in.Targets[k]; ok {
 				known++
 				if path.Clean(dst) != defaults[v.Name] {
 					ov.Targets[k] = path.Clean(dst)
 				}
 			}
+			if disabled, ok := in.DisabledFolders[k]; ok {
+				known++
+				if disabled {
+					ov.DisabledFolders[k] = true
+				}
+			}
 		}
-		if known != len(in.Targets) {
+		if known != len(in.Targets)+len(in.DisabledFolders) {
 			return nil, &InputError{Msg: "Dieser Ordner gehört nicht zu den einstellbaren Ordnern der App."}
 		}
 	}
@@ -404,7 +423,7 @@ func applyOverride(compose []byte, ov *override, folders []string) ([]byte, erro
 		return nil, fmt.Errorf("compose.yaml ist leer")
 	}
 	services := mapValue(doc.Content[0], "services")
-	used, _, err := setMountTargets(services, ov.Targets)
+	used, _, err := setMountTargets(services, ov.Targets, ov.DisabledFolders)
 	if err != nil {
 		return nil, err
 	}

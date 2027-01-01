@@ -1275,7 +1275,7 @@ func (s *Service) sharedRoots(ctx context.Context) []string {
 // checkSettings prüft die Einstellungen und ergänzt Standardwerte.
 // pool ist der Speicher der App: Der vorgeschlagene Ordner auf der
 // Systemplatte wird nicht gespeichert.
-func (s *Service) checkSettings(ctx context.Context, m *Manifest, pool string, in map[string]string) (map[string]string, error) {
+func (s *Service) checkSettings(ctx context.Context, m *Manifest, pool string, in map[string]string, disabled map[string]bool) (map[string]string, error) {
 	known := map[string]bool{}
 	out := map[string]string{}
 	for _, v := range m.Volumes {
@@ -1284,6 +1284,9 @@ func (s *Service) checkSettings(ctx context.Context, m *Manifest, pool string, i
 		}
 		k := FolderKey(v.Name)
 		known[k] = true
+		if disabled[k] {
+			continue // Auch alte, nicht mehr erreichbare Ordner lassen sich entfernen.
+		}
 		val := strings.TrimSpace(in[k])
 		if strings.HasPrefix(val, "/") {
 			val = path.Clean(val)
@@ -1407,18 +1410,17 @@ func (s *Service) catalogPlan(ctx context.Context, a plans.Actor, in InstallInpu
 		}
 	}
 	ov.Emulate = in.Emulate && m.canEmulate(s.arch())
-	app, err := s.planInstall(ctx, m, in, ov.extraPortMap())
+	app, err := s.planInstall(ctx, m, in, ov)
 	return m, ov, app, err
 }
 
-// extra sind die zusätzlichen Ports aus dem Formular (siehe extraKey).
-func (s *Service) planInstall(ctx context.Context, m *Manifest, in InstallInput, extra map[string]int) (store.App, error) {
+func (s *Service) planInstall(ctx context.Context, m *Manifest, in InstallInput, ov *override) (store.App, error) {
 	if _, err := s.Store.AppByID(ctx, m.ID); err == nil {
 		return store.App{}, svc.Conflict("app_installed", "Diese App ist schon installiert.")
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return store.App{}, err
 	}
-	settings, err := s.checkSettings(ctx, m, in.Pool, in.Settings)
+	settings, err := s.checkSettings(ctx, m, in.Pool, in.Settings, ov.DisabledFolders)
 	if err != nil {
 		return store.App{}, err
 	}
@@ -1429,7 +1431,7 @@ func (s *Service) planInstall(ctx context.Context, m *Manifest, in InstallInput,
 	if in.Ports == nil {
 		in.Ports = map[string]int{}
 	}
-	ports, err := pp.assignAll(m, in.Ports, extra)
+	ports, err := pp.assignAll(m, in.Ports, ov.extraPortMap())
 	if err != nil {
 		return store.App{}, err
 	}
@@ -1666,9 +1668,19 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 	if err := ensureDir(hostMount, 0o755); err != nil {
 		return Policy{}, err
 	}
+	ov, err := s.loadOverride(app.ID)
+	if err != nil {
+		return Policy{}, err
+	}
 	vars := map[string]string{"TZ": s.timezone(ctx)}
 	roots := []string{hostMount}
 	for _, v := range m.Volumes {
+		if ov.DisabledFolders[FolderKey(v.Name)] {
+			if v.Certificate {
+				return Policy{}, fmt.Errorf("der Zertifikatsordner darf nicht entfernt werden")
+			}
+			continue
+		}
 		key := "ORAOS_VOL_" + strings.ToUpper(v.Name)
 		if sel := app.Settings[FolderKey(v.Name)]; sel != "" && !v.Certificate {
 			rel, own := ownFolder(app.ID, sel)
@@ -1745,10 +1757,6 @@ func (s *Service) renderCatalog(ctx context.Context, m *Manifest, app store.App,
 		exists = deviceExists
 	}
 	devices := presentDevices(m.Requirements.Devices, exists)
-	ov, err := s.loadOverride(app.ID)
-	if err != nil {
-		return Policy{}, err
-	}
 	compose, err := m.composeFor(s.arch(), ov.Emulate)
 	if err != nil {
 		return Policy{}, err

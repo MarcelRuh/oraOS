@@ -7221,6 +7221,7 @@ components:
               titleEn: { type: string }
               type: { type: string, description: "folder, text, number, password …" }
               value: { type: string, description: Bei Passwörtern immer leer }
+              disabled: { type: boolean, description: "Bei Ordnern wahr, wenn die Einbindung entfernt wurde." }
               path: { type: string, description: "Bei Ordnern: Pfad im Container" }
               default: { type: string, description: "Bei Ordnern auf der Systemplatte: Standardpfad /DATA/AppData/<id>/<name>" }
               set: { type: boolean }
@@ -7285,6 +7286,7 @@ components:
       additionalProperties: false
       properties:
         targets: { type: object, additionalProperties: { type: string }, description: "Geänderte Containerpfade je Ordnerschlüssel, z. B. folder_tv. Fehlende Schlüssel bleiben unverändert." }
+        disabledFolders: { type: object, additionalProperties: { type: boolean }, description: "Pro Katalogordner (z. B. folder_downloads) entfernt true die Einbindung ohne Datenlöschung. false aktiviert sie wieder. Fehlende Schlüssel bleiben unverändert." }
         ports: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraPort" } }
         folders: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AppExtraFolder" } }
         env: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/AppEnvVar" } }

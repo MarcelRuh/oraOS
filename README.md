@@ -368,6 +368,17 @@ Rechner, rechts den absoluten Pfad in der App. Wenn du etwa in Sonarr `/tv`
 in `/serien` änderst, wähle auch in Sonarr diesen Pfad. Manche Images erwarten
 feste Pfade wie `/config`. Ein Pfadwechsel verschiebt keine Dateien.
 
+Auch vorgegebene Ordner lassen sich entfernen und wieder einbinden.
+Entfernst du bei SABnzbd zum Beispiel `/incomplete-downloads`, bleibt der
+Ordner auf dem Rechner samt Dateien und Berechtigungen erhalten. Auch nach
+App-Updates bleibt die Einbindung entfernt. Beim späteren Einbinden schlägt
+oraOS den Standardordner vor. Hattest du einen anderen Ordner gewählt,
+wähle ihn erneut aus.
+
+Prüfe vor allem bei `/config`, ob die App den Ordner benötigt. Ohne die
+Einbindung kann sie mit leeren Einstellungen starten oder neue Daten beim
+Ersetzen des Containers verlieren.
+
 Auch eigene Compose-Apps haben beim Bearbeiten den Reiter **Einstellungen**.
 Weitere Optionen findest du wie bisher unter **Docker Compose**.
 

@@ -49,6 +49,9 @@ func (s *Service) Preflight(ctx context.Context, a plans.Actor, in InstallInput)
 		}
 	}
 	for _, v := range m.Volumes {
+		if ov.DisabledFolders[FolderKey(v.Name)] {
+			continue
+		}
 		target := filepath.Join(dir, v.Name)
 		if sel := app.Settings[FolderKey(v.Name)]; sel != "" {
 			target, err = s.pickFolder(ctx, app.ID, app.Pool, sel, false)

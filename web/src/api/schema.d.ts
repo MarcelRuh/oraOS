@@ -7122,6 +7122,8 @@ export interface components {
                 type: string;
                 /** @description Bei Passwörtern immer leer */
                 value: string;
+                /** @description Bei Ordnern wahr, wenn die Einbindung entfernt wurde. */
+                disabled?: boolean;
                 /** @description Bei Ordnern: Pfad im Container */
                 path: string;
                 /** @description Bei Ordnern auf der Systemplatte: Standardpfad /DATA/AppData/<id>/<name> */
@@ -7179,6 +7181,10 @@ export interface components {
             /** @description Geänderte Containerpfade je Ordnerschlüssel, z. B. folder_tv. Fehlende Schlüssel bleiben unverändert. */
             targets?: {
                 [key: string]: string;
+            };
+            /** @description Pro Katalogordner (z. B. folder_downloads) entfernt true die Einbindung ohne Datenlöschung. false aktiviert sie wieder. Fehlende Schlüssel bleiben unverändert. */
+            disabledFolders?: {
+                [key: string]: boolean;
             };
             ports?: components["schemas"]["AppExtraPort"][];
             folders?: components["schemas"]["AppExtraFolder"][];

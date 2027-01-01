@@ -50,8 +50,9 @@ type ConfigSetting struct {
 	Required bool   `json:"required"`
 	// Nur bei Ordnern: Pfad im Container und vorgeschlagener Ordner (leer,
 	// wenn die App nicht auf der Systemplatte liegt).
-	Path    string `json:"path"`
-	Default string `json:"default"`
+	Path     string `json:"path"`
+	Default  string `json:"default"`
+	Disabled bool   `json:"disabled,omitempty"`
 }
 
 // AppConfig ist die bearbeitbare Konfiguration einer installierten App.
@@ -137,7 +138,7 @@ func (s *Service) Config(ctx context.Context, a plans.Actor, id string) (AppConf
 		}
 		k := FolderKey(v.Name)
 		cs := ConfigSetting{Key: k, Title: t, TitleEn: te, Type: "folder",
-			Value: app.Settings[k], Set: app.Settings[k] != "", Path: targets[v.Name]}
+			Value: app.Settings[k], Set: app.Settings[k] != "", Path: targets[v.Name], Disabled: ov.DisabledFolders[k]}
 		if dst := ov.Targets[k]; dst != "" {
 			cs.Path = dst
 		}
@@ -484,25 +485,31 @@ func (s *Service) EditSettings(ctx context.Context, a plans.Actor, id string, in
 	if err := s.acquireChange(ctx, app, "edit"); err != nil {
 		return store.Job{}, err
 	}
+	previous, err := s.loadOverride(app.ID)
+	if err != nil {
+		s.release(id)
+		return store.Job{}, userErr(err)
+	}
 	extra := extraPorts(app.Ports)
+	disabled := previous.DisabledFolders
 	var ov *override
 	if in.Extra != nil {
-		previous, err := s.loadOverride(app.ID)
-		if err != nil {
-			s.release(id)
-			return store.Job{}, userErr(err)
-		}
 		patch := *in.Extra
 		patch.Targets = map[string]string{}
 		maps.Copy(patch.Targets, previous.Targets)
 		maps.Copy(patch.Targets, in.Extra.Targets)
+		patch.DisabledFolders = map[string]bool{}
+		maps.Copy(patch.DisabledFolders, previous.DisabledFolders)
+		maps.Copy(patch.DisabledFolders, in.Extra.DisabledFolders)
 		if ov, err = s.buildOverride(ctx, m, app.Pool, &patch); err != nil {
 			s.release(id)
 			return store.Job{}, userErr(err)
 		}
+		ov.Emulate = previous.Emulate
 		extra = ov.extraPortMap()
+		disabled = ov.DisabledFolders
 	}
-	settings, ports, err := s.mergeSettings(ctx, m, app, in, extra)
+	settings, ports, err := s.mergeSettings(ctx, m, app, in, extra, disabled)
 	if err != nil {
 		s.release(id)
 		return store.Job{}, userErr(err)
@@ -521,7 +528,7 @@ func (s *Service) EditSettings(ctx context.Context, a plans.Actor, id string, in
 
 // mergeSettings ergänzt die Eingabe um die bisherigen Werte und prüft sie.
 // extra sind zusätzliche Ports aus dem Formular (siehe extraKey).
-func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App, in SettingsInput, extra map[string]int) (map[string]string, map[string]int, error) {
+func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App, in SettingsInput, extra map[string]int, disabled map[string]bool) (map[string]string, map[string]int, error) {
 	want := map[string]string{}
 	for k, v := range in.Settings {
 		want[k] = v
@@ -546,7 +553,7 @@ func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App,
 			want[st.Key] = app.Settings[st.Key]
 		}
 	}
-	settings, err := s.checkSettings(ctx, m, app.Pool, want)
+	settings, err := s.checkSettings(ctx, m, app.Pool, want, disabled)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -597,11 +604,6 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 		return rollback(err)
 	}
 	if ov != nil {
-		old, err := s.loadOverride(app.ID)
-		if err != nil {
-			return rollback(err)
-		}
-		ov.Emulate = old.Emulate
 		if err := s.saveOverride(app.ID, ov); err != nil {
 			return rollback(err)
 		}

@@ -22,7 +22,7 @@ import { JobProgress } from '../components/JobProgress'
 import { AppRemoveModal } from '../components/AppRemove'
 import { careStatus, scheduleText, thresholdText } from '../lib/appCare'
 import { preflightBlocks } from '../lib/preflight'
-import { type T, SYSTEM_DISK, portOk, portError, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, MountRow, PathHint, targetChanges, targetErrors, targetPaths, VarRow } from './apps/form'
+import { type T, SYSTEM_DISK, portOk, portError, EditSection, type Extras, extrasFrom, extrasKey, extrasErrors, RowsHint, cleanPath, blankVar, hostError, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, StoreMount, RemovedNote, PathHint, targetChanges, targetErrors, targetPaths, VarRow } from './apps/form'
 import { composeErrors, readCompose, type ServiceRows, writeCompose } from './apps/composeDoc'
 import { ComposeSettings } from './apps/ComposeSettings'
 import { CustomModal } from './apps/CustomForm'
@@ -1090,6 +1090,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   const [ports, setPorts] = useState<Record<string, string>>({})
   const [settings, setSettings] = useState<Record<string, string>>({})
   const [targets, setTargets] = useState<Record<string, string>>({})
+  const [off, setOff] = useState<Record<string, boolean>>({})
   const [compose, setCompose] = useState<string | null>(null)
   const [draft, setDraft] = useState<ServiceRows[] | null>(null)
   const [env, setEnv] = useState<string | null>(null)
@@ -1105,13 +1106,18 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   // nur eine Abweichung davon – leer = Standardordner bei den App-Daten.
   const hostVal = (st: ConfigSetting) => settings[st.key] ?? (st.value || st.default)
   const folderVal = (st: ConfigSetting, v: string) => (cleanPath(v) === st.default ? '' : cleanPath(v))
-  const folders = c?.settings.filter((st) => st.type === 'folder') ?? []
+  // Entfernte Ordner zählen nirgends mit: nicht beim Prüfen, nicht beim Senden.
+  const isOff = (st: ConfigSetting) => off[st.key] ?? !!st.disabled
+  const allFolders = c?.settings.filter((st) => st.type === 'folder') ?? []
+  const folders = allFolders.filter((st) => !isOff(st))
+  const removed = allFolders.filter(isOff)
+  const switched = allFolders.filter((st) => isOff(st) !== !!st.disabled)
   const values = c?.settings.filter((st) => st.type !== 'folder') ?? []
   const changedPorts = c?.ports.filter((p) => !p.fixed && ports[p.name] !== undefined && ports[p.name] !== String(p.value)) ?? []
   const changedSettings =
     c?.settings.filter((st) => {
       const v = settings[st.key]
-      if (v === undefined) return false
+      if (v === undefined || isOff(st)) return false
       if (st.type === 'folder') return folderVal(st, v) !== st.value
       return st.type === 'password' ? v !== '' : v !== st.value
     }) ?? []
@@ -1132,9 +1138,9 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   const ownVars = ex?.vars.filter((v) => !v.catalog) ?? []
   // Pfade im Container: gesendet werden nur die geänderten.
   const newTargets = targetChanges(folders, targets)
-  const targetErr = targetErrors(folders, targets, ex?.folders ?? [], t)
+  const targetErr = targetErrors(folders, targets, ex?.folders ?? [], t, switched.map((st) => st.key))
   const targetsChanged = Object.keys(newTargets).length > 0
-  const sendExtra = extrasChanged || targetsChanged
+  const sendExtra = extrasChanged || targetsChanged || switched.length > 0
   const settingsChanged = changedPorts.length + changedSettings.length > 0 || sendExtra
 
   // Eigene Apps: Das Formular liest die Compose-Datei (source) und schreibt
@@ -1189,6 +1195,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
             folders: ex.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
             env: ex.vars.filter((v) => !v.locked && !blankVar(v)).map((v) => ({ key: v.key.trim(), value: v.value })),
             ...(targetsChanged ? { targets: newTargets } : {}),
+            ...(switched.length > 0 ? { disabledFolders: Object.fromEntries(switched.map((st) => [st.key, isOff(st)])) } : {}),
           }
         }
         r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/settings`, { ...body, autoPermissions: true })
@@ -1327,7 +1334,11 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
           )}
           {c && !custom && tab === 'settings' && (
             <>
-              <Alert tone="info">{t('Beim Speichern startet die App mit den neuen Werten neu. Ihre Daten bleiben erhalten.', 'Saving restarts the app with the new values. Its data is kept.')}</Alert>
+              <Alert tone="info">
+                {removed.length > 0
+                  ? t('Beim Speichern startet die App mit den neuen Werten neu. Daten in eingebundenen Ordnern bleiben erhalten.', 'Saving restarts the app with the new values. Data in mounted folders is kept.')
+                  : t('Beim Speichern startet die App mit den neuen Werten neu. Ihre Daten bleiben erhalten.', 'Saving restarts the app with the new values. Its data is kept.')}
+              </Alert>
               <EditSection
                 title={t('Ordner', 'Folders')}
                 hint={t(
@@ -1336,9 +1347,12 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                 )}
               >
                 {(folders.length > 0 || (ex?.folders.length ?? 0) > 0) && <MountHead t={t} />}
-                {folders.map((st) => (
-                  <MountRow
+                {allFolders.map((st) => (
+                  <StoreMount
                     key={st.key}
+                    off={isOff(st)}
+                    onOff={(v) => setOff({ ...off, [st.key]: v })}
+                    path={st.path}
                     t={t}
                     label={t(st.title, st.titleEn)}
                     host={hostVal(st)}
@@ -1363,6 +1377,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                     onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
                   />
                 ))}
+                {removed.length > 0 && <RemovedNote saved={removed.some((st) => st.disabled)} t={t} />}
                 {folders.some((st) => st.path) && <PathHint t={t} />}
                 {(ex?.folders.length ?? 0) < MAX_EXTRA_FOLDERS && (
                   <AddRow label={t('Ordner hinzufügen', 'Add folder')} onClick={() => editX((x) => ({ ...x, folders: [...x.folders, { id: newRowId(), folder: '', path: '', readOnly: false }] }))} />
@@ -1456,6 +1471,7 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
                     setPorts({})
                     setSettings({})
                     setTargets({})
+                    setOff({})
                     setXs(null)
                   }}
                 >
@@ -1516,13 +1532,17 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
     vars: (app.variables ?? []).map((v, i) => ({ id: `v${i}`, key: v.key, value: v.value, catalog: true, locked: !!v.locked })),
   }))
   const [targets, setTargets] = useState<Record<string, string>>({})
+  const [off, setOff] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [jobId, setJobId] = useState('')
   const [done, setDone] = useState<boolean | null>(null)
 
   const [emulate, setEmulate] = useState(false)
-  const folders = app.settings.filter((s) => s.type === 'folder')
+  // Entfernte Ordner zählen nirgends mit: nicht beim Prüfen, nicht beim Senden.
+  const allFolders = app.settings.filter((s) => s.type === 'folder')
+  const folders = allFolders.filter((s) => !off[s.key])
+  const removed = allFolders.filter((s) => off[s.key])
   const values = app.settings.filter((s) => !s.generate && s.type !== 'folder')
   const portVal = (p: CatalogApp['ports'][number]) => (p.fixed ? String(p.default) : (ports[p.name] ?? ''))
   const taken = app.ports.filter((p) => portOk(portVal(p)) || p.fixed).map((p) => `${Number(portVal(p))}/${p.protocol}`)
@@ -1553,6 +1573,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
       // Ordner nur mitschicken, wenn sie vom Vorschlag abweichen – den legt oraOS selbst an.
       settings: Object.fromEntries(
         Object.entries(settings).flatMap(([k, v]) => {
+          if (off[k]) return []
           const f = folders.find((s) => s.key === k)
           const val = f ? cleanPath(v) : v
           return val === '' || val === f?.default ? [] : [[k, val]]
@@ -1560,12 +1581,13 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
       ),
     }
     const moved = Object.keys(newTargets).length > 0
-    if (xs.ports.length + xs.folders.length + env.length > 0 || moved) {
+    if (xs.ports.length + xs.folders.length + env.length > 0 || moved || removed.length > 0) {
       body.extra = {
         ports: xs.ports.map((p) => ({ container: Number(p.container.trim()), host: Number(p.host.trim()), protocol: p.protocol })),
         folders: xs.folders.map((f) => ({ folder: f.folder, path: cleanPath(f.path), readOnly: f.readOnly })),
         env,
         ...(moved ? { targets: newTargets } : {}),
+        ...(removed.length > 0 ? { disabledFolders: Object.fromEntries(removed.map((s) => [s.key, true])) } : {}),
       }
     }
     return body
@@ -1662,9 +1684,12 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
             )}
           >
             {(folders.length > 0 || xs.folders.length > 0) && <MountHead t={t} />}
-            {folders.map((s) => (
-              <MountRow
+            {allFolders.map((s) => (
+              <StoreMount
                 key={s.key}
+                off={!!off[s.key]}
+                onOff={(v) => setOff({ ...off, [s.key]: v })}
+                path={s.path}
                 label={t(s.title, s.titleEn)}
                 host={settings[s.key] ?? ''}
                 placeholder={s.default || t('Eigener Ordner bei den App-Daten', 'Own folder in the app data')}
@@ -1689,6 +1714,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
                 onRemove={() => editX((x) => ({ ...x, folders: x.folders.filter((o) => o.id !== f.id) }))}
               />
             ))}
+            {removed.length > 0 && <RemovedNote t={t} />}
             {folders.some((s) => s.path) && <PathHint t={t} />}
             {xs.folders.length < MAX_EXTRA_FOLDERS && (
               <AddRow label={t('Ordner hinzufügen', 'Add folder')} onClick={() => editX((x) => ({ ...x, folders: [...x.folders, { id: newRowId(), folder: '', path: '', readOnly: false }] }))} />
