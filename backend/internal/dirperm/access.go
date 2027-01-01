@@ -10,7 +10,7 @@ import (
 )
 
 // Linux UAPI, linux/posix_acl{,_xattr}.h. Nur die Zugriffs-ACL des
-// geöffneten Ordners, nie die vererbbare Standard-ACL, bearbeiten.
+// geöffneten Ordners bzw. der regulären Datei, nie die vererbbare Standard-ACL, bearbeiten.
 const (
 	accessAttr = "system.posix_acl_access"
 	version    = 2
@@ -32,7 +32,7 @@ func readAccess(fd int, st *unix.Stat_t) ([]entry, error) {
 	if err := unix.Fstat(fd, st); err != nil {
 		return nil, err
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR && st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, unix.ENOTDIR
 	}
 	n, err := unix.Fgetxattr(fd, accessAttr, nil)
@@ -74,13 +74,13 @@ func writeAccess(fd int, acl []entry) error {
 
 var ErrMasked = errors.New("ACL-Maske beschränkt weitere Benutzer oder Gruppen")
 
-func grantUser(acl []entry, uid, ownerID uint32) ([]entry, error) {
+func grantUser(acl []entry, uid, ownerID uint32, bits uint16) ([]entry, error) {
 	if uid == 0 || uid == noID {
 		return nil, unix.EINVAL
 	}
 	out := slices.Clone(acl)
 	if uid == ownerID {
-		out[0].Bits = 7
+		out[0].Bits |= bits
 		return out, nil
 	}
 	// Eine erweiterte ACL begrenzt fremde Benutzer und Gruppen über
@@ -91,55 +91,34 @@ func grantUser(acl []entry, uid, ownerID uint32) ([]entry, error) {
 			if e.Tag == namedUser && e.ID == uid {
 				continue
 			}
-			if e.Bits&^out[i].Bits != 0 {
+			if e.Bits&bits&^out[i].Bits != 0 {
 				return nil, ErrMasked
 			}
 		}
-		out[i].Bits = 7
+		out[i].Bits |= bits
 	} else {
-		out = slices.Insert(out, len(out)-1, entry{mask, 7, noID})
+		out = slices.Insert(out, len(out)-1, entry{mask, out[i].Bits | bits, noID})
 	}
 	i = 1
 	for out[i].Tag == namedUser && out[i].ID < uid {
 		i++
 	}
 	if out[i].Tag == namedUser && out[i].ID == uid {
-		out[i].Bits = 7
+		out[i].Bits |= bits
 	} else {
-		out = slices.Insert(out, i, entry{namedUser, 7, uid})
+		out = slices.Insert(out, i, entry{namedUser, bits, uid})
 	}
 	return out, nil
 }
 
-// GrantAccess gibt genau einer UID rwx. Zum Rückgängigmachen muss der
-// Aufrufer den Deskriptor offen halten. Spätere Änderungen Dritter bleiben stehen.
+// GrantAccess ändert genau einen Ordner. Der Deskriptor muss bis
+// zum Ende einer möglichen Rücknahme offen bleiben.
 func GrantAccess(f *os.File, uid uint32) (undo func() error, err error) {
-	var st unix.Stat_t
-	old, err := readAccess(int(f.Fd()), &st)
-	if err != nil {
+	var b Batch
+	if err := b.apply(f, "", f, uid); err != nil {
 		return nil, err
 	}
-	want, err := grantUser(old, uid, st.Uid)
-	if err != nil {
-		return nil, err
-	}
-	if slices.Equal(old, want) {
-		return func() error { return nil }, nil
-	}
-	if err = writeAccess(int(f.Fd()), want); err != nil {
-		return nil, err
-	}
-	return func() error {
-		var now unix.Stat_t
-		got, err := readAccess(int(f.Fd()), &now)
-		if err != nil {
-			return err
-		}
-		if now.Uid != st.Uid || now.Gid != st.Gid || !slices.Equal(got, want) {
-			return unix.ESTALE
-		}
-		return writeAccess(int(f.Fd()), old)
-	}, nil
+	return b.Undo, nil
 }
 
 // AccessBits berücksichtigt die ACL-Maske. Bei einer erweiterten ACL

@@ -1,5 +1,5 @@
-// „Berechtigung setzen“ beim Installieren: Haken je Ordner für Store-Apps und
-// eigene Apps. Geprüft wird vor allem, dass keine alte Zustimmung mitgeht.
+// Ordnerberechtigungen beim Installieren und Speichern: ganz ohne Haken, für
+// Store-Apps und eigene Apps. Geprüft wird vor allem, dass keine alten IDs mitgehen.
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { afterEach, beforeEach, mock, test } from 'node:test'
@@ -37,7 +37,7 @@ const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { EditModal, InstallModal } = await import('../src/pages/Apps.tsx')
 const { CustomModal } = await import('../src/pages/apps/CustomForm.tsx')
-const { permissionBody } = await import('../src/lib/preflight.ts')
+const { installPermissions, updatePermissions } = await import('../src/lib/preflight.ts')
 
 // Jede Prüfung vergibt neue IDs – so fällt jede übernommene alte ID auf.
 const offer = () => {
@@ -76,17 +76,12 @@ const settle = async () => {
   await act(async () => mock.timers.tick(600))
   await act(async () => new Promise((done) => setImmediate(done)))
 }
-const boxes = () => all('[data-permissions]').flatMap((g) => g.querySelectorAll('input'))
-const marks = () => boxes().map((b) => !!b.checked)
-const mark = (n, on = true) => act(async () => {
-  const box = boxes()[n]
-  assert.equal(box.disabled, false, 'Haken ist gesperrt')
-  box.checked = on
-  click(box)
-})
+const group = () => all('[data-permissions]')[0]?.getAttribute('data-permissions')
+const paths = () => all('[data-permissions]').flatMap((g) => g.querySelectorAll('li')).map((li) => li.textContent)
+const noBoxes = () => assert.equal(all('input').filter((i) => i.getAttribute('type') === 'checkbox').length, 0, 'keine Haken')
 const sent = (call) => calls.filter((c) => c.call === call).map((c) => c.body)
 const noneInPreflight = () => {
-  for (const c of calls.filter((c) => c.call.endsWith('/preflight'))) assert.ok(!JSON.stringify(c.body).includes('setPermissions'), 'Vorprüfung ohne Auswahl')
+  for (const c of calls.filter((c) => c.call.endsWith('/preflight'))) assert.doesNotMatch(JSON.stringify(c.body), /ermissions/, 'Vorprüfung ohne Berechtigungen')
 }
 
 const catalog = {
@@ -96,63 +91,100 @@ const catalog = {
 }
 const YAML = 'services:\n  web:\n    image: nginx # bleibt so\n    volumes:\n      - /mnt/raid/Filme:/filme\n'
 
-test('Auswahl: nur Ordner der aktuellen Prüfung, ohne Auswahl kein Feld', () => {
-  const done = { key: '1', result: { warnings: [], permissionFolders: [{ id: 'a', path: '/a', uid: 1 }, { id: 'b', path: '/b', uid: 1 }] } }
-  assert.deepEqual(permissionBody('1', done, ['b']), { setPermissions: ['b'] })
-  for (const [key, d, ids] of [['1', done, []], ['1', done, ['alt']], ['2', done, ['a']], [null, done, ['a']], ['1', undefined, ['a']], ['1', { key: '1', error: '' }, ['a']], ['1', { key: '1', result: { warnings: [] } }, ['a']]]) {
-    assert.deepEqual(permissionBody(key, d, ids), {}, JSON.stringify([key, ids]))
+test('IDs: alle Ordner der aktuellen Prüfung, ohne sie nur der Schalter', () => {
+  const permissionFolders = [{ id: 'a', path: '/a', uid: 1 }, { id: 'b', path: '/b', uid: 1 }]
+  const done = { key: '1', result: { warnings: [], permissionFolders } }
+  assert.deepEqual(installPermissions('1', done), { autoPermissions: true, setPermissions: ['a', 'b'] })
+  for (const [key, d] of [['2', done], [null, done], ['1', undefined], ['1', { key: '1', error: '' }], ['1', { key: '1', result: { warnings: [] } }]]) {
+    assert.deepEqual(installPermissions(key, d), { autoPermissions: true }, JSON.stringify([key, d]))
+  }
+  assert.deepEqual(updatePermissions(permissionFolders), { setPermissions: ['a', 'b'], recursivePermissions: ['a', 'b'] })
+  assert.equal(updatePermissions([]), null)
+})
+
+test('Store-App: alle Ordner gehen ohne Haken und ohne zusätzliche Anfrage mit', async () => {
+  for (const [lang, label, parts] of [
+    ['de', 'Installieren', ['UID von oraos-share', 'beim Installieren automatisch', 'auch auf vorhandene Inhalte', 'dauerhaft', 'andere Dienste mit derselben UID', 'Geschützte Pfade und Links', 'Mögliche Ordner', 'prüft oraOS beim Installieren']],
+    ['en', 'Install', ['UID of oraos-share', 'automatically during installation', 'including existing contents', 'permanent', 'other services with the same UID', 'Protected paths and links', 'Possible folders', 'checks during installation']],
+  ]) {
+    store.lang = lang
+    calls = []
+    round = 0
+    await show(InstallModal, { app: catalog })
+    assert.equal(group(), 'waiting')
+    await settle()
+    assert.equal(group(), 'ready')
+    noBoxes()
+    assert.deepEqual(paths(), ['/mnt/raid/Filmeoraos-share · UID 1000', '/mnt/pool/Serienoraos-share · UID 1000'])
+    for (const part of parts) assert.ok(text().includes(part), part)
+    await press(label)
+    const [body] = sent('POST /apps')
+    assert.equal(body.autoPermissions, true)
+    assert.deepEqual(body.setPermissions, ['a1', 'b1'])
+    assert.ok(!('recursivePermissions' in body), 'Inhalte übernimmt der Server')
+    assert.deepEqual(calls.map((c) => c.call).filter((c) => c !== 'GET /auth/csrf'), ['POST /apps/preflight', 'POST /apps'])
+    noneInPreflight()
+    await act(async () => root.unmount())
+    document.body.textContent = ''
   }
 })
 
-test('Store-App: Haken sind aus, ausgeschaltet geht kein Feld mit', async () => {
-  await show(InstallModal, { app: catalog })
-  assert.match(text(), /Passende Ordner stehen hier nach der Vorprüfung/)
+// Wie im echten Katalog: config gehört der App, tv und downloads sind geteilte Ordner.
+const sonarr = {
+  ...catalog,
+  settings: [['config', '/DATA/AppData/sonarr/config'], ['tv', '/DATA/tv'], ['downloads', '/DATA/downloads']].map(([name, host]) => (
+    { key: `folder_${name}`, title: name, titleEn: name, type: 'folder', required: false, default: host, path: `/${name}` }
+  )),
+}
+
+test('Store-App: geänderte Ordner und Containerpfade gehen zusammen mit ihren Berechtigungen mit', async () => {
+  // Die Vorprüfung bietet genau die Ordner an, die sie bekommen hat.
+  answer = (call) => {
+    if (!call.endsWith('/preflight')) return Response.json({ jobId: 'j1' })
+    round++
+    const { settings } = calls.at(-1).body
+    return Response.json({ warnings: [], permissionFolders: ['folder_tv', 'folder_downloads'].filter((k) => settings[k]).map((k) => ({ id: `${k}-${round}`, path: settings[k], uid: 1000 })) })
+  }
+  await show(InstallModal, { app: sonarr })
   await settle()
-  assert.deepEqual(marks(), [false, false])
-  for (const part of ['/mnt/raid/Filme', '/mnt/pool/Serien', 'Freigabebenutzer · UID 1000', 'nur für den gewählten Ordner selbst', 'andere Dienste mit derselben UID']) assert.ok(text().includes(part), part)
-  await mark(0)
-  await mark(0, false)
+  await type(field('/DATA/tv'), '/mnt/test/Serien/')
+  await type(field('/DATA/downloads'), '/mnt/test/Downloads')
+  await settle()
+  // Auch ein nur im Container geänderter Pfad prüft neu.
+  await type(field('/tv'), '/media/serien/')
+  await type(field('/downloads'), '/media/downloads')
+  assert.equal(group(), 'waiting')
+  await settle()
+  for (const path of ['/mnt/test/Serien', '/mnt/test/Downloads']) assert.ok(text().includes(path), path)
   await press('Installieren')
-  assert.equal(sent('POST /apps').length, 1)
-  assert.ok(!('setPermissions' in sent('POST /apps')[0]))
+
+  const body = {
+    catalogId: 'sonarr',
+    ports: { web: 8989 },
+    settings: { folder_tv: '/mnt/test/Serien', folder_downloads: '/mnt/test/Downloads' },
+    extra: { ports: [], folders: [], env: [], targets: { folder_tv: '/media/serien', folder_downloads: '/media/downloads' } },
+  }
+  assert.deepEqual(sent('POST /apps'), [{ ...body, autoPermissions: true, setPermissions: ['folder_tv-3', 'folder_downloads-3'] }])
+  assert.deepEqual(sent('POST /apps/preflight').at(-1), body, 'geprüft wurde genau der installierte Stand')
   noneInPreflight()
 })
 
-test('Store-App: nur der gewählte Ordner geht mit, ohne zusätzliche Anfrage', async () => {
-  store.lang = 'en'
+test('Nach jeder Änderung wird neu geprüft, auch beim Zurückändern', async () => {
   await show(InstallModal, { app: catalog })
   await settle()
-  assert.match(text(), /Set permissions/)
-  assert.match(text(), /only on the selected folder itself/)
-  await mark(1)
-  assert.deepEqual(marks(), [false, true])
-  await press('Install')
-  assert.deepEqual(sent('POST /apps')[0].setPermissions, ['b1'])
-  assert.deepEqual(calls.map((c) => c.call).filter((c) => c !== 'GET /auth/csrf'), ['POST /apps/preflight', 'POST /apps'])
-  noneInPreflight()
-})
-
-test('Nach jeder Änderung sind die Haken aus, auch beim Zurückändern', async () => {
-  await show(InstallModal, { app: catalog })
-  await settle()
-  await mark(0)
   await type(field('8989'), '8990')
-  assert.deepEqual(marks(), [false, false])
-  assert.ok(boxes().every((b) => b.disabled), 'während der Prüfung gesperrt')
+  assert.equal(group(), 'waiting')
   assert.equal(button('Installieren').disabled, true)
-  assert.match(text(), /Haken sind deshalb wieder aus/)
   // Zurück zum schon geprüften Stand, noch bevor die neue Prüfung lief.
   await type(field('8990'), '8989')
-  assert.ok(boxes().every((b) => b.disabled), 'altes Ergebnis gilt nicht wieder')
+  assert.equal(group(), 'waiting', 'altes Ergebnis gilt nicht wieder')
+  assert.equal(button('Installieren').disabled, true)
   await settle()
-  assert.deepEqual(marks(), [false, false])
-  await mark(1)
-  assert.doesNotMatch(text(), /Haken sind deshalb wieder aus/)
   await press('Installieren')
-  assert.deepEqual(sent('POST /apps')[0].setPermissions, ['b2'])
+  assert.deepEqual(sent('POST /apps')[0].setPermissions, ['a2', 'b2'])
 })
 
-test('Eine späte Antwort zum alten Stand bietet nichts an', async () => {
+test('Eine späte Antwort zum alten Stand zählt nicht', async () => {
   const open = []
   answer = (call) => (call.endsWith('/preflight') ? new Promise((done) => open.push(() => done(offer()))) : Response.json({ jobId: 'j1' }))
   await show(InstallModal, { app: catalog })
@@ -160,90 +192,97 @@ test('Eine späte Antwort zum alten Stand bietet nichts an', async () => {
   await type(field('8989'), '8990')
   open[0]()
   await settle()
-  assert.equal(boxes().length, 0)
+  assert.deepEqual(paths(), [])
+  assert.equal(button('Installieren').disabled, true)
   open[1]()
   await settle()
-  await mark(0)
   await press('Installieren')
-  assert.deepEqual(sent('POST /apps')[0].setPermissions, ['a2'])
+  assert.deepEqual(sent('POST /apps')[0].setPermissions, ['a2', 'b2'])
 })
 
-test('Nach einer Absage wird neu geprüft und neu gewählt', async () => {
+test('Nach einer Absage wird neu geprüft, aber nicht von allein installiert', async () => {
   answer = (call) => (call.endsWith('/preflight') ? offer() : refuse(409))
   await show(InstallModal, { app: catalog })
   await settle()
-  await mark(0)
   await press('Installieren')
-  assert.ok(boxes().every((b) => b.disabled))
+  assert.match(text(), /Ordner hat sich geändert\./)
+  assert.equal(group(), 'waiting')
+  assert.equal(button('Installieren').disabled, true)
   await settle()
-  assert.deepEqual(marks(), [false, false])
+  assert.equal(sent('POST /apps').length, 1)
   await press('Installieren')
-  const [first, second] = sent('POST /apps')
-  assert.deepEqual(first.setPermissions, ['a1'])
-  assert.ok(!('setPermissions' in second))
-  // Ohne Auswahl bleibt es beim bisherigen Verhalten: keine weitere Prüfung.
-  await settle()
-  assert.equal(sent('POST /apps/preflight').length, 2)
+  assert.deepEqual(sent('POST /apps').map((b) => b.setPermissions), [['a1', 'b1'], ['a2', 'b2']])
 })
 
-test('Ohne passende Ordner oder ohne Vorprüfung: kurze Erklärung, kein Feld', async () => {
-  for (const [reply, message] of [[() => Response.json({ warnings: [] }), /Keine passenden Ordner/], [() => refuse(503), /Passende Ordner stehen hier nach der Vorprüfung/]]) {
+test('Ohne passende Ordner oder ohne Vorprüfung gehen keine IDs mit, und das steht da', async () => {
+  for (const [lang, label, reply, state, messages] of [
+    ['de', 'Installieren', () => Response.json({ warnings: [] }), 'none', [/Keine passenden Ordner/]],
+    ['de', 'Installieren', () => refuse(503), 'skipped', [/Ohne Vorprüfung setzt oraOS beim Installieren keine Berechtigungen/, /setzt dann aber keine Ordnerberechtigungen/]],
+    ['en', 'Install', () => refuse(503), 'skipped', [/Without the pre-check, oraOS sets no permissions/, /then sets no folder permissions/]],
+  ]) {
     calls = []
+    store.lang = lang
     answer = (call) => (call.endsWith('/preflight') ? reply() : Response.json({ jobId: 'j1' }))
     await show(InstallModal, { app: catalog })
     await settle()
-    assert.match(text(), message)
-    assert.equal(boxes().length, 0)
-    await press('Installieren')
-    assert.ok(!('setPermissions' in sent('POST /apps')[0]))
+    assert.equal(group(), state)
+    for (const message of messages) assert.match(text(), message)
+    assert.doesNotMatch(text(), /beim Installieren automatisch|automatically during installation/, 'keine falsche Zusage')
+    await press(label)
+    const [body] = sent('POST /apps')
+    assert.equal(body.autoPermissions, true)
+    assert.ok(!('setPermissions' in body))
     await act(async () => root.unmount())
     document.body.textContent = ''
   }
 })
 
-test('Eigene App: Formular und Compose, Ansichtswechsel verwirft die Auswahl, Datei bleibt unverändert', async () => {
+test('Scheitert die Prüfung nach einer Änderung, gehen die alten IDs nicht mit', async () => {
+  await show(InstallModal, { app: catalog })
+  await settle()
+  const before = answer
+  answer = (call) => (call.endsWith('/preflight') ? refuse(503) : before(call))
+  await type(field('8989'), '8990')
+  await settle()
+  assert.equal(group(), 'skipped')
+  assert.deepEqual(paths(), [])
+  await press('Installieren')
+  assert.ok(!('setPermissions' in sent('POST /apps')[0]))
+})
+
+const openCustom = async () => {
   await show(CustomModal)
   await press('Docker Compose')
   await type(all('input').find((i) => i.getAttribute('maxLength') === '31' || i.getAttribute('maxlength') === '31'), 'web')
   await type(all('textarea').find((a) => a.id === 'custom-compose'), YAML)
-  await settle()
-  await mark(0)
-  const before = calls.length
-  await press('Formular')
-  assert.deepEqual(marks(), [false, false], 'im Formular neu wählen')
-  await press('Docker Compose')
-  assert.deepEqual(marks(), [false, false], 'alte Auswahl kommt nicht zurück')
-  await settle()
-  assert.equal(calls.length, before, 'gleicher Inhalt, keine weitere Prüfung')
-  await press('Installieren')
-  assert.deepEqual(sent('POST /apps/custom')[0], { name: 'web', compose: YAML, env: '' })
-  noneInPreflight()
-})
+}
 
-test('Eigene App: gewählte Ordner gehen aus beiden Ansichten mit', async () => {
+test('Eigene App: aus beiden Ansichten gehen alle Ordner mit, die Datei bleibt unverändert', async () => {
   for (const view of ['Formular', 'Docker Compose']) {
     calls = []
     round = 0
-    await show(CustomModal)
-    await press('Docker Compose')
-    await type(all('input').find((i) => i.getAttribute('maxLength') === '31' || i.getAttribute('maxlength') === '31'), 'web')
-    await type(all('textarea').find((a) => a.id === 'custom-compose'), YAML)
+    await openCustom()
     if (view === 'Formular') await press(view)
     await settle()
-    await mark(0)
-    await mark(1)
+    noBoxes()
+    assert.match(text(), /beim Installieren automatisch/)
     await press('Installieren')
-    assert.deepEqual(sent('POST /apps/custom')[0], { name: 'web', compose: YAML, env: '', setPermissions: ['a1', 'b1'] }, view)
+    assert.deepEqual(sent('POST /apps/custom'), [{ name: 'web', compose: YAML, env: '', autoPermissions: true, setPermissions: ['a1', 'b1'] }], view)
     noneInPreflight()
     await act(async () => root.unmount())
     document.body.textContent = ''
   }
 })
 
-test('Beim Bearbeiten gibt es keinen Haken', async () => {
-  store.data['/apps/sonarr/config'] = { custom: false, compose: 'services: {}\n', env: '', ports: [], variables: [], extraPorts: [], extraFolders: [], settings: [{ ...catalog.settings[0], value: '/mnt/raid/Filme' }] }
-  await show(EditModal, { app: { id: 'sonarr', name: 'Sonarr', catalogId: 'sonarr', custom: false, version: '1', pool: '', containers: [] } })
+test('Eigene App: ein Ansichtswechsel ohne Änderung prüft nicht noch einmal', async () => {
+  await openCustom()
   await settle()
-  assert.doesNotMatch(text(), /Berechtigung setzen/)
-  assert.equal(sent('POST /apps/preflight').length, 0)
+  const before = calls.length
+  await press('Formular')
+  await press('Docker Compose')
+  await settle()
+  assert.equal(calls.length, before)
+  assert.equal(group(), 'ready')
+  await press('Installieren')
+  assert.deepEqual(sent('POST /apps/custom')[0].setPermissions, ['a1', 'b1'])
 })

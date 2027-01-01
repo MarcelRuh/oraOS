@@ -3,8 +3,8 @@
 import type { S } from '../api/client'
 
 export type Preflight = S['AppPreflight']
-/** Ordner, für den oraOS beim Installieren die Berechtigung setzen darf. */
-export type PermissionFolder = NonNullable<Preflight['permissionFolders']>[number]
+/** Möglicher Ordner für die Berechtigung. Ob die UID der App passt, prüft erst der Server beim Setzen. */
+export type PermissionFolder = S['AppPermissionFolders'][number]
 /** Ergebnis zu genau dem Stand (key), der geprüft wurde. */
 export type PreflightDone = { key: string; result?: Preflight; error?: string; status?: number }
 export type PreflightState =
@@ -28,11 +28,19 @@ export function preflightState(key: string | null, done: PreflightDone | undefin
   return { state: refused(done.status) ? 'error' : 'skipped', error: done.error ?? '' }
 }
 
-/** Zusatz für die Installation: nur gewählte Ordner aus genau der Prüfung, die für key gilt – sonst kein Feld. */
-export function permissionBody(key: string | null, done: PreflightDone | undefined, chosen: readonly string[]): Pick<S['AppInstall'], 'setPermissions'> {
-  const offered = key !== null && done?.key === key ? (done.result?.permissionFolders ?? []) : []
-  const ids = offered.map((f) => f.id).filter((id) => chosen.includes(id))
-  return ids.length > 0 ? { setPermissions: ids } : {}
+/**
+ * Zusatz für die Installation: immer automatisch, mit allen Ordnern aus genau der
+ * Prüfung, die für key gilt. Ohne sie fehlen die IDs – dann setzt oraOS nichts.
+ */
+export function installPermissions(key: string | null, done: PreflightDone | undefined): { autoPermissions: true; setPermissions?: string[] } {
+  const ids = key !== null && done?.key === key ? (done.result?.permissionFolders ?? []).map((f) => f.id) : []
+  return { autoPermissions: true, ...(ids.length > 0 ? { setPermissions: ids } : {}) }
+}
+
+/** „Berechtigungen aktualisieren“: alle geladenen Ordner samt Inhalt, null = nichts zu tun. */
+export function updatePermissions(folders: readonly PermissionFolder[]): S['AppPermissionInput'] | null {
+  const ids = folders.map((f) => f.id)
+  return ids.length > 0 ? { setPermissions: ids, recursivePermissions: ids } : null
 }
 
 export const preflightBlocks = (s: PreflightState) => s.state === 'checking' || s.state === 'error'

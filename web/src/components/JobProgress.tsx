@@ -113,6 +113,37 @@ export function JobFailure({ job }: { job: JobLite }) {
   )
 }
 
+export function JobSuccess({ job }: { job: JobLite }) {
+  const t = useT()
+  const changed = job.result?.permissionsChanged
+  const skipped = job.result?.permissionsSkipped
+  const unavailable = job.result?.permissionsUnavailable
+  return (
+    <>
+      <Alert tone="ok" title={t('Fertig', 'Done')}>
+        {typeof changed !== 'number'
+          ? job.message
+          : changed === 1
+            ? t('oraOS hat die Rechte für einen Eintrag geändert.', 'oraOS changed permissions for one entry.')
+            : t(`oraOS hat die Rechte für ${changed} Einträge geändert.`, `oraOS changed permissions for ${changed} entries.`)}
+      </Alert>
+      {typeof unavailable === 'number' && unavailable > 0 && (
+        <Alert tone="warn" title={t(`Ordner ohne automatische Freigabe (${unavailable})`, `Folders without automatic access (${unavailable})`)}>
+          {t('Prüfe Schreibschutz, ACLs und Ordnergröße. Unter „Bearbeiten“ → „Berechtigungen“ → „Berechtigungen aktualisieren“ kannst du die Rechte erneut setzen.', 'Check write protection, ACLs and folder size. Try again under “Edit” → “Permissions” → “Update permissions”.')}
+        </Alert>
+      )}
+      {typeof skipped === 'number' && skipped > 0 && (
+        <Alert tone="warn">
+          {skipped === 1
+            ? t('oraOS hat einen Eintrag übersprungen.', 'oraOS skipped one entry.')
+            : t(`oraOS hat ${skipped} Einträge übersprungen.`, `oraOS skipped ${skipped} entries.`)}{' '}
+          {t('Mögliche Gründe sind eine abweichende oder unbekannte Benutzer-ID, Schreibschutz, Verknüpfungen, Hardlinks oder weitere eingehängte Laufwerke.', 'Possible reasons include a different or unknown user ID, read-only mounts, symbolic links, hard links or other mounted drives.')}
+        </Alert>
+      )}
+    </>
+  )
+}
+
 /** Was gerade wirklich aus dem Netz kommt – getrennt vom Fortschritt des ganzen Auftrags. */
 function DownloadLine({ job }: { job: JobLite }) {
   const { lang } = usePrefs()
@@ -195,9 +226,7 @@ export function JobProgress({ jobId, steps, onDone }: { jobId: string; steps?: s
   if (job.state === 'done')
     return (
       <div className="space-y-3">
-        <Alert tone="ok" title={t('Fertig', 'Done')}>
-          {job.message}
-        </Alert>
+        <JobSuccess job={job} />
         {list}
       </div>
     )

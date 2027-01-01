@@ -176,7 +176,7 @@ func (s *Service) prepareEdit(ctx context.Context, a plans.Actor, app store.App,
 	return g, nil
 }
 
-func (g *updateGuard) deployEdit(ctx context.Context, s *Service, id string, progress progressFn) error {
+func (g *updateGuard) deployEdit(ctx context.Context, s *Service, id string, progress progressFn, permissions *permissionPlan) error {
 	if len(g.pins) > 0 {
 		raw, err := s.composeConfig(ctx, id)
 		if err != nil {
@@ -187,10 +187,10 @@ func (g *updateGuard) deployEdit(ctx context.Context, s *Service, id string, pro
 			return &pullError{err}
 		}
 		if maps.Equal(refs, g.refs) {
-			return s.deployImages(ctx, id, JobEdit, progress, g.pins)
+			return s.deployProject(ctx, id, JobEdit, progress, g.pins, permissions)
 		}
 	}
-	return s.deploy(ctx, id, JobEdit, progress)
+	return s.deployProject(ctx, id, JobEdit, progress, nil, permissions)
 }
 
 // Ein vorhandenes Image lässt sich auch bei ausgefallener Registry starten.

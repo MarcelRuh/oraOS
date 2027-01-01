@@ -181,7 +181,7 @@ func (s *Service) acquireChange(ctx context.Context, app store.App, op string) e
 			return err
 		}
 	}
-	if op != healthOp {
+	if op != healthOp && op != permissionOp {
 		s.resetHealth(ctx, app.ID)
 	}
 	return nil

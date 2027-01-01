@@ -380,16 +380,39 @@ Bei passenden IDs kann oraOS einen fehlenden, beschreibbar eingebundenen
 RAID-Unterordner für diesen Benutzer anlegen. Ist der gewählte oraOS-RAID-Pfad
 nicht verfügbar oder geschützt, stoppt die Compose-Prüfung.
 
-**Berechtigung setzen** ist beim Installieren von Store-Apps und eigenen Apps
-standardmäßig ausgeschaltet. Nach der Vorprüfung kannst du für jeden vorhandenen,
-beschreibbar eingebundenen Unterordner auf RAID, ZFS-Pool oder Einzellaufwerk
-einzeln entscheiden. Mit Haken erhält der Freigabebenutzer über eine POSIX-ACL
-Lese-, Schreib- und Zugriffsrechte auf genau diesen Ordner. Dafür muss der
-Speicher POSIX-ACLs unterstützen. Die App muss mit der angezeigten UID schreiben.
-Auch andere Dienste mit dieser UID können dort Dateien anlegen, umbenennen und
-löschen. Besitzer und Rechte der enthaltenen Dateien und Unterordner bleiben
-unverändert. Die Freigabe bleibt nach der Installation bestehen. Updates setzen
-sie nicht erneut.
+**Automatische Ordnerrechte** gelten beim Installieren und Speichern von
+Store-Apps und eigenen Compose-Apps über die Oberfläche. Bei der Installation
+berücksichtigt oraOS nur vorhandene Ordner aus der aktuellen Vorprüfung.
+Beim Speichern prüft es die neuen Einbindungen, auch wenn du nur einen Port
+geändert hast. Die Prüfung umfasst beschreibbar eingebundene Unterordner
+auf RAID, ZFS-Pool oder Einzellaufwerk mit POSIX-ACLs. Die im Dienst
+angegebene Benutzer-ID muss der UID von `oraos-share` entsprechen.
+oraOS prüft `user` und die im Dienst gesetzten Variablen `PUID`,
+`USERMAP_UID` und `USER_UID`. Verwende nur die Variablen, die das jeweilige
+Image unterstützt. Widersprechen sich die Angaben, bleibt der Ordner unverändert.
+
+oraOS gibt diesem Benutzer Lese- und Schreibzugriff auf den Ordner, seine
+vorhandenen Unterordner und reguläre Dateien. Die Ordner darf er auch
+betreten. Bei `/media` erhält er damit beispielsweise auch Zugriff auf
+`/media/serien`. Soll nur der Serienordner beschreibbar sein, binde ihn
+einzeln ein. **Andere Dienste mit derselben UID und Zugriff auf den Pfad
+erhalten dieselben Rechte.** Die Eigentümer bleiben unverändert.
+
+- Bei bestehenden Apps wendest du die Rechte über **Bearbeiten →
+  Berechtigungen → Berechtigungen aktualisieren** auf die gespeicherten
+  Einbindungen an. Das geht ohne Neustart. Eine gestoppte App bleibt gestoppt.
+- Bei Überschneidungen mit einer schreibgeschützten Einbindung oder einer
+  anderen oder unbekannten UID überspringt oraOS den betroffenen Ordner.
+  Auch symbolische Links, Dateien mit Hardlinks, Sonderdateien, geschützte
+  Systemordner und weitere eingehängte Dateisysteme sind ausgenommen.
+- Die Rechte bleiben auch nach Entfernen einer Einbindung bestehen. Das
+  Öffnen des Editors, App-Starts und Updates lösen keine neue Rechtevergabe
+  aus. Für später hinzugekommene Inhalte kannst du die Rechte erneut
+  aktualisieren. Bei sehr großen Ordnern kann die Prüfung länger dauern.
+- Verhindern Schreibschutz, eingeschränkte oder fehlende ACLs oder die Größe
+  des Ordners die automatische Freigabe, nimmt oraOS Teiländerungen an
+  diesem Ordner zurück und zeigt eine Warnung. Bei einem fehlgeschlagenen
+  App-Start versucht oraOS, alle Rechteänderungen des Auftrags zurückzunehmen.
 
 Die Hinweise in den Einstellungen eigener Apps beziehen sich auf die gespeicherten
 Einbindungen. Zusätzliche Gruppen können den tatsächlichen Zugriff beeinflussen.

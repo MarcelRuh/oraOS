@@ -2034,6 +2034,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apps/{id}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Freigabefähige Ordner der gespeicherten App anzeigen */
+        get: operations["getAppPermissions"];
+        put?: never;
+        /** Dem Freigabebenutzer einmalig Zugriff geben, ohne die App neu zu starten */
+        post: operations["setAppPermissions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/{id}/compose": {
         parameters: {
             query?: never;
@@ -6148,6 +6168,12 @@ export interface components {
             /** @description Auftragsspezifische Daten. Bei app.install ist appId bereits ab dem Zustand queued verfügbar. Bei fehlgeschlagenen App-Aufträgen bleibt die Diagnose auch nach dem Zurücknehmen der Installation erhalten. */
             result?: {
                 appId?: string;
+                /** @description Anzahl ganzer Einbindungen ohne automatische Freigabe wegen ACL- oder Größenbeschränkungen. */
+                permissionsUnavailable?: number;
+                /** @description Anzahl der geänderten Zugriffslisten. */
+                permissionsChanged?: number;
+                /** @description Anzahl der aus Sicherheitsgründen übersprungenen Einträge. */
+                permissionsSkipped?: number;
                 cancelled?: boolean;
                 /**
                  * Format: int64
@@ -6859,15 +6885,25 @@ export interface components {
             container?: string;
             exitCode?: number;
         };
+        /** @description Vorhandene, beschreibbar eingebundene Datenordner. Die Automatik prüft die Benutzer-ID und überlappende Einbindungen vor dem Start. */
+        AppPermissionFolders: {
+            id: string;
+            path: string;
+            uid: number;
+        }[];
+        AppPermissionOptions: {
+            permissionFolders: components["schemas"]["AppPermissionFolders"];
+        };
+        AppPermissionInput: {
+            /** @description IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner. */
+            setPermissions: string[];
+            /** @description Teilmenge von setPermissions. Vorhandene Unterordner und reguläre Dateien einbeziehen. */
+            recursivePermissions?: string[];
+        };
         AppPreflight: {
             /** Format: int64 */
             freeBytes?: number;
-            /** @description Vorhandene, beschreibbar eingebundene Datenordner für die optionale Freigabe bei der Installation. */
-            permissionFolders?: {
-                id: string;
-                path: string;
-                uid: number;
-            }[];
+            permissionFolders?: components["schemas"]["AppPermissionFolders"];
             warnings: {
                 de: string;
                 en: string;
@@ -7026,8 +7062,12 @@ export interface components {
             available: number;
         };
         AppInstall: {
+            /** @description Vor der Installation für die geprüften IDs aus setPermissions automatisch auch vorhandene Inhalte einbeziehen. Ohne IDs keine Freigabe. Nicht mit recursivePermissions kombinierbar. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers. */
+            autoPermissions?: boolean;
             /** @description IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation. */
             setPermissions?: string[];
+            /** @description Teilmenge von setPermissions. Vorhandene Unterordner und reguläre Dateien einbeziehen. */
+            recursivePermissions?: string[];
             catalogId: string;
             /** @description AMD64-Emulation für diese App ausdrücklich zulassen */
             emulate?: boolean;
@@ -7042,8 +7082,12 @@ export interface components {
             extra?: components["schemas"]["AppExtraInput"];
         };
         CustomAppInstall: {
+            /** @description Vor der Installation für die geprüften IDs aus setPermissions automatisch auch vorhandene Inhalte einbeziehen. Ohne IDs keine Freigabe. Nicht mit recursivePermissions kombinierbar. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers. */
+            autoPermissions?: boolean;
             /** @description IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation. */
             setPermissions?: string[];
+            /** @description Teilmenge von setPermissions. Vorhandene Unterordner und reguläre Dateien einbeziehen. */
+            recursivePermissions?: string[];
             name: string;
             compose: string;
             /** @description Inhalt einer .env-Datei (KEY=wert je Zeile), optional */
@@ -7114,10 +7158,14 @@ export interface components {
             locked?: boolean;
         };
         AppComposeEdit: {
+            /** @description Beim Speichern für die aufgelösten Einbindungen automatisch auch vorhandene Inhalte einbeziehen. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers. */
+            autoPermissions?: boolean;
             compose: string;
             env?: string;
         };
         AppSettingsEdit: {
+            /** @description Beim Speichern für die aufgelösten Einbindungen automatisch auch vorhandene Inhalte einbeziehen. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers. */
+            autoPermissions?: boolean;
             ports?: {
                 [key: string]: number;
             };
@@ -11100,6 +11148,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppConfig"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAppPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppPermissionOptions"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAppPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppPermissionInput"];
+            };
+        };
+        responses: {
+            /** @description Auftrag gestartet */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
                 };
             };
             default: components["responses"]["Error"];

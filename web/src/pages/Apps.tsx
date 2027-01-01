@@ -30,7 +30,7 @@ import { appCause, byUrgency, issueHref, needsAttention } from './apps/attention
 import { DockerView } from './apps/Docker'
 import { BulkBar, BulkProgress } from './apps/Bulk'
 import { CareModal } from './apps/Care'
-import { installLabel, PermissionOptions, PreflightNote, usePreflight } from './apps/Preflight'
+import { AppPermissions, installLabel, InstallPermissions, PreflightNote, SavePermissions, useAppPermissions, usePreflight } from './apps/Preflight'
 import { IssueModal } from './apps/Issue'
 import { type AppLimits, AppLimitsModal } from './apps/Limits'
 import { AutostartModal } from './apps/Autostart'
@@ -46,7 +46,7 @@ type ConfigPort = S['AppConfig']['ports'][number]
 type ConfigSetting = S['AppConfig']['settings'][number]
 type View = 'discover' | 'all' | 'installed' | 'updates' | 'cat' | 'docker'
 type Cat = CatalogApp['category'][number]
-type EditTab = 'settings' | 'compose'
+type EditTab = 'settings' | 'compose' | 'permissions'
 
 const catLook: Record<Cat, { de: string; en: string; icon: IconName; tone: string }> = {
   ora: { de: 'ora', en: 'ora', icon: 'star', tone: 'text-ora-purple dark:text-[#a98bff]' },
@@ -1077,7 +1077,9 @@ function LogsModal({ app, onClose }: { app: S['App']; onClose: () => void }) {
 
 // Eine installierte App bearbeiten: Einstellungen (Ordner, Werte, Ports und
 // Variablen – auch zusätzliche) oder direkt die Compose-Datei samt .env.
-// Gespeichert wird der offene Reiter; danach startet die App neu.
+// Gespeichert wird der offene Reiter; danach startet die App neu. Dabei setzt
+// oraOS auch die Ordnerberechtigungen. Der Reiter „Berechtigungen“ macht nur das,
+// ohne Speichern und ohne Neustart.
 function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; onDone: () => void }) {
   const { t } = usePrefs()
   const cfg = useApi<S['AppConfig']>(`/apps/${enc(app.id)}/config`)
@@ -1152,6 +1154,25 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
   const viaCompose = custom || tab === 'compose'
   const canSave = !!c && (viaCompose ? composeChanged && composeText.trim() !== '' && rowsOk && written !== null : settingsChanged && settingsOk && (!sendExtra || (extrasOk && Object.keys(targetErr).length === 0)))
 
+  const granting = tab === 'permissions'
+  const access = useAppPermissions(app.id, granting && !jobId)
+  const grant = async () => {
+    if (!access.body) return
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await api.post<S['JobStarted']>(`/apps/${enc(app.id)}/permissions`, access.body)
+      setDone(null)
+      setJobId(r.jobId)
+    } catch (e) {
+      setErr(errorText(e))
+      // Die Ordner galten für die alte Liste – nach einer Absage neu laden. Gesetzt wird erst auf Klick.
+      void access.recheck()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const save = async () => {
     setBusy(true)
     setErr('')
@@ -1170,10 +1191,10 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
             ...(targetsChanged ? { targets: newTargets } : {}),
           }
         }
-        r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/settings`, body)
+        r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/settings`, { ...body, autoPermissions: true })
       } else {
         const body: S['AppComposeEdit'] = { compose: composeText, env: envText }
-        r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/compose`, body)
+        r = await api.put<S['JobStarted']>(`/apps/${enc(app.id)}/compose`, { ...body, autoPermissions: true })
       }
       setDone(null)
       setJobId(r.jobId)
@@ -1215,7 +1236,8 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
       footer={
         jobId ? (
           <>
-            {done === false && (
+            {/* Nach dem Setzen der Berechtigungen können in den anderen Reitern noch ungespeicherte Änderungen liegen. */}
+            {(done === false || (done && granting)) && (
               <Button
                 icon="back"
                 onClick={() => {
@@ -1232,11 +1254,17 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
           </>
         ) : (
           <>
-            <RowsHint show={viaCompose ? !rowsOk : sendExtra && !extrasOk} t={t} />
+            <RowsHint show={!granting && (viaCompose ? !rowsOk : sendExtra && !extrasOk)} t={t} />
             <Button disabled={busy} onClick={onClose}>{t('Abbrechen', 'Cancel')}</Button>
-            <Button variant="primary" icon="check" busy={busy} disabled={!canSave} onClick={() => void save()}>
-              {viaCompose && !custom ? t('Als eigene App speichern', 'Save as custom app') : t('Speichern und neu starten', 'Save and restart')}
-            </Button>
+            {granting ? (
+              <Button variant="primary" icon="check" busy={busy} disabled={!access.body} onClick={() => void grant()}>
+                {t('Berechtigungen aktualisieren', 'Update permissions')}
+              </Button>
+            ) : (
+              <Button variant="primary" icon="check" busy={busy} disabled={!canSave} onClick={() => void save()}>
+                {viaCompose && !custom ? t('Als eigene App speichern', 'Save as custom app') : t('Speichern und neu starten', 'Save and restart')}
+              </Button>
+            )}
           </>
         )
       }
@@ -1268,12 +1296,16 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
               tabs={[
                 { id: 'settings', label: t('Einstellungen', 'Settings') },
                 { id: 'compose', label: 'Docker Compose' },
+                { id: 'permissions', label: t('Berechtigungen', 'Permissions') },
               ]}
               value={tab}
-              onChange={setTab}
+              onChange={(v) => {
+                setTab(v)
+                setErr('')
+              }}
             />
           )}
-          {c && custom && written === null && (
+          {c && custom && !granting && written === null && (
             <Alert tone="warn">
               {t('Diese Änderung lässt sich nicht sicher in die Compose-Datei übernehmen. Verwirf sie und ändere die Stelle im Reiter „Docker Compose“.', 'This change cannot be written to the compose file safely. Discard it and change that part in the “Docker Compose” tab.')}
             </Alert>
@@ -1465,6 +1497,8 @@ function EditModal({ app, onClose, onDone }: { app: App; onClose: () => void; on
               {composeDiscard}
             </>
           )}
+          {c && !granting && <SavePermissions />}
+          {c && granting && <AppPermissions state={access} unsaved={settingsChanged || composeChanged || written === null} disabled={busy} />}
           <ErrorText error={err} reveal />
         </>
       )}
@@ -1546,7 +1580,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
       setJobId(r.jobId)
     } catch (e) {
       setErr(errorText(e))
-      // Die Berechtigungen galten für die letzte Prüfung – nach einer Absage neu prüfen und neu wählen.
+      // Die Ordner galten für die letzte Prüfung – nach einer Absage neu prüfen. Installiert wird erst auf Klick.
       if (permissions.body.setPermissions) recheck()
     } finally {
       setBusy(false)
@@ -1746,7 +1780,7 @@ export function InstallModal({ app, onClose, onDone }: { app: S['CatalogApp']; o
               <AddRow label={t('Variable hinzufügen', 'Add variable')} onClick={() => editX((x) => ({ ...x, vars: [...x.vars, { id: newRowId(), key: '', value: '', catalog: false, locked: false }] }))} />
             )}
           </EditSection>
-          <PermissionOptions permissions={permissions} disabled={busy} />
+          <InstallPermissions permissions={permissions} />
           <ErrorText error={err} reveal />
         </>
       )}

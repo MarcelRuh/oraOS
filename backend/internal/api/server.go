@@ -317,6 +317,8 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/apps/{id}/logs", s.admin(s.handleAppLogs))
 	s.handle("GET /api/v1/apps/{id}/icon", s.admin(s.handleInstalledAppIcon))
 	s.handle("GET /api/v1/apps/{id}/config", s.admin(s.handleAppConfig))
+	s.handle("GET /api/v1/apps/{id}/permissions", s.admin(s.limited(s.execLimit, s.handleAppPermissions)))
+	s.handle("POST /api/v1/apps/{id}/permissions", s.admin(s.limited(s.execLimit, s.handleSetAppPermissions)))
 	s.handle("PUT /api/v1/apps/{id}/compose", s.admin(s.limited(s.execLimit, s.handleEditCompose)))
 	s.handle("PUT /api/v1/apps/{id}/settings", s.admin(s.limited(s.execLimit, s.handleEditSettings)))
 	s.handle("GET /api/v1/terminal/status", s.admin(s.handleTerminalStatus))

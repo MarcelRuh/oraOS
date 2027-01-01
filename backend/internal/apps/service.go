@@ -285,12 +285,14 @@ type App struct {
 
 // InstallInput ist die Eingabe für eine App aus dem Katalog.
 type InstallInput struct {
-	SetPermissions []string          `json:"setPermissions,omitempty"`
-	Emulate        bool              `json:"emulate,omitempty"`
-	CatalogID      string            `json:"catalogId"`
-	Pool           string            `json:"pool"`
-	Ports          map[string]int    `json:"ports"`
-	Settings       map[string]string `json:"settings"`
+	AutoPermissions      bool              `json:"autoPermissions,omitempty"`
+	SetPermissions       []string          `json:"setPermissions,omitempty"`
+	RecursivePermissions []string          `json:"recursivePermissions,omitempty"`
+	Emulate              bool              `json:"emulate,omitempty"`
+	CatalogID            string            `json:"catalogId"`
+	Pool                 string            `json:"pool"`
+	Ports                map[string]int    `json:"ports"`
+	Settings             map[string]string `json:"settings"`
 	// Extra sind zusätzliche Ports, Ordner und Variablen aus dem Formular
 	// (wie beim Bearbeiten, optional).
 	Extra *ExtraInput `json:"extra,omitempty"`
@@ -298,11 +300,13 @@ type InstallInput struct {
 
 // CustomInput ist die Eingabe für eine eigene App.
 type CustomInput struct {
-	SetPermissions []string `json:"setPermissions,omitempty"`
-	Name           string   `json:"name"`
-	Compose        string   `json:"compose"`
-	Env            string   `json:"env"` // Inhalt einer .env-Datei (optional)
-	Pool           string   `json:"pool"`
+	AutoPermissions      bool     `json:"autoPermissions,omitempty"`
+	SetPermissions       []string `json:"setPermissions,omitempty"`
+	RecursivePermissions []string `json:"recursivePermissions,omitempty"`
+	Name                 string   `json:"name"`
+	Compose              string   `json:"compose"`
+	Env                  string   `json:"env"` // Inhalt einer .env-Datei (optional)
+	Pool                 string   `json:"pool"`
 }
 
 // --- Hilfen -----------------------------------------------------------------
@@ -464,7 +468,7 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 	var control *installControl
 	s.mu.Lock()
 	for key, retry := range s.retries {
-		if retry.id == id {
+		if retry.id == id && kind != JobPermissions {
 			s.forgetRetryLocked(key)
 		}
 	}
@@ -509,7 +513,13 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 			s.publish(id)
 			return
 		}
-		failure := s.recordJobIssue(fctx, id, op, err)
+		// Ein Rechteauftrag ändert weder den App-Zustand noch die letzte Startdiagnose.
+		var failure jobFailure
+		if kind != JobPermissions {
+			failure = s.recordJobIssue(fctx, id, op, err)
+		} else if err != nil {
+			failure = jobFailure{Code: failureCode(err), Action: op}
+		}
 		if control != nil && err != nil && len(installInput) == 1 && !errors.Is(err, errPermissionSelection) {
 			s.rememberRetry(fctx, jobID, control, installInput[0])
 		}
@@ -518,7 +528,7 @@ func (s *Service) startJob(ctx context.Context, a plans.Actor, kind, id string,
 			d := failure.jobDiagnosis(err)
 			raw, _ := json.Marshal(map[string]any{"appId": id, "issue": d})
 			msg := message(err, failMsg)
-			if msg == failMsg && op == "install" {
+			if msg == failMsg && (op == "install" || kind == JobPermissions || errors.Is(err, errPermissionSelection)) {
 				msg = d.Detail + " " + d.Hint
 			}
 			s.log().Error("App-Auftrag fehlgeschlagen", "job", jobID, "kind", kind, "app", id, "code", failure.Code)
@@ -1336,8 +1346,9 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	if err != nil {
 		return store.Job{}, userErr(err)
 	}
-	if !validPermissionIDs(in.SetPermissions) {
-		return store.Job{}, svc.Bad("invalid_permissions", "Bitte die Ordnerberechtigungen erneut prüfen.")
+	permissions, err := installPermissions(in.AutoPermissions, in.SetPermissions, in.RecursivePermissions)
+	if err != nil {
+		return store.Job{}, err
 	}
 	if err := s.acquire(m.ID, "install"); err != nil {
 		return store.Job{}, err
@@ -1350,7 +1361,7 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 		s.release(m.ID)
 		return store.Job{}, userErr(err)
 	}
-	details := map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports, "permissionFolders": len(in.SetPermissions)}
+	details := map[string]any{"id": app.ID, "pool": app.Pool, "ports": app.Ports, "autoPermissions": in.AutoPermissions, "permissionFolders": len(in.SetPermissions), "recursiveFolders": len(permissions.RecursivePermissions)}
 	if ov.Emulate {
 		details["emulation"] = "amd64"
 	}
@@ -1360,7 +1371,8 @@ func (s *Service) Install(ctx context.Context, a plans.Actor, in InstallInput) (
 	s.audit(ctx, a, JobInstall, "started", details)
 	s.publish(app.ID)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runInstall(ctx, a, m, app, ov, in.SetPermissions, progress)
+		err := s.runInstall(ctx, a, m, app, ov, &permissions, progress)
+		return permissions.result(app.ID), err
 	}, "Die Installation hat nicht geklappt.", in)
 }
 
@@ -1450,7 +1462,7 @@ func (s *Service) failApp(id, msg string) {
 }
 
 // ov sind die Änderungen aus dem Formular (leer: keine).
-func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ov *override, permissions []string, progress progressFn) error {
+func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ov *override, permissions *permissionPlan, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {
@@ -1488,7 +1500,7 @@ func (s *Service) runInstall(ctx context.Context, a plans.Actor, m *Manifest, ap
 	return nil
 }
 
-func (s *Service) deployInstall(ctx context.Context, id string, progress progressFn, permissions []string) error {
+func (s *Service) deployInstall(ctx context.Context, id string, progress progressFn, permissions *permissionPlan) error {
 	err := s.deployProject(ctx, id, JobInstall, progress, nil, permissions)
 	if errors.Is(err, errPermissionSelection) {
 		// Noch kein Startversuch. Eine neue Vorprüfung mit korrigierter
@@ -1509,7 +1521,7 @@ func (s *Service) deployImages(ctx context.Context, id, op string, progress prog
 	return s.deployProject(ctx, id, op, progress, images, nil)
 }
 
-func (s *Service) deployProject(ctx context.Context, id, op string, progress progressFn, images map[string]string, permissions []string) error {
+func (s *Service) deployProject(ctx context.Context, id, op string, progress progressFn, images map[string]string, permissions *permissionPlan) error {
 	p, err := s.project(id)
 	if err != nil {
 		return err
@@ -1549,7 +1561,16 @@ func (s *Service) deployProject(ctx context.Context, id, op string, progress pro
 	if err := s.checkPulled(ctx, services, images); err != nil {
 		return err
 	}
-	if len(permissions) > 0 {
+	if op == JobEdit && permissions != nil && permissions.automatic {
+		// Eine Installation bleibt auf die Vorschau beschränkt. Beim Speichern
+		// zählen nur die neu aufgelösten Pfade, nie die alte Konfiguration.
+		for _, folder := range s.permissionOptions(ctx, id, s.permissionBinds(ctx, cfg).writable) {
+			permissions.SetPermissions = append(permissions.SetPermissions, folder.ID)
+		}
+		permissions.RecursivePermissions = permissions.SetPermissions
+	}
+	grant := permissions != nil && len(permissions.SetPermissions) > 0
+	if grant {
 		progress(0.85, "Ordnerberechtigungen werden geprüft und gesetzt …")
 	} else {
 		progress(0.85, "App wird gestartet …")
@@ -1562,7 +1583,7 @@ func (s *Service) deployProject(ctx context.Context, id, op string, progress pro
 		return err
 	}
 	start := func() error {
-		if len(permissions) > 0 {
+		if grant {
 			progress(0.87, "App wird gestartet …")
 		}
 		if _, err := svc.Do(ctx, s.Run, op, up); err != nil {
@@ -1573,8 +1594,8 @@ func (s *Service) deployProject(ctx context.Context, id, op string, progress pro
 		}
 		return nil
 	}
-	if len(permissions) > 0 {
-		err = s.withFolderAccess(ctx, id, cfg, permissions, start)
+	if grant {
+		err = s.withFolderAccess(ctx, id, cfg, permissions, permissionProgress(progress, 0.85), start)
 	} else {
 		err = start()
 	}
@@ -1910,8 +1931,9 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 	if err != nil {
 		return store.Job{}, err
 	}
-	if !validPermissionIDs(in.SetPermissions) {
-		return store.Job{}, svc.Bad("invalid_permissions", "Bitte die Ordnerberechtigungen erneut prüfen.")
+	permissions, err := installPermissions(in.AutoPermissions, in.SetPermissions, in.RecursivePermissions)
+	if err != nil {
+		return store.Job{}, err
 	}
 	if err := s.acquire(in.Name, "install"); err != nil {
 		return store.Job{}, err
@@ -1924,15 +1946,16 @@ func (s *Service) InstallCustom(ctx context.Context, a plans.Actor, in CustomInp
 		}
 		return store.Job{}, err
 	}
-	s.audit(ctx, a, JobInstall, "started", map[string]any{"id": app.ID, "pool": app.Pool, "custom": true, "permissionFolders": len(in.SetPermissions)})
+	s.audit(ctx, a, JobInstall, "started", map[string]any{"id": app.ID, "pool": app.Pool, "custom": true, "autoPermissions": in.AutoPermissions, "permissionFolders": len(in.SetPermissions), "recursiveFolders": len(permissions.RecursivePermissions)})
 	s.publish(app.ID)
 	compose := []byte(in.Compose)
 	return s.startJob(ctx, a, JobInstall, app.ID, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runCustom(ctx, a, app, compose, in.Env, userEnv, in.SetPermissions, progress)
+		err := s.runCustom(ctx, a, app, compose, in.Env, userEnv, &permissions, progress)
+		return permissions.result(app.ID), err
 	}, "Die Installation hat nicht geklappt.", in)
 }
 
-func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, permissions []string, progress progressFn) error {
+func (s *Service) runCustom(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, permissions *permissionPlan, progress progressFn) error {
 	progress(0.05, "Speicherplatz wird vorbereitet …")
 	dir, err := s.dataDir(ctx, a, app)
 	if err != nil {

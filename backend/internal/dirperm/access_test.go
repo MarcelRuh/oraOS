@@ -76,20 +76,20 @@ func TestGrantDirectoryACL(t *testing.T) {
 func TestGrantKeepsOtherAccounts(t *testing.T) {
 	orig := []entry{{owner, 5, noID}, {namedUser, 4, 50}, {group, 5, noID}, {namedGroup, 4, 120}, {mask, 5, noID}, {other, 0, noID}}
 	want := []entry{{owner, 5, noID}, {namedUser, 7, 42}, {namedUser, 4, 50}, {group, 5, noID}, {namedGroup, 4, 120}, {mask, 7, noID}, {other, 0, noID}}
-	got, err := grantUser(orig, 42, 100)
+	got, err := grantUser(orig, 42, 100, 7)
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatal(got, err)
 	}
 	orig[3].Bits = 7
-	if _, err := grantUser(orig, 42, 100); !errors.Is(err, ErrMasked) {
+	if _, err := grantUser(orig, 42, 100, 7); !errors.Is(err, ErrMasked) {
 		t.Fatal("Maskierte Rechte anderer Gruppen würden wirksam")
 	}
-	got, err = grantUser(orig, 100, 100)
+	got, err = grantUser(orig, 100, 100, 7)
 	if err != nil || got[0].Bits != 7 || !slices.Equal(got[1:], orig[1:]) {
 		t.Fatal(got, err)
 	}
 	orig[3].Bits = 4
-	got, err = grantUser(orig, 50, 100)
+	got, err = grantUser(orig, 50, 100, 7)
 	if err != nil || len(got) != len(orig) || got[1].Bits != 7 || got[4].Bits != 7 {
 		t.Fatal(got, err)
 	}

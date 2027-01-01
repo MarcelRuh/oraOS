@@ -101,7 +101,7 @@ func (s *Service) PreflightCustom(ctx context.Context, a plans.Actor, in CustomI
 	result.Warnings = append(result.Warnings, probe.customFolderHints(ctx, app.ID)...)
 	images, cfg, err := probe.projectImages(ctx, app.ID)
 	if err == nil && s.PermissionRoots != nil {
-		result.PermissionFolders = s.permissionOptions(ctx, app.ID, s.writableBinds(ctx, cfg))
+		result.PermissionFolders = s.permissionOptions(ctx, app.ID, s.permissionBinds(ctx, cfg).writable)
 	}
 	if err == nil {
 		err = s.checkPlatforms(ctx, images, true)

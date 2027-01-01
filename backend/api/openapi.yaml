@@ -2018,6 +2018,25 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AppConfig" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /apps/{id}/permissions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [apps]
+      operationId: getAppPermissions
+      summary: Freigabefähige Ordner der gespeicherten App anzeigen
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AppPermissionOptions" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [apps]
+      operationId: setAppPermissions
+      summary: Dem Freigabebenutzer einmalig Zugriff geben, ohne die App neu zu starten
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppPermissionInput" } } } }
+      responses:
+        "202": { description: Auftrag gestartet, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /apps/{id}/compose:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -6239,6 +6258,9 @@ components:
           additionalProperties: true
           properties:
             appId: { type: string }
+            permissionsUnavailable: { type: integer, minimum: 0, description: Anzahl ganzer Einbindungen ohne automatische Freigabe wegen ACL- oder Größenbeschränkungen. }
+            permissionsChanged: { type: integer, minimum: 0, description: Anzahl der geänderten Zugriffslisten. }
+            permissionsSkipped: { type: integer, minimum: 0, description: Anzahl der aus Sicherheitsgründen übersprungenen Einträge. }
             cancelled: { type: boolean }
             retryUntil: { type: integer, format: int64, description: Unix-Sekunden. Nur für den Auftraggeber bis zum Dienstneustart. }
             download:
@@ -6947,21 +6969,45 @@ components:
         hintEn: { type: string }
         container: { type: string }
         exitCode: { type: integer }
+    AppPermissionFolders:
+      type: array
+      description: "Vorhandene, beschreibbar eingebundene Datenordner. Die Automatik prüft die Benutzer-ID und überlappende Einbindungen vor dem Start."
+      items:
+        type: object
+        required: [id, path, uid]
+        properties:
+          id: { type: string }
+          path: { type: string }
+          uid: { type: integer, minimum: 1 }
+    AppPermissionOptions:
+      type: object
+      required: [permissionFolders]
+      properties:
+        permissionFolders: { $ref: "#/components/schemas/AppPermissionFolders" }
+    AppPermissionInput:
+      type: object
+      required: [setPermissions]
+      additionalProperties: false
+      properties:
+        setPermissions:
+          type: array
+          description: "IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner."
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items: { type: string, pattern: '^[a-f0-9]{64}$' }
+        recursivePermissions:
+          type: array
+          description: "Teilmenge von setPermissions. Vorhandene Unterordner und reguläre Dateien einbeziehen."
+          maxItems: 64
+          uniqueItems: true
+          items: { type: string, pattern: '^[a-f0-9]{64}$' }
     AppPreflight:
       type: object
       required: [warnings]
       properties:
         freeBytes: { type: integer, format: int64 }
-        permissionFolders:
-          type: array
-          description: "Vorhandene, beschreibbar eingebundene Datenordner für die optionale Freigabe bei der Installation."
-          items:
-            type: object
-            required: [id, path, uid]
-            properties:
-              id: { type: string }
-              path: { type: string }
-              uid: { type: integer, minimum: 1 }
+        permissionFolders: { $ref: "#/components/schemas/AppPermissionFolders" }
         warnings:
           type: array
           items: { type: object, required: [de, en], properties: { de: { type: string }, en: { type: string } } }
@@ -7099,9 +7145,16 @@ components:
       required: [catalogId]
       additionalProperties: false
       properties:
+        autoPermissions: { type: boolean, description: "Vor der Installation für die geprüften IDs aus setPermissions automatisch auch vorhandene Inhalte einbeziehen. Ohne IDs keine Freigabe. Nicht mit recursivePermissions kombinierbar. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers." }
         setPermissions:
           type: array
           description: "IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation."
+          maxItems: 64
+          uniqueItems: true
+          items: { type: string, pattern: '^[a-f0-9]{64}$' }
+        recursivePermissions:
+          type: array
+          description: "Teilmenge von setPermissions. Vorhandene Unterordner und reguläre Dateien einbeziehen."
           maxItems: 64
           uniqueItems: true
           items: { type: string, pattern: '^[a-f0-9]{64}$' }
@@ -7116,9 +7169,16 @@ components:
       required: [name, compose]
       additionalProperties: false
       properties:
+        autoPermissions: { type: boolean, description: "Vor der Installation für die geprüften IDs aus setPermissions automatisch auch vorhandene Inhalte einbeziehen. Ohne IDs keine Freigabe. Nicht mit recursivePermissions kombinierbar. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers." }
         setPermissions:
           type: array
           description: "IDs aus permissionFolders für einmaligen Zugriff des Freigabebenutzers auf diese Ordner bei der Installation."
+          maxItems: 64
+          uniqueItems: true
+          items: { type: string, pattern: '^[a-f0-9]{64}$' }
+        recursivePermissions:
+          type: array
+          description: "Teilmenge von setPermissions. Vorhandene Unterordner und reguläre Dateien einbeziehen."
           maxItems: 64
           uniqueItems: true
           items: { type: string, pattern: '^[a-f0-9]{64}$' }
@@ -7208,12 +7268,14 @@ components:
       required: [compose]
       additionalProperties: false
       properties:
+        autoPermissions: { type: boolean, description: "Beim Speichern für die aufgelösten Einbindungen automatisch auch vorhandene Inhalte einbeziehen. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers." }
         compose: { type: string, maxLength: 65536 }
         env: { type: string, maxLength: 32768 }
     AppSettingsEdit:
       type: object
       additionalProperties: false
       properties:
+        autoPermissions: { type: boolean, description: "Beim Speichern für die aufgelösten Einbindungen automatisch auch vorhandene Inhalte einbeziehen. Nur für beschreibbare, verwaltete Unterordner mit passender UID des Freigabebenutzers." }
         ports: { type: object, additionalProperties: { type: integer } }
         settings: { type: object, additionalProperties: { type: string } }
         extra: { $ref: "#/components/schemas/AppExtraInput" }

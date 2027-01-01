@@ -74,7 +74,7 @@ test('Bearbeiten: geänderte Containerpfade gehen mit allen Extras an den Server
   assert.equal(button(SAVE).disabled, true)
   await type(field('/tv'), '/media/serien/')
   await press(SAVE)
-  assert.deepEqual(last('PUT /apps/sonarr/settings'), { ports: {}, settings: {}, extra: { ports: [], folders: [{ folder: '/DATA/X', path: '/x', readOnly: true }], env: [], targets: { tv: '/media/serien' } } })
+  assert.deepEqual(last('PUT /apps/sonarr/settings'), { ports: {}, settings: {}, extra: { ports: [], folders: [{ folder: '/DATA/X', path: '/x', readOnly: true }], env: [], targets: { tv: '/media/serien' } }, autoPermissions: true })
 })
 
 test('Bearbeiten: doppelte und gesperrte Pfade lassen sich nicht speichern, leer bleibt beim Alten', async () => {
@@ -148,7 +148,7 @@ test('Eigene App: Einstellungen und Compose-Datei zeigen denselben Stand', async
   assert.ok(field('0644') && field('/srv/web') && field('8081'))
   await type(field('0644'), '0600')
   await press(SAVE)
-  assert.deepEqual(last('PUT /apps/own/compose'), { compose: want.replace('"0440"', '"0600"'), env: 'A=2\n' })
+  assert.deepEqual(last('PUT /apps/own/compose'), { compose: want.replace('"0440"', '"0600"'), env: 'A=2\n', autoPermissions: true })
 })
 
 test('Eigene App: unfertige Zeilen sperren das Speichern, Verwerfen stellt alles zurück', async () => {

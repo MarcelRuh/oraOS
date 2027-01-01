@@ -71,16 +71,18 @@ type AppConfig struct {
 
 // ComposeInput ist eine geänderte Compose-Datei samt .env.
 type ComposeInput struct {
-	Compose string `json:"compose"`
-	Env     string `json:"env"`
+	AutoPermissions bool   `json:"autoPermissions,omitempty"`
+	Compose         string `json:"compose"`
+	Env             string `json:"env"`
 }
 
 // SettingsInput sind geänderte Ports und Einstellungen einer App aus dem
 // Katalog. Fehlende Angaben bleiben, wie sie sind; ein leeres Passwort
 // behält das bisherige.
 type SettingsInput struct {
-	Ports    map[string]int    `json:"ports"`
-	Settings map[string]string `json:"settings"`
+	AutoPermissions bool              `json:"autoPermissions,omitempty"`
+	Ports           map[string]int    `json:"ports"`
+	Settings        map[string]string `json:"settings"`
 	// Extra ersetzt zusätzliche Ports, Ordner und Variablen; fehlt es,
 	// bleiben sie, wie sie sind.
 	Extra *ExtraInput `json:"extra,omitempty"`
@@ -357,14 +359,16 @@ func (s *Service) EditCompose(ctx context.Context, a plans.Actor, id string, in 
 	if err := s.acquireChange(ctx, app, "edit"); err != nil {
 		return store.Job{}, err
 	}
-	s.audit(ctx, a, JobEdit, "started", map[string]any{"id": id, "compose": true, "convert": !app.Custom})
+	s.audit(ctx, a, JobEdit, "started", map[string]any{"id": id, "compose": true, "convert": !app.Custom, "autoPermissions": in.AutoPermissions})
 	compose := []byte(in.Compose)
 	return s.startJob(ctx, a, JobEdit, id, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runEditCompose(ctx, a, app, compose, in.Env, userEnv, progress)
+		permissions := permissionPlan{automatic: in.AutoPermissions}
+		err := s.runEditCompose(ctx, a, app, compose, in.Env, userEnv, &permissions, progress)
+		return permissions.result(id), err
 	}, "Die Änderung hat nicht geklappt. Details stehen im Systemprotokoll.")
 }
 
-func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, progress progressFn) error {
+func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.App, compose []byte, envText string, userEnv map[string]string, permissions *permissionPlan, progress progressFn) error {
 	guard, err := s.prepareEdit(ctx, a, app, progress)
 	if err != nil {
 		return err
@@ -413,9 +417,9 @@ func (s *Service) runEditCompose(ctx context.Context, a plans.Actor, app store.A
 	if _, _, has := s.iconFile(app.ID); !has || IconURL(compose) != "" {
 		s.fetchIcon(ctx, app.ID, compose)
 	}
-	if err := guard.deployEdit(ctx, s, app.ID, progress); err != nil {
+	if err := guard.deployEdit(ctx, s, app.ID, progress, permissions); err != nil {
 		var pe *pullError
-		if errors.As(err, &pe) {
+		if errors.As(err, &pe) || errors.Is(err, errPermissionSelection) {
 			// Die laufende App ist unverändert – alles zurück.
 			return rollback(err)
 		}
@@ -503,13 +507,15 @@ func (s *Service) EditSettings(ctx context.Context, a plans.Actor, id string, in
 		s.release(id)
 		return store.Job{}, userErr(err)
 	}
-	details := map[string]any{"id": id, "ports": ports}
+	details := map[string]any{"id": id, "ports": ports, "autoPermissions": in.AutoPermissions}
 	if ov != nil {
 		details["folders"], details["variables"] = len(ov.Folders), sortedKeys(ov.Env)
 	}
 	s.audit(ctx, a, JobEdit, "started", details)
 	return s.startJob(ctx, a, JobEdit, id, func(ctx context.Context, progress progressFn) (any, error) {
-		return nil, s.runEditSettings(ctx, a, m, app, ports, settings, ov, progress)
+		permissions := permissionPlan{automatic: in.AutoPermissions}
+		err := s.runEditSettings(ctx, a, m, app, ports, settings, ov, &permissions, progress)
+		return permissions.result(id), err
 	}, "Die Änderung hat nicht geklappt. Details stehen im Systemprotokoll.")
 }
 
@@ -565,7 +571,7 @@ func (s *Service) mergeSettings(ctx context.Context, m *Manifest, app store.App,
 }
 
 // ov ersetzt die Änderungen aus dem Formular; nil lässt sie, wie sie sind.
-func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ports map[string]int, settings map[string]string, ov *override, progress progressFn) error {
+func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifest, app store.App, ports map[string]int, settings map[string]string, ov *override, permissions *permissionPlan, progress progressFn) error {
 	guard, err := s.prepareEdit(ctx, a, app, progress)
 	if err != nil {
 		return err
@@ -610,9 +616,9 @@ func (s *Service) runEditSettings(ctx context.Context, a plans.Actor, m *Manifes
 	if err != nil {
 		return rollback(err)
 	}
-	if err := guard.deployEdit(ctx, s, app.ID, progress); err != nil {
+	if err := guard.deployEdit(ctx, s, app.ID, progress, permissions); err != nil {
 		var pe *pullError
-		if errors.As(err, &pe) {
+		if errors.As(err, &pe) || errors.Is(err, errPermissionSelection) {
 			return rollback(err)
 		}
 		s.failApp(app.ID, message(err, "Die App konnte mit den neuen Einstellungen nicht gestartet werden. Bitte die Angaben prüfen."))

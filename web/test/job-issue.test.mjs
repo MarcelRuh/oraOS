@@ -15,7 +15,7 @@ const store = {}
 Object.assign(globalThis, { store, location: { pathname: '/apps', search: '' } })
 const { createElement: h } = await import('react')
 const { renderToStaticMarkup } = await import('react-dom/server')
-const { JobFailure } = await import('../src/components/JobProgress.tsx')
+const { JobFailure, JobSuccess } = await import('../src/components/JobProgress.tsx')
 const { ActivityCenter } = await import('../src/components/ActivityCenter.tsx')
 const { jobIssue, recentJobs } = await import('../src/lib/activity.ts')
 beforeEach(() => Object.assign(store, { lang: 'de', jobs: [] }))
@@ -92,4 +92,14 @@ test('Zuletzt: die neuesten drei, ältere Fehler nur mit Befund und je App einma
   const ids = (jobs) => recentJobs(jobs).map((j) => j.id)
   assert.deepEqual(ids([job('läuft', { state: 'running' }), job('wartet', { state: 'queued' }), ok('1'), ok('2'), old, ok('3'), job('4'), broken('5'), broken('6'), broken('7', 'sonarr')]), ['1', '2', 'alt', '5', '7'])
   assert.deepEqual(ids([broken('1'), broken('2'), broken('3'), broken('4')]), ['1', '2', '3'])
+})
+
+test('Rechteauftrag zeigt Änderungen und ausgelassene Einträge getrennt', () => {
+  const done = (result) => renderToStaticMarkup(h(JobSuccess, { job: job('a', { state: 'done', kind: 'app.permissions', result }) }))
+  assert.match(done({ permissionsChanged: 2, permissionsSkipped: 1 }), /2 Einträge geändert.*einen Eintrag übersprungen.*Hardlinks/s)
+  assert.doesNotMatch(done({ permissionsChanged: 1, permissionsSkipped: 0 }), /übersprungen|Hardlinks/)
+  assert.match(done({ permissionsChanged: 0, permissionsUnavailable: 1 }), /Ordner.*Berechtigungen aktualisieren/s)
+  assert.match(done(undefined), /Auftrag a/)
+  store.lang = 'en'
+  assert.match(done({ permissionsChanged: 0, permissionsSkipped: 3 }), /0 entries.*skipped 3 entries/s)
 })

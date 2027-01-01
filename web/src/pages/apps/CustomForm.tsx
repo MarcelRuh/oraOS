@@ -8,7 +8,7 @@ import { usePrefs } from '../../lib/prefs'
 import { Alert, Button, Details, ErrorText, Field, Input, Modal, Select, Tabs, TextArea, TextField } from '../../components/ui'
 import { JobProgress } from '../../components/JobProgress'
 import { preflightBlocks } from '../../lib/preflight'
-import { installLabel, PermissionOptions, PreflightNote, usePreflight } from './Preflight'
+import { installLabel, InstallPermissions, PreflightNote, usePreflight } from './Preflight'
 import { type T, EditSection, extrasKey, extrasErrors, RowsHint, MAX_EXTRA_PORTS, MAX_EXTRA_FOLDERS, MAX_VARS, newRowId, AddRow, ExtraPortRow, ExtraMount, MountHead, VarRow } from './form'
 import {
   type CustomSpec,
@@ -148,7 +148,7 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
   }
 
   const buildBody = (): S['CustomAppInstall'] => ({ name, compose: mode === 'form' ? (unchanged && orig ? orig.yaml : toCompose(spec, name)) : compose, env })
-  const { check, recheck, permissions } = usePreflight('/apps/custom/preflight', ok && !jobId ? JSON.stringify(buildBody()) : null, mode)
+  const { check, recheck, permissions } = usePreflight('/apps/custom/preflight', ok && !jobId ? JSON.stringify(buildBody()) : null)
 
   const run = async () => {
     setBusy(true)
@@ -158,7 +158,7 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
       setJobId(r.jobId)
     } catch (e) {
       setErr(errorText(e))
-      // Die Berechtigungen galten für die letzte Prüfung – nach einer Absage neu prüfen und neu wählen.
+      // Die Ordner galten für die letzte Prüfung – nach einer Absage neu prüfen. Installiert wird erst auf Klick.
       if (permissions.body.setPermissions) recheck()
     } finally {
       setBusy(false)
@@ -485,7 +485,7 @@ export function CustomModal({ onClose, onDone }: { onClose: () => void; onDone: 
               </p>
             </div>
           </Details>
-          <PermissionOptions permissions={permissions} disabled={busy} />
+          <InstallPermissions permissions={permissions} />
           <ErrorText error={err} reveal />
         </>
       )}
