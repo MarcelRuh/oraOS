@@ -189,8 +189,8 @@ export function Progress({ info, initial }: { info: Info; initial: Status }) {
             <>
               <Alert tone="ok" title={t('oraOS ist installiert', 'oraOS is installed')}>
                 {t(
-                  `Nach dem Neustart meldest du dich im Browser als „${status.user ?? ''}“ an. Die Adresse zeigt das Gerät am Bildschirm an.`,
-                  `After restarting, sign in in the browser as “${status.user ?? ''}”. The device shows its address on screen.`,
+                  `Nach dem Neustart meldest du dich im Browser als „${status.user ?? ''}“ mit dem Passwort aus der Installation an. Die Adresse zeigt das Gerät am Bildschirm an.`,
+                  `After restarting, sign in in the browser as “${status.user ?? ''}” with the password you set during installation. The device shows its address on screen.`,
                 )}
               </Alert>
               <Alert tone="warn" title={t('Installationsmedium entfernen', 'Remove the installation medium')}>

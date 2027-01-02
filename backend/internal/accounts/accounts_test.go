@@ -344,3 +344,44 @@ func TestAfterLoginResync(t *testing.T) {
 		t.Fatalf("changes = %d", *changes)
 	}
 }
+
+func TestISOAccountLifecycle(t *testing.T) {
+	s, fs, admin, _ := newService(t)
+	ctx := t.Context()
+	// Die ISO hat das sudo-Konto schon auf dem Ziel angelegt.
+	s.Provision(ctx, admin.UserName, "geheim-geheim-1")
+	s.Passwd = func(context.Context) (map[string]string, error) {
+		return map[string]string{"anna": sysexec.AdminComment}, nil
+	}
+	m := auth.New(s.Store, nil, 1)
+	if err := s.ChangeOwnPassword(ctx, admin, "geheim-geheim-1", "neues-passwort-9", m); status(err) != http.StatusConflict {
+		t.Fatal("Konsolenkonto ohne Zuordnung übernommen")
+	}
+	if err := s.Store.SetSettings(ctx, map[string]string{"accounts.isoConsole": "anna", SettingResync: `["anna"]`}); err != nil {
+		t.Fatal(err)
+	}
+	s.AfterLogin(ctx, "anna", "geheim-geheim-1")
+	if v, _, _ := s.Store.Setting(ctx, SettingResync); v != "[]" {
+		t.Fatal("Samba nicht abgeglichen")
+	}
+	if err := s.ChangeOwnPassword(ctx, admin, "geheim-geheim-1", "neues-passwort-9", m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Login(ctx, "anna", "neues-passwort-9", false, auth.Client{IP: admin.IP}); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.Store.CreateUser(ctx, "zwei", "hash", store.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := plans.Actor{UserID: u.ID, UserName: u.Name, Admin: true}
+	if err := s.Delete(ctx, other, admin.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if smb, ok := fs.Accounts()["anna"]; !ok || smb {
+		t.Fatal("Samba-Zugang muss weg, sudo-Konto muss bleiben")
+	}
+	if _, err := s.Create(ctx, other, CreateInput{Name: "anna", Password: "ein-langes-passwort", Role: "user"}); status(err) != http.StatusConflict {
+		t.Fatal("Konsolenkonto durch neues Konto übernommen")
+	}
+}

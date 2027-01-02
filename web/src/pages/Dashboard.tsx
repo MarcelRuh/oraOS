@@ -642,8 +642,6 @@ function NetworkWidget({ active }: { active: boolean }) {
 
 /* ---------------------------------------------------------------- App-Verbrauch */
 
-const footLink = 'inline-flex min-h-9 items-center gap-1 rounded px-2 text-xs font-semibold text-brand-700 hover:underline pointer-coarse:min-h-11 dark:text-brand-400'
-
 // Auch eingeklappte und in Ordnern abgelegte Apps zählen. Fehlende Werte
 // laufender Apps dürfen die Summe nicht unbemerkt zu klein machen.
 function appTotal(items: S['AppUsage'][], key: keyof S['ResourceUsage']) {
@@ -746,7 +744,6 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
   const ram = usage.items && appTotal(usage.items, 'memoryBytes')
   const estimated = usage.items?.some((app) => app.memoryEstimated)
   const title = t('App-Verbrauch', 'App usage')
-  const updates = apps?.filter((app) => app.updateAvailable).length ?? 0
   const known = new Map(apps?.map((app) => [app.id, app]))
   return (
     <Widget
@@ -854,27 +851,17 @@ const AppUsageWidget = memo(function AppUsageWidget({ apps, active, reload }: { 
             </tbody>
           </table>
           {!rows.length && <p className="py-2 text-sm text-stone-600 dark:text-stone-400">{t('Alle Apps sind gestoppt und ausgeblendet.', 'All apps are stopped and hidden.')}</p>}
-          {(ids.length > preview || updates > 0) && (
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
-              {ids.length > preview && (
-                <button
-                  type="button"
-                  className={footLink}
-                  aria-expanded={expanded}
-                  aria-label={expanded ? t('Weniger Apps anzeigen', 'Show fewer apps') : t(`Alle ${ids.length} Apps anzeigen`, `Show all ${ids.length} apps`)}
-                  onClick={() => setExpanded(!expanded)}
-                >
-                  {expanded ? t('Weniger', 'Show fewer') : t(`Alle ${ids.length}`, `Show all ${ids.length}`)}
-                  <Icon name="chevron" className={cx('size-3.5', expanded ? '-rotate-90' : 'rotate-90')} />
-                </button>
-              )}
-              {updates > 0 && (
-                <Link to="/apps?view=updates" className={footLink}>
-                  <Icon name="download" className="size-3.5" />
-                  {updates === 1 ? t('1 Update verfügbar', '1 update available') : t(`${updates} Updates verfügbar`, `${updates} updates available`)}
-                </Link>
-              )}
-            </div>
+          {ids.length > preview && (
+            <button
+              type="button"
+              className="mt-1 inline-flex min-h-9 items-center gap-1 rounded px-2 text-xs font-semibold text-brand-700 hover:underline pointer-coarse:min-h-11 dark:text-brand-400"
+              aria-expanded={expanded}
+              aria-label={expanded ? t('Weniger Apps anzeigen', 'Show fewer apps') : t(`Alle ${ids.length} Apps anzeigen`, `Show all ${ids.length} apps`)}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? t('Weniger', 'Show fewer') : t(`Alle ${ids.length}`, `Show all ${ids.length}`)}
+              <Icon name="chevron" className={cx('size-3.5', expanded ? '-rotate-90' : 'rotate-90')} />
+            </button>
           )}
           <p className="mt-2 text-xs text-stone-600 dark:text-stone-400">
             {!usage.items ? t('CPU und RAM werden gemessen …', 'Measuring CPU and RAM…') : (
@@ -933,6 +920,23 @@ export function AppNotice({ apps }: { apps?: S['App'][] }) {
       ) : (
         <NoticeLink to="/apps?view=installed">{t('Apps ansehen', 'View apps')}</NoticeLink>
       )}
+    </Alert>
+  )
+}
+
+function AppUpdateNotice({ apps }: { apps?: S['App'][] }) {
+  const { t } = usePrefs()
+  const updates = apps?.filter((app) => app.updateAvailable)
+  if (!updates?.length) return null
+  const title = updates.length === 1
+    ? t(`Update für ${updates[0].name} verfügbar`, `Update available for ${updates[0].name}`)
+    : t(`${updates.length} App-Updates verfügbar`, `${updates.length} app updates available`)
+  return (
+    <Alert tone="info">
+      <div className="flex flex-wrap items-baseline gap-x-4">
+        <span className="font-semibold wrap-anywhere">{title}</span>
+        <NoticeLink to="/apps?view=updates">{t('Zu den App-Updates', 'View app updates')}</NoticeLink>
+      </div>
     </Alert>
   )
 }
@@ -1091,6 +1095,7 @@ export function DashboardPage({ apps, pools, active }: { apps: Loaded<{ apps: S[
         banner={isAdmin && (
           <div className="space-y-3">
             <AppNotice apps={apps.data?.apps} />
+            <AppUpdateNotice apps={apps.data?.apps} />
             <PiNotice active={active} />
             <FileSyncNotice active={active} />
             <UpdateBanner />

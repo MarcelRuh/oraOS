@@ -1,4 +1,4 @@
-// Package accounts verwaltet Benutzer und Gruppen. Jedes Konto bekommt ein
+// Package accounts verwaltet Benutzer und Gruppen. Neue Webkonten bekommen ein
 // Linux-Konto ohne Anmelde-Shell (nur für Samba) und ein Samba-Passwort.
 // Gruppen gibt es nur in oraOS – in der Samba-Konfiguration werden sie zu
 // Namenslisten aufgelöst.
@@ -156,6 +156,32 @@ func (s *Service) get(ctx context.Context, id int64) (Account, error) {
 	return toAccount(u, ug[u.ID]), nil
 }
 
+// SettingISOConsole enthält nur bei Neuinstallationen per ISO den Namen des
+// zugehörigen sudo-Kontos. Ein gleicher Name allein erlaubt keinen Zugriff.
+const SettingISOConsole = "accounts.isoConsole"
+
+func (s *Service) isoConsole(ctx context.Context, name, gecos string) bool {
+	if gecos != sysexec.AdminComment {
+		return false
+	}
+	console, ok, err := s.Store.Setting(ctx, SettingISOConsole)
+	return err == nil && ok && console == name
+}
+
+// Bei einer Neuanlage darf auch ein ehemaliger ISO-Benutzername nicht
+// übernommen werden. Nur die Anmeldung bzw. Änderung des vorhandenen Kontos
+// darf dessen Samba-Passwort setzen.
+func (s *Service) managedAccount(ctx context.Context, name, gecos string) bool {
+	if gecos == sysexec.AccountComment {
+		return true
+	}
+	if !s.isoConsole(ctx, name, gecos) {
+		return false
+	}
+	_, err := s.Store.UserByName(ctx, name)
+	return err == nil
+}
+
 // ensureSystem legt bei Bedarf das Linux-Konto an und setzt das
 // Samba-Passwort. Fremde Linux-Konten (nicht von oraOS) werden nie benutzt.
 func (s *Service) ensureSystem(ctx context.Context, name, password string) error {
@@ -164,7 +190,7 @@ func (s *Service) ensureSystem(ctx context.Context, name, password string) error
 		return svc.Failed("Die Systemkonten konnten nicht gelesen werden.", err)
 	}
 	if gecos, ok := pw[name]; ok {
-		if gecos != sysexec.AccountComment {
+		if !s.managedAccount(ctx, name, gecos) {
 			return svc.Conflict("name_taken", "Dieser Name wird vom System schon benutzt. Bitte wähle einen anderen.")
 		}
 	} else {
@@ -194,13 +220,17 @@ func (s *Service) removeSystem(ctx context.Context, name string) {
 		return
 	}
 	gecos, ok := pw[name]
-	if !ok || gecos != sysexec.AccountComment {
+	if !ok || (gecos != sysexec.AccountComment && !s.isoConsole(ctx, name, gecos)) {
 		return
 	}
 	if c, err := sysexec.SmbpasswdDelete(name); err == nil {
 		if _, err := svc.Do(ctx, s.Run, "user.delete", c); err != nil {
 			s.log().Warn("Samba-Konto nicht gelöscht", "user", name, "err", err)
 		}
+	}
+	// Das lokale sudo-Konto bleibt unabhängig vom Webkonto bestehen.
+	if gecos != sysexec.AccountComment {
+		return
 	}
 	if c, err := sysexec.UserdelCmd(name); err == nil {
 		if _, err := svc.Do(ctx, s.Run, "user.delete", c); err != nil {
@@ -562,7 +592,7 @@ func (s *Service) AfterLogin(ctx context.Context, name, password string) {
 		return
 	}
 	if err := s.ensureSystem(ctx, name, password); err != nil {
-		s.log().Error("Systemkonto nach Wiederherstellung nicht abgeglichen", "user", name, "err", err)
+		s.log().Error("Systemkonto nach Anmeldung nicht abgeglichen", "user", name, "err", err)
 		return
 	}
 	names = slices.Delete(names, i, i+1)

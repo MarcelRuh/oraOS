@@ -175,8 +175,8 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
           </Point>
           <Point icon="shield">
             {t(
-              'Danach meldest du dich im Browser mit dem Konto an, das du gleich anlegst.',
-              'Afterwards you sign in in the browser with the account you are about to create.',
+              'Danach meldest du dich im Browser mit dem Konto an, das du gleich anlegst. Ein zweites Konto ist nicht nötig.',
+              'Afterwards you sign in in the browser with the account you are about to create. You don’t need a second account.',
             )}
           </Point>
         </ul>
@@ -270,14 +270,14 @@ export function Wizard({ info, onStarted }: { info: Info; onStarted: (s: Status)
               value={form.user}
               onChange={(e) => set('user', e.target.value.toLowerCase())}
               error={errors.user}
-              hint={t('Dein Administrator-Konto für die Weboberfläche.', 'Your administrator account for the web interface.')}
+              hint={t('Dein Administrator-Konto für die Weboberfläche und für die Anmeldung am Gerät (mit sudo).', 'Your administrator account for the web interface and for signing in on the device (with sudo).')}
               autoComplete="username"
               spellCheck={false}
               maxLength={32}
               required
             />
           </div>
-          <PasswordField label={t('Passwort', 'Password')} value={form.password} onChange={(v) => set('password', v)} error={errors.password} hint={t(`Mindestens ${info.minPassword} Zeichen.`, `At least ${info.minPassword} characters.`)} />
+          <PasswordField label={t('Passwort', 'Password')} value={form.password} onChange={(v) => set('password', v)} error={errors.password} hint={t(`Mindestens ${info.minPassword} Zeichen. Gilt zunächst für beide Anmeldungen.`, `At least ${info.minPassword} characters. Initially used for both sign-ins.`)} />
           <PasswordField label={t('Passwort wiederholen', 'Repeat password')} value={form.password2} onChange={(v) => set('password2', v)} error={errors.password2} />
           <button type="submit" className="hidden" tabIndex={-1} aria-hidden="true" />
         </form>

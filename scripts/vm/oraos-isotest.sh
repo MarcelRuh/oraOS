@@ -10,7 +10,7 @@
 # 2. Installiert oraOS über die Installer-API wie die Weboberfläche aus der
 #    Ferne: Anmelden, Platten lesen, Installation starten, Fortschritt verfolgen.
 # 3. Startet die fertige Platte ohne ISO – mit BIOS und, wenn OVMF vorhanden
-#    ist, auch mit UEFI – und prüft, ob orad antwortet (/api/v1/health).
+#    ist, auch mit UEFI – und prüft den direkten Web-Login als erster Admin.
 #
 # Läuft mit KVM oder (langsamer) mit QEMU/TCG. Braucht qemu-system-x86,
 # qemu-utils, xorriso, curl, python3; für UEFI zusätzlich ovmf.
@@ -183,6 +183,25 @@ stop_test_process
 # ---------------------------------------------------------------------------
 # 3. Installiertes System starten
 # ---------------------------------------------------------------------------
+# Erstes Anmelden mit genau dem Konto aus der Installation. Die Cookies
+# des Live-Installers und der anderen Firmware bleiben außen vor.
+check_web_login() {
+	local fw="$1" csrf
+	local jar="$scratch/web-$fw.cookies" response="$scratch/web-$fw.json"
+	local args=(-fsSk --max-time 60 -c "$jar" -b "$jar" -o "$response")
+	curl "${args[@]}" "$BASE/api/v1/setup"
+	[ "$(jget "$response" 'd["needed"]')" = False ] || die "$fw: Weboberfläche verlangt einen zweiten Admin"
+	curl "${args[@]}" "$BASE/api/v1/auth/csrf"
+	csrf="$(jget "$response" 'd["csrfToken"]')"
+	printf '{"name":"sysadmin","password":"%s"}' "$PASSWORD" |
+		curl "${args[@]}" -H "Origin: $BASE" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+			--data-binary @- "$BASE/api/v1/auth/login" || die "$fw: Anmeldung mit dem ISO-Konto fehlgeschlagen"
+	curl "${args[@]}" "$BASE/api/v1/auth/session"
+	[ "$(jget "$response" 'd["user"]["name"]')" = sysadmin ] || die "$fw: Falsches Webkonto"
+	[ "$(jget "$response" 'd["user"]["role"]')" = admin ] || die "$fw: Falsches Webkonto oder falsche Rolle"
+	say "$fw: Web-Anmeldung als sysadmin mit Adminrechten ohne erneute Einrichtung bestanden"
+}
+
 boot_disk() {
 	local fw="$1" fwargs=() health=
 	case "$fw" in
@@ -207,10 +226,11 @@ boot_disk() {
 		health=
 		sleep 5
 	done
-	stop_test_process
-	rm -f "$scratch/boot-$fw.qcow2"
 	[ -n "$health" ] || { tail -n 60 "$WORK/boot-$fw-serial.log" >&2 || true; die "Installiertes System ($fw) antwortet nicht"; }
 	grep -q '"status":"ok"' <<<"$health" || die "Installiertes System ($fw) meldet: $health"
+	check_web_login "$fw"
+	stop_test_process
+	rm -f "$scratch/boot-$fw.qcow2"
 	say "Installiertes System ($fw): orad antwortet ($health)"
 }
 

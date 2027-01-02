@@ -348,7 +348,9 @@ func ZpoolCreate(p PoolName, layout Layout, opts PoolOptions) (Cmd, error)
 - **Rate-Limit:** Login pro IP und pro Benutzername (z. B. 5 Fehlversuche →
   wachsende Wartezeit bis 15 min), allgemeines Limit pro Sitzung/IP für die
   API, eigenes Limit für Plan-Ausführung.
-- **Einrichtung:** Solange kein Admin existiert, ist nur der Assistent
+- **Einrichtung:** Die PC-ISO legt den ersten Web-Admin schon während der
+  Installation in der neuen Datenbank auf der Zielplatte an. Es gibt keine
+  vorab angemeldete Sitzung. Solange kein Admin existiert, ist nur der Assistent
   erreichbar. Vorschlag (siehe Abschnitt 18): ein **Einrichtungs-Code**
   (8 Zeichen aus einem verwechslungsarmen Alphabet, ≈ 40 Bit), der auf dem
   Bildschirm des Servers und im Journal steht, damit nicht jemand anderes im
@@ -596,7 +598,10 @@ und Auflösen eines Verbunds sind bislang Aufgaben für die Linux-Konsole.
   Web-Passwort wird mit Argon2id gespeichert; das Samba-Passwort setzt `orad`
   beim Anlegen/Ändern (Samba braucht seinen eigenen NT-Hash – das ist eine
   Eigenschaft von SMB, kein oraOS-Entscheid).
-- **Admin** = Rolle in oraOS, nicht `sudo` auf dem System.
+- **Admin** ist eine Webrolle. Nur der PC-Installer legt zusätzlich ein
+  gleichnamiges lokales Konto mit `sudo` und demselben Anfangspasswort an.
+  Der erste erfolgreiche Web-Login richtet Samba ein. Spätere Änderungen
+  oder das Löschen des Webkontos lassen das lokale Konsolenkonto unberührt.
 - **Freigaben**: `orad` schreibt nur `/etc/samba/oraos-shares.conf`, eingebunden
   per `include` in `smb.conf`; danach `smbcontrol smbd reload-config`. Samba
   prüft Rechte nur beim Verbinden: Fällt bei einer Freigabe ein Recht weg,
@@ -1170,7 +1175,7 @@ ohne OK des Projektinhabers umgesetzt.**
 | # | Thema | Vorschlag | Begründung |
 |---|---|---|---|
 | 1 | Lizenz | **GNU GPLv3** (`GPL-3.0-only`) – entschieden am 15.12.2026 | Copyleft: veränderte Weitergaben müssen offen bleiben; orad ruft die ZFS-Werkzeuge nur als Programme auf, daher kein Konflikt mit der CDDL von OpenZFS |
-| 2 | Schutz des Einrichtungsassistenten | 8-stelliger Einrichtungs-Code auf dem Server-Bildschirm/Journal (≈ 40 Bit, Rate-Limit) | Sonst kann jedes Gerät im Heimnetz als Erstes den Admin anlegen |
+| 2 | Schutz des Einrichtungsassistenten | Ohne vorab eingerichteten ISO-Admin 8-stelliger Einrichtungs-Code auf dem Server-Bildschirm/Journal (≈ 40 Bit, Rate-Limit) | Sonst kann jedes Gerät im Heimnetz als Erstes den Admin anlegen |
 | 3 | Docker-Quelle | Debian-Pakete `docker.io` + `docker-compose` statt Docker-eigenem Repository | Sicherheitsupdates über Debian, kein Fremd-Repository, signiert; dafür etwas ältere Versionen |
 | 4 | SQLite-Treiber | `modernc.org/sqlite` (reines Go) | Statisches Programm ohne cgo, einfacher Cross-Build |
 | 5 | Secure Boot (ISO) | Installer prüft den MOK von DKMS (`/var/lib/dkms/mok.key`/`.pub`, sonst `dkms generate_mok`), meldet ihn per `mokutil --import` an und führt durch „Enroll MOK“ beim Neustart – **0.1:** nur Anleitung (`mokutil` von Hand, siehe `installer/live-build/README.md`) | DKMS signiert `zfs-dkms` mit diesem Schlüssel; solange er nicht in der Firmware eingetragen ist, lädt das Modul bei aktivem Secure Boot nicht |

@@ -21,14 +21,20 @@ oraOS-Installer** (kein Debian-Installer).
    Code und Fingerabdruck des Zertifikats stehen auf dem Bildschirm.
 5. Der Installer fragt:
    - den Namen des Rechners (Vorschlag `oraos`), Zeitzone und Tastatur,
-   - Name und Passwort Ihres Kontos (Vorschlag `sysadmin`, bekommt `sudo`),
+   - Name und Passwort Ihres Kontos (Vorschlag `sysadmin`, bekommt `sudo` und
+     ist zugleich der erste Verwalter der Weboberfläche),
    - die Platte, auf die oraOS kommt – **diese Platte wird vollständig gelöscht**.
      Zur Bestätigung tippen Sie ihre Seriennummer ein. Nehmen Sie die
      Systemplatte (z. B. eine kleine SSD, mindestens 8 GB), nicht die
      Datenplatten – die richten Sie später in der Weboberfläche ein.
 6. Am Ende **„Neu starten“** wählen und den Stick abziehen. Danach zeigt der
    Bildschirm die Adresse der Weboberfläche (`https://oraos.local` oder die
-   IP-Adresse) und den Einrichtungscode.
+   IP-Adresse). Melden Sie sich dort direkt mit dem Konto aus Schritt 5 an.
+   Ein Einrichtungscode oder ein zweites Konto ist nicht nötig.
+
+Lokales Konto und Webkonto starten mit demselben Namen und Passwort. Spätere
+Passwortänderungen werden nicht abgeglichen. Ändern Sie das Passwort bei Bedarf
+an beiden Stellen.
 
 Die Installation braucht **kein Internet**: Das System wird vom Stick kopiert.
 Am Ende übersetzt der Installer das ZFS-Modul für den Rechner. Das dauert
@@ -181,12 +187,13 @@ Dienste wieder.
 
 - Keine gemeinsamen Geheimnisse im Abbild: SSH-Schlüssel, Maschinen-ID und der
   dkms-Signaturschlüssel werden beim Bauen entfernt und auf jedem Rechner neu
-  erzeugt. TLS-Zertifikat und Einrichtungscode erzeugt orad beim ersten Start.
+  erzeugt. Das TLS-Zertifikat erzeugt orad beim ersten Start.
 - Der Installer erzeugt bei jedem Start ein eigenes TLS-Zertifikat und einen
   zufälligen Zugangscode (40 Bit). Anmeldeversuche über das Netzwerk sind
   begrenzt (5 pro Minute je Adresse). Am Bildschirm ist keine Anmeldung nötig –
   der Kiosk ist nur über Loopback erreichbar.
-- Kein root-Passwort; das erste Konto bekommt `sudo`.
+- Kein root-Passwort; das erste Konto bekommt `sudo` und wird erster Verwalter
+  der Weboberfläche.
 - Die Zielplatte und das Löschen bestätigt immer die Person selbst (Eingabe
   der Seriennummer) – das ist nicht vorbelegt. Die Platte, von der der
   Installer läuft, und Platten, die gerade benutzt werden, sind gesperrt.

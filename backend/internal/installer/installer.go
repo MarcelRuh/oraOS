@@ -997,7 +997,12 @@ func (in *Installer) stepConfigure(ctx context.Context, j *job) error {
 	if err := in.exec(ctx, c); err != nil {
 		return err
 	}
-	in.logf(LevelInfo, "Konto %s angelegt (Gruppe sudo).", j.user)
+	err = in.installWebAdmin(ctx, j.user, j.password)
+	j.password = ""
+	if err != nil {
+		return fmt.Errorf("Web-Administrator konnte nicht eingerichtet werden: %w", err)
+	}
+	in.logf(LevelInfo, "Konto %s für Konsole (sudo) und Weboberfläche (Admin) eingerichtet.", j.user)
 	c, err = sysexec.LocaleGen()
 	if err != nil {
 		return err

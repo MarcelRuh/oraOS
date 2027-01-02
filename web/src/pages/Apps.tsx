@@ -799,6 +799,8 @@ function Installed({ apps, empty, reload, onIssue, onPanel, openId, onOpened }: 
             const running = a.state === 'running' || a.state === 'partial'
             const off = a.busy || !!busy[a.id]
             const ver = versionText(a)
+            // Versionen stehen immer ganz da: Umbruch vor dem Pfeil, in schmalen Karten über die volle Breite.
+            const wide = ver.next && 'col-span-2 @xs:col-span-1'
             const bad = needsAttention(a)
             const cause = appCause(a, t)
             // Eine gestoppte App lässt sich nicht öffnen – dort ist „Starten“ der nächste Schritt.
@@ -832,25 +834,32 @@ function Installed({ apps, empty, reload, onIssue, onPanel, openId, onOpened }: 
                       )}
                     </div>
                   </div>
-                  <dl className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
-                      <dt className="text-stone-600 dark:text-stone-400">{t('Version', 'Version')}</dt>
-                      <dd className="truncate font-medium" title={ver.next ? `${ver.now} → ${ver.next}` : ver.now}>
-                        {ver.now}
-                        {ver.next ? ` → ${ver.next}` : ''}
-                      </dd>
-                    </div>
-                    <div className="min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
-                      <dt className="text-stone-600 dark:text-stone-400">{t('Speicher', 'Storage')}</dt>
-                      <dd className="truncate font-medium">{storageName(a.pool, roots.data, t)}</dd>
-                    </div>
-                    {limitsLine(a.limits, t) && (
-                      <div className="col-span-2 min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
-                        <dt className="text-stone-600 dark:text-stone-400">{t('Grenzen je Container', 'Limits per container')}</dt>
-                        <dd className="font-medium">{limitsLine(a.limits, t)}</dd>
+                  <div className="@container">
+                    <dl className="grid grid-cols-2 gap-2 text-xs">
+                      <div className={cx('min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]', wide)}>
+                        <dt className="text-stone-600 dark:text-stone-400">{t('Version', 'Version')}</dt>
+                        <dd className="font-medium wrap-anywhere">
+                          {ver.now}
+                          {ver.next && (
+                            <>
+                              {' '}
+                              <span className="inline-block max-w-full">→{'\u00a0'}{ver.next}</span>
+                            </>
+                          )}
+                        </dd>
                       </div>
-                    )}
-                  </dl>
+                      <div className={cx('min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]', wide)}>
+                        <dt className="text-stone-600 dark:text-stone-400">{t('Speicher', 'Storage')}</dt>
+                        <dd className="truncate font-medium">{storageName(a.pool, roots.data, t)}</dd>
+                      </div>
+                      {limitsLine(a.limits, t) && (
+                        <div className="col-span-2 min-w-0 rounded-lg bg-stone-100/80 px-2.5 py-1.5 dark:bg-white/[0.04]">
+                          <dt className="text-stone-600 dark:text-stone-400">{t('Grenzen je Container', 'Limits per container')}</dt>
+                          <dd className="font-medium">{limitsLine(a.limits, t)}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
                   {cause && (
                     <div className={cx('flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm', a.state === 'error' ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300')}>
                       <p className="min-w-0 flex-1 basis-40 wrap-anywhere">{cause}</p>

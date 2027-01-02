@@ -12,7 +12,9 @@ Weboberfläche, die ohne Fachwissen bedienbar ist.
 ### Einrichtung und Bedienung
 
 - **Einrichtung in wenigen Minuten** – im Browser unter `https://oraos.local`:
-  Einrichtungs-Code eingeben, Konto anlegen, Platten auswählen, fertig.
+  Einrichtungs-Code eingeben, Konto anlegen, Platten auswählen, fertig. Nach
+  einer Neuinstallation mit der PC-ISO meldest du dich direkt mit dem Konto
+  aus dem Installer an.
 - **Schreibtisch** – mit Dock,
   Fenstern, Startmenü (`Strg+K`), Mitteilungen und Kontrollzentrum direkt im
   Browser. Helles und dunkles Design, mehrere Hintergründe und große
@@ -533,6 +535,10 @@ bestätigen die Herkunft der Datei. Sie schließen Schadsoftware nicht aus.
    werden Rechnername, Benutzerkonto und Zielplatte – **die Zielplatte wird
    komplett gelöscht**, alle anderen Platten bleiben unberührt. Internet ist
    für die Installation nicht nötig.
+4. Nach dem Neustart in der Weboberfläche mit dem Benutzerkonto aus dem
+   Installer anmelden. Es ist das lokale Konto mit `sudo` und zugleich der
+   erste Verwalter der Weboberfläche. Name und anfängliches Passwort sind
+   gleich. Spätere Passwortänderungen werden nicht abgeglichen.
 
 Secure Boot bitte ausschalten oder den Schlüssel freigeben – Einzelheiten in
 [installer/live-build/README.md](installer/live-build/README.md).
@@ -605,11 +611,15 @@ Maschine mit durchgereichten Festplatten** installieren.
    Die Zertifikatswarnung einmal bestätigen – der Server nutzt ein eigenes
    Zertifikat (Fingerabdruck zum Vergleichen: *System* in der Oberfläche bzw.
    `journalctl -u orad`).
-2. Den **Einrichtungs-Code** eingeben. Er steht am Ende der Installation, auf
-   dem Bildschirm des Servers und im Notfall in
-   `sudo cat /var/lib/oraos/setup-code`.
-3. Konto anlegen, dann unter **Speicher** die Datenplatten einrichten,
-   unter **Freigaben** Netzlaufwerke anlegen und unter **Apps** loslegen.
+2. Anmelden:
+   - **Nach einer Neuinstallation mit der PC-ISO:** Benutzername und Passwort
+     aus dem Installer eingeben.
+   - **Bei allen anderen Installationen:** den **Einrichtungs-Code** eingeben
+     und das erste Konto anlegen. Der Code steht am Ende der Installation, auf
+     dem Bildschirm des Servers und im Notfall in
+     `sudo cat /var/lib/oraos/setup-code`.
+3. Unter **Speicher** die Datenplatten einrichten, unter **Freigaben**
+   Netzlaufwerke anlegen und unter **Apps** loslegen.
 
 **Aktualisieren** kannst du oraOS unter *System → Updates* oder über das
 Installationsskript. Warte, bis Sicherungen und Wiederherstellungen
