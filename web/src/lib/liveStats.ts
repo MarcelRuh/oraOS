@@ -9,7 +9,8 @@ import { useApi, useInterval, type Loaded } from './useApi'
 import { useRaid } from './useRaid'
 
 export type Stats = S['SystemStats']
-export type Sample = { cpu: number; rx: number; tx: number }
+// power fehlt, solange es keinen Messwert gibt. In der Stromkurve ist dort eine Lücke.
+export type Sample = { cpu: number; rx: number; tx: number; power?: Stats['power'] }
 export type Level = 'ok' | 'warn' | 'crit'
 export type Health = { level: Level; reason?: 'cpu' | 'mem' | 'temp' | 'pool'; pool?: string }
 export type PoolState = { name: string; health: string }
@@ -27,7 +28,7 @@ const virtualNic = /^(lo|veth|docker|br-|virbr|oraosbr|tap|tun)/
 export const nics = (s: Stats) => s.net.filter((n) => !virtualNic.test(n.name))
 
 export function sample(s: Stats): Sample {
-  return nics(s).reduce((a, n) => ({ ...a, rx: a.rx + n.rxBytesPerSec, tx: a.tx + n.txBytesPerSec }), { cpu: s.cpuPercent, rx: 0, tx: 0 })
+  return nics(s).reduce((a, n) => ({ ...a, rx: a.rx + n.rxBytesPerSec, tx: a.tx + n.txBytesPerSec }), { cpu: s.cpuPercent, rx: 0, tx: 0, power: power(s) })
 }
 
 export const memPercent = (s: Stats) => (s.memTotalBytes > 0 ? (s.memUsedBytes / s.memTotalBytes) * 100 : 0)

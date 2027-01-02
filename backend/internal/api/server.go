@@ -196,6 +196,7 @@ func (s *Server) register() {
 	s.handle("GET /api/v1/system/stats", s.authed(s.handleSystemStats))
 	s.handle("GET /api/v1/system/energy", s.admin(s.handleEnergy))
 	s.handle("POST /api/v1/system/energy", s.admin(s.limited(s.writeLimit, s.handleEnergy)))
+	s.handle("GET /api/v1/system/power/history", s.admin(s.handlePowerHistory))
 	s.handle("GET /api/v1/system/history", s.admin(s.handleHistory))
 	s.handle("POST /api/v1/system/repair", s.admin(s.limited(s.writeLimit, s.handleRepair)))
 	s.handle("GET /api/v1/system/processes", s.admin(s.handleProcesses))

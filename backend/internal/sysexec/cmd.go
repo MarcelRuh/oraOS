@@ -48,6 +48,7 @@ const (
 	Timedatectl Program = "timedatectl"
 	Docker      Program = "docker"
 	Rclone      Program = "rclone"
+	dcmiTool    Program = "ipmitool"
 	ssStats     Program = "ss"
 	Ethtool     Program = "ethtool"
 	arpProbe    Program = "systemd-run"
@@ -87,6 +88,7 @@ var programs = map[Program]string{
 	Timedatectl: "/usr/bin/timedatectl",
 	Docker:      "/usr/bin/docker",
 	Rclone:      "/usr/bin/rclone",
+	dcmiTool:    "/usr/bin/ipmitool",
 	ssStats:     "/usr/bin/ss",
 	Ethtool:     "/usr/sbin/ethtool",
 	arpProbe:    "/usr/bin/systemd-run",
@@ -200,6 +202,9 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+func dcmiArgs() []string { return []string{"-I", "open", "dcmi", "power", "reading"} }
+func DCMIPower() Cmd     { return mustCmd(dcmiTool, 4*time.Second, dcmiArgs()...) }
+
 func tcpArgs() []string { return []string{"-H", "-n", "-t", "-i", "-O", "-e", "state", "established"} }
 
 // TCPStats liest die Zähler bestehender Verbindungen ohne DNS-Auflösung.
@@ -223,6 +228,9 @@ func mustCmd(p Program, timeout time.Duration, args ...string) Cmd {
 func (c Cmd) validate() error {
 	if _, ok := programs[c.prog]; !ok {
 		return invalid("Programm %q steht nicht auf der Whitelist", c.prog)
+	}
+	if c.prog == dcmiTool && !slices.Equal(c.args, dcmiArgs()) {
+		return invalid("Ungültige Leistungsmessung")
 	}
 	if c.prog == Mdadm && !validMDArgs(c.args) {
 		return invalid("Ungültiger RAID-Befehl")

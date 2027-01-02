@@ -548,6 +548,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/power/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Leistungsverlauf und Tagesverbrauch eines Messbereichs (nur Admin) */
+        get: operations["getPowerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/history": {
         parameters: {
             query?: never;
@@ -6332,6 +6349,34 @@ export interface components {
             until: number;
             interval: number;
         };
+        PowerSensor: {
+            /** @enum {string} */
+            kind: "system" | "platform" | "cpu" | "ram" | "gpu" | "board" | "psu";
+            name: string;
+            watts?: number;
+        };
+        PowerHistory: {
+            /** @enum {string} */
+            scope: "system" | "platform" | "cpu";
+            /** @description Unix-Sekunden */
+            from: number;
+            /** @description Unix-Sekunden */
+            until: number;
+            /** @description Sekunden je Abschnitt */
+            interval: number;
+            points: {
+                /** @description Abschnittsbeginn in Unix-Sekunden */
+                at: number;
+                watts: number;
+            }[];
+            today: {
+                /** @description Messzeit seit lokaler Mitternacht */
+                seconds: number;
+                averageWatts?: number;
+                peakWatts?: number;
+                kWh?: number;
+            };
+        };
         SystemStats: {
             /** Format: date-time */
             at: string;
@@ -6349,6 +6394,7 @@ export interface components {
             swapUsedBytes: number;
             swapTotalBytes: number;
             uptimeSeconds: number;
+            powerSensors?: components["schemas"]["PowerSensor"][];
             /** @description Leistungsaufnahme, sofern ein passender Sensor verfügbar ist. Systemmessung, Plattform oder nur CPU-Pakete je nach Hardware. */
             power?: {
                 /** @description Leistung in Watt, bei Energiezählern gemittelt über das letzte Messintervall. */
@@ -8361,6 +8407,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPowerHistory: {
+        parameters: {
+            query?: {
+                days?: 1 | 7 | 30;
+                scope?: "system" | "platform" | "cpu";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PowerHistory"];
+                };
             };
             default: components["responses"]["Error"];
         };

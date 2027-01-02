@@ -626,6 +626,7 @@ func TestSecurityChecks(t *testing.T) {
 			{"GET", "/api/v1/system/processes", ""},
 			{"GET", "/api/v1/system/energy", ""},
 			{"GET", "/api/v1/system/history?days=1", ""},
+			{"GET", "/api/v1/system/power/history?days=1", ""},
 			{"POST", "/api/v1/system/energy", `{"action":"schedule","time":"19:45","confirm":true}`},
 			{"POST", "/api/v1/system/repair", `{"service":"docker","confirm":"docker"}`},
 			{"GET", "/api/v1/vms", ""},

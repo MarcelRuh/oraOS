@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -10,6 +11,57 @@ import (
 	"oraos/internal/svc"
 	"oraos/internal/system"
 )
+
+func powerQuery(r *http.Request) (days int, scope string, ok bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q["days"]) > 1 || len(q["scope"]) > 1 {
+		return 0, "", false
+	}
+	days = 1
+	if q.Has("days") {
+		switch q.Get("days") {
+		case "1":
+			days = 1
+		case "7":
+			days = 7
+		case "30":
+			days = 30
+		default:
+			return 0, "", false
+		}
+	}
+	if q.Has("scope") {
+		scope = q.Get("scope")
+		switch scope {
+		case "system", "platform", "cpu":
+		default:
+			return 0, "", false
+		}
+	}
+	return days, scope, true
+}
+
+func (s *Server) handlePowerHistory(w http.ResponseWriter, r *http.Request) {
+	if s.System == nil || s.System.History == nil {
+		unavailable(w)
+		return
+	}
+	days, scope, ok := powerQuery(r)
+	if !ok {
+		s.writeErr(w, r, svc.Bad("power_query", "Wähle einen gültigen Messbereich und Zeitraum."))
+		return
+	}
+	loc, err := time.LoadLocation(s.System.Timezone(r.Context()))
+	if err != nil {
+		loc = time.Local
+	}
+	series, err := s.System.History.PowerHistory(r.Context(), s.Now().In(loc), days, scope)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, series)
+}
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	if s.System == nil || s.System.History == nil {
@@ -94,6 +146,8 @@ func (s *Server) RunHistory(ctx context.Context) {
 		return
 	}
 	defer s.System.History.Close()
+	s.Sampler.SetPowerHistory(s.System.History)
+	defer s.Sampler.SetPowerHistory(nil)
 	// Ersten Messpunkt erst nach der CPU-Basismessung erfassen.
 	t := time.NewTimer(5 * time.Second)
 	defer t.Stop()

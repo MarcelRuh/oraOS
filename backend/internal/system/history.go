@@ -22,6 +22,8 @@ type History struct {
 	// Im Sparmodus werden Messungen gesammelt und zusammen geschrieben.
 	mu      sync.Mutex
 	pending []pendingSample
+	powerMu sync.Mutex
+	power   map[powerSlot]powerBucket
 }
 
 type pendingSample struct {
@@ -70,7 +72,10 @@ func OpenHistory(ctx context.Context, dir string) (*History, error) {
 	_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS samples (
  at INTEGER NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, cpu REAL, ram REAL, rx REAL, tx REAL,
  PRIMARY KEY(at,source)) WITHOUT ROWID;
- CREATE INDEX IF NOT EXISTS by_source ON samples(source, at);`)
+ CREATE INDEX IF NOT EXISTS by_source ON samples(source, at);
+ CREATE TABLE IF NOT EXISTS power_samples (
+  at INTEGER NOT NULL, scope TEXT NOT NULL, seconds REAL NOT NULL, watt_seconds REAL NOT NULL,
+  peak REAL NOT NULL, last_ms INTEGER NOT NULL, PRIMARY KEY(at,scope)) WITHOUT ROWID;`)
 	if err == nil {
 		err = os.Chmod(path, 0600)
 	}
@@ -83,7 +88,7 @@ func OpenHistory(ctx context.Context, dir string) (*History, error) {
 func (h *History) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return errors.Join(h.flush(ctx), h.db.Close())
+	return errors.Join(h.flush(ctx, true), h.db.Close())
 }
 func HostMeasurement(st Stats) Measurement {
 	ram := float64(st.MemUsedBytes)
@@ -102,18 +107,25 @@ func (h *History) Record(ctx context.Context, at time.Time, values []Measurement
 	if wait {
 		return nil
 	}
-	return h.flush(ctx)
+	return h.flush(ctx, false)
 }
 
 // flush schreibt gesammelte Messungen. Nach einem Fehler bleiben sie begrenzt
 // erhalten und werden mit der nächsten Messung erneut geschrieben.
-func (h *History) flush(ctx context.Context) error {
+func (h *History) flush(ctx context.Context, includePowerOnly bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.pending) == 0 {
+	// Abfragen der CPU- oder RAM-Statistik sollen keinen separaten
+	// Schreibvorgang für die laufende Leistungsmessung auslösen.
+	if len(h.pending) == 0 && !includePowerOnly {
 		return nil
 	}
-	if err := h.write(ctx, h.pending); err != nil {
+	batch := h.takePower()
+	if len(h.pending) == 0 && len(batch) == 0 {
+		return nil
+	}
+	if err := h.write(ctx, h.pending, batch); err != nil {
+		h.restorePower(batch)
 		h.pending = h.pending[max(0, len(h.pending)-2*historyBatch):]
 		return err
 	}
@@ -121,12 +133,15 @@ func (h *History) flush(ctx context.Context) error {
 	return nil
 }
 
-func (h *History) write(ctx context.Context, samples []pendingSample) error {
+func (h *History) write(ctx context.Context, samples []pendingSample, batch map[powerSlot]powerBucket) error {
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := writePower(ctx, tx, batch); err != nil {
+		return err
+	}
 	for _, p := range samples {
 		if err := writeSample(ctx, tx, p.at, p.values); err != nil {
 			return err
@@ -144,6 +159,9 @@ func writeSample(ctx context.Context, tx *sql.Tx, at time.Time, values []Measure
 		return err
 	}
 	if stable {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM power_samples WHERE at < ? OR at > ?", slot-30*86400, slot+30*86400); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM samples WHERE at < ? OR at > ?", slot-30*86400, slot+30*86400); err != nil {
 			return err
 		}
@@ -164,7 +182,7 @@ func writeSample(ctx context.Context, tx *sql.Tx, at time.Time, values []Measure
 // sources liest je Quelle den letzten Namen im Zeitraum ohne die Verlaufskurve.
 func (h *History) sources(ctx context.Context, from, until int64) ([]Source, error) {
 	out := []Source{}
-	if err := h.flush(ctx); err != nil {
+	if err := h.flush(ctx, false); err != nil {
 		return nil, err
 	}
 	// Im Index by_source direkt zur nächsten Quelle springen. So müssen wir
@@ -230,7 +248,7 @@ type UsageSummary struct {
 
 func (h *History) Summary(ctx context.Context, at time.Time, source string) (UsageSummary, error) {
 	var v UsageSummary
-	if err := h.flush(ctx); err != nil {
+	if err := h.flush(ctx, false); err != nil {
 		return v, err
 	}
 	err := h.db.QueryRowContext(ctx, `SELECT COUNT(*), AVG(cpu), MAX(cpu), AVG(ram), MAX(ram)

@@ -3,6 +3,7 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, typ
 import type { S } from '../api/client'
 import { useApi, useInterval, type Loaded } from '../lib/useApi'
 import { WidgetLayout } from './WidgetLayout'
+import { LivePower, PowerCurve, powerScope, useValueMotion, watts } from './PowerDetails'
 import { FileSyncNotice } from './FileSyncProgress'
 import { TemplateIcon } from './vms/TemplateIcon'
 import { LxcIcon } from './lxc/LxcIcon'
@@ -23,7 +24,7 @@ import { Link } from '../lib/router'
 import { bytes, cpuUsage, duration, percent, ramUsage, rate } from '../lib/format'
 import { appState, poolHealth, poolSpace } from '../lib/labels'
 import { clock, longDate, useNow } from '../lib/useNow'
-import { Alert, Badge, Bar, Button, Field, IconButton, Loading, Select, Toggle, cx } from '../components/ui'
+import { Alert, Badge, Bar, Button, Field, IconButton, Loading, Modal, Select, Toggle, cx } from '../components/ui'
 import { Launchpad } from '../components/Launchpad'
 import { PiNotice } from '../components/PiHealth'
 import { BackupBody, TransfersBody } from '../components/HomeCards'
@@ -117,20 +118,36 @@ function greeting(h: number, t: T): string {
 // Hält die zweite Zeile frei, damit beim ersten Messwert nichts nach unten springt.
 const blank = '\u00a0'
 
-function Stat({ icon, label, value, sub, tone, className }: { icon: IconName; label: string; value: string; sub?: string; tone: string; className?: string }) {
+// Mit onOpen ist die ganze Kachel ein Knopf: Er steht in der Beschriftung, seine Fläche deckt auch die Werte ab.
+type StatProps = { icon: IconName; label: string; value: string; amount?: number; sub?: string; tone: string; className?: string; onOpen?: () => void }
+
+function Stat({ icon, label, value, amount, sub, tone, className, onOpen }: StatProps) {
+  const { t } = usePrefs()
   // Die Zahl wechselt sofort auf den echten Wert und setzt sich nur weich ab, ohne Hochzählen.
-  const ref = useRef<HTMLElement>(null)
-  const shown = useRef(value)
-  useLayoutEffect(() => {
-    if (shown.current === value) return
-    shown.current = value
-    play(ref.current, [{ opacity: 0.7 }, { opacity: 1 }], 420, 'ease-out')
-  }, [value])
+  const ref = useValueMotion(value, amount)
+  const head = (
+    <>
+      <Icon name={icon} className={cx('size-4 shrink-0 @xl:size-5', tone)} />
+      {label}
+    </>
+  )
   return (
-    <div className={cx('min-w-0', className)}>
+    <div className={cx('min-w-0', onOpen && 'relative', className)}>
       <dt className="flex items-center gap-1.5 text-xs font-medium text-stone-600 @xl:gap-2 @xl:text-sm dark:text-stone-300">
-        <Icon name={icon} className={cx('size-4 shrink-0 @xl:size-5', tone)} />
-        {label}
+        {onOpen ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={t(`${label}, Details anzeigen`, `${label}, show details`)}
+            onClick={onOpen}
+            className="group/stat flex min-w-0 items-center gap-1.5 text-left outline-none after:absolute after:-inset-2 after:rounded-xl after:transition-colors hover:after:bg-stone-900/[0.05] focus-visible:after:outline-2 focus-visible:after:outline-(--focus-ring) @xl:gap-2 @2xl:after:left-1 dark:hover:after:bg-white/[0.06]"
+          >
+            {head}
+            <Icon name="chevron" className="size-3.5 shrink-0 transition-transform group-hover/stat:translate-x-0.5 motion-reduce:transition-none" />
+          </button>
+        ) : (
+          head
+        )}
       </dt>
       <dd ref={ref} className="mt-1 text-[1.0625rem] font-semibold tracking-tight tabular-nums @md:text-xl @3xl:text-2xl">{value}</dd>
       {sub && <dd className="text-xs leading-5 text-pretty text-stone-600 tabular-nums dark:text-stone-400">{sub}</dd>}
@@ -224,47 +241,56 @@ function HeroMetrics({ pools, active }: LiveProps) {
 export function Metrics({ live }: { live: Live }) {
   const { t, lang } = usePrefs()
   const { s, hist } = live
+  const [open, setOpen] = useState(false)
   const net = hist.at(-1)
   const temp = s ? hottest(s) : undefined
   return (
-    <dl className={cx('ora-metrics grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-6', wideColumns)}>
-      <Stat
-        className={third}
-        icon="cpu"
-        label={t('Prozessor', 'CPU')}
-        value={s ? percent(s.cpuPercent, lang) : '–'}
-        sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : blank}
-        tone={accent[loadLevel(live)]}
-      />
-      <Stat
-        className={third}
-        icon="memory"
-        tone="text-violet-700 dark:text-violet-300"
-        label={t('Arbeitsspeicher', 'Memory')}
-        value={s ? percent(memPercent(s), lang) : '–'}
-        sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : blank}
-      />
-      <Stat
-        className={cx('col-span-2', third)}
-        icon="network"
-        tone="text-sky-700 dark:text-sky-300"
-        label={t('Netzwerk', 'Network')}
-        value={net ? `↓ ${rate(net.rx, lang)}` : '–'}
-        sub={net ? `↑ ${rate(net.tx, lang)}` : blank}
-      />
-      {temp !== undefined ? (
-        <Stat className={rowStart} icon="temperature" tone="text-red-700 dark:text-red-300" label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
-      ) : (
-        <Stat className={rowStart} icon="clock" tone="text-emerald-700 dark:text-emerald-300" label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
-      )}
-      <PowerStat s={s} />
-    </dl>
+    <>
+      <dl className={cx('ora-metrics grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-6', wideColumns)}>
+        <Stat
+          className={third}
+          icon="cpu"
+          label={t('Prozessor', 'CPU')}
+          value={s ? percent(s.cpuPercent, lang) : '–'}
+          sub={s ? `${t('Last', 'Load')} ${(s.load[0] ?? 0).toFixed(2)}` : blank}
+          tone={accent[loadLevel(live)]}
+        />
+        <Stat
+          className={third}
+          icon="memory"
+          tone="text-violet-700 dark:text-violet-300"
+          label={t('Arbeitsspeicher', 'Memory')}
+          value={s ? percent(memPercent(s), lang) : '–'}
+          sub={s ? `${bytes(s.memUsedBytes, lang)} / ${bytes(s.memTotalBytes, lang)}` : blank}
+        />
+        <Stat
+          className={cx('col-span-2', third)}
+          icon="network"
+          tone="text-sky-700 dark:text-sky-300"
+          label={t('Netzwerk', 'Network')}
+          value={net ? `↓ ${rate(net.rx, lang)}` : '–'}
+          sub={net ? `↑ ${rate(net.tx, lang)}` : blank}
+        />
+        {temp !== undefined ? (
+          <Stat className={rowStart} icon="temperature" tone="text-red-700 dark:text-red-300" label={t('Temperatur', 'Temperature')} value={`${Math.round(temp)} °C`} sub={s ? `${t('läuft seit', 'up')} ${duration(s.uptimeSeconds, lang)}` : undefined} />
+        ) : (
+          <Stat className={rowStart} icon="clock" tone="text-emerald-700 dark:text-emerald-300" label={t('Läuft seit', 'Uptime')} value={s ? duration(s.uptimeSeconds, lang) : '–'} />
+        )}
+        <PowerStat s={s} onOpen={() => setOpen(true)} />
+      </dl>
+      {/* Die Hülle hält den Dialog aus der gestaffelten Einblendung der Übersicht heraus. */}
+      <div className="contents">
+        <Modal wide open={open} onClose={() => setOpen(false)} title={t('Stromverbrauch', 'Power use')}>
+          <LivePower />
+        </Modal>
+      </div>
+    </>
   )
 }
 
 // Was gemessen wird, hängt von der Hardware ab und steht deshalb immer dabei. Ohne Messwert bleibt der Platz stehen,
 // damit nichts springt: Energiezähler liefern erst ab der zweiten Messung eine Leistung.
-function PowerStat({ s }: { s?: Stats }) {
+function PowerStat({ s, onOpen }: { s?: Stats; onOpen: () => void }) {
   const { t, lang } = usePrefs()
   const now = s && power(s)
   const scope = { system: t('Gesamtes System', 'Whole system'), platform: t('Plattform', 'Platform'), cpu: t('Nur CPU', 'CPU only') }
@@ -274,7 +300,9 @@ function PowerStat({ s }: { s?: Stats }) {
       icon="bolt"
       tone="text-teal-700 dark:text-teal-300"
       label={t('Stromverbrauch', 'Power use')}
-      value={now ? `${now.watts.toLocaleString(lang, { maximumFractionDigits: now.watts < 10 ? 1 : 0 })} W` : '–'}
+      value={now ? watts(now.watts, lang) : '–'}
+      amount={now?.watts}
+      onOpen={onOpen}
       sub={now ? scope[now.scope] : s ? t('Kein Messwert', 'No reading') : blank}
     />
   )
@@ -284,15 +312,28 @@ function HeroTrends({ pools, active }: LiveProps) {
   const { t, lang } = usePrefs()
   const live = useLiveStats(pools, active, 'home')
   const { s, hist } = live
+  // Die Stromkurve gibt es nur mit Messwert. Anfangs bleibt ihr Platz frei: Energiezähler liefern erst ab der zweiten Messung einen.
+  const scope = powerScope(hist)
+  const withPower = !s || !!scope || (hist.length < 2 && !!s.powerSensors?.length)
+  const peak = Math.max(0, ...hist.map((h) => (h.power?.scope === scope && h.power?.watts) || 0))
+  const column = withPower ? '@2xl:col-span-2' : '@2xl:col-span-3'
   return (
-    <div className={cx('ora-trends mx-4 my-3 grid gap-x-3 gap-y-2 @sm:mx-5 @xl:mx-7 @xl:my-5 @2xl:grid-cols-2', wideColumns)}>
-      <MemoryTrend s={s} />
-      <div className="min-w-0 @4xl:col-span-3">
+    <div className={cx('ora-trends mx-4 my-3 grid gap-x-3 gap-y-2 @sm:mx-5 @xl:mx-7 @xl:my-5 @2xl:grid-cols-6', wideColumns)}>
+      <MemoryTrend s={s} className={cx(column, '@4xl:col-span-2')} />
+      <div className={cx('min-w-0', column, withPower ? '@4xl:col-span-2' : '@4xl:col-span-3')}>
         <TrendHead label={t('CPU-Verlauf', 'CPU history')} value={hist.length > 0 && `${t('Spitze', 'Peak')} ${percent(Math.max(...hist.map((h) => h.cpu)), lang)}`} />
         <div className="ora-trace relative h-9 @xl:h-11">
           <Pulse hist={hist} level={loadLevel(live)} className="absolute inset-0 size-full" />
         </div>
       </div>
+      {withPower && (
+        <div className={cx('min-w-0', column, '@4xl:col-span-1')}>
+          <TrendHead label={t('Stromverlauf', 'Power history')} value={peak > 0 && `${t('Spitze', 'Peak')} ${watts(peak, lang)}`} />
+          <div className="ora-trace relative h-9 @xl:h-11">
+            <PowerCurve hist={hist} className="absolute inset-0 size-full" />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -329,7 +370,7 @@ function Fill({ share, className }: { share: number; className?: string }) {
 }
 
 // Belegter Arbeitsspeicher als Leiste. Mit ZFS ist der Cache schraffiert – als Teil des Belegten, nicht zusätzlich.
-export function MemoryTrend({ s }: { s?: Stats }) {
+export function MemoryTrend({ s, className = '@4xl:col-span-2' }: { s?: Stats; className?: string }) {
   const { t, lang } = usePrefs()
   const m = s && s.memTotalBytes > 0 ? memory(s) : undefined
   const arc = m?.arc && bytes(m.arc.size, lang)
@@ -337,7 +378,7 @@ export function MemoryTrend({ s }: { s?: Stats }) {
   const [used, total] = [bytes(m?.used, lang), bytes(m?.total, lang)]
   const text = t(`${used} von ${total} belegt`, `${used} of ${total} used`) + (arc ? t(`, davon ${arc} ZFS-Cache`, `, including ${arc} of ZFS cache`) : '')
   return (
-    <div className="min-w-0 @4xl:col-span-2">
+    <div className={cx('min-w-0', className)}>
       <TrendHead label={t('RAM-Belegung', 'Memory use')} value={m && t(`${bytes(m.available, lang)} verfügbar`, `${bytes(m.available, lang)} available`)} />
       <div
         className={cx('ora-mem', memTone[m?.level ?? 'ok'])}

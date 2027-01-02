@@ -673,6 +673,17 @@ paths:
       responses:
         "204": { description: Übernommen }
         default: { $ref: "#/components/responses/Error" }
+  /system/power/history:
+    get:
+      operationId: getPowerHistory
+      tags: [system]
+      summary: Leistungsverlauf und Tagesverbrauch eines Messbereichs (nur Admin)
+      parameters:
+        - { name: days, in: query, schema: { type: integer, enum: [1, 7, 30], default: 1 } }
+        - { name: scope, in: query, schema: { type: string, enum: [system, platform, cpu] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PowerHistory" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /system/history:
     get:
       operationId: getUsageHistory
@@ -6409,6 +6420,37 @@ components:
         from: { type: integer }
         until: { type: integer }
         interval: { type: integer }
+    PowerSensor:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: { type: string, enum: [system, platform, cpu, ram, gpu, board, psu] }
+        name: { type: string }
+        watts: { type: number, minimum: 0 }
+    PowerHistory:
+      type: object
+      required: [scope, from, until, interval, points, today]
+      properties:
+        scope: { type: string, enum: [system, platform, cpu] }
+        from: { type: integer, description: Unix-Sekunden }
+        until: { type: integer, description: Unix-Sekunden }
+        interval: { type: integer, description: Sekunden je Abschnitt }
+        points:
+          type: array
+          items:
+            type: object
+            required: [at, watts]
+            properties:
+              at: { type: integer, description: Abschnittsbeginn in Unix-Sekunden }
+              watts: { type: number, minimum: 0 }
+        today:
+          type: object
+          required: [seconds]
+          properties:
+            seconds: { type: number, minimum: 0, description: Messzeit seit lokaler Mitternacht }
+            averageWatts: { type: number, minimum: 0 }
+            peakWatts: { type: number, minimum: 0 }
+            kWh: { type: number, minimum: 0 }
     SystemStats:
       type: object
       required: [at, cpuPercent, load, memUsedBytes, memTotalBytes, swapUsedBytes, swapTotalBytes, temps, net, uptimeSeconds]
@@ -6424,6 +6466,9 @@ components:
         swapUsedBytes: { type: integer }
         swapTotalBytes: { type: integer }
         uptimeSeconds: { type: integer }
+        powerSensors:
+          type: array
+          items: { $ref: "#/components/schemas/PowerSensor" }
         power:
           type: object
           description: "Leistungsaufnahme, sofern ein passender Sensor verfügbar ist. Systemmessung, Plattform oder nur CPU-Pakete je nach Hardware."

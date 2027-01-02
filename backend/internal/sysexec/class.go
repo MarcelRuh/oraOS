@@ -45,6 +45,10 @@ func classify(p Program, args []string) Class {
 		if validDataArgs(args) {
 			return Change
 		}
+	case dcmiTool:
+		if slices.Equal(args, dcmiArgs()) {
+			return ReadOnly
+		}
 	case ssStats:
 		if slices.Equal(args, tcpArgs()) {
 			return ReadOnly

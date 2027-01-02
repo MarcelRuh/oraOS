@@ -43,6 +43,7 @@ type Stats struct {
 	SwapTotalBytes   uint64        `json:"swapTotalBytes"`
 	UptimeSeconds    int64         `json:"uptimeSeconds"`
 	Power            *PowerReading `json:"power,omitempty"`
+	PowerSensors     []PowerSensor `json:"powerSensors,omitempty"`
 	Temps            []Temp        `json:"temps"`
 	Net              []NetRate     `json:"net"`
 }
@@ -55,14 +56,19 @@ type netSample struct{ rx, tx uint64 }
 type Sampler struct {
 	S *Service
 
-	mu      sync.Mutex
-	at      time.Time
-	cpu     cpuSample
-	arc     arcStats
-	rapl    map[string]uint64
-	net     map[string]netSample
-	last    Stats
-	hasLast bool
+	mu          sync.Mutex
+	at          time.Time
+	cpu         cpuSample
+	arc         arcStats
+	rapl        map[string]uint64
+	powerLog    *History
+	powerAt     time.Time
+	lastPower   *PowerReading
+	lastSensors []PowerSensor
+	dcmi        dcmiCache
+	net         map[string]netSample
+	last        Stats
+	hasLast     bool
 }
 
 // NewSampler legt einen Sampler an und nimmt eine erste Messung.
@@ -99,7 +105,11 @@ func (m *Sampler) sampleLocked(now time.Time) Stats {
 		}
 	}
 	secs := now.Sub(m.at).Seconds()
-	st.Power = m.readPower(secs)
+	if age := now.Sub(m.powerAt); m.powerAt.After(m.at) && age >= 0 && age < statsMaxAge {
+		st.Power, st.PowerSensors = m.lastPower, m.lastSensors
+	} else {
+		st.Power, st.PowerSensors = m.measurePower(now)
+	}
 	addrs := ifAddrs(netNow)
 	names := make([]string, 0, len(netNow))
 	for n := range netNow {
@@ -159,6 +169,7 @@ func (m *Sampler) latest(maxAge time.Duration) Stats {
 // Run veröffentlicht alle interval eine Messung als "stats" – aber nur,
 // solange jemand zuhört (count() > 0).
 func (m *Sampler) Run(ctx context.Context, interval time.Duration, count func() int) {
+	m.startDCMI(ctx)
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -167,6 +178,7 @@ func (m *Sampler) Run(ctx context.Context, interval time.Duration, count func() 
 			return
 		case <-t.C:
 			if m.S.Events == nil || (count != nil && count() == 0) {
+				m.backgroundPower()
 				continue
 			}
 			// Ein gerade erfolgter HTTP-Abruf hat schon gemessen.
